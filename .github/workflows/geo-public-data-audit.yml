@@ -6,22 +6,77 @@ on:
 permissions:
   contents: read
 jobs:
-  public-geo-preview:
+  preview-656:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Check public GEO metadata and matrix header
+      - name: Validate and evaluate 20 public probes in all 656 samples
         shell: bash
         run: |
           python3 - <<'PY'
-          import urllib.request, gzip, csv, json, hashlib, sys
-          base='https://ftp.ncbi.nlm.nih.gov/geo/series/GSE40nnn/GSE40279/suppl/'
-          print(sys.version, flush=True)
-          with urllib.request.urlopen(base+'GSE40279_sample_key.txt.gz', timeout=25) as f:
-              b=f.read(1048576)
-          print(json.dumps({'metadata_bytes':len(b),'sha256':hashlib.sha256(b).hexdigest(),'metadata_lines':len(gzip.decompress(b).splitlines())}),flush=True)
-          with urllib.request.urlopen(base+'GSE40279_average_beta.txt.gz',timeout=30) as f:
+          import urllib.request,gzip,csv,hashlib,json,math,sys
+          from fractions import Fraction as F
+          url='https://ftp.ncbi.nlm.nih.gov/geo/series/GSE40nnn/GSE40279/suppl/GSE40279_average_beta.txt.gz'
+          with urllib.request.urlopen(url,timeout=30) as f:
               with gzip.GzipFile(fileobj=f) as gz:
-                  rows=[gz.readline().decode().rstrip('\r\n') for _ in range(21)]
-          print(json.dumps({'header_columns':len(rows[0].split('\t')),'first_20_row_columns':[len(r.split('\t')) for r in rows[1:]],'first_20_probe_ids':[r.split('\t')[0] for r in rows[1:]],'preview_sha256':hashlib.sha256('\n'.join(rows).encode()).hexdigest()}))
+                  lines=[gz.readline().decode().rstrip('\r\n') for _ in range(21)]
+          rows=list(csv.reader(lines,delimiter='\t'))
+          ids=rows[0][1:]
+          assert len(ids)==len(set(ids))==656
+          test=set(sorted(range(len(ids)),key=lambda j:hashlib.sha256(ids[j].encode()).hexdigest())[:132])
+          train=[j for j in range(len(ids)) if j not in test]
+          ss=base=sa=F(0); n=0; seen=set()
+          for row in rows[1:]:
+              assert len(row)==657 and row[0] not in seen
+              seen.add(row[0])
+              vals=[None if x.strip().lower() in ('','na','nan','null') else F(x) for x in row[1:]]
+              assert all(x is None or 0<=x<=1 for x in vals)
+              tr=[vals[j] for j in train if vals[j] is not None]
+              assert tr
+              pred=sum(tr)/len(tr)
+              for j in test:
+                  y=vals[j]
+                  if y is None: continue
+                  ss+=(y-pred)**2; sa+=abs(y-pred); base+=(y-F(1,2))**2;n+=1
+          assert len(seen)==20 and n>0
+          print(json.dumps(dict(scope='20 probes, all 656 header samples, fixed subject holdout',python=sys.version,train=len(train),test=len(test),probes=len(seen),n=n,RMSE=math.sqrt(float(ss/n)),MAE=float(sa/n),baseline_RMSE=math.sqrt(float(base/n)),MSE_exact=str(ss/n),preview_sha256=hashlib.sha256('\n'.join(lines).encode()).hexdigest())))
+          PY
+  full-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch public processed matrix and stream descriptive holdout
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/geo-venv
+          /tmp/geo-venv/bin/pip -q install numpy pandas
+          curl -fL --retry 1 --max-time 400 'https://ftp.ncbi.nlm.nih.gov/geo/series/GSE40nnn/GSE40279/suppl/GSE40279_average_beta.txt.gz' -o /tmp/geo-beta.txt.gz
+          sha256sum /tmp/geo-beta.txt.gz
+          /tmp/geo-venv/bin/python - <<'PY'
+          import gzip,csv,hashlib,json,math,sys
+          import numpy as np,pandas as pd
+          path='/tmp/geo-beta.txt.gz'
+          with gzip.open(path,'rt',newline='') as f:
+              ids=next(csv.reader(f,delimiter='\t'))[1:]
+          assert len(ids)==len(set(ids))==656
+          test=sorted(sorted(range(len(ids)),key=lambda j:hashlib.sha256(ids[j].encode()).hexdigest())[:132])
+          train=sorted(set(range(len(ids)))-set(test))
+          ss=sa=base=0.; n=0; rows=used=0; seen=set()
+          for df in pd.read_csv(path,sep='\t',index_col=0,chunksize=2048,dtype=float,na_values=['NA','nan','null']):
+              assert list(df.columns)==ids
+              ix=list(df.index)
+              assert len(set(ix))==len(ix) and not seen.intersection(ix)
+              seen.update(ix);rows+=len(ix)
+              X=df.to_numpy()
+              ok=~np.isnan(X)
+              assert np.all(np.isfinite(X[ok])) and np.all((X[ok]>=0)&(X[ok]<=1))
+              tr=X[:,train]; y=X[:,test]
+              count=np.sum(~np.isnan(tr),axis=1)
+              good=count>0;used+=int(good.sum())
+              pred=np.nansum(tr[good],axis=1)/count[good]
+              diff=y[good]-pred[:,None]; n+=int(np.sum(~np.isnan(diff)))
+              ss+=float(np.nansum(diff**2));sa+=float(np.nansum(np.abs(diff)));base+=float(np.nansum((y[good]-.5)**2))
+          assert rows>400000 and len(seen)==rows and n>0
+          print(json.dumps(dict(scope='all processed matrix rows, fixed subject holdout',python=sys.version,numpy=np.__version__,pandas=pd.__version__,train=len(train),test=len(test),rows=rows,usable_probes=used,n=n,RMSE=math.sqrt(ss/n),MAE=sa/n,baseline_RMSE=math.sqrt(base/n))))
           PY
