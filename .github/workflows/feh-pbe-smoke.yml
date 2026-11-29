@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   benchmark:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 12
     env:
       OMP_NUM_THREADS: '1'
@@ -56,8 +56,7 @@ jobs:
                   inp+="ATOMIC_POSITIONS angstrom\n"+"\n".join(f"{s} {x:.12f} {y:.12f} {z:.12f}" for s,x,y,z in rows)+"\nK_POINTS automatic\n2 2 2 0 0 0\n"
                   pathlib.Path("scratch").mkdir(exist_ok=True)
                   pathlib.Path("qe.in").write_text(inp)
-                  with open("qe.in") as f:
-                      r=subprocess.run(["mpirun","-np","2","pw.x"],stdin=f,text=True,capture_output=True,timeout=130)
+                  r=subprocess.run(["mpirun","-np","2","pw.x","-in","qe.in"],text=True,capture_output=True,timeout=130)
                   print("CASE",label)
                   print(r.stdout[-12000:])
                   if r.returncode or "JOB DONE." not in r.stdout or "convergence has been achieved" not in r.stdout: raise RuntimeError(r.stderr+"\n"+r.stdout[-1000:])
