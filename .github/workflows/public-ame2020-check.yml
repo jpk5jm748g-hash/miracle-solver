@@ -1,0 +1,49 @@
+name: Public AME2020 data check
+on:
+  push:
+    branches: [public-ame2020-check-20261129]
+    paths: ['.github/workflows/public-ame2020-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Download and validate public evaluated data
+        shell: bash
+        run: |
+          set -eu
+          python3 --version
+          mkdir -p public-data
+          curl -fL --retry 1 --connect-timeout 10 --max-time 40 https://www-nds.iaea.org/amdc/ame2020/mass_1.mas20.txt -o public-data/mass_1.mas20.txt
+          sha256sum public-data/mass_1.mas20.txt
+          python3 - <<'PY'
+          from decimal import Decimal
+          from pathlib import Path
+          rows = {}
+          for line in Path("public-data/mass_1.mas20.txt").read_text().splitlines():
+              try:
+                  n,z,a = map(int,(line[4:9],line[9:14],line[14:19]))
+                  if n+z!=a or min(n,z)<0 or a<1: continue
+                  s=line[28:42].strip()
+                  value=Decimal(s.replace("#","."))
+                  error=Decimal(line[42:54].strip().replace("#","."))
+              except (ValueError,ArithmeticError):
+                  continue
+              assert (z,a) not in rows
+              rows[z,a]=(value,error,"#" in s)
+          assert len(rows)>3000
+          assert (0,1) in rows and (1,1) in rows and (6,12) in rows
+          assert rows[6,12][0]==0
+          print("parsed",len(rows),"evaluated_without_extrapolation_flag",sum(not r[2] for r in rows.values()),"extrapolated",sum(r[2] for r in rows.values()))
+          print("carbon-12 mass excess",rows[6,12])
+          print("public-data validation passed")
+          PY
+      - name: Upload public-data table
+        uses: actions/upload-artifact@v4
+        with:
+          name: ame2020-public-table
+          path: public-data/mass_1.mas20.txt
+          retention-days: 1
