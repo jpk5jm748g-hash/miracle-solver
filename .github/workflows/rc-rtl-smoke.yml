@@ -1,0 +1,56 @@
+name: Standard RC and RTL solver smoke
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rc-rtl-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install distribution solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice iverilog
+          ngspice --version
+          iverilog -V
+      - name: Standard passive RC transient test
+        run: |
+          cat > rc.cir <<'EOF'
+          Standard RC step
+          V1 in 0 PULSE(0 1 0 1p 1p 10m 20m)
+          R1 in out 1k
+          C1 out 0 1u
+          .tran 1u 3m
+          .meas tran v_tau FIND v(out) AT=1m
+          .end
+          EOF
+          ngspice -b rc.cir | tee rc.log
+          python - <<'PY'
+          import math,re
+          s=open('rc.log').read()
+          v=float(re.search(r'v_tau\s*=\s*([0-9.eE+-]+)',s).group(1))
+          assert abs(v-(1-math.exp(-1)))<2e-4,(v,1-math.exp(-1))
+          print("RC step PASS", v)
+          PY
+      - name: Standard RTL register smoke test
+        run: |
+          cat > test.sv <<'EOF'
+          module test;
+          logic clk=0, reset=1;
+          logic [7:0] q;
+          always #5 clk=~clk;
+          always_ff @(posedge clk) if(reset) q<=0; else q<=q+1;
+          initial begin
+            @(negedge clk); reset=0;
+            repeat(20) @(negedge clk);
+            if(q!==8'd20) $fatal(1,"register mismatch");
+            $display("RTL register PASS"); $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s test -o sim test.sv
+          vvp sim
