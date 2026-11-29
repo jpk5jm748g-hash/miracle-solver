@@ -1,0 +1,27 @@
+name: Public GEO dataset preview audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/geo-public-data-audit.yml'
+permissions:
+  contents: read
+jobs:
+  public-geo-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check public GEO metadata and matrix header
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import urllib.request, gzip, csv, json, hashlib, sys
+          base='https://ftp.ncbi.nlm.nih.gov/geo/series/GSE40nnn/GSE40279/suppl/'
+          print(sys.version, flush=True)
+          with urllib.request.urlopen(base+'GSE40279_sample_key.txt.gz', timeout=25) as f:
+              b=f.read(1048576)
+          print(json.dumps({'metadata_bytes':len(b),'sha256':hashlib.sha256(b).hexdigest(),'metadata_lines':len(gzip.decompress(b).splitlines())}),flush=True)
+          with urllib.request.urlopen(base+'GSE40279_average_beta.txt.gz',timeout=30) as f:
+              with gzip.GzipFile(fileobj=f) as gz:
+                  rows=[gz.readline().decode().rstrip('\r\n') for _ in range(21)]
+          print(json.dumps({'header_columns':len(rows[0].split('\t')),'first_20_row_columns':[len(r.split('\t')) for r in rows[1:]],'first_20_probe_ids':[r.split('\t')[0] for r in rows[1:]],'preview_sha256':hashlib.sha256('\n'.join(rows).encode()).hexdigest()}))
+          PY
