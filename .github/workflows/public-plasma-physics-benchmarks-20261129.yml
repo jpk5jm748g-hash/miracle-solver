@@ -1,0 +1,77 @@
+name: Public plasma and atmosphere benchmarks
+on:
+  push:
+    branches: [public-plasma-physics-benchmarks-20261129]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  atmosphere:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Standard Cantera equilibrium benchmark
+        run: |
+          python -m pip install 'cantera==3.1.0' 'numpy<2'
+          python - <<'PY'
+          import cantera as ct
+          import numpy as np
+          print("Cantera",ct.__version__,"numpy",np.__version__)
+          gas=ct.Solution("air.yaml")
+          for T in [1000.,2000.,4000.,6000.]:
+              gas.TPX=T,ct.one_atm,"N2:0.79,O2:0.21"
+              before=np.array([gas.elemental_mass_fraction(e) for e in gas.element_names])
+              gas.equilibrate("TP")
+              after=np.array([gas.elemental_mass_fraction(e) for e in gas.element_names])
+              err=np.max(np.abs(before-after))
+              assert err < 1e-8 and abs(sum(gas.Y)-1)<1e-12 and min(gas.Y)>=0
+              print("T_K",T,"element_error",err,"X",dict(zip(gas.species_names,map(float,gas.X))))
+          print("PASS: standard equilibrium elemental conservation")
+          PY
+  public-data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: NASA Exoplanet Archive public composite parameters
+        run: |
+          python - <<'PY'
+          import urllib.parse,urllib.request,csv,io,hashlib
+          q="select pl_name,pl_bmasse,pl_rade,pl_orbsmax,pl_insol from pscomppars where pl_name in ('TRAPPIST-1 e','TRAPPIST-1 f','LHS 1140 b') order by pl_name"
+          url="https://exoplanetarchive.ipac.caltech.edu/TAP/sync?"+urllib.parse.urlencode({"query":q,"format":"csv"})
+          print(url)
+          b=urllib.request.urlopen(url,timeout=50).read()
+          print("sha256",hashlib.sha256(b).hexdigest())
+          print(b.decode())
+          rows=list(csv.DictReader(io.StringIO(b.decode())))
+          assert len(rows)==3
+          assert all(float(x['pl_bmasse'])>0 and float(x['pl_rade'])>0 for x in rows)
+          PY
+  mhd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Build pinned public Athena++ and run upstream Brio-Wu benchmark
+        run: |
+          git clone --filter=blob:none https://github.com/PrincetonUniversity/athena.git
+          cd athena
+          git checkout 1395e2f543f4368d448cb1a2cf92ba1f910e3416
+          git rev-parse HEAD
+          g++ --version | head -1
+          python3 configure.py --prob=shock_tube -b --flux=hlld
+          make -j4 >build.log 2>&1 || { tail -100 build.log; exit 1; }
+          mkdir run
+          cd run
+          ../bin/athena -i ../inputs/mhd/athinput.bw time/tlim=0.1 >run.log
+          tail -15 run.log
+          ls -1 | tail -10
+          python3 - <<'PY'
+          import glob,math
+          files=sorted(glob.glob("*.tab"))
+          assert files
+          rows=[[float(x) for x in l.split()] for l in open(files[-1]) if l.strip() and not l.startswith("#")]
+          assert rows and all(all(math.isfinite(x) for x in r) for r in rows)
+          print("PASS: public Brio-Wu run finite output",files[-1],len(rows))
+          PY
