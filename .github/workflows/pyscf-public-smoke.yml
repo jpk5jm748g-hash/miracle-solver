@@ -1,0 +1,44 @@
+name: PySCF generic molecular smoke test
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-public-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PySCF
+        run: python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy<3' 'scipy<2'
+      - name: Generic reference checks
+        run: |
+          python - <<'PY'
+          import platform, json, numpy, scipy, pyscf
+          from pyscf import gto, scf, mp, fci, lib
+          lib.num_threads(2)
+          print(json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=numpy.__version__,scipy=scipy.__version__,platform=platform.platform())))
+          h2=gto.M(atom='H 0 0 0; H 0 0 0.74',basis='sto-3g',unit='Angstrom',verbose=0)
+          rhf=scf.RHF(h2).run(conv_tol=1e-12)
+          assert rhf.converged
+          e_corr=mp.MP2(rhf).kernel()[0]
+          efci=fci.FCI(rhf).kernel()[0]
+          assert efci < rhf.e_tot and abs(efci-(-1.1372838345))<1e-6
+          print(json.dumps(dict(molecule="H2",basis="STO-3G",HF=rhf.e_tot,MP2=rhf.e_tot+e_corr,FCI=efci)))
+          for basis in ['sto-3g','def2-svp','aug-cc-pvdz']:
+              mol=gto.M(atom='H 0 0 0; F 0 0 0.917',basis=basis,unit='Angstrom',verbose=0)
+              mf=scf.RHF(mol).run(conv_tol=1e-10)
+              assert mf.converged
+              ec=mp.MP2(mf).kernel()[0]
+              print(json.dumps(dict(molecule="HF",basis=basis,HF=mf.e_tot,MP2=mf.e_tot+ec,nao=mol.nao_nr())))
+          print("GENERIC BENCHMARK PASS")
+          PY
