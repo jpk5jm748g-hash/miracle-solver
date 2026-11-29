@@ -1,0 +1,47 @@
+name: BLS threshold interpolation smoke test
+on:
+  push:
+    branches: [solver/bls-threshold-smoke]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install py-ecc==8.0.0
+      - name: Generic trusted-dealer interpolation test
+        run: |
+          python - <<'PY'
+          import itertools, sys, importlib.metadata
+          from py_ecc.bls import G2Basic as B
+          from py_ecc.bls.g2_primitives import signature_to_G2, G2_to_signature
+          from py_ecc.optimized_bls12_381 import add, multiply, Z2, curve_order as r
+          print(sys.version, importlib.metadata.version('py-ecc'))
+          # Public deterministic test fixture, never a deployment key.
+          coeff=[19,23,29]
+          s={i:sum(c*i**k for k,c in enumerate(coeff))%r for i in range(1,5)}
+          msg=b'public-threshold-smoke-test-v1'
+          sig={i:B.Sign(s[i],msg) for i in s}
+          assert all(B.Verify(B.SkToPk(s[i]),msg,sig[i]) for i in s)
+          def reconstruct(ids):
+              z=Z2
+              for i in ids:
+                  a=1
+                  for j in ids:
+                      if i!=j:a=a*(-j)*pow((i-j)%r,-1,r)%r
+                  z=add(z,multiply(signature_to_G2(sig[i]),a))
+              return G2_to_signature(z)
+          pk=B.SkToPk(coeff[0]); reference=B.Sign(coeff[0],msg)
+          for ids in itertools.combinations(s,3):
+              v=reconstruct(ids)
+              assert v==reference and B.Verify(pk,msg,v)
+              assert not B.Verify(pk,msg+b'!',v)
+          for ids in itertools.combinations(s,2):
+              assert not B.Verify(pk,msg,reconstruct(ids))
+          print('PASS: four threshold subsets; six below-threshold fixtures; 96-byte signatures',len(reference))
+          PY
