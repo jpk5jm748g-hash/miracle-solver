@@ -1,0 +1,37 @@
+name: Public nuclear astrophysics upstream checks
+on:
+  push:
+    branches: [public-ame2020-check-20261129]
+    paths: ['.github/workflows/public-nuclear-astro-upstream.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nubase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Retrieve public NUBASE2020
+        run: |
+          mkdir -p public-data
+          curl -fL --retry 1 --connect-timeout 10 --max-time 40 https://www-nds.iaea.org/amdc/ame2020/nubase_4.mas20.txt -o public-data/nubase_4.mas20.txt
+          test "$(wc -c < public-data/nubase_4.mas20.txt)" -gt 700000
+          sha256sum public-data/nubase_4.mas20.txt
+          wc -l public-data/nubase_4.mas20.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nubase2020-public-table
+          path: public-data/nubase_4.mas20.txt
+          retention-days: 1
+  winnet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Run official WinNet public astrophysics regression tests
+        shell: bash
+        run: |
+          set -eu
+          image=ghcr.io/nuc-astro/winnet:1.1.6
+          docker pull "$image"
+          docker image inspect "$image" --format '{{json .RepoDigests}}'
+          docker run --rm --network none --entrypoint bash "$image" -lc 'set -eu; cd /home/winnet/WinNet; git rev-parse HEAD || true; python --version; test -x bin/winnet; export OMP_NUM_THREADS=2; python bin/run_tests.py gamma_eq rprocess-noheating --keep'
