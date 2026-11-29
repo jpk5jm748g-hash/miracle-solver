@@ -1,0 +1,79 @@
+name: Public Fe-H EAM extended benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/feh-eam-extended.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install LAMMPS and get public potential
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps
+          dpkg-query -W lammps
+          curl -fL --retry 2 --max-time 60 'https://www.ctcms.nist.gov/potentials/Download/2021--Wen-M--Fe-H/1/FeH_Wen.eam.fs' -o FeH_Wen.eam.fs
+          sha256sum FeH_Wen.eam.fs
+          echo 'bafd5981d3d811431a9a8bef4ed65c2394bd73443c40da5bbd3e9d921379b1a3  FeH_Wen.eam.fs' | sha256sum -c -
+      - name: Standard fixed-cell local-relaxation and constrained-path tests
+        run: |
+          python3 - <<'PY'
+          import subprocess, re, json, math, pathlib
+          a=2.8553
+          n=6
+          pot=pathlib.Path("FeH_Wen.eam.fs")
+          assert set(pot.read_text().splitlines()[3].split()[1:])=={"Fe","H"}
+          def run(name,hs=(),vac=False,pinned=False,slab=False):
+              cmds=["units metal","atom_style atomic","boundary p p p",f"lattice bcc {a}",f"region box block 0 {n} 0 {n} 0 {n} units lattice","create_box 2 box","create_atoms 1 box","mass 1 55.845","mass 2 1.008"]
+              if vac:
+                  c=3*a
+                  cmds += [f"region vacancy sphere {c} {c} {c} 0.1 units box","delete_atoms region vacancy"]
+              for x,y,z in hs:
+                  cmds += [f"create_atoms 2 single {a*x} {a*y} {a*z} units box"]
+              if slab:
+                  cmds += [f"displace_atoms all move 0 0 {0.25*a} units box",f"change_box all z final 0 {n*a+15} units box"]
+              cmds += ["pair_style eam/fs","pair_coeff * * FeH_Wen.eam.fs Fe H"]
+              if hs:
+                  cmds += ["group hydrogen type 2"]
+                  if pinned: cmds += ["fix pinnedH hydrogen setforce 0 0 0"]
+              cmds += ["thermo 100","thermo_style custom step atoms pe fmax","run 0","variable e equal pe",'print "INITIAL ${e}"',"min_style cg","minimize 0.0 1e-8 2000 20000",'print "RELAXED ${e}"']
+              if hs: cmds += ["write_dump hydrogen custom h.final id type x y z modify sort id"]
+              pathlib.Path("in.bench").write_text("\n".join(cmds)+"\n")
+              r=subprocess.run(["lmp","-in","in.bench","-log","none"],text=True,capture_output=True)
+              print("CASE",name)
+              print(r.stdout)
+              if r.returncode: raise RuntimeError(r.stderr)
+              en=float(re.findall(r"RELAXED\s+([-+0-9.eE]+)",r.stdout)[-1])
+              ini=float(re.findall(r"INITIAL\s+([-+0-9.eE]+)",r.stdout)[-1])
+              stop=re.findall(r"Stopping criterion = ([^\n]+)",r.stdout)[-1].strip()
+              force=float(re.findall(r"Force two-norm initial, final =\s+[-+0-9.eE]+\s+([-+0-9.eE]+)",r.stdout)[-1])
+              assert math.isfinite(en) and en<=ini+1e-7
+              coords=pathlib.Path("h.final").read_text().split("ITEM: ATOMS id type x y z\n")[-1].strip().splitlines() if hs else []
+              return {"initial_eV":ini,"relaxed_eV":en,"stop":stop,"force_norm":force,"H_positions":coords}
+          S=(3.5,3.25,3)
+          B=(2.5,2.75,3)
+          C=(3,3.5,3.25)
+          near=(3.25,3.5,3)
+          out={}
+          for name,hs,vac in [("bulk",(),False),("bulk_H",[S],False),("bulk_H_near",[near],False),("bulk_H2_near",[S,near],False),("bulk_H_far",[B],False),("bulk_H2_far",[S,B],False),("vac",(),True),("vac_H",[S],True),("vac_H2_near",[S,near],True),("vac_H2_opposed",[S,B],True),("vac_H3",[S,B,C],True)]:
+              out[name]=run(name,hs,vac=vac)
+          path=[]
+          for i in range(9):
+              t=i/8
+              x=(3.5,3.25*(1-t)+3*t,3*(1-t)+3.25*t)
+              path.append(run(f"pinned_path_{i}",[x],pinned=True))
+          hsurface=(3.5,3.25,0)
+          for name,hs,slab in [("surface_bulk_H",[hsurface],False),("surface_clean",[],True),("surface_H",[hsurface],True)]:
+              out[name]=run(name,hs,slab=slab)
+          E=lambda k:out[k]["relaxed_eV"]
+          ins=E("bulk_H")-E("bulk")
+          v2=min(E("vac_H2_near"),E("vac_H2_opposed"))
+          surf=lambda x:x*16.02176634/(n*a)**2
+          print("EXTENDED_JSON",json.dumps({"cases":out,"path":path,"derived":{"bulk_near_HH_interaction_eV":E("bulk_H2_near")-E("bulk_H")-E("bulk_H_near")+E("bulk"),"bulk_far_HH_interaction_eV":E("bulk_H2_far")-E("bulk_H")-E("bulk_H_far")+E("bulk"),"vacancy_sequential_binding_eV":[ins-(E("vac_H")-E("vac")),ins-(v2-E("vac_H")),ins-(E("vac_H3")-v2)],"pinned_sample_max_minus_initial_eV":max(p["relaxed_eV"] for p in path)-path[0]["relaxed_eV"],"separation_clean_J_m2":surf(E("surface_clean")-E("bulk")),"separation_H_J_m2":surf(E("surface_H")-E("surface_bulk_H"))}}))
+          PY
