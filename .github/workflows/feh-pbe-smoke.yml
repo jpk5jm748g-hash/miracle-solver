@@ -1,0 +1,70 @@
+name: Public fixed-geometry Fe-H PBE smoke benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/feh-pbe-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install Quantum ESPRESSO
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso
+          dpkg-query -W quantum-espresso
+          mkdir -p pseudo
+          for p in Fe.pbe-spn-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF; do
+            curl -fL --retry 2 --max-time 60 "https://pseudopotentials.quantum-espresso.org/upf_files/$p" -o "pseudo/$p"
+            sha256sum "pseudo/$p"
+          done
+      - name: Fixed-ion spin-polarized PBE test
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, itertools, pathlib, json, math
+          a=2.8553; n=2
+          allfe=[tuple(a*(x+s) for x in c) for c in itertools.product(range(n),repeat=3) for s in (0,0.5)]
+          results=[]
+          for cutoff in (50,70):
+              energies={}
+              for vac,hyd in itertools.product((False,True),repeat=2):
+                  fe=allfe[1:] if vac else allfe
+                  rows=[("Fe",*p) for p in fe]
+                  if hyd: rows.append(("H",a*.5,a*.25,0))
+                  label=f"c{cutoff}_v{int(vac)}_h{int(hyd)}"
+                  inp=f"""&CONTROL
+           calculation='scf', prefix='{label}', pseudo_dir='./pseudo/', outdir='./scratch/',
+           tprnfor=.true., disk_io='low'
+          /
+          &SYSTEM
+           ibrav=1, A={n*a}, nat={len(rows)}, ntyp={1+int(hyd)}, ecutwfc={cutoff}, ecutrho={8*cutoff},
+           nspin=2, starting_magnetization(1)=0.5, occupations='smearing', smearing='mv', degauss=0.02,
+          /
+          &ELECTRONS
+           conv_thr=1.0d-8, mixing_beta=0.3, electron_maxstep=150
+          /
+          ATOMIC_SPECIES
+          Fe 55.845 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF
+          """
+                  if hyd: inp+="H 1.008 H.pbe-kjpaw_psl.1.0.0.UPF\n"
+                  inp+="ATOMIC_POSITIONS angstrom\n"+"\n".join(f"{s} {x:.12f} {y:.12f} {z:.12f}" for s,x,y,z in rows)+"\nK_POINTS automatic\n2 2 2 0 0 0\n"
+                  pathlib.Path("scratch").mkdir(exist_ok=True)
+                  pathlib.Path("qe.in").write_text(inp)
+                  r=subprocess.run(["mpirun","-np","2","pw.x","-in","qe.in"],text=True,capture_output=True,timeout=130)
+                  print("CASE",label)
+                  print(r.stdout[-12000:])
+                  if r.returncode or "JOB DONE." not in r.stdout or "convergence has been achieved" not in r.stdout: raise RuntimeError(r.stderr+"\n"+r.stdout[-1000:])
+                  val=float(re.findall(r"!\s+total energy\s+=\s+([-+0-9.eE]+)\s+Ry",r.stdout)[-1])
+                  mag=float(re.findall(r"total magnetization\s+=\s+([-+0-9.eE]+)",r.stdout)[-1])
+                  energies[vac,hyd]=val
+                  results.append(dict(case=label,E_Ry=val,magnetization_muB=mag))
+              bind=(energies[False,True]-energies[False,False]-energies[True,True]+energies[True,False])*13.605693122994
+              print("PBE_BINDING",json.dumps(dict(cutoff_Ry=cutoff,binding_eV=bind,scope="16-Fe fixed-geometry cell; PBE/PAW, 2x2x2 k-grid, no ionic relaxation; numerical diagnostic")))
+          print("PBE_JSON",json.dumps(results))
+          PY
