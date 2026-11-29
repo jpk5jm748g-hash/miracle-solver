@@ -1,0 +1,51 @@
+name: Public PBE crystalline smoke test
+on:
+  push:
+    paths:
+      - '.github/workflows/pbe-crystal-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Standard diamond primitive-cell PBE smoke test
+        run: |
+          python -m pip install 'pyscf==2.8.0'
+          python -m pip freeze
+          python - <<'PY'
+          import json, platform, pyscf, numpy as np
+          from pyscf.pbc import gto,dft
+          rows=[]
+          # Documented public diamond structure; fixed-cell test, not a phase diagram.
+          for scale in [1.0,0.9]:
+              cell=gto.M(atom=[('C',[0,0,0]),('C',[.8917*scale]*3)],
+                  a=scale*np.array([[0,1.7834,1.7834],[1.7834,0,1.7834],[1.7834,1.7834,0]]),
+                  pseudo='gth-pbe',basis='gth-szv',mesh=[27,27,27],verbose=4)
+              mf=dft.KRKS(cell,kpts=cell.make_kpts([2,2,2]))
+              mf.xc='pbe'
+              mf.conv_tol=1e-8
+              e=float(mf.kernel())
+              eps=np.asarray(mf.mo_energy)
+              occ=np.asarray(mf.mo_occ)
+              gap=float(np.min(eps[occ<1e-8])-np.max(eps[occ>1.99]))
+              rows.append(dict(scale=scale,volume_bohr3=float(cell.vol),energy_Ha=e,ks_sample_gap_Ha=gap,converged=bool(mf.converged)))
+              assert mf.converged and np.isfinite(e)
+          print(json.dumps(dict(pyscf=pyscf.__version__,python=platform.python_version(),rows=rows),indent=2))
+          with open('pbe_reference.json','w') as f: json.dump(rows,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-pbe-crystal-smoke
+          path: pbe_reference.json
+          retention-days: 3
