@@ -1,0 +1,70 @@
+name: PySCF public geometry relaxation example
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-public-relaxation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy<3' 'scipy<2'
+      - name: Public geometry and continuum-solvent example
+        run: |
+          python - <<'PY'
+          import json, numpy as np, scipy, pyscf, platform
+          from scipy.optimize import minimize
+          from scipy.linalg import null_space
+          from pyscf import gto, dft, lib
+          lib.num_threads(2)
+          # PubChem CID 6422, public conformer from previous generic reference example.
+          atoms=[["F",[-1.0632,1.2616,-0.0197]],["F",[-1.1343,-0.6123,1.0916]],["F",[-1.1076,-0.6386,-1.0875]],["O",[1.4528,1.1701,0.0004]],["O",[1.5489,-1.1023,0.0007]],["C",[-0.5947,-0.0118,0.0013]],["C",[0.8981,-0.0667,0.0132]],["H",[2.433,1.1321,-0.0093]]]
+          print("ENV",json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__)),flush=True)
+          vals={}
+          for label,a,spin in [('parent',atoms,0),('radical',atoms[1:],1),('atom',[['F',[0.,0.,0.]]],1)]:
+              symbols=[s for s,r in a]; x0=np.array([r for s,r in a])/lib.param.BOHR
+              def evaluate(x,water=False,charge=0):
+                  m=gto.M(atom=list(zip(symbols,x.reshape(-1,3))),basis='def2-svp',spin=spin,charge=charge,unit='Bohr',verbose=0,max_memory=2500)
+                  mf=dft.RKS(m) if spin==0 else dft.UKS(m)
+                  mf.xc='pbe';mf.grids.level=3;mf.conv_tol=1e-10;mf.max_cycle=100
+                  if water:
+                      mf=mf.ddCOSMO();mf.with_solvent.eps=78.4
+                  mf.kernel();assert mf.converged
+                  return mf
+              def fg(x):
+                  mf=evaluate(x);g=mf.nuc_grad_method().kernel()
+                  return float(mf.e_tot),g.ravel()
+              if label=='atom':
+                  x=x0.ravel();opt_success=True;nit=0
+              else:
+                  z=minimize(fg,x0.ravel(),jac=True,method='BFGS',options={'gtol':3e-5,'maxiter':75})
+                  x=z.x;opt_success=bool(z.success);nit=int(z.nit)
+              mf=evaluate(x);g=mf.nuc_grad_method().kernel()
+              info=dict(label=label,energy_Eh=float(mf.e_tot),geometry_bohr=x.reshape(-1,3).tolist(),symbols=symbols,gradient_max=float(np.max(abs(g))),iterations=nit,optimizer_success=opt_success,S2=float(mf.spin_square()[0]) if spin else 0.)
+              if label!='atom':
+                  h=mf.Hessian().kernel().transpose(0,2,1,3).reshape(x.size,x.size);h=(h+h.T)/2
+                  axyz=x.reshape(-1,3); r=axyz-axyz.mean(axis=0)
+                  rigid=np.column_stack([np.tile(v,len(symbols)) for v in np.eye(3)]+[np.cross(np.tile(v,(len(symbols),1)),r).ravel() for v in np.eye(3)])
+                  q=null_space(rigid.T)
+                  info['vibrational_hessian_min_Eh_bohr2']=float(np.linalg.eigvalsh(q.T@h@q).min())
+              vals[label]=info
+              print("RELAXED",json.dumps(info),flush=True)
+              if label=='parent':
+                  wat=evaluate(x,water=True)
+                  print("SOLVENT",json.dumps(dict(label='neutral_parent',epsilon=78.4,gas_Eh=mf.e_tot,continuum_Eh=wat.e_tot,delta_Eh=wat.e_tot-mf.e_tot,geometry='gas stationary geometry; no thermal standard-state correction')),flush=True)
+          diff=(vals['radical']['energy_Eh']+vals['atom']['energy_Eh']-vals['parent']['energy_Eh'])*2625.4996394799
+          print("RELAXED ELECTRONIC DIFFERENCE kJ/mol",diff,flush=True)
+          print("PUBLIC RELAXATION EXAMPLE FINISHED",flush=True)
+          PY
