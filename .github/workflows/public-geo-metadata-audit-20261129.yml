@@ -1,0 +1,39 @@
+name: Public GEO metadata check
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-geo-metadata-audit-20261129.yml']
+  push:
+    branches: ['public-geo-metadata-audit-20261129']
+permissions:
+  contents: read
+jobs:
+  public_data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Fetch public series matrix and count rows
+        run: |
+          curl -fL --retry 1 --max-time 100 'https://ftp.ncbi.nlm.nih.gov/geo/series/GSE22nnn/GSE22229/matrix/GSE22229_series_matrix.txt.gz' -o matrix.gz
+          sha256sum matrix.gz
+          python - <<'PY'
+          import gzip,csv,collections,re,json,sys
+          with gzip.open('matrix.gz','rt') as f:
+              rows=0
+              titles=[]; ids=[]
+              inside=False
+              for line in f:
+                  if line.startswith('!Sample_title'):
+                      titles=next(csv.reader([line],delimiter='\t'))[1:]
+                  if line.startswith('!Sample_geo_accession'):
+                      ids=next(csv.reader([line],delimiter='\t'))[1:]
+                  if line.startswith('!series_matrix_table_begin'):
+                      inside=True; next(f); continue
+                  if line.startswith('!series_matrix_table_end'): break
+                  if inside: rows+=1
+              counts=collections.Counter(re.sub(r'\d+$','',x.strip()) for x in titles)
+              print(json.dumps({'accession':'GSE22229','python':sys.version,'columns':len(ids),'unique_ids':len(set(ids)),'groups':counts,'probe_rows':rows},sort_keys=True))
+              assert len(ids)==len(set(ids))==len(titles)==58
+              assert rows==54675
+              assert counts=={'TOL':19,'SI':27,'HC':12}
+          PY
