@@ -1,0 +1,78 @@
+name: QE public crystallographic benchmark
+on:
+  push:
+    branches: ['solver/qe-public-bulk-benchmark-20261130']
+permissions:
+  contents: read
+jobs:
+  bulk:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMPI_ALLOW_RUN_AS_ROOT: '1'
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: '1'
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QE and retrieve public PSLibrary potentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends quantum-espresso curl ca-certificates python3 openmpi-bin
+          mkdir -p evidence pseudo scratch
+          dpkg-query -W quantum-espresso > evidence/version.txt
+          for f in Ga.pbe-dn-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF; do
+            curl --retry 2 --connect-timeout 15 --max-time 90 -fLsS "https://pseudopotentials.quantum-espresso.org/upf_files/$f" -o "pseudo/$f"
+            grep -q '<PP_HEADER' "pseudo/$f"
+          done
+          sha256sum pseudo/* | tee evidence/pseudo_sha256.txt
+      - name: Public reference-cell PBE calculation
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Solely published lattice and sites: F. Safieddine et al.,
+          # J. Solid State Chem. 312 (2022) 123272, Tables 3 and 4.
+          # No private manuscript, device model or research inputs.
+          python3 - <<'PY'
+          import math
+          a,b,c,beta=12.299,3.039,5.800,math.radians(103.77)
+          sites=[('Ga',.341245,.685006),('Ga',.090744,.795470),
+                 ('O',.173238,.562686),('O',.165834,.109864),('O',.496459,.256187)]
+          out="""&CONTROL
+          calculation='scf', prefix='public_beta', pseudo_dir='./pseudo', outdir='./scratch',
+          tprnfor=.true., verbosity='high'
+          /
+          &SYSTEM
+          ibrav=0, nat=10, ntyp=2, ecutwfc=60, ecutrho=480, occupations='fixed', nbnd=52,
+          /
+          &ELECTRONS
+          conv_thr=1.0d-8, mixing_beta=0.4, electron_maxstep=100
+          /
+          ATOMIC_SPECIES
+          Ga 69.723 Ga.pbe-dn-kjpaw_psl.1.0.0.UPF
+          O 15.999 O.pbe-n-kjpaw_psl.1.0.0.UPF
+          CELL_PARAMETERS angstrom
+          """
+          for v in [(a/2,b/2,0),(-a/2,b/2,0),(c*math.cos(beta),0,c*math.sin(beta))]:
+              out+=' '.join(f'{x:.12f}' for x in v)+'\n'
+          out+='ATOMIC_POSITIONS crystal\n'
+          for el,x,z in sites:
+              for s in [1,-1]:
+                  out+=el+' '+' '.join(f'{v%1:.10f}' for v in (s*x,-s*x,s*z))+'\n'
+          out+='K_POINTS automatic\n2 2 2 0 0 0\n'
+          open('evidence/public_beta.in','w').write(out)
+          PY
+          mpirun --oversubscribe -np 2 pw.x -nk 2 -in evidence/public_beta.in | tee evidence/public_beta.out
+          grep -q 'JOB DONE' evidence/public_beta.out
+          grep -q 'convergence has been achieved' evidence/public_beta.out
+          grep -E 'highest occupied|! +total energy|convergence has been achieved|Program PWSCF|number of electrons' evidence/public_beta.out | tee evidence/summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe-public-reference-evidence
+          path: evidence/
+          retention-days: 3
