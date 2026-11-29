@@ -1,0 +1,32 @@
+name: WinNet public build and regression check
+on:
+  push:
+    branches: [public-ame2020-check-20261129]
+    paths: ['.github/workflows/public-winnet-build-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Build and test pinned upstream container
+        shell: bash
+        run: |
+          set -eu
+          image=ghcr.io/nuc-astro/winnet@sha256:7bdb91095943fccaaabb27d83a7496b3e00760730ac96c9bb7a5fd83b9571042
+          docker pull "$image"
+          docker run --rm --network none --entrypoint bash "$image" -lc '
+            set -eo pipefail
+            cd /home/winnet/WinNet
+            git rev-parse HEAD
+            python --version
+            source /opt/intel/oneapi/setvars.sh
+            export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+            ifx --version
+            make -j2
+            test -x bin/winnet
+            python bin/run_tests.py gamma_eq rprocess-noheating --keep | tee /tmp/public_test_output.txt
+            grep -F "successfully" /tmp/public_test_output.txt
+          '
