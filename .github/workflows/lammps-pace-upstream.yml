@@ -1,0 +1,62 @@
+name: LAMMPS PACE upstream smoke
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/lammps-pace-upstream.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-upstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libmpich12
+          lib=$(find /usr/lib -name 'libmpich.so.12' -print -quit)
+          test -n "$lib"
+          sudo ln -sf "$lib" /usr/local/lib/libmpi.so.12
+          sudo ldconfig
+          python -m pip install lammps
+          python -m pip show lammps
+      - name: Verify published upstream dataset and run sample
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          cd evidence
+          for f in ACE-Indir2.yace GST_config.data sample.inp; do
+            curl --fail --location --retry 2 --max-time 120 "https://zenodo.org/records/12173540/files/$f?download=1" -o "$f"
+          done
+          printf '%s\n' '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' '07644cbfe1f3e17b0776e3b403a443c1  GST_config.data' '3a5f98e609440e31291af4e402e66b10  sample.inp' | md5sum -c -
+          sha256sum ACE-Indir2.yace GST_config.data sample.inp | tee inputs.sha256
+          cat sample.inp
+          python - <<'PY' 2>&1 | tee solver.log
+          from lammps import lammps
+          import math
+          lmp=lammps(cmdargs=["-log","upstream.log"])
+          print("VERSION",lmp.version(),flush=True)
+          assert lmp.has_style("pair","pace"), "ML-PACE unavailable"
+          lmp.file("sample.inp")
+          n=lmp.get_natoms()
+          pe=lmp.get_thermo("pe")
+          assert n==504 and math.isfinite(pe)
+          print("UPSTREAM_SMOKE_PASS",n,pe,flush=True)
+          lmp.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-pace-logs
+          path: |
+            evidence/*.log
+            evidence/inputs.sha256
+          retention-days: 3
+          if-no-files-found: warn
