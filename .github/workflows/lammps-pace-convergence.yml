@@ -1,0 +1,86 @@
+name: LAMMPS public PACE convergence
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/lammps-pace-convergence.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Fetch verified public input and fixed release
+        run: |
+          set -euo pipefail
+          mkdir -p evidence /tmp/lmpdist
+          curl -fsSL --retry 2 "https://github.com/lammps/lammps/releases/download/stable_30Sep2026/lammps-linux-x86_64-30Sep2026.tar.gz" -o /tmp/lmpdist.tar.gz
+          sha256sum /tmp/lmpdist.tar.gz | tee evidence/solver.sha256
+          tar -xf /tmp/lmpdist.tar.gz -C /tmp/lmpdist
+          exe=/tmp/lmpdist/lammps-static/bin/lmp
+          "$exe" -h > evidence/lammps-help.log
+          grep -qw pace evidence/lammps-help.log
+          echo "LMP_EXE=$exe" >> "$GITHUB_ENV"
+          cd evidence
+          for f in ACE-Indir2.yace GST_config.data; do
+            curl -fsSL --retry 2 "https://zenodo.org/records/12173540/files/$f?download=1" -o "$f"
+          done
+          printf '%s\n' '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' '07644cbfe1f3e17b0776e3b403a443c1  GST_config.data' | md5sum -c -
+          sha256sum ACE-Indir2.yace GST_config.data | tee inputs.sha256
+      - name: NVE paired timestep check
+        run: |
+          set -euo pipefail
+          cd evidence
+          for dt in 0.001 0.0005; do
+            if [ "$dt" = "0.001" ]; then n=200; else n=400; fi
+            cat > "nve-${dt}.in" <<'EOF'
+          units metal
+          boundary p p p
+          atom_style atomic
+          read_data GST_config.data
+          mass 1 72.63
+          mass 2 121.76
+          mass 3 127.60
+          pair_style pace
+          pair_coeff * * ACE-Indir2.yace Ge Sb Te
+          velocity all create 1200 12345 mom yes rot no dist gaussian
+          fix integrate all nve
+          thermo 1
+          thermo_style custom step time pe ke etotal temp
+          thermo_modify format float %.16g flush yes
+          timestep ${dt}
+          run ${n}
+          EOF
+            "$LMP_EXE" -var dt "$dt" -var n "$n" -in "nve-${dt}.in" -log "nve-${dt}.log" > "nve-${dt}.screen"
+          done
+          python3 - <<'PY' | tee check.json
+          import json, math
+          def read(dt, n):
+              rows=[]
+              for line in open('nve-'+dt+'.log'):
+                  p=line.split()
+                  if len(p)==6:
+                      try: a=list(map(float,p))
+                      except ValueError: continue
+                      if a[0].is_integer(): rows.append(a)
+              assert len(rows)==n+1 and rows[0][0]==0 and rows[-1][0]==n
+              assert abs(rows[-1][1]-.2)<1e-12 and all(math.isfinite(y) for x in rows for y in x)
+              return {'steps':n,'initial_eV':rows[0][4],'final_eV':rows[-1][4],'max_abs_deviation_eV':max(abs(x[4]-rows[0][4]) for x in rows),'final_temperature_K':rows[-1][5]}
+          a,b=read('0.001',200),read('0.0005',400)
+          assert abs(a['initial_eV']-b['initial_eV'])<1e-8
+          print(json.dumps({'dt_1fs':a,'dt_0.5fs':b,'deviation_ratio':a['max_abs_deviation_eV']/b['max_abs_deviation_eV']},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-pace-convergence
+          path: |
+            evidence/*.log
+            evidence/*.sha256
+            evidence/*.in
+            evidence/check.json
+          retention-days: 3
+          if-no-files-found: warn
