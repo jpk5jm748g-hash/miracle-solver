@@ -1,0 +1,50 @@
+name: Public PySCF reference smoke test
+on:
+  push:
+    paths:
+      - '.github/workflows/pyscf-reference-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install solver
+        run: |
+          python -m pip install 'pyscf==2.8.0'
+          python -m pip freeze
+      - name: Documented periodic diamond HF example
+        run: |
+          python - <<'PY'
+          import json, platform, pyscf
+          from pyscf.pbc import gto, scf
+          cell = gto.M(atom='C 0 0 0; C 0.8917 0.8917 0.8917',
+              a=[[0,1.7834,1.7834],[1.7834,0,1.7834],[1.7834,1.7834,0]],
+              pseudo='gth-pade', basis='gth-szv', verbose=4)
+          mf = scf.KRHF(cell, kpts=cell.make_kpts([2,2,2]))
+          mf.conv_tol = 1e-9
+          e = float(mf.kernel())
+          ref = -10.9308552994574
+          result = dict(pyscf=pyscf.__version__, python=platform.python_version(),
+                        converged=bool(mf.converged), energy_Ha_per_cell=e,
+                        reference=ref, abs_deviation_Ha=abs(e-ref))
+          print(json.dumps(result, indent=2))
+          with open('reference.json','w') as f: json.dump(result,f,indent=2)
+          assert mf.converged and abs(e-ref)<2e-4, result
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pyscf-public-reference
+          path: reference.json
+          retention-days: 3
