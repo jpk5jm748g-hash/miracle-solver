@@ -1,0 +1,34 @@
+name: Z3 exact interval algebra self-test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/z3-interval-selftest-20261130.yml'
+permissions:
+  contents: read
+jobs:
+  exact-algebra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install pinned solver and verify generic inequalities
+        shell: bash
+        run: |
+          python3 --version
+          python3 -m venv /tmp/solver-venv
+          /tmp/solver-venv/bin/pip install z3-solver==4.13.3.0
+          /tmp/solver-venv/bin/python - <<'PY'
+          from z3 import *
+          print("Z3",get_version_string())
+          def prove(name, assumptions, conclusion):
+              s=SolverFor("QF_NRA"); s.set(timeout=20000); s.add(*assumptions,Not(conclusion))
+              result=s.check(); print(name,result); assert result==unsat
+          x,y,u,v,M,N=Reals("x y u v M N")
+          prove("product Lipschitz", [M>=0,N>=0,Abs(x)<=M,Abs(u)<=M,Abs(y)<=N,Abs(v)<=N], Abs(x*y-u*v)<=M*Abs(y-v)+N*Abs(x-u))
+          t=Real("t")
+          prove("Dirichlet Green maximum", [t>=0,t<=1], t*(1-t)/2<=RealVal("1/8"))
+          prove("quadratic integrability bound", [t>=0,t<=1], (t*t+(1-t)*(1-t))/2<=RealVal("1/2"))
+          a,b,p,h=Reals("a b p h")
+          prove("monotone affine probability majorant",[a>=b,b>=0,a<=1,p>=0,h>=p,h<=1],a*p+b*(1-p)<=a*h+b*(1-h))
+          prove("affine probability invariant",[a>=0,a<=1,b>=0,b<=1,p>=0,p<=1],And(a*p+b*(1-p)>=0,a*p+b*(1-p)<=1))
+          print("PASS: 5 generic exact algebra certificates")
+          PY
