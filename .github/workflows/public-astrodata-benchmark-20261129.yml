@@ -75,11 +75,11 @@ jobs:
                       result['theta_axis_centers_range']=[float(t.min()),float(t.max())]
                       result['theta_nonzero_centers_range']=[float(t[m.sum(axis=0)>0].min()),float(t[m.sum(axis=0)>0].max())]
                       print('ANGLE_AXIS',result['theta_axis_centers_range'],result['theta_nonzero_centers_range'],flush=True)
-                      if np.max(t)>np.pi+1e-10:
-                          # Explicit degree-axis reconstruction hypothesis; not a unit certificate.
-                          if not (np.min(t[m.sum(axis=0)>0])>=0 and np.max(t[m.sum(axis=0)>0])<=180):raise ValueError('nonzero bins outside polar angle range')
-                          t=np.deg2rad(t);result['theta_interpretation']='degrees assumed from axis range; not independently unit-certified'
-                      else:result['theta_interpretation']='radians assumed from axis range; not independently unit-certified'
+                      active=m.sum(axis=0)>0
+                      if not (np.min(t[active])>=0 and np.max(t[active])<=np.pi):raise ValueError('populated bins outside polar radian range')
+                      # Empty padding outside 0..pi does not justify degree conversion.
+                      result['theta_interpretation']='radian polar-axis model; populated bin centers in [0,pi] and padded grid spans approximately 0..pi; unit metadata absent'
+                      m=m[:,active];t=t[active]
                       mask=m.sum(axis=1)>0;m=m[mask];v=v[mask,None];t=t[None,:]
                       # An azimuthally uniform ring reconstruction is a model, not a measured phi distribution.
                       gamma=1/np.sqrt(1-v*v)
