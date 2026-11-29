@@ -1,0 +1,26 @@
+name: Quantum ESPRESSO solver smoke test
+on:
+  push:
+    branches: ['solver/qe-smoke-20261130']
+permissions:
+  contents: read
+jobs:
+  qe:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify packaged executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          bash miracle-solvers/check.sh quantum-espresso 2>&1 | tee evidence/qe.log
+          dpkg-query -W quantum-espresso | tee -a evidence/qe.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe-smoke-evidence
+          path: evidence/
+          retention-days: 3
