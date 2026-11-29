@@ -1,0 +1,64 @@
+name: PySCF public compound reference example
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-pubchem-example.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install reference software
+        run: |
+          python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy<3' 'scipy<2' rdkit
+      - name: Public database example
+        run: |
+          python - <<'PY'
+          import json, platform, urllib.request, hashlib, numpy as np, scipy, pyscf, rdkit
+          from rdkit import Chem
+          from rdkit.Chem import AllChem
+          from pyscf import gto, scf, mp, lib
+          lib.num_threads(2)
+          print("ENV",json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,rdkit=rdkit.__version__,platform=platform.platform())))
+          # Public database CID 6422, not any private manuscript geometry.
+          url='https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/6422/record/SDF?record_type=3d'
+          try:
+              raw=urllib.request.urlopen(url,timeout=15).read()
+              mol=Chem.MolFromMolBlock(raw.decode().split('$$$$')[0],removeHs=False)
+              assert mol is not None and mol.GetNumAtoms()==8
+              source={'source':url,'sha256':hashlib.sha256(raw).hexdigest()}
+          except Exception as exc:
+              print("PUBLIC DOWNLOAD FALLBACK",type(exc).__name__,str(exc))
+              mol=Chem.AddHs(Chem.MolFromSmiles('C(=O)(C(F)(F)F)O'))
+              assert AllChem.EmbedMolecule(mol,randomSeed=20261129)==0
+              assert AllChem.MMFFOptimizeMolecule(mol)==0
+              source={'source':'PubChem CID 6422 public SMILES; RDKit ETKDG/MMFF', 'seed':20261129}
+          conf=mol.GetConformer()
+          atoms=[(a.GetSymbol(),tuple(conf.GetAtomPosition(a.GetIdx()))) for a in mol.GetAtoms()]
+          assert sorted(s for s,_ in atoms)==sorted(['C','C','H','F','F','F','O','O'])
+          print("INPUT",json.dumps(dict(**source,atoms=atoms,unit='Angstrom')))
+          fluorine=next(i for i,(s,r) in enumerate(atoms) if s=='F')
+          fragments=[('parent',atoms,0),('radical',atoms[:fluorine]+atoms[fluorine+1:],1),('atom',[('F',(0.,0.,0.))],1)]
+          for basis in ['sto-3g','3-21g','def2-svp','aug-cc-pvdz']:
+              vals={}
+              for label,a,spin in fragments:
+                  m=gto.M(atom=a,basis=basis,spin=spin,unit='Angstrom',verbose=0,max_memory=1800)
+                  mf=scf.RHF(m) if spin==0 else scf.UHF(m)
+                  mf.conv_tol=1e-10;mf.max_cycle=100;eh=mf.kernel()
+                  assert mf.converged,(basis,label)
+                  ec=mp.MP2(mf).kernel()[0]
+                  vals[label]=dict(HF=float(eh),MP2=float(eh+ec),nao=m.nao_nr(),S2=float(mf.spin_square()[0]) if spin else 0.)
+              diff=(vals['radical']['MP2']+vals['atom']['MP2']-vals['parent']['MP2'])*2625.4996394799
+              print("REFERENCE",json.dumps(dict(basis=basis,deleted_F_index=fluorine,values=vals,frozen_fragment_difference_kJ_mol=diff)),flush=True)
+          print("PUBLIC REFERENCE PASS")
+          PY
