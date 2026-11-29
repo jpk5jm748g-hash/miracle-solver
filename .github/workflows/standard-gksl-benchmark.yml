@@ -1,0 +1,42 @@
+name: Standard finite-dimensional GKSL benchmark
+on:
+  push:
+    branches: ["solver/lindblad-standard-benchmark-20261129"]
+permissions:
+  contents: read
+jobs:
+  finite-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned numerical dependencies
+        run: python -m pip install numpy==2.2.6 scipy==1.15.3
+      - name: Standard amplitude damping and replacement channel checks
+        run: |
+          python - <<'PY'
+          import sys, numpy as np, scipy
+          from scipy.linalg import expm
+          print(sys.version, np.__version__, scipy.__version__)
+          def diss(j):
+              d=len(j); i=np.eye(d); a=j.conj().T@j
+              return np.kron(j.conj(),j)-.5*(np.kron(i,a)+np.kron(a.T,i))
+          def vec(x): return x.reshape(-1,order='F')
+          j=np.array([[0.,1.],[0.,0.]])
+          l=diss(j)+.03*diss(j.T)
+          e=np.sort(np.linalg.eigvals(l).real)
+          assert np.max(np.abs(e-np.array([-1.03,-.515,-.515,0.])))<1e-12
+          print('thermal spectrum:',e)
+          p=np.diag([1.,0.])
+          r=sum(diss(np.outer([1.,0.],np.eye(2)[:,k])) for k in range(2))
+          i=np.eye(2)
+          assert np.max(np.abs(r-(np.outer(vec(p),vec(i))-np.eye(4))))<1e-12
+          for t in (1.,3.,5.,10.):
+              x=(expm(t*r)@vec(np.diag([0.,1.]))).reshape((2,2),order='F')
+              err=abs(np.trace(p@x)-(1-np.exp(-t)))
+              print(t,'fidelity residual',err)
+              assert err<1e-12
+          print('PASS')
+          PY
