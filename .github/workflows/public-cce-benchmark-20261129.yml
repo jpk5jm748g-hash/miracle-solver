@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lev: [Lev4, Lev5]
+        lev: [Lev5]
         radius: [R0292, R0735]
     env:
       OPENBLAS_NUM_THREADS: '2'
@@ -55,7 +55,7 @@ jobs:
               def read(self,n=-1):
                   n=self.size-self.pos if n<0 else min(n,self.size-self.pos)
                   if n<=0:return b''
-                  if self.total+n>90_000_000:raise RuntimeError('range cap')
+                  if self.total+n>130_000_000:raise RuntimeError('range cap')
                   end=self.pos+n-1
                   with self.s.get(url,headers={'Range':f'bytes={self.pos}-{end}','Accept-Encoding':'identity'},timeout=(15,100)) as r:
                       r.raise_for_status()
@@ -63,7 +63,7 @@ jobs:
                       if r.status_code!=206 or len(b)!=n or not r.headers.get('Content-Range','').startswith(f'bytes {self.pos}-{end}/'):raise RuntimeError('bad range')
                   self.pos+=n;self.total+=n;return b
           p=Path('public-cce');p.mkdir(exist_ok=True)
-          tags=['rhOverM','r2News','r3Psi2OverM']
+          tags=['rhOverM','r2News','r3Psi2OverM','r2Psi3','rMPsi4']
           files={};hashes={};r=RangeReader()
           with zipfile.ZipFile(r) as z:
               prefix=f'bbh_q1_nospin/{lev}/'
@@ -120,7 +120,25 @@ jobs:
               Ez=np.array([(z[l*l+l+m]+(-1)**m*z[l*l+l-m].conjugate())/2 for l,m in slm])
               residual=Ez-4*dm-f
               return dict(stride=stride,count=len(tt),energy=float(f[0].real/(4*np.sqrt(4*np.pi))),mass_loss=float(-dm[0].real/np.sqrt(4*np.pi)),monopole=float(residual[0].real/(4*np.sqrt(4*np.pi))),residual20=float(residual[6].real),delta_h20=[float(dh[2].real),float(dh[2].imag)],residual_L2=float(np.linalg.norm(residual)),residual_by_l=[float(np.linalg.norm(residual[l*l:(l+1)**2])) for l in range(9)],source20=float(f[6].real),mass20=float(dm[6].real),integrated_news_relative=float(np.linalg.norm(trapezoid(nn,tt,axis=0)-dh)/np.linalg.norm(dh)))
-          report=dict(level=lev,radius=rad,cut=[lo,hi],angular_gram_error=gram,results=[audit(k) for k in [8,4,2,1]],sha256=hashes,python=platform.python_version(),scri=str(getattr(scri,'__version__','unknown')),note='finite coordinate cuts; not a continuum certificate; flux of retained modes only')
+          # Integrated standard Bondi-gauge identities, in Moreschi-Boyle conventions.
+          # See scri file_io convention conversion and ABD constraints documentation.
+          psi3=-sample('r2Psi3')/np.sqrt(2);psi4=sample('rMPsi4')[:,4:]/2
+          p3=np.sqrt(3)*trapezoid(psi3[:,6],t)
+          dh=h[-1,2]-h[0,2]
+          dp=p2[-1,6]-p2[0,6]
+          # For products evaluate integrals exactly for piecewise-linear coefficient fields.
+          dt=np.diff(t);a=h[:-1];b=h[1:];c=psi4[:-1];d=psi4[1:]
+          Q=(a.conj().T@(dt[:,None]*c)+b.conj().T@(dt[:,None]*d))/3
+          Q+=(a.conj().T@(dt[:,None]*d)+b.conj().T@(dt[:,None]*c))/6
+          prod=(Y[:,6].conj()@(wt*np.einsum('gi,ij,gj->g',S.conj(),Q,S,optimize=True)))/2
+          cross=Y[:,6].conj()@(wt*((S@h[-1]).conj()*(S@n[-1])-(S@h[0]).conj()*(S@n[0])))/4
+          full=audit(1)
+          B=4*(dp-p3-prod).real
+          D3=4*(p3+np.sqrt(24)*dh/4).real
+          D4=4*(prod+cross).real-full['source20']
+          decomp=dict(Bianchi2=float(B),Psi3_integrated=float(D3),Psi4_and_news_product=float(D4),sum=float(B+D3+D4),identity_difference=float(B+D3+D4-full['residual20']),note='standard integrated identities; last term includes independent-news and product consistency')
+          print('PUBLIC_BIANCHI_RESULT',json.dumps(decomp),flush=True)
+          report=dict(decomposition=decomp,level=lev,radius=rad,cut=[lo,hi],angular_gram_error=gram,results=[audit(k) for k in [8,4,2,1]],sha256=hashes,python=platform.python_version(),scri=str(getattr(scri,'__version__','unknown')),note='finite coordinate cuts; not a continuum certificate; flux of retained modes only')
           print('PUBLIC_CCE_RESULT',json.dumps(report),flush=True)
           Path('public-result.json').write_text(json.dumps(report,indent=2))
           PY
