@@ -1,0 +1,39 @@
+name: Public EPW input validation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-epw-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate a public typical-year weather input
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p weather
+          curl --fail --location --retry 2 --max-time 90 'https://climate.onebuilding.org/WMO_Region_2_Asia/KOR_South_Korea/TJ_Daejeon/KOR_TJ_Daejeon.WS.471330_TMYx.2011-2025.zip' -o weather/source.zip
+          sha256sum weather/source.zip
+          python3 - <<'PY'
+          import csv, io, zipfile, pathlib, hashlib
+          p=pathlib.Path("weather")
+          with zipfile.ZipFile(p/"source.zip") as z:
+              names=[n for n in z.namelist() if n.lower().endswith(".epw")]
+              assert len(names)==1, names
+              b=z.read(names[0])
+          rows=list(csv.reader(io.StringIO(b.decode("utf-8-sig",errors="replace"))))
+          assert len(rows[8:])==8760
+          assert all(len(r)>=16 for r in rows[8:])
+          print("LOCATION",rows[0])
+          print("EPW SHA256",hashlib.sha256(b).hexdigest())
+          (p/"input.epw").write_bytes(b)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-epw-validated
+          path: weather
+          retention-days: 1
