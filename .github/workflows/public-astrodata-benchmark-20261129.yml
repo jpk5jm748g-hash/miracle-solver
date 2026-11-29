@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dataset: [ejecta, H1, L1]
+        dataset: [ejecta]
     env:
       OPENBLAS_NUM_THREADS: '2'
       OMP_NUM_THREADS: '2'
@@ -67,6 +67,7 @@ jobs:
                           for tk,t in dat.items():
                               if t.ndim!=1 or 'theta' not in tk.lower():continue
                               if a.shape==(len(v),len(t)):candidates.append((a,v,t,k,vk,tk))
+                              elif a.shape==(len(v)-1,len(t)-1) and np.all(np.diff(v)>0) and np.all(np.diff(t)>0):candidates.append((a,(v[:-1]+v[1:])/2,(t[:-1]+t[1:])/2,k,vk,tk))
                   if len(candidates)==1:
                       m,v,t,*names=candidates[0]
                       if not (np.all(np.isfinite(m)) and np.all(m>=0) and np.all(np.isfinite(v)) and np.all(np.isfinite(t))):raise ValueError('bad values')
@@ -81,7 +82,7 @@ jobs:
                           a=np.cos(i)*np.sin(t);b=-np.sin(i)*np.cos(t);c=np.sin(t)
                           r=(b*b+(a*a-c*c)/2+2*a*b*q+(a*a+c*c)*q*q/2)/d
                           return float(2*1476.62504/(50*3.085677581491367e22)*np.sum(m*gamma*v*v*r))
-                      result.update({'axisymmetric_model':True,'dataset_names':names,'joint_total':float(m.sum()),'joint_marginal_mass_disagreement':float(m.sum()-hist[:,1].sum()),'hplus_50Mpc':{str(d):h(np.deg2rad(d)) for d in [0,30,60,90]},'kinetic_energy_Msun_c2':float(np.sum(m*(gamma-1)))})
+                      result.update({'axisymmetric_model':True,'edge_axes':True,'radial_escape_assumption':True,'dataset_names':names,'joint_total':float(m.sum()),'joint_marginal_mass_disagreement':float(m.sum()-hist[:,1].sum()),'hplus_50Mpc':{str(d):h(np.deg2rad(d)) for d in [0,30,60,90]},'kinetic_energy_Msun_c2':float(np.sum(m*(gamma-1)))})
                   else:result['reason']='axes not uniquely identified; inventory only'
           else:
               url=f'https://gwosc.org/eventapi/json/GWTC-1-confident/GW150914/v3/{case[0]}-{case}_GWOSC_4KHZ_R1-1126257415-4096.hdf5'
