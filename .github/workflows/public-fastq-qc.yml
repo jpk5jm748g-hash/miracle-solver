@@ -1,0 +1,47 @@
+name: Public archival sequencing quality audit
+on:
+  push:
+    branches: [public-fastq-qc-20261129]
+    paths: ['.github/workflows/public-fastq-qc.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Public ENA read-prefix quality summary
+        shell: bash
+        run: |
+          python - <<'PY'
+          import csv, gzip, io, json, urllib.request, hashlib, collections, platform
+          from urllib.parse import urlencode
+          print("ENV", platform.python_version(), platform.platform(), flush=True)
+          for acc in ('PRJEB90546','PRJEB65931'):
+              url='https://www.ebi.ac.uk/ena/portal/api/filereport?'+urlencode(dict(accession=acc,result='read_run',fields='run_accession,fastq_ftp,fastq_bytes,fastq_md5',format='tsv'))
+              try:
+                  with urllib.request.urlopen(url,timeout=25) as f:
+                      raw=f.read(5000000)
+                  rows=sorted(csv.DictReader(io.StringIO(raw.decode()),delimiter='\t'),key=lambda r:r['run_accession'])
+                  print("META",acc,len(rows),hashlib.sha256(raw).hexdigest(),flush=True)
+                  row=next(r for r in rows if r.get('fastq_ftp'))
+                  path=row['fastq_ftp'].split(';')[0]
+                  if not path.startswith('ftp.sra.ebi.ac.uk/'): raise ValueError('Unexpected host')
+                  print("FILE",row['run_accession'],path,row.get('fastq_bytes'),row.get('fastq_md5'),flush=True)
+                  lengths=collections.Counter(); qualities=collections.Counter(); h=hashlib.sha256(); count=0; ambiguous=0; bases=0
+                  with urllib.request.urlopen('https://'+path,timeout=25) as response:
+                      with gzip.GzipFile(fileobj=response) as f:
+                          for _ in range(2000):
+                              lines=[f.readline() for j in range(4)]
+                              if not lines[0]: break
+                              s=lines[1].rstrip(b'\r\n'); q=lines[3].rstrip(b'\r\n')
+                              assert lines[0].startswith(b'@') and lines[2].startswith(b'+') and len(s)==len(q) and len(s)>0
+                              h.update(b''.join(lines)); count+=1; lengths[len(s)]+=1; bases+=len(s)
+                              ambiguous+=sum(b not in b'ACGTacgt' for b in s)
+                              qualities.update(b-33 for b in q)
+                  assert count>0 and all(0<=x<=93 for x in qualities)
+                  print("QC",json.dumps(dict(project=acc,run=row['run_accession'],file=path,n=count,bases=bases,ambiguous=ambiguous,length_hist=dict(lengths),phred_hist=dict(qualities),prefix_sha256=h.hexdigest()),sort_keys=True),flush=True)
+              except Exception as e:
+                  print("AUDIT_ERROR",acc,type(e).__name__,str(e),flush=True)
+          PY
