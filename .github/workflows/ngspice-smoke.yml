@@ -1,0 +1,40 @@
+name: Generic ngspice verification
+on:
+  push:
+    paths:
+      - '.github/workflows/ngspice-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Verify elementary RL transient
+        shell: bash
+        run: |
+          cat > generic.cir <<'EOF'
+          Generic RL step response
+          V1 a 0 DC 1
+          R1 a b 1
+          L1 b 0 1m IC=0
+          .tran 1u 5m UIC
+          .meas tran current FIND i(L1) AT=1m
+          .end
+          EOF
+          ngspice -b generic.cir | tee generic.log
+          python3 - <<'PY'
+          import re, math
+          s=open('generic.log').read()
+          m=re.search(r'current\s*=\s*([+\-\d.eE]+)',s,re.I)
+          assert m, s
+          error=abs(float(m.group(1))-(1-math.exp(-1)))
+          print('absolute error A:',error)
+          assert error < 1e-4
+          PY
