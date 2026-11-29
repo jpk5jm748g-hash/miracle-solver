@@ -1,0 +1,91 @@
+name: Generic BLS library verification
+on:
+  push:
+    branches: [solver/bls-library-check]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install py-ecc==8.0.0
+      - name: Check trusted-dealer library
+        run: |
+          cat > threshold_bls.py <<'PY'
+          """Generic trusted-dealer threshold BLS, using py-ecc 8.0.0.
+          Research test utility, not audited DKG or a production key manager.
+          """
+          import secrets
+          from py_ecc.bls import G2Basic as B
+          from py_ecc.bls.g2_primitives import signature_to_G2, G2_to_signature
+          from py_ecc.optimized_bls12_381 import Z2, add, multiply, curve_order as R
+          
+          def setup(n,t,randbelow=secrets.randbelow):
+              if type(n) is not int or type(t) is not int or not 1<=t<=n<R:raise ValueError('threshold')
+              while True:
+                  a=[1+randbelow(R-1)]+[randbelow(R) for _ in range(t-1)]
+                  shares=tuple(sum(c*pow(i,j,R) for j,c in enumerate(a))%R for i in range(1,n+1))
+                  if all(shares):break
+              return shares,tuple(B.SkToPk(s) for s in shares),B.SkToPk(a[0])
+          
+          def partial_sign(secret,message):return B.Sign(secret,message)
+          
+          def partial_verify(pubs,i,message,sig):
+              return type(i) is int and 1<=i<=len(pubs) and type(sig) is bytes and len(sig)==96 and B.Verify(pubs[i-1],message,sig)
+          
+          def verify(group,message,sig):return type(sig) is bytes and len(sig)==96 and B.Verify(group,message,sig)
+          
+          def combine(t,pubs,group,message,shares):
+              if not 1<=t<=len(pubs):raise ValueError('threshold')
+              unique={}
+              for i,s in shares:
+                  if i in unique:raise ValueError('duplicate signer')
+                  if not partial_verify(pubs,i,message,s):raise ValueError('invalid partial signature')
+                  unique[i]=s
+              if len(unique)<t:raise ValueError('insufficient shares')
+              ids=sorted(unique)[:t];z=Z2
+              for i in ids:
+                  a=1
+                  for j in ids:
+                      if i!=j:a=a*(-j)*pow((i-j)%R,-1,R)%R
+                  z=add(z,multiply(signature_to_G2(unique[i]),a))
+              sig=G2_to_signature(z)
+              if not verify(group,message,sig):raise ValueError('wrong group key')
+              return sig
+          PY
+          python - <<'PY'
+          import hashlib,random,itertools,sys,importlib.metadata
+          from threshold_bls import *
+          print('source_sha256',hashlib.sha256(open('threshold_bls.py','rb').read()).hexdigest())
+          rng=random.Random(1729)
+          positive=negative=0
+          def rejects(fn):
+              try:fn()
+              except ValueError:return 1
+              raise RuntimeError('unexpected acceptance')
+          for n,t in ((4,2),(4,3),(7,3),(7,5)):
+              s,p,g=setup(n,t,rng.randrange)
+              msg=b'generic-public-threshold-test'
+              ss=[(i+1,partial_sign(k,msg)) for i,k in enumerate(s)]
+              choices=list(itertools.combinations(ss,t))
+              if n==7:choices=choices[:3]+choices[-3:]
+              sigs=[]
+              for c in choices:
+                  v=combine(t,p,g,msg,c)
+                  assert verify(g,msg,v) and len(v)==96 and not verify(g,msg+b'!',v)
+                  sigs.append(v);positive+=1
+              assert len(set(sigs))==1
+              negative+=rejects(lambda:combine(t,p,g,msg,ss[:t-1]))
+              negative+=rejects(lambda:combine(t,p,g,msg,[ss[0]]*t))
+              negative+=rejects(lambda:combine(t,p,g,msg+b'!',ss[:t]))
+              _,_,g2=setup(n,t,rng.randrange)
+              negative+=rejects(lambda:combine(t,p,g2,msg,ss[:t]))
+              negative+=rejects(lambda:combine(t,p,g,msg,[(1,b'bad')]+ss[1:t]))
+          print('PASS',positive,'valid subsets;',negative,'invalid inputs rejected; signature length 96 bytes')
+          print(sys.version,importlib.metadata.version('py-ecc'))
+          PY
