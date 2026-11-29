@@ -9,54 +9,57 @@ permissions:
 jobs:
   public-upstream:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install CPU solver
+      - name: Acquire pinned official LAMMPS release with ML-PACE
+        shell: bash
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libmpich12
-          lib=$(find /usr/lib -name 'libmpich.so.12' -print -quit)
-          test -n "$lib"
-          sudo ln -sf "$lib" /usr/local/lib/libmpi.so.12
-          sudo ldconfig
-          python -m pip install lammps
-          python -m pip show lammps
+          set -euo pipefail
+          mkdir -p evidence /tmp/lmpdist
+          tag=stable_30Sep2026
+          url="https://github.com/lammps/lammps/releases/download/$tag/lammps-linux-x86_64-30Sep2026.tar.gz"
+          curl -fsSL --retry 2 --max-time 150 "$url" -o /tmp/lmpdist.tar.gz
+          sha256sum /tmp/lmpdist.tar.gz | tee evidence/solver.sha256
+          tar -xf /tmp/lmpdist.tar.gz -C /tmp/lmpdist
+          exe=""
+          while IFS= read -r f; do
+            if "$f" -h > /tmp/lmphelp 2>&1 && grep -qw pace /tmp/lmphelp; then
+              exe="$f"; break
+            fi
+          done < <(find /tmp/lmpdist -type f -executable -name 'lmp*')
+          if [ -z "$exe" ]; then
+            git clone --depth 1 --branch "$tag" https://github.com/lammps/lammps.git /tmp/lammps-src
+            git -C /tmp/lammps-src rev-parse HEAD | tee evidence/source.sha
+            cmake -S /tmp/lammps-src/cmake -B /tmp/lammps-build -D CMAKE_BUILD_TYPE=Release -D BUILD_MPI=off -D BUILD_OMP=off -D PKG_ML-PACE=on -D BUILD_SHARED_LIBS=off
+            cmake --build /tmp/lammps-build --parallel 4
+            exe=/tmp/lammps-build/lmp
+          fi
+          "$exe" -h | tee evidence/lammps-help.log
+          grep -qw pace evidence/lammps-help.log
+          echo "LMP_EXE=$exe" >> "$GITHUB_ENV"
       - name: Verify published upstream dataset and run sample
         run: |
           set -euo pipefail
-          mkdir evidence
           cd evidence
           for f in ACE-Indir2.yace GST_config.data sample.inp; do
-            curl --fail --location --retry 2 --max-time 120 "https://zenodo.org/records/12173540/files/$f?download=1" -o "$f"
+            curl -fsSL --retry 2 --max-time 120 "https://zenodo.org/records/12173540/files/$f?download=1" -o "$f"
           done
           printf '%s\n' '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' '07644cbfe1f3e17b0776e3b403a443c1  GST_config.data' '3a5f98e609440e31291af4e402e66b10  sample.inp' | md5sum -c -
           sha256sum ACE-Indir2.yace GST_config.data sample.inp | tee inputs.sha256
           cat sample.inp
-          python - <<'PY' 2>&1 | tee solver.log
-          from lammps import lammps
-          import math
-          lmp=lammps(cmdargs=["-log","upstream.log"])
-          print("VERSION",lmp.version(),flush=True)
-          assert lmp.has_style("pair","pace"), "ML-PACE unavailable"
-          lmp.file("sample.inp")
-          n=lmp.get_natoms()
-          pe=lmp.get_thermo("pe")
-          assert n==504 and math.isfinite(pe)
-          print("UPSTREAM_SMOKE_PASS",n,pe,flush=True)
-          lmp.close()
-          PY
+          "$LMP_EXE" -in sample.inp 2>&1 | tee solver.log
+          grep -E 'Loop time.*10000 steps.*504 atoms' solver.log
+          echo UPSTREAM_SMOKE_PASS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: upstream-pace-logs
           path: |
             evidence/*.log
-            evidence/inputs.sha256
+            evidence/*.sha256
+            evidence/*.sha
           retention-days: 3
           if-no-files-found: warn
