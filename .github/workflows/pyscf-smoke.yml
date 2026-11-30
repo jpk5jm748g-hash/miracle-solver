@@ -1,0 +1,44 @@
+name: PySCF public solver smoke test
+on:
+  push:
+    paths:
+      - '.github/workflows/pyscf-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned public dependencies
+        run: python -m pip install pyscf==2.15.1
+      - name: Public textbook molecular Hessian benchmark
+        run: |
+          python - <<'PY'
+          import json, sys, platform
+          import numpy as np, pyscf
+          from pyscf import gto, dft, lib
+          lib.num_threads(2)
+          print(json.dumps(dict(python=sys.version, platform=platform.platform(), pyscf=pyscf.__version__, numpy=np.__version__)))
+          for label, atoms, spin in [
+              ('water', 'O 0 0 0; H 0.758 0 0.504; H -0.758 0 0.504', 0),
+              ('OH', 'O 0 0 0; H 0 0 0.97', 1)]:
+              mol=gto.M(atom=atoms,unit='Angstrom',basis='def2-svp',spin=spin,verbose=0)
+              mf=(dft.UKS(mol) if spin else dft.RKS(mol))
+              mf.xc='PBE0'; mf.grids.level=2; mf.conv_tol=1e-9
+              e=mf.kernel()
+              assert mf.converged
+              h=mf.Hessian().kernel().transpose(0,2,1,3).reshape(3*mol.natm,-1)
+              assert np.isfinite(h).all()
+              asym=float(np.max(np.abs(h-h.T)))
+              assert asym < 1e-5
+              print(json.dumps(dict(molecule=label, energy_hartree=e, hessian_asymmetry=asym, eigenvalues=np.linalg.eigvalsh((h+h.T)/2).tolist(), spin_squared=float(mf.spin_square()[0]) if spin else 0.0)))
+          PY
