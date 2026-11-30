@@ -1,0 +1,57 @@
+name: Public CO2 swarm benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/loki-co2-public-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  pure-co2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '2'
+    steps:
+      - name: Obtain pinned official solver and public input catalogue
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libeigen3-dev nlohmann-json3-dev
+          git clone https://github.com/LoKI-Suite/LoKI-B-cpp.git loki
+          git -C loki checkout add55181430adec223efcf56233c7139ed40b8d2
+          git clone https://github.com/LoKI-Suite/LoKI-GM.git data
+          git -C data checkout b93c971df78f7c9fd30aed1cf7a8308773e4c4fa
+          git -C data hash-object Code/Input/CO2/CO2_LXCat.txt
+          sha256sum data/Code/Input/CO2/CO2_LXCat.txt
+          grep -E '^(Generated on|DATABASE:|PROCESS:|UPDATED:)' data/Code/Input/CO2/CO2_LXCat.txt
+      - name: Compile LoKI-B++
+        run: |
+          cmake -S loki -B loki-build -DCMAKE_BUILD_TYPE=Release -Dwith-tests=OFF
+          cmake --build loki-build --target loki --parallel 2
+      - name: Run public CO2 swarm cases
+        run: |
+          set -euo pipefail
+          mkdir -p loki/input/CO2
+          cp -r data/Code/Input/CO2/. loki/input/CO2/
+          cp data/Code/Input/Databases/OPBParameter.txt loki/input/Databases/
+          cp data/Code/Input/Databases/masses.txt loki/input/Databases/
+          cd loki
+          for td in 15 50 100; do
+            sed -E "s@^  reducedField:.*@  reducedField: $td@; s@^  electronTemperature:.*@  electronTemperature: 1@; s@^      maxEnergy:.*@      maxEnergy: 30@; s@CO2/CO2_LXCat.txt@CO2_LXCat.txt@; s@([[:space:]])Databases/@\1../Databases/@; s@^  folder:.*@  folder: CO2_public_$td@; s@^  dataFormat:.*@@; s@^  dataSets:@  dataFiles:@; s@lookUpTables@lookUpTable@" input/CO2/CO2_swarm_setup.in > input/CO2/public_$td.in
+            sed -i '/^gui:/,/^output:/ s/isOn: true/isOn: false/' input/CO2/public_$td.in
+            echo "PUBLIC_SWARM_EOVER_N_TD=$td"
+            timeout 120 ../loki-build/app/loki input/CO2/public_$td.in > "eedf_$td.txt" 2> "solver_$td.log" || { cat "solver_$td.log"; exit 1; }
+            tail -30 "solver_$td.log"
+            sha256sum "eedf_$td.txt"
+          done
+          find output -type f | sort | head -80
+          find output -type f \( -iname '*swarm*' -o -iname '*powerBalance*' \) -print -exec head -60 {} \;
+      - name: Preserve public benchmark output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-co2-swarm
+          path: |
+            loki/eedf_*.txt
+            loki/solver_*.log
+            loki/output/
