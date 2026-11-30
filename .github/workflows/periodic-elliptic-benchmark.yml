@@ -1,0 +1,29 @@
+name: Periodic elliptic benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/periodic-elliptic-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Standard Fourier finite-difference eigenmode verification
+        run: |
+          python3 - <<'PY'
+          import math, sys, platform
+          print(sys.version, platform.platform())
+          # Generic manufactured periodic Poisson-reaction mode, no research data.
+          previous = None
+          for n in [16,32,64,128]:
+              h=1/n
+              lam=12*math.sin(math.pi/n)**2/h**2
+              exact=12*math.pi**2
+              err=abs((1+exact)/(1+lam)-1)
+              print(n,lam,err)
+              if previous is not None: assert previous/err>3.8
+              previous=err
+          print("PASS")
+          PY
