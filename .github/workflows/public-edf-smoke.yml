@@ -1,4 +1,4 @@
-name: Public EDF waveform and annotation smoke test
+name: Public EDF waveform cohort compatibility benchmark
 on:
   push:
     branches: [verification/public-edf-smoke-20261130]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -40,8 +40,9 @@ jobs:
               stem=pathlib.Path(a).name[:6]
               match=[p for p in psg if pathlib.Path(p).name.startswith(stem)]
               if len(match)==1: subjects.setdefault(stem[:5],(a,match[0]))
-          selected=list(subjects.items())[:6]
-          assert len(selected)==6, (len(ann),len(psg),len(subjects))
+          selected=list(subjects.items())
+          assert len(selected)==78, (len(ann),len(psg),len(subjects))
+          print('SELECTED',len(selected),flush=True)
           mapping={'Sleep stage W':0,'Sleep stage 1':1,'Sleep stage 2':2,'Sleep stage 3':3,'Sleep stage 4':3,'Sleep stage R':4}
           def read_one(item):
               sid,(a,p)=item
@@ -93,29 +94,36 @@ jobs:
                       rec=dict(subject=sid,annotation=a,psg=p,annotation_sha=manifest[a],psg_sha=manifest[p],n=len(y),counts=np.bincount(y,minlength=5).tolist(),rates=rate,units=units,channels=[labels[i] for i in channels],offset=off)
                       print('RECORD',json.dumps(rec),flush=True)
                       return X,y,ep,rec
-          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex: data=list(ex.map(read_one,selected))
+          def safe_read(item):
+              try: return read_one(item)
+              except Exception as exc:
+                  print('FAILURE',item[0],repr(exc),flush=True); return None
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex: attempts=list(ex.map(safe_read,selected))
+          data=[v for v in attempts if v is not None]
+          assert len(data)>=5
           scores=[]; matrix=np.zeros((5,5),int)
-          for i,(X,y,ep,rec) in enumerate(data):
-              train=[v for j,v in enumerate(data) if j!=i]; xt=np.concatenate([v[0] for v in train]); yt=np.concatenate([v[1] for v in train])
+          for fold in range(5):
+              train=[v for j,v in enumerate(data) if j%5!=fold]; test=[v for j,v in enumerate(data) if j%5==fold]; xt=np.concatenate([v[0] for v in train]); yt=np.concatenate([v[1] for v in train])
               model=make_pipeline(StandardScaler(),LogisticRegression(max_iter=1000,random_state=0))
               model.fit(xt,yt); assert np.array_equal(model.classes_,np.arange(5))
-              pred=model.predict(X); prob=model.predict_proba(X)
-              prior=(np.bincount(yt,minlength=5)+.5)/(len(yt)+2.5)
-              mat=confusion_matrix(y,pred,labels=np.arange(5)); matrix+=mat
-              # Separate observed-stage prediction baseline and state-specific Markov comparison.
-              C=np.full((5,5),.5)
-              for _,v,t,_ in train:
-                  adj=np.diff(t)==1
-                  np.add.at(C,(v[:-1][adj],v[1:][adj]),1)
-              adj=np.diff(ep)==1
-              P=C/C.sum(1,keepdims=True); F=C.sum(0)/C.sum()
-              N=np.zeros((5,5),int); np.add.at(N,(y[:-1][adj],y[1:][adj]),1)
-              st=C.trace()/C.sum()
-              pers=(1-st)*np.broadcast_to(F,(5,5))/(1-F[:,None])
-              np.fill_diagonal(pers,st)
-              row=dict(subject=rec['subject'],n=len(y),acc=float(np.mean(pred==y)),nll=log_loss(y,prob,labels=np.arange(5)),prior_nll=float(-np.log(prior[y]).mean()),macro_f1=f1_score(y,pred,labels=np.arange(5),average='macro',zero_division=0),pairs=int(N.sum()),markov_nll=float(-(N*np.log(P)).sum()/N.sum()),persistence_nll=float(-(N*np.log(pers)).sum()/N.sum()),iid_nll=float(-(N*np.log(F)).sum()/N.sum()))
-              scores.append(row); print('FOLD',json.dumps(row),flush=True)
+              for X,y,ep,rec in test:
+                  pred=model.predict(X); prob=model.predict_proba(X)
+                  prior=(np.bincount(yt,minlength=5)+.5)/(len(yt)+2.5)
+                  mat=confusion_matrix(y,pred,labels=np.arange(5)); matrix+=mat
+                  # Separate observed-stage prediction baseline and state-specific Markov comparison.
+                  C=np.full((5,5),.5)
+                  for _,v,t,_ in train:
+                      adj=np.diff(t)==1
+                      np.add.at(C,(v[:-1][adj],v[1:][adj]),1)
+                  adj=np.diff(ep)==1
+                  P=C/C.sum(1,keepdims=True); F=C.sum(0)/C.sum()
+                  N=np.zeros((5,5),int); np.add.at(N,(y[:-1][adj],y[1:][adj]),1)
+                  st=C.trace()/C.sum()
+                  pers=(1-st)*np.broadcast_to(F,(5,5))/(1-F[:,None])
+                  np.fill_diagonal(pers,st)
+                  row=dict(fold=fold,subject=rec['subject'],n=len(y),acc=float(np.mean(pred==y)),nll=log_loss(y,prob,labels=np.arange(5)),prior_nll=float(-np.log(prior[y]).mean()),macro_f1=f1_score(y,pred,labels=np.arange(5),average='macro',zero_division=0),pairs=int(N.sum()),markov_nll=float(-(N*np.log(P)).sum()/N.sum()),persistence_nll=float(-(N*np.log(pers)).sum()/N.sum()),iid_nll=float(-(N*np.log(F)).sum()/N.sum()))
+                  scores.append(row); print('FOLD',json.dumps(row),flush=True)
           n=sum(s['n'] for s in scores); pairs=sum(s['pairs'] for s in scores)
-          report=dict(subjects=len(scores),files_verified=2*len(scores),epochs=n,pairs=pairs,confusion=matrix.tolist(),**{k:sum(s[k]*s['n'] for s in scores)/n for k in ('acc','nll','prior_nll')},**{k:sum(s[k]*s['pairs'] for s in scores)/pairs for k in ('markov_nll','persistence_nll','iid_nll')},mean_macro_f1=float(np.mean([s['macro_f1'] for s in scores])))
+          report=dict(attempted=len(selected),failures=len(selected)-len(data),subjects=len(scores),files_verified=2*len(scores),epochs=n,pairs=pairs,confusion=matrix.tolist(),**{k:sum(s[k]*s['n'] for s in scores)/n for k in ('acc','nll','prior_nll')},**{k:sum(s[k]*s['pairs'] for s in scores)/pairs for k in ('markov_nll','persistence_nll','iid_nll')},mean_macro_f1=float(np.mean([s['macro_f1'] for s in scores])))
           print('SUMMARY',json.dumps(report),flush=True)
           PY
