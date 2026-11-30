@@ -1,0 +1,79 @@
+name: Public CMOS latch and layout-tool verification
+on:
+  push:
+    paths:
+      - '.github/workflows/public-cmos-latch-layout-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install standard free circuit and layout tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice klayout
+          ngspice --version
+          klayout -v
+          dpkg-query -W ngspice klayout
+      - name: Generic Level-1 six-transistor SRAM write and hold
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > latch.cir <<'EOF'
+          Public generic 6T latch - no private process or research inputs
+          VDD vdd 0 1.2
+          VWL wl 0 PWL(0 0 4n 0 5n 1.2 15n 1.2 16n 0 24n 0 25n 1.2 35n 1.2 36n 0 50n 0)
+          VBL bl 0 PWL(0 0 19n 0 20n 1.2 50n 1.2)
+          VBR br 0 PWL(0 1.2 19n 1.2 20n 0 50n 0)
+          .model NM NMOS LEVEL=1 VTO=0.35 KP=150u LAMBDA=0.02
+          .model PM PMOS LEVEL=1 VTO=-0.35 KP=60u LAMBDA=0.02
+          MNQ q qb 0 0 NM W=1u L=0.2u
+          MPQ q qb vdd vdd PM W=1u L=0.2u
+          MNB qb q 0 0 NM W=1u L=0.2u
+          MPB qb q vdd vdd PM W=1u L=0.2u
+          MAXQ q wl bl 0 NM W=4u L=0.2u
+          MAXB qb wl br 0 NM W=4u L=0.2u
+          CQ q 0 10f IC=1.2
+          CB qb 0 10f IC=0
+          .options reltol=1e-7 abstol=1e-14 vntol=1e-9
+          .tran 0.01n 50n 0 0.01n UIC
+          .meas tran q1 FIND v(q) AT=18n
+          .meas tran b1 FIND v(qb) AT=18n
+          .meas tran q2 FIND v(q) AT=45n
+          .meas tran b2 FIND v(qb) AT=45n
+          .end
+          EOF
+          ngspice -b latch.cir | tee latch.log
+          python3 - <<'PY'
+          import re, json
+          s=open('latch.log').read()
+          a={k:float(re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',s)[1]) for k in ['q1','b1','q2','b2']}
+          print('PUBLIC_LATCH_ENDPOINTS',json.dumps(a))
+          assert a['q1']<0.12 and a['b1']>1.08 and a['q2']>1.08 and a['b2']<0.12
+          print('PUBLIC_LATCH_PASS')
+          PY
+      - name: KLayout abstract GDS geometry smoke (not foundry DRC)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > geom.rb <<'RUBY'
+          include RBA
+          l=Layout.new
+          l.dbu=0.001
+          c=l.create_cell("PUBLIC_REFERENCE")
+          layer=l.layer(1,0)
+          c.shapes(layer).insert(Box.new(0,0,1000,500))
+          c.shapes(layer).insert(Box.new(1200,0,2200,500))
+          l.write("public.gds")
+          r=Layout.new
+          r.read("public.gds")
+          reg=Region.new(r.top_cell.begin_shapes_rec(r.layer(1,0)))
+          raise "area" unless reg.area==1000000
+          raise "spacing" unless reg.space_check(199).is_empty?
+          raise "negative spacing test" if reg.space_check(201).is_empty?
+          puts "PUBLIC_GDS_AREA_SPACING_PASS"
+          RUBY
+          QT_QPA_PLATFORM=offscreen klayout -b -r geom.rb
