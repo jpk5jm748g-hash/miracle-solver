@@ -1,0 +1,158 @@
+name: Public VSS and durable-vote model checks
+on:
+  push:
+    branches: [solver/vss-journal-20261201]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vss:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install py-ecc==8.0.0
+      - name: Generic VSS/BLS consistency fixture
+        run: |
+          cat > vss_check.py <<'PY'
+          # Public textbook Feldman-style VSS consistency fixture; not a secure DKG product.
+          import itertools, random, hashlib, importlib.metadata
+          from py_ecc.bls import G2Basic as B
+          from py_ecc.bls.g2_primitives import G1_to_pubkey, pubkey_to_G1, G2_to_signature, signature_to_G2
+          from py_ecc.optimized_bls12_381 import G1,Z1,Z2,add,multiply,eq,curve_order as R
+          def evaluate(a,i): return sum(c*pow(i,j,R) for j,c in enumerate(a))%R
+          def commit(a): return tuple(multiply(G1,c) for c in a)
+          def at(C,i):
+              z=Z1
+              for j,c in enumerate(C):z=add(z,multiply(c,pow(i,j,R)))
+              return z
+          def check(C,i,s):return type(s) is int and 0<=s<R and eq(multiply(G1,s),at(C,i))
+          def qualify(C,complaints,replies,f,t):
+              if len(C)!=t or len(complaints)>f:return False
+              return all(i in replies and check(C,i,replies[i]) for i in complaints)
+          def interp(ids,s):
+              z=0
+              for i in ids:
+                  a=1
+                  for j in ids:
+                      if i!=j:a=a*(-j)*pow((i-j)%R,-1,R)%R
+                  z=(z+a*s[i])%R
+              return z
+          def combine(ids,sigs):
+              z=Z2
+              for i in ids:
+                  a=1
+                  for j in ids:
+                      if i!=j:a=a*(-j)*pow((i-j)%R,-1,R)%R
+                  z=add(z,multiply(signature_to_G2(sigs[i]),a))
+              return G2_to_signature(z)
+          rng=random.Random(20261201)
+          cases=good=negative=0
+          for n,f,t in [(4,1,2),(4,1,3),(7,2,3),(7,2,5)]:
+              for mode in ['none','repair','exclude']:
+                  ids=list(range(1,n+1));honest=ids[f:]
+                  pol={d:[rng.randrange(1,R) for _ in range(t)] for d in ids}
+                  cs={d:commit(pol[d]) for d in ids}
+                  ss={d:{i:evaluate(pol[d],i) for i in ids} for d in ids}
+                  reports={d:set() for d in ids};replies={d:{} for d in ids}
+                  if mode!='none':
+                      for d in ids[:f]:
+                          target=honest[:1] if mode=='repair' else honest[:f+1]
+                          for i in target:ss[d][i]=(ss[d][i]+1)%R
+                  # Honest report every invalid share. Faulty reporters may falsely accuse.
+                  for d in ids:
+                      reports[d].update(i for i in honest if not check(cs[d],i,ss[d][i]))
+                      if d in honest and mode=='repair':reports[d].update(ids[:f])
+                      if len(reports[d])<=f:
+                          replies[d]={i:evaluate(pol[d],i) for i in reports[d]}
+                  q=[d for d in ids if qualify(cs[d],reports[d],replies[d],f,t)]
+                  assert all(d in q for d in honest)
+                  if mode=='exclude':assert q==honest
+                  sums={}
+                  for i in honest:
+                      sums[i]=sum(replies[d].get(i,ss[d][i]) for d in q)%R
+                      pub=Z1
+                      for d in q:pub=add(pub,at(cs[d],i))
+                      assert eq(multiply(G1,sums[i]),pub)
+                  C0=Z1
+                  for d in q:C0=add(C0,cs[d][0])
+                  pk=G1_to_pubkey(C0);secret=sum(pol[d][0] for d in q)%R
+                  assert secret and B.SkToPk(secret)==pk
+                  msg=b'public-vss-consistency-fixture'
+                  sigs={i:B.Sign(sums[i],msg) for i in honest}
+                  for a in itertools.combinations(honest,t):
+                      assert interp(a,sums)==secret
+                      sig=combine(a,sigs)
+                      assert sig==B.Sign(secret,msg) and B.Verify(pk,msg,sig) and not B.Verify(pk,msg+b'!',sig)
+                      good+=1
+                  assert not check(cs[ids[0]],honest[0],(evaluate(pol[ids[0]],honest[0])+1)%R)
+                  assert not qualify(cs[ids[0]],{honest[0]},{},f,t)
+                  assert not qualify(cs[ids[0]],set(honest),{},f,t)
+                  negative+=3;cases+=1
+          print('PASS',cases,'qualification scenarios;',good,'BLS reconstructions;',negative,'negative fixtures; py-ecc',importlib.metadata.version('py-ecc'))
+          PY
+          sha256sum vss_check.py
+          python vss_check.py
+  tlc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Generic durable non-equivocation with retirement
+        run: |
+          curl -fLsS https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o tla2tools.jar
+          sha256sum tla2tools.jar
+          cat > DurableVote.tla <<'TLA'
+          ---- MODULE DurableVote ----
+          EXTENDS Integers, Naturals, FiniteSets
+          CONSTANT V
+          Bits == {0,1}
+          K == {<<v,p>> : v \in 1..V, p \in 1..3}
+          VARIABLES cur, stored, emitted, pending, online, retired
+          vars == <<cur,stored,emitted,pending,online,retired>>
+          Init == /\ cur = 0 /\ stored = [k \in K |-> -1]
+                  /\ emitted = {} /\ pending = {} /\ online = TRUE /\ retired = 0
+          Enter(v) == /\ online /\ pending = {} /\ cur < v /\ v <= V /\ v > retired
+                      /\ cur' = v /\ UNCHANGED <<stored,emitted,pending,online,retired>>
+          Persist(k,b) == /\ online /\ pending = {} /\ k[1] = cur /\ cur > retired
+                          /\ stored[k] \in {-1,b}
+                          /\ stored' = [stored EXCEPT ![k] = b]
+                          /\ pending' = {<<k,b>>}
+                          /\ UNCHANGED <<cur,emitted,online,retired>>
+          Send == /\ online /\ pending # {}
+                  /\ emitted' = emitted \cup pending /\ pending' = {}
+                  /\ UNCHANGED <<cur,stored,online,retired>>
+          Crash == /\ online /\ online' = FALSE /\ pending' = {}
+                   /\ UNCHANGED <<cur,stored,emitted,retired>>
+          Recover == /\ ~online /\ online' = TRUE
+                     /\ UNCHANGED <<cur,stored,emitted,pending,retired>>
+          Retire(v) == /\ online /\ pending = {} /\ retired < v /\ v <= cur
+                       /\ retired' = v
+                       /\ stored' = [k \in K |-> IF k[1] <= v THEN -1 ELSE stored[k]]
+                       /\ UNCHANGED <<cur,emitted,pending,online>>
+          Next == Send \/ Crash \/ Recover
+                  \/ (\E v \in 1..V : Enter(v) \/ Retire(v))
+                  \/ (\E k \in K, b \in Bits : Persist(k,b))
+          Spec == Init /\ [][Next]_vars
+          TypeOK == /\ cur \in 0..V /\ retired \in 0..cur
+                    /\ stored \in [K -> {-1,0,1}]
+                    /\ emitted \subseteq (K \X Bits)
+                    /\ pending \subseteq (K \X Bits) /\ online \in BOOLEAN
+          Safe == /\ \A k \in K : ~({<<k,0>>,<<k,1>>} \subseteq emitted)
+                  /\ \A k \in K,b \in Bits : (<<k,b>> \in emitted /\ k[1] > retired) => stored[k]=b
+                  /\ \A k \in K,b \in Bits : <<k,b>> \in pending => (online /\ stored[k]=b /\ k[1]>retired)
+          ====
+          TLA
+          cat > DurableVote.cfg <<'CFG'
+          CONSTANT V = 2
+          SPECIFICATION Spec
+          INVARIANTS TypeOK Safe
+          CHECK_DEADLOCK FALSE
+          CFG
+          sha256sum DurableVote.tla DurableVote.cfg
+          java -XX:+UseParallelGC -Xmx512m -cp tla2tools.jar tlc2.TLC -workers 1 -config DurableVote.cfg DurableVote.tla
