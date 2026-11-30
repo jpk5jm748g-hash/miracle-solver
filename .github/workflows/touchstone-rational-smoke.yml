@@ -1,0 +1,75 @@
+name: Public four-port rational norm certificate
+on:
+  push:
+    branches: [solver-passive-network-20261130]
+    paths: ['.github/workflows/touchstone-rational-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Exact decimal and fraction-free positive definiteness
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 1 --max-time 120 --max-filesize 134217728 -o public.zip https://www.ieee802.org/3/dj/public/tools/c2c/heck_3dj_02_2403.zip
+          echo '85208524ab31c65135be57b7e5db5591eb600a61f4624d9b8768a55ebfa09e16  public.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile,platform
+          D=10**12; U=D+10**6-6
+          # Every decimal component is rounded downward to a multiple of 1/D.
+          def quant(s):
+              m,_,e=s.lower().partition('e')
+              a,_,b=m.partition('.')
+              k=int(a+b); shift=12+int(e or '0')-len(b)
+              return k*10**shift if shift>=0 else k//10**(-shift)
+          def pd(r,t):
+              # Hermitian integer matrix U^2 I - B^* B, stored as pairs.
+              A={}
+              for i in range(4):
+                  for j in range(i,4):
+                      re=(U*U if i==j else 0); im=0
+                      for k in range(4):
+                          a,b=r[4*k+i],t[4*k+i]; c,d=r[4*k+j],t[4*k+j]
+                          re-=a*c+b*d; im-=a*d-b*c
+                      A[i,j]=(re,im)
+              prev=1
+              for k in range(4):
+                  p,im=A[k,k]
+                  if im or p<=0:return False
+                  for i in range(k+1,4):
+                      a,b=A[k,i]
+                      for j in range(i,4):
+                          c,d=A[k,j];e,f=A[i,j]
+                          x,y=p*e-a*c-b*d,p*f-a*d+b*c
+                          x,rx=divmod(x,prev);y,ry=divmod(y,prev)
+                          if rx or ry:raise ArithmeticError('nonexact division')
+                          A[i,j]=(x,y)
+                  prev=p
+              return True
+          assert pd([0]*16,[0]*16)
+          assert not pd([2*D if i==0 else 0 for i in range(16)],[0]*16)
+          assert quant('-1.2345678901239')==-1234567890124
+          z=zipfile.ZipFile('public.zip'); total=0; nf=0
+          for name in sorted(z.namelist()):
+              if not name.lower().endswith('.s4p'):continue
+              vals=[];opt=None
+              for line in z.read(name).decode('ascii').splitlines():
+                  s=line.split('!',1)[0].strip()
+                  if not s:continue
+                  if s.startswith('#'):opt=s[1:].upper().split();continue
+                  if s.startswith('['):raise ValueError('unsupported')
+                  vals.extend(s.split())
+              assert opt[1:4]==['S','RI','R'] and float(opt[4])==50
+              assert len(vals)%33==0
+              for k in range(0,len(vals),33):
+                  v=[quant(s) for s in vals[k+1:k+33]]
+                  assert pd(v[::2],v[1::2]), (name,k//33)
+              n=len(vals)//33;total+=n;nf+=1
+              print('CERTIFIED',name,n,flush=True)
+          print('EXACT SUMMARY',nf,total,'norm upper 1.000001','Python',platform.python_version(),flush=True)
+          assert nf==104 and total==1040104
+          PY
