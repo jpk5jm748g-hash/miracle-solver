@@ -91,5 +91,47 @@ jobs:
             return 1;
           }
           EOF
-          qcc -O2 sphere.c -o sphere -lm
+          qcc -disable-dimensions -O2 sphere.c -o sphere -lm
           ./sphere
+      - name: Standard periodic capillary-cylinder VOF refinement
+        run: |
+          set -euxo pipefail
+          cat > cylinder.c <<'EOF'
+          #include "grid/multigrid3D.h"
+          #include "navier-stokes/centered.h"
+          #include "two-phase.h"
+          #include "tension.h"
+          #include <stdlib.h>
+          int main(int argc, char **argv) {
+            size(1.);
+            origin(0.,-.5,-.5);
+            periodic(right); periodic(top); periodic(front);
+            N=argc>1 ? atoi(argv[1]) : 32;
+            rho1=10.; rho2=1.; mu1=.01; mu2=.01; f.sigma=1.;
+            TOLERANCE=1e-7;
+            run();
+          }
+          double v0;
+          event init(t=0) {
+            fraction(f,sq(.10*(1.+.25*cos(4.*pi*x)))-sq(y)-sq(z));
+            v0=statsf(f).sum;
+          }
+          event report(t=0.08) {
+            double v=statsf(f).sum, err=fabs(v-v0)/v0;
+            double *a=calloc(N,sizeof(double));
+            foreach(serial) {
+              int k=(int)(x*N);
+              if (k>=0 && k<N) a[k]+=f[]*sq(Delta);
+            }
+            double amin=a[0];
+            for(int k=1;k<N;k++) if(a[k]<amin) amin=a[k];
+            free(a);
+            fprintf(stdout,"CYLINDER_SMOKE N=%d volume0=%.17g volume=%.17g relative_error=%.17g min_section=%.17g\\n",N,v0,v,err,amin);
+            fflush(stdout);
+            if (!isfinite(err)||err>1e-5) exit(2);
+            return 1;
+          }
+          EOF
+          qcc -disable-dimensions -O2 cylinder.c -o cylinder -lm
+          ./cylinder 32
+          ./cylinder 64
