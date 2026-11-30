@@ -1,0 +1,74 @@
+name: Public materials solver smoke test
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-materials-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install public solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lammps
+          python3 -m venv /tmp/materials-venv
+          /tmp/materials-venv/bin/pip install pycalphad==0.12.0 ase==3.26.0
+      - name: Published binary assessment and equiatomic MEAM smoke tests
+        shell: bash
+        run: |
+          set -u
+          mkdir -p output
+          uname -a | tee output/environment.txt
+          lmp -h > output/lammps-version.txt
+          /tmp/materials-venv/bin/pip freeze > output/pip-freeze.txt
+          curl --fail --location --max-time 40 'https://orchid-project.org/data/databases/sgte-binary/CoCr-24Per.tdb' -o CoCr.tdb
+          sha256sum CoCr.tdb > output/asset-sha256.txt
+          /tmp/materials-venv/bin/python - <<'PY' | tee output/calphad.txt
+          import numpy as np
+          from pycalphad import Database,equilibrium,variables as v
+          db=Database('CoCr.tdb')
+          for T in (773,973,1373):
+              for c in (0.2,0.5):
+                  e=equilibrium(db,['CO','CR','VA'],list(db.phases),{v.T:T,v.P:101325,v.N:1,v.X('CR'):c})
+                  p=np.asarray(e.Phase).ravel(); w=np.asarray(e.NP).ravel(); x=np.asarray(e.X.sel(component='CR')).ravel()
+                  m=np.isfinite(w)&(p!='')
+                  print(T,c,float(e.GM.item()),list(zip(p[m],w[m],x[m])),float(abs(w[m]@x[m]-c)))
+          PY
+          base='https://www.ctcms.nist.gov/potentials/Download/2018--Choi-W-M-Jo-Y-H-Sohn-S-S-et-al--Co-Ni-Cr-Fe-Mn/1'
+          if curl --fail --location --max-time 40 "$base/library.meam" -o library.meam && curl --fail --location --max-time 40 "$base/CoNiCrFeMn.meam" -o CoNiCrFeMn.meam; then
+            sha256sum library.meam CoNiCrFeMn.meam >> output/asset-sha256.txt
+            /tmp/materials-venv/bin/python - <<'PY'
+          from ase.build import bulk
+          from ase.io import write
+          import random
+          a=bulk('Ni','fcc',a=3.59,cubic=True).repeat((5,2,2))
+          s=['Co','Ni','Cr','Fe','Mn']*(len(a)//5)
+          random.Random(31).shuffle(s); a.set_chemical_symbols(s)
+          write('cell.data',a,format='lammps-data',specorder=['Co','Ni','Cr','Fe','Mn'],masses=True)
+          PY
+            cat > input.lmp <<'LMP'
+          units metal
+          atom_style atomic
+          boundary p p p
+          read_data cell.data
+          pair_style meam
+          pair_coeff * * library.meam Co Ni Cr Fe Mn CoNiCrFeMn.meam Co Ni Cr Fe Mn
+          thermo 10
+          thermo_style custom step atoms pe press fmax
+          minimize 1e-10 1e-8 1000 10000
+          run 0
+          LMP
+            OMP_NUM_THREADS=1 lmp -in input.lmp > output/meam.log 2>&1 || echo 'MEAM execution failed' >> output/meam.log
+          else
+            echo 'NIST asset retrieval failed; no MEAM result' > output/meam.log
+          fi
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-materials-diagnostics
+          path: output/
