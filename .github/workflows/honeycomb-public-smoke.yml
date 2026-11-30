@@ -1,0 +1,28 @@
+name: Honeycomb public upstream build
+on:
+  push:
+    branches: [solver/honeycomb-public-smoke-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install compiler and public dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libomp-dev make git
+          clang --version
+      - name: Build public upstream library
+        run: |
+          git clone --depth 1 https://github.com/QCDatHT/honeycomb.git
+          cd honeycomb
+          git rev-parse HEAD
+          chmod +x configure.sh
+          ./configure.sh clang
+          chmod +x compile.sh
+          ./compile.sh
+          test -s lib/libtw3ev.a
+          sha256sum lib/libtw3ev.a
