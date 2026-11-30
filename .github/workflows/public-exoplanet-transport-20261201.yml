@@ -1,0 +1,125 @@
+name: Public exoplanet transport and material response
+on:
+  push:
+    branches: [public-exoplanet-transport-20261201]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upper-atmosphere:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Pinned p-winds H-He isothermal tidal reference
+        run: |
+          python -m pip install 'numpy==1.26.4' 'scipy==1.12.0' 'astropy==6.1.7' 'git+https://github.com/ladsantos/p-winds.git@b08960c5930e5221bbeaa3430d634dffc90d5f8d'
+          python - <<'PY'
+          import numpy as np
+          from p_winds import parker, hydrogen
+          import importlib.metadata as md
+          print("VERSIONS",[(p,md.version(p)) for p in ['p_winds','numpy','scipy','astropy']])
+          cases=[("TRAPPIST-1 e",.692,.920,.0898,.02925),("TRAPPIST-1 f",1.039,1.045,.0898,.03849),("LHS 1140 b",5.6,1.73,.184,.0946)]
+          good=0
+          for name,m,r,ms,a in cases:
+              mj=m*5.9722e27/1.8981246e30
+              rj=r*6.371e8/7.1492e9
+              hill=a*1.49597871e13*(m*5.9722e27/(3*ms*1.98840987e33))**(1/3)/(r*6.371e8)
+              for T in [2000.,3000.]:
+                  mu=1.3
+                  cs=parker.sound_speed(T,mu)
+                  rs=parker.radius_sonic_point_tidal(mj,cs,ms,a)
+                  assert rs>rj and rs<0.95*hill*rj
+                  end=min(1.5*rs/rj,.95*hill)
+                  rg=np.geomspace(1.,end,180)
+                  vr,dr=parker.structure_tidal(rg*rj/rs,cs,rs,mj,ms,a)
+                  assert np.all(vr>0) and np.all(dr>0)
+                  fluxerr=float(np.max(abs(vr*dr*(rg*rj/rs)**2-1)))
+                  assert fluxerr<1e-8
+                  rho0=1e7*1.3*1.67262192369e-24
+                  mdot=4*np.pi*(r*6.371e8)**2*rho0*vr[0]*cs*1e5
+                  for F in [100.,1000.]:
+                      try:
+                          fi=hydrogen.ion_fraction(rg,rj,T,.9,mdot,mj,mean_molecular_weight_0=mu,star_mass=ms,semimajor_axis=a,flux_euv=F,initial_f_ion=.01,relax_solution=False,method="Radau",rtol=1e-6,atol=1e-8)
+                          fi=np.asarray(fi)
+                          assert fi.shape==rg.shape and np.all(np.isfinite(fi)) and min(fi)>=-1e-7 and max(fi)<=1+1e-7
+                          print("PWIND",name,"T",T,"EUV_cgs",F,"rs_Rp",rs/rj,"hill_Rp",hill,"mdot_kg_s",mdot/1000,"Hion_end",fi[-1],"flux_error",fluxerr,flush=True)
+                          good+=1
+                      except Exception as e:
+                          print("CASE_FAILED",name,T,F,repr(e),flush=True)
+          print("PWIND_PASS_COUNT",good,"of 12")
+          assert good==12
+          PY
+  photons:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: X-ray library material-resolved photon transport
+        run: |
+          python -m pip install 'numpy==1.26.4' 'xraylib==4.2.0'
+          python - <<'PY'
+          import xraylib as x
+          import numpy as np
+          import math
+          print("VERSIONS xraylib",x.__version__,"numpy",np.__version__)
+          rng=np.random.default_rng(20261201)
+          # Straight planar slabs, mass-depth coordinate in g/cm2. Local
+          # photoelectric and Compton-electron deposition, no fluorescence.
+          # Angular distributions: free-electron KN and Thomson reference.
+          def cs(mat,E):
+              return np.array([x.CS_Photo_CP(mat,E),x.CS_Compt_CP(mat,E),x.CS_Rayl_CP(mat,E)])
+          def scatter(E,mu,compton):
+              while True:
+                  c=rng.uniform(-1,1)
+                  k=1/(1+E/510.99895*(1-c)) if compton else 1.
+                  weight=.5*k*k*(k+1/k-(1-c*c))
+                  if rng.random()<weight:break
+              phi=rng.uniform(0,2*np.pi)
+              m=mu*c+math.sqrt(max(0,1-mu*mu))*math.sqrt(max(0,1-c*c))*math.cos(phi)
+              return E*k,max(-1,min(1,m))
+          N=5000
+          for mat in ["N2","CO2","H2O"]:
+              for E0 in [100.,300.]:
+                  c0=cs(mat,E0)
+                  for C in [1.,5.,20.]:
+                      totals=np.zeros(4)
+                      U=0
+                      for i in range(N):
+                          E=E0; z=0.; mu=1.; events=0
+                          for k in range(2000):
+                              if E<1.:
+                                  totals[2]+=E
+                                  break
+                              coef=cs(mat,E)
+                              dt=rng.exponential()/sum(coef)
+                              zn=z+mu*dt
+                              if zn>=C:
+                                  totals[0]+=E
+                                  U+=(events==0)
+                                  break
+                              if zn<=0:
+                                  totals[1]+=E
+                                  break
+                              z=zn
+                              events+=1
+                              choice=rng.random()*sum(coef)
+                              if choice<coef[0]:
+                                  totals[2]+=E
+                                  break
+                              En,mn=scatter(E,mu,choice<coef[0]+coef[1])
+                              totals[2]+=E-En
+                              E,mu=En,mn
+                          else:totals[3]+=E
+                      totals/=N*E0
+                      pred=math.exp(-C*sum(c0))
+                      se=math.sqrt(pred*(1-pred)/N)
+                      assert abs(sum(totals)-1)<1e-10
+                      assert abs(U/N-pred)<6*se+2/N
+                      print("PHOTON",mat,E0,C,"coeff",sum(c0),"uncollided",U/N,pred,"trans_ref_dep_rem",*totals,flush=True)
+          print("PHOTON_PASS_COUNT 18 of 18")
+          PY
