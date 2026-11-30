@@ -69,3 +69,36 @@ jobs:
               print('ION10',key[0],key[1],counts[key],sums[key])
           print('ION10_TOTAL',sum(counts.values()),dict(files))
           PY
+      - name: Public Neel charge-sector census
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request,hashlib,zipfile,io,json,numpy as np
+          from scipy.io import loadmat
+          from collections import Counter
+          u='https://zenodo.org/records/17750419/files/NeelDataZ51.zip?download=1'
+          raw=urllib.request.urlopen(u,timeout=45).read()
+          assert hashlib.md5(raw).hexdigest()=='2dbb0f66caa9efe7039772a367b472ed'
+          print('NEEL_SHA256',hashlib.sha256(raw).hexdigest())
+          z=zipfile.ZipFile(io.BytesIO(raw))
+          blocks=loadmat(io.BytesIO(z.read('DataHL51IonmeasType14Base3.mat')),simplify_cells=True)['dataT']
+          mask=sum(1<<i for i in range(0,51,2))
+          assert len(blocks)==20
+          for t in range(11):
+              h=Counter(); sums=[0]*5; batch=[]
+              for a in blocks:
+                  assert a.shape==(11,51) and a[t,0]==1000*t
+                  outside=0
+                  for y in a[t,1:]:
+                      assert np.isfinite(y) and y==int(y) and 0<=y<2**51
+                      x=int(y); k=x.bit_count(); h[k]+=1
+                      outside+=k!=26
+                      sums[0]+=51-2*(x^mask).bit_count()
+                      sums[1]+=51-2*k
+                      sums[2]+=1-2*((x>>25)&1)
+                      sums[3]+=50-2*((x^(x>>1))&((1<<50)-1)).bit_count()
+                      sums[4]+=x==mask
+                  batch.append(outside)
+              assert sum(h.values())==1000
+              print('NEEL',json.dumps(dict(time_ms=t,shots=sum(h.values()),outside_sector=sum(batch),sector_hist=dict(sorted(h.items())),outside_by_batch=batch,r4_sums=sums),sort_keys=True))
+          PY
