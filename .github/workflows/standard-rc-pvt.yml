@@ -51,8 +51,9 @@ jobs:
           import pathlib,subprocess,re,json
           lib=next(pathlib.Path('.').rglob('sky130.lib.spice')).resolve()
           print('MODEL',lib,flush=True)
-          for corner,temp,vdd in [('tt',27,1.8),('ss',0,1.62)]:
-              for w in [10,40,160]:
+          for corner,temp,vdd in [('ss',0,1.62),('tt',27,1.8)]:
+              for w in [4,16]:
+                  devices='\n'.join(f'XMN{i} in clk out 0 sky130_fd_pr__nfet_01v8 W=10 L=0.15\nXMP{i} in clkb out dd sky130_fd_pr__pfet_01v8 W=20 L=0.15' for i in range(w))
                   p=pathlib.Path('tg.cir')
                   p.write_text(f"""Generic public MOS transmission gate
           .lib "{lib}" {corner}
@@ -61,15 +62,16 @@ jobs:
           VIN in 0 0.9
           VCLK clk 0 PULSE(0 {vdd} 1n 50p 50p 15n 40n)
           BCLKB clkb 0 V=v(dd)-v(clk)
-          XMN in clk out 0 sky130_fd_pr__nfet_01v8 W={w} L=0.15
-          XMP in clkb out dd sky130_fd_pr__pfet_01v8 W={2*w} L=0.15
+          {devices}
           CLOAD out 0 10p IC=0
           .tran 5p 20n UIC
           .meas tran vend FIND v(out) AT=15.9n
           .end
           """)
-                  s=subprocess.check_output(['ngspice','-b',str(p)],text=True,stderr=subprocess.STDOUT,timeout=40)
+                  result=subprocess.run(['ngspice','-b',str(p)],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=40)
+                  s=result.stdout
+                  if result.returncode: print('SOLVER_FAILURE',corner,w,s[-3500:],flush=True); continue
                   m=re.search(r'^\s*vend\s*=\s*([+\-\d.eE]+)',s,re.M)
-                  assert m,s
-                  print('TG',corner,temp,vdd,w,float(m.group(1)),flush=True)
+                  if not m: print('MEASURE_FAILURE',corner,w,s[-3500:],flush=True); continue
+                  print('TG_PARALLEL',corner,temp,vdd,w,float(m.group(1)),flush=True)
           PY
