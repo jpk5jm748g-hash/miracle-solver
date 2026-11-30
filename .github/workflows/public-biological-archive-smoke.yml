@@ -1,0 +1,52 @@
+name: Public biological archive transport smoke
+on:
+  push:
+    paths:
+      - '.github/workflows/public-biological-archive-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify public SSBD archive transport
+        run: |
+          python - <<'PY'
+          import hashlib, urllib.request, zipfile, io, pathlib, concurrent.futures
+          host="https://ssbd.riken.jp"
+          files=["20161012_Resille_SqhGFP_VF2_WT2_bdml3.0.zip","20161027_Resille_sqhGFP_VF04_WT3_bdml3.0.zip","20161027_Resille_sqhGFP_VF05_WT1_bdml3.0.zip","20161027_Resille_sqhGFP_VF08_WT4_bdml3.0.zip"]
+          out=pathlib.Path("public-archives");out.mkdir()
+          def retrieve(name):
+              url=host+"/data/ssbd-000142/bdml/"+name
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"scientific-reproducibility-smoke/1.0"}),timeout=30) as r:
+                      data=r.read(10_000_001)
+                  assert len(data)<=10_000_000
+                  with zipfile.ZipFile(io.BytesIO(data)) as z:
+                      assert z.testzip() is None
+                      entries=[(i.filename,i.file_size) for i in z.infolist() if not i.is_dir()]
+                  (out/name).write_bytes(data)
+                  return "SOURCE "+url+" BYTES "+str(len(data))+" SHA256 "+hashlib.sha256(data).hexdigest()+" ENTRIES "+repr(entries)
+              except Exception as exc:
+                  return "SOURCE_FAILURE "+url+" "+repr(exc)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              for result in pool.map(retrieve,files): print(result)
+          try:
+              with urllib.request.urlopen(host+"/data/142-Wen-CellShape/bdml-manifest.txt",timeout=20) as r: data=r.read(500000)
+              (out/"bdml-manifest.txt").write_bytes(data)
+              print("MANIFEST", data.decode(errors="replace")[:5000])
+          except Exception as exc: print("MANIFEST_FAILURE",repr(exc))
+          assert len(list(out.glob("*.zip")))==4, "Not all four archives transported"
+          print("PUBLIC_ARCHIVE_TRANSPORT_PASS")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-ssbd-archives
+          path: public-archives
+          retention-days: 1
