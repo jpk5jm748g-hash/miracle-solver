@@ -1,0 +1,31 @@
+name: Portable public Rust toolchain
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/portable-rust.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Package official pinned compiler for offline builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          rustc +1.85.1 -Vv
+          root="$(rustc +1.85.1 --print sysroot)"
+          mkdir -p /tmp/portable
+          tar -C "$root" -c bin/rustc lib | xz -T2 -3 > /tmp/portable/rust-toolchain.tar.xz
+          sha256sum /tmp/portable/rust-toolchain.tar.xz | sed 's@/tmp/portable/@@' > /tmp/portable/SHA256SUMS
+          cat /tmp/portable/SHA256SUMS
+          du -h /tmp/portable/rust-toolchain.tar.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-rust-1.85.1
+          path: /tmp/portable/
+          retention-days: 1
+          if-no-files-found: error
