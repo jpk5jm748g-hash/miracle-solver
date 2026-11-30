@@ -57,19 +57,19 @@ jobs:
                   src=f'output/{s}_{name}.pdb';io.save(src)
                   pdb=app.PDBFile(src)
                   mod=app.Modeller(pdb.topology,pdb.positions)
-                  mod.addHydrogens(ff['ff14SB'],pH=7,platform=plat)
-                  # Use identical coordinates across force fields. Relax in ff14SB only.
+                  mod.addHydrogens(pH=7,platform=plat)
+                  # Identical unrelaxed coordinates; avoid unrestrained gas-phase minimization.
                   def context(forcefield):
                       sy=forcefield.createSystem(mod.topology,nonbondedMethod=app.NoCutoff,constraints=None,rigidWater=False)
                       ig=mm.VerletIntegrator(.001*u.picoseconds)
                       cx=mm.Context(sy,ig,plat)
                       return sy,ig,cx
                   sy,ig,cx=context(ff['ff14SB']);cx.setPositions(mod.positions)
-                  mm.LocalEnergyMinimizer.minimize(cx,10*u.kilojoule_per_mole/u.nanometer,100)
+                  # No force-field minimization (point-charge collapse observed in first run).
                   xyz=cx.getState(getPositions=True).getPositions(asNumpy=True).value_in_unit(u.nanometer)
-                  with open(f'output/{s}_{name}_relaxed.pdb','w') as f: app.PDBFile.writeFile(mod.topology,xyz*u.nanometer,f)
+                  with open(f'output/{s}_{name}_fixed.pdb','w') as f: app.PDBFile.writeFile(mod.topology,xyz*u.nanometer,f)
                   del cx,ig,sy
-                  row={'sequence':seq,'conformation':name,'atoms':len(xyz),'models':{}}
+                  row={'sequence':seq,'conformation':name,'atoms':len(xyz),'models':{},'min_pair_distance_nm':float(np.min(np.linalg.norm((xyz[:,None,:]-xyz[None,:,:])[np.triu_indices(len(xyz),1)],axis=1)))}
                   for key,forcefield in ff.items():
                       sy,ig,cx=context(forcefield);cx.setPositions(xyz*u.nanometer)
                       st=cx.getState(getEnergy=True,getForces=True)
@@ -87,7 +87,7 @@ jobs:
                       row['models'][key]={'energy_kJmol':float(e),'force_rms_kJmol_nm':float(np.sqrt(np.mean(force**2))),'force_fd_abs_error_kJmol_nm':float(abs(fd-force[idx])),'forces':force.tolist()}
                       del cx,ig,sy
                   rows.append(row)
-          out={'scope':'gas-phase force-field numerical sensitivity on public peptide variants; no thermodynamic or folding-rate claim','openmm':mm.__version__,'python':sys.version,'platform':platform.platform(),'pdb_sha256':hashlib.sha256(ref.read_bytes()).hexdigest(),'template_phi_deg':phi,'template_psi_deg':psi,'template_omega_deg':omega,'rows':rows}
+          out={'scope':'fixed gas-phase coordinates, numerical force-field comparison only; no thermodynamic or folding-rate claim','openmm':mm.__version__,'python':sys.version,'platform':platform.platform(),'pdb_sha256':hashlib.sha256(ref.read_bytes()).hexdigest(),'template_phi_deg':phi,'template_psi_deg':psi,'template_omega_deg':omega,'rows':rows}
           Path('output/result.json').write_text(json.dumps(out,indent=2))
           print('SUMMARY',json.dumps([{**{k:v for k,v in row.items() if k!='models'},'models':{k:{kk:vv for kk,vv in v.items() if kk!='forces'} for k,v in row['models'].items()}} for row in rows]))
           PY
