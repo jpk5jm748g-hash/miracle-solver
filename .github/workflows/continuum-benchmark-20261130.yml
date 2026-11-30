@@ -1,0 +1,71 @@
+name: Public continuum solver smoke test
+on:
+  push:
+    branches: [benchmark-continuum-20261130]
+  pull_request:
+    paths: ['.github/workflows/continuum-benchmark-20261130.yml']
+permissions:
+  contents: read
+jobs:
+  elastic-patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install open source finite element solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends calculix-ccx
+          dpkg-query -W calculix-ccx
+      - name: Unit cube uniaxial patch test
+        run: |
+          cat > cube.inp <<'EOF'
+          *NODE
+          1,0,0,0
+          2,1,0,0
+          3,1,1,0
+          4,0,1,0
+          5,0,0,1
+          6,1,0,1
+          7,1,1,1
+          8,0,1,1
+          *ELEMENT,TYPE=C3D8,ELSET=E
+          1,1,2,3,4,5,6,7,8
+          *MATERIAL,NAME=MAT
+          *ELASTIC
+          1000.,0.
+          *SOLID SECTION,ELSET=E,MATERIAL=MAT
+          *NSET,NSET=LEFT
+          1,4,5,8
+          *NSET,NSET=RIGHT
+          2,3,6,7
+          *BOUNDARY
+          LEFT,1,1,0
+          1,2,3,0
+          4,3,3,0
+          *STEP
+          *STATIC
+          *CLOAD
+          2,1,0.25
+          3,1,0.25
+          6,1,0.25
+          7,1,0.25
+          *NODE PRINT,NSET=RIGHT
+          U
+          *END STEP
+          EOF
+          ccx -i cube
+          cat cube.dat
+          python3 - <<'PY'
+          import re
+          t=open('cube.dat').read()
+          rows=[]
+          for line in t.splitlines():
+              a=line.split()
+              if len(a)==4 and a[0] in ('2','3','6','7'):
+                  try: rows.append(tuple(map(float,a[1:])))
+                  except ValueError: pass
+          assert len(rows)==4,rows
+          err=max(abs(r[0]-.001) for r in rows)
+          print("analytic displacement 0.001; max absolute error",err)
+          assert err<1e-8
+          PY
