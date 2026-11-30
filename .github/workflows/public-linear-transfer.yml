@@ -1,0 +1,68 @@
+name: Public linear temperature transfer benchmark
+on:
+  pull_request:
+    paths: ['.github/workflows/public-linear-transfer.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install camb==2.0.5 numpy scipy
+      - name: Evaluate unlensed linear scalar temperature transfer on cubic lattices
+        run: |
+          python - <<'PY'
+          import camb, numpy as np, scipy, json, sys
+          from scipy.interpolate import CubicSpline,PchipInterpolator
+          from scipy.signal import fftconvolve
+          p=camb.set_params(H0=67.36,ombh2=.02237,omch2=.12,mnu=.06,ns=.9649,As=2.1e-9,tau=.0544,lmax=100,WantTransfer=False,DoLensing=False)
+          p.Accuracy.AccuracyBoost=2
+          p.Accuracy.lSampleBoost=2
+          b=camb.get_results(p)
+          ls,q,ts=b.get_cmb_transfer_data().get_transfer(0)
+          assert np.all(np.diff(q)>0)
+          d=b.get_derived_params(); chi=(1+d['zstar'])*b.angular_diameter_distance(d['zstar'])
+          cl=b.get_unlensed_scalar_cls(raw_cl=True)
+          ell=np.arange(2,11); idx=[int(np.flatnonzero(ls==l)[0]) for l in ell]
+          pk=lambda k:2.1e-9*(k/.05)**(.9649-1)
+          cont=4*np.pi*np.trapezoid(pk(q)*ts[idx]**2,np.log(q),axis=1)
+          output={'camb':camb.__version__,'numpy':np.__version__,'scipy':scipy.__version__,'python':sys.version,'chi_star':chi,'q_range':[float(q[0]),float(q[-1])],'q_count':len(q),'ell':ell.tolist(),'continuum_over_camb':(cont/cl[ell,0]).tolist(),'scans':[]}
+          for L in [24000,26000,28000,30000,32000,36000]:
+              for N0 in [64,128,256]:
+                  N=min(N0,int(q[-1]*L/(2*np.pi)))
+                  nn=np.arange(-N,N+1); a=np.bincount(nn*nn,minlength=N*N+1)
+                  c0=fftconvolve(fftconvolve(a,a),a)[:N*N+1]
+                  residual=float(np.max(np.abs(c0-np.rint(c0))))
+                  assert residual<1e-3
+                  counts=np.rint(c0); s=np.arange(1,N*N+1); k=2*np.pi*np.sqrt(s)/L
+                  mask=(counts[1:]>0)&(k>=q[0])&(k<=q[-1]); s=s[mask]; k=k[mask]; mult=counts[s]
+                  interp=CubicSpline(q,ts[idx],axis=1)(k); interp2=PchipInterpolator(q,ts[idx],axis=1)(k)
+                  wt=4*np.pi/L**3*2*np.pi**2*pk(k)/k**3*mult
+                  ratio=(interp**2@wt)/cont; alt=(interp2**2@wt)/cont
+                  output['scans'].append(dict(L=L,N=N,N_requested=N0,ratio=ratio.tolist(),max_interp_difference=float(np.max(np.abs(ratio-alt))),count_roundoff=residual))
+          print(json.dumps(output,separators=(',',':')))
+          PY
+  siren:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect public LVK figure-data release
+        run: |
+          python - <<'PY'
+          import urllib.request,hashlib
+          url='https://dcc.ligo.org/public/0145/P1700296/005/Figure1.csv'
+          raw=urllib.request.urlopen(url,timeout=40).read()
+          print('sha256',hashlib.sha256(raw).hexdigest(),'bytes',len(raw))
+          print(raw[:3500].decode('utf-8',errors='replace'))
+          PY
