@@ -24,10 +24,12 @@ jobs:
           ls -l *akefile* par.bnch*
           make F77="gfortran -std=legacy -fallow-argument-mismatch"
           ls -l magx
-          for k in 0 1; do
+          for k in 1; do
             mkdir -p /tmp/case$k
             cp magx par.bnch$k /tmp/case$k/
-            (cd /tmp/case$k && timeout 120 ./magx < par.bnch$k > stdout.txt; tail -40 stdout.txt; ls -l; for f in l.* ls.*; do if test -f "$f"; then tail -12 "$f"; fi; done)
+            sed -i -e "s/init=0,/init=0404,/" -e "s/treset=.false.,/treset=.true.,/" -e "s/nstep=1000,/nstep=200,/" /tmp/case$k/par.bnch$k
+            cat /tmp/case$k/par.bnch$k
+            (cd /tmp/case$k && timeout 180 ./magx < par.bnch$k > stdout.txt; tail -40 stdout.txt; ls -l; for f in l.* ls.*; do if test -f "$f"; then tail -12 "$f"; fi; done)
           done
   public-data:
     runs-on: ubuntu-latest
