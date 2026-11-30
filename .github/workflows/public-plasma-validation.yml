@@ -28,19 +28,31 @@ jobs:
           print("PASS Gaussian moment smoke test")
           base='https://cdaweb.gsfc.nasa.gov/hapi/'
           path=pathlib.Path('public-data');path.mkdir(exist_ok=True)
-          for dataset,param in [('MMS3_FGM_BRST_L2','mms3_fgm_b_gse_brst_l2'),('MMS3_EDP_BRST_L2_DCE','mms3_edp_dce_gse_brst_l2')]:
+          with urllib.request.urlopen(base+'catalog',timeout=30) as r: catalog=json.load(r)
+          ids=[d['id'] for d in catalog['catalog'] if 'MMS3' in d['id'] and 'FGM' in d['id'] and 'BRST' in d['id']]
+          print('FGM candidates',ids)
+          for dataset in ids+['MMS3_EDP_BRST_L2_DCE']:
               try:
                   def get(endpoint,params):
                       with urllib.request.urlopen(base+endpoint+'?'+urllib.parse.urlencode(params),timeout=30) as r:return r.read()
                   info=get('info',{'id':dataset})
-                  assert any(p['name']==param for p in json.loads(info)['parameters'])
+                  params=json.loads(info)['parameters']
+                  print(dataset,[(p['name'],p.get('size'),p.get('units')) for p in params])
+                  if 'EDP' in dataset:
+                      param='mms3_edp_dce_gse_brst_l2,mms3_edp_quality_brst_l2'
+                  else:
+                      names=[p['name'] for p in params if 'gse' in p['name'].lower() and 'b_' in p['name'].lower()]
+                      assert names, 'no GSE field parameter'
+                      flags=[p['name'] for p in params if 'flag' in p['name'].lower() or 'quality' in p['name'].lower()]
+                      param=','.join([names[0]]+flags[:1])
+                  print('Selected',param)
                   data=get('data',{'id':dataset,'parameters':param,'time.min':'2017-07-11T22:34:00Z','time.max':'2017-07-11T22:34:06Z','format':'csv'})
                   rows=list(csv.reader(data.decode().splitlines()))
                   assert rows and len(rows[0])>=4 and rows[0][0].startswith('2017-07-11')
                   (path/(dataset+'_info.json')).write_bytes(info)
                   (path/(dataset+'.csv')).write_bytes(data)
                   print(dataset,len(rows),hashlib.sha256(data).hexdigest())
-              except Exception as e: print(dataset,'ACQUISITION_FAILED',repr(e))
+              except Exception as e: print(dataset,'ACQUISITION_FAILED',repr(e),getattr(e,'read',lambda:b'')()[:1000])
           PY
       - uses: actions/upload-artifact@v4
         with:
