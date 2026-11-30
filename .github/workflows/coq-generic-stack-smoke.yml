@@ -1,0 +1,71 @@
+name: Generic Coq stack compiler kernel replay
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/coq-generic-stack-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install Coq and replay standard textbook theorem
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends coq
+          coqc --version
+          cat > GenericStack.v <<'COQ'
+          From Coq Require Import List NArith.
+          Import ListNotations.
+          Inductive expr :=
+          | Const : N -> expr
+          | Var : nat -> expr
+          | Add : expr -> expr -> expr
+          | Mul : expr -> expr -> expr.
+          Fixpoint eval (e:expr) (s:nat->N) : N :=
+           match e with
+           | Const n => n | Var x => s x
+           | Add a b => (eval a s + eval b s)%N
+           | Mul a b => (eval a s * eval b s)%N
+           end.
+          Inductive ins := Push (n:N) | Load (x:nat) | IAdd | IMul.
+          Fixpoint compile (e:expr) : list ins :=
+           match e with
+           | Const n => [Push n] | Var x => [Load x]
+           | Add a b => compile a ++ compile b ++ [IAdd]
+           | Mul a b => compile a ++ compile b ++ [IMul]
+           end.
+          Fixpoint run (p:list ins) (s:nat->N) (stk:list N) : option (list N) :=
+           match p with
+           | [] => Some stk
+           | i::q => match i,stk with
+           | Push n,_ => run q s (n::stk)
+           | Load x,_ => run q s (s x::stk)
+           | IAdd,b::a::t => run q s ((a+b)%N::t)
+           | IMul,b::a::t => run q s ((a*b)%N::t)
+           | _,_ => None end end.
+          Theorem compile_cont : forall e s k t,
+           run (compile e ++ k) s t = run k s (eval e s :: t).
+          Proof.
+           induction e; intros; simpl.
+           - reflexivity.
+           - reflexivity.
+           - repeat rewrite <- app_assoc. rewrite IHe1, IHe2. reflexivity.
+           - repeat rewrite <- app_assoc. rewrite IHe1, IHe2. reflexivity.
+          Qed.
+          Theorem compile_correct : forall e s t,
+           run (compile e) s t = Some (eval e s :: t).
+          Proof.
+           intros. rewrite <- (app_nil_r (compile e)).
+           apply (compile_cont e s [] t).
+          Qed.
+          Print Assumptions compile_cont.
+          Print Assumptions compile_correct.
+          COQ
+          sha256sum GenericStack.v
+          coqc GenericStack.v
+          coqchk GenericStack
+          echo "KERNEL_REPLAY_PASS"
