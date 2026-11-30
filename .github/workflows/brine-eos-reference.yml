@@ -1,0 +1,53 @@
+name: Public brine thermodynamics reference smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: ['solver/brine-eos-reference-20261130']
+    paths: ['.github/workflows/brine-eos-reference.yml']
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch pinned public EOS
+        run: |
+          set -eu
+          git clone https://github.com/lruepke/xThermo.git xthermo
+          cd xthermo
+          git checkout 0cbf9e11d9651e4b311f90a214fcf7f4d8c90662
+          git rev-parse HEAD
+          CMAKE_BUILD_PARALLEL_LEVEL=2 python -m pip install .
+          python -m pip install iapws==1.5.5
+      - name: Published reference and standard brine sweep
+        run: |
+          python - <<'PY'
+          import xthermo, json, sys, numpy as np
+          from xthermo import H2ONaCl
+          from iapws import IAPWS97
+          sw=H2ONaCl.cH2ONaCl("IAPS84")
+          q=sw.UpdateState_TPX(573.15,3e7,0.1)
+          print("VERSIONS",sys.version,xthermo.__version__,np.__version__)
+          print("UPSTREAM_REFERENCE",q.Rho)
+          assert abs(q.Rho/849.0341147203732-1)<1e-10
+          print("PROPERTIES", [k for k in dir(q) if not k.startswith('_')])
+          for T in [423.15,453.15,483.15]:
+              for p in [6e6,10e6,20e6]:
+                  for X in [0.,0.03,0.06,0.15,0.25]:
+                      s=sw.UpdateState_TPX(T,p,X)
+                      e={"T_K":T,"P_Pa":p,"X":X}
+                      for k in ["Rho","H","Cp","Rho_l","H_l","Cp_l","Region"]:
+                          if hasattr(s,k):
+                              try: e[k]=float(getattr(s,k))
+                              except (ValueError,TypeError): e[k]=str(getattr(s,k))
+                      if X==0.:
+                          w=IAPWS97(T=T,P=p/1e6)
+                          e["IF97_density"]=w.rho
+                          e["IF97_h_Jkg"]=w.h*1000
+                          e["IF97_cp_JkgK"]=w.cp*1000
+                      print("BRINE",json.dumps(e))
+          PY
