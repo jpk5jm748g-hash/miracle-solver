@@ -1,0 +1,128 @@
+name: Public CPU language-model solver smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: ['solver/transformers-cpu-smoke-20261130']
+    paths: ['.github/workflows/public-transformers-cpu-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DOWNLOAD_TIMEOUT: '60'
+      TOKENIZERS_PARALLELISM: 'false'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU solvers
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install transformers==4.48.3 huggingface-hub==0.30.2 safetensors==0.5.3 numpy==1.26.4 requests==2.32.3
+          python -m pip freeze > evidence/requirements-resolved.txt
+          python --version
+          lscpu > evidence/cpu.txt
+      - name: Public checkpoint and standard sequential adapter benchmark
+        run: |
+          set -euo pipefail
+          cat > benchmark.py <<'PY'
+          import gc, hashlib, json, os, pathlib, platform, time, resource, sys
+          import requests, torch, transformers, huggingface_hub
+          from transformers import AutoModelForCausalLM, AutoTokenizer
+          from huggingface_hub import snapshot_download
+          torch.set_num_threads(2)
+          torch.use_deterministic_algorithms(True)
+          out=pathlib.Path("evidence"); out.mkdir(exist_ok=True)
+          def emit(d):
+              s=json.dumps(d,sort_keys=True)
+              print("BENCH",s,flush=True)
+              with (out/"metrics.jsonl").open("a") as f: f.write(s+"\n")
+          emit(dict(kind="environment",python=sys.version,torch=torch.__version__,transformers=transformers.__version__,hub=huggingface_hub.__version__,runner=os.environ.get("RUNNER_OS"),commit=os.environ.get("GITHUB_SHA"),run=os.environ.get("GITHUB_RUN_ID"),powercap=[str(p) for p in pathlib.Path("/sys/class/powercap").glob("**/energy_uj")]))
+          docs=[]
+          for book in [11,84,1342]:
+              url=f"https://www.gutenberg.org/cache/epub/{book}/pg{book}.txt"
+              r=requests.get(url,timeout=45); r.raise_for_status()
+              text=r.content.decode("utf-8-sig")
+              start=text.find("*** START OF"); end=text.find("*** END OF")
+              if start>=0: text=text[text.find("\n",start)+1:end if end>=0 else None]
+              docs.append(text)
+              emit(dict(kind="corpus",book=book,url=url,bytes=len(r.content),sha256=hashlib.sha256(r.content).hexdigest()))
+          class Head(torch.nn.Module):
+              def __init__(self,d,v):
+                  super().__init__(); self.a=torch.nn.Linear(d,4,bias=False);self.b=torch.nn.Linear(4,v,bias=False);torch.nn.init.zeros_(self.b.weight)
+              def forward(self,h): return self.b(self.a(h))
+          def eval_head(head, data):
+              h,z,y=data
+              with torch.no_grad():
+                  p=z+head(h); return float(torch.nn.functional.cross_entropy(p,y)),float((p.argmax(-1)==y).float().mean()),p.clone()
+          models=[("EleutherAI/pythia-14m","cf967c0a9a04383db6f7b1108d86b2962634b4ac","116a02532db461f91386a5b20f942ff2c8d4de7341e21b55caafc3d7b25f49a1"),("HuggingFaceTB/SmolLM2-135M","93efa2f097d58c2a74874c7e644dbc9b0cee75a2",None)]
+          for repo,rev,expected in models:
+              path=pathlib.Path(snapshot_download(repo,revision=rev,allow_patterns=["config.json","tokenizer.json","tokenizer_config.json","special_tokens_map.json","vocab.json","merges.txt","model.safetensors","generation_config.json"],max_workers=2))
+              weight=path/"model.safetensors"
+              with weight.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+              if expected: assert digest==expected
+              tok=AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False)
+              model=AutoModelForCausalLM.from_pretrained(path,local_files_only=True,trust_remote_code=False,use_safetensors=True).eval().requires_grad_(False)
+              base=sum(p.numel() for p in model.parameters())
+              emit(dict(kind="checkpoint",repo=repo,revision=rev,sha256=digest,bytes=weight.stat().st_size,parameters=base))
+              train=[];test=[]
+              for doc in docs:
+                  # Contiguous, disjoint source ranges, not random slices of the same windows.
+                  a=tok(doc[:16000],add_special_tokens=False).input_ids
+                  b=tok(doc[24000:40000],add_special_tokens=False).input_ids
+                  assert len(a)>=8*65 and len(b)>=4*65
+                  def features(ids,n):
+                      x=torch.tensor([ids[k*65:(k+1)*65] for k in range(n)])
+                      with torch.no_grad():
+                          o=model(x,output_hidden_states=True,use_cache=False)
+                      return o.hidden_states[-1][:,:-1].reshape(-1,o.hidden_states[-1].shape[-1]).float().contiguous(),o.logits[:,:-1].reshape(-1,o.logits.shape[-1]).float().contiguous(),x[:,1:].reshape(-1)
+                  train.append(features(a,8));test.append(features(b,4))
+              d=train[0][0].shape[-1];v=train[0][1].shape[-1]
+              for seed in [11,12,13]:
+                  for method in ["shared","replay","separate"]:
+                      torch.manual_seed(seed)
+                      heads=[]; old={}
+                      head=Head(d,v);opt=torch.optim.AdamW(head.parameters(),lr=.003,weight_decay=0.)
+                      for t in range(3):
+                          if method=="separate":
+                              head=Head(d,v);opt=torch.optim.AdamW(head.parameters(),lr=.003,weight_decay=0.)
+                          heads.append(head)
+                          h,z,y=train[t];before=eval_head(head,train[t])[0];start=time.perf_counter()
+                          for step in range(12):
+                              rng=torch.Generator().manual_seed(seed*10000+t*100+step)
+                              ix=torch.randperm(len(y),generator=rng)[:32]
+                              loss=torch.nn.functional.cross_entropy(z[ix]+head(h[ix]),y[ix])
+                              if method=="replay" and t:
+                                  j=step%t;hh,zz,yy=train[j];ii=torch.randperm(len(yy),generator=rng)[:16]
+                                  loss=(2*loss+torch.nn.functional.cross_entropy(zz[ii]+head(hh[ii]),yy[ii]))/3
+                              opt.zero_grad();loss.backward();opt.step()
+                          elapsed=time.perf_counter()-start
+                          after=eval_head(head,train[t])[0]
+                          emit(dict(kind="train",repo=repo,seed=seed,method=method,stage=t,before=before,after=after,train_tokens=len(y),gradient_tokens=12*(32+(16 if method=="replay" and t else 0)),seconds=elapsed,head_params=sum(p.numel() for p in head.parameters()),heads_stored=t+1 if method=="separate" else 1,peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss))
+                          for j in range(t+1):
+                              nll,acc,p=eval_head(heads[j] if method=="separate" else head,test[j])
+                              if j==t: old[j]=p
+                              drift=float((p-old[j]).abs().max())
+                              emit(dict(kind="eval",repo=repo,seed=seed,method=method,stage=t,task=j,tokens=len(test[j][2]),nll=nll,accuracy=acc,committed_logit_drift=drift))
+                              if method=="separate": assert drift==0
+                          if method=="separate": head.requires_grad_(False)
+                      del heads,old,head,opt
+              del model,train,test
+              gc.collect()
+          emit(dict(kind="complete"))
+          PY
+          cp benchmark.py evidence/benchmark.py
+          python -u benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-transformers-cpu-evidence
+          path: evidence/
+          retention-days: 3
