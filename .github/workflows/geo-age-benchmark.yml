@@ -119,8 +119,13 @@ jobs:
           eg=ext['!Sample_geo_accession'][0]
           es=ext['!Sample_source_name_ch1'][0];et=ext['!Sample_title'][0]
           with gzip.open('/tmp/ext-beta.gz','rt') as f: eh=next(csv.reader(f,delimiter='\t'))
-          eids=eh[1:]
-          assert len(eids)==len(set(eids))==len(eg)==355,('external header lengths',len(eh),len(eg),eh[:4])
+          # The external GEO supplementary file interleaves beta and detection P-value
+          # columns; its header may omit the probe ID column.
+          if len(eh)==711:eh=eh[1:]
+          assert len(eh)==710,('external header lengths',len(eh),len(eg),eh[:4])
+          eids=eh[::2]
+          assert len(eids)==len(set(eids))==len(eg)==355
+          assert all(eh[2*j+1]=='Detection Pval '+s for j,s in enumerate(eids))
           emaps={'GSM':dict(zip(eg,range(355))),'source':dict(zip(es,range(355))),'title':dict(zip(et,range(355)))}
           ecandidates=[(k,[m[i] for i in eids]) for k,m in emaps.items() if len(m)==355 and set(eids)==set(m)]
           assert ecandidates,('external IDs unmatched',eids[:3],eg[:3],es[:3],et[:3])
@@ -137,13 +142,16 @@ jobs:
           assert np.all((ey>=14)&(ey<=34.999)),(ey.min(),ey.max())
           wanted={v[1]:i for i,v in enumerate(top)}
           E=np.tile(scaler.mean_,(355,1));got=set();missing_cells=0;erows=0
-          for df in pd.read_csv('/tmp/ext-beta.gz',sep='\t',index_col=0,chunksize=2048,dtype={s:float for s in eids}):
-              assert list(df.columns)==eids
-              erows+=len(df)
-              for key,row in df.loc[df.index.isin(wanted)].iterrows():
+          with gzip.open('/tmp/ext-beta.gz','rt',newline='') as f:
+              next(f)
+              for row in csv.reader(f,delimiter='\t'):
+                  if not row:continue
+                  assert len(row)==711,('external row width',len(row),row[:3])
+                  erows+=1;key=row[0]
+                  if key not in wanted:continue
                   assert key not in got;got.add(key)
-                  z=row.to_numpy(dtype=float);ok=np.isfinite(z)
-                  assert np.all((z[ok]>=0)&(z[ok]<=1))
+                  z=np.array([float(s) if s.strip().lower() not in ('','na','nan','null') else np.nan for s in row[1::2]])
+                  ok=np.isfinite(z);assert np.all((z[ok]>=0)&(z[ok]<=1))
                   E[ok,wanted[key]]=z[ok];missing_cells+=int((~ok).sum())
           assert erows>300000 and len(got)>0
           E=scaler.transform(E)
