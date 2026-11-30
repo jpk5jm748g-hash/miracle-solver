@@ -1,0 +1,54 @@
+name: WarpX CPU installation smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/warpx-cpu-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: warpx
+          channels: conda-forge
+          channel-priority: strict
+      - name: Install pinned WarpX CPU package
+        run: |
+          conda install -y -c conda-forge --override-channels warpx=26.10
+          mkdir -p results
+          conda list --explicit > results/conda-explicit.txt
+          printf '%s\n' "$GITHUB_SHA" > results/commit.txt
+          uname -a > results/environment.txt
+          command -v warpx.3d
+      - name: Run generic 3D vacuum smoke case
+        run: |
+          cat > inputs <<'EOF'
+          max_step = 5
+          amr.n_cell = 16 16 16
+          amr.max_level = 0
+          amr.max_grid_size = 16
+          geometry.dims = 3
+          geometry.prob_lo = 0 0 0
+          geometry.prob_hi = 0.01 0.01 0.01
+          boundary.field_lo = periodic periodic periodic
+          boundary.field_hi = periodic periodic periodic
+          algo.maxwell_solver = yee
+          warpx.cfl = 0.5
+          particles.species_names =
+          EOF
+          cp inputs results/inputs
+          set -o pipefail
+          warpx.3d inputs 2>&1 | tee results/warpx.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: warpx-cpu-smoke
+          path: results/
