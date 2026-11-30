@@ -14,9 +14,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker pull seissol/training:latest
-          docker image inspect seissol/training:latest --format '{{json .RepoDigests}}' | tee image-digest.json
-          docker run --rm --entrypoint /bin/bash -e OMP_NUM_THREADS=2 -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 seissol/training:latest -lc 'set -eu; cd /home/training/tpv13; command -v gmsh; command -v pumgen; command -v seissol; gmsh -3 tpv13_training.geo; pumgen -s msh2 tpv13_training.msh; mkdir -p output; mpirun -n 1 seissol parameters.par; test -s output/tpv13-fault.xdmf' 2>&1 | tee seissol-training.log
+          docker pull seissol/training@sha256:21e9418df5089585e56b2ef570f5bf7e052aa2b07404d986da9a77324f81a3d4
+          docker image inspect seissol/training@sha256:21e9418df5089585e56b2ef570f5bf7e052aa2b07404d986da9a77324f81a3d4 --format '{{json .RepoDigests}}' | tee image-digest.json
+          docker run --rm --entrypoint /bin/bash -e OMP_NUM_THREADS=2 -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 seissol/training@sha256:21e9418df5089585e56b2ef570f5bf7e052aa2b07404d986da9a77324f81a3d4 -lc 'set -eu; cd /home/training/tpv13; command -v gmsh; command -v pumgen; ls -la /home/tools/bin; ls -la /home/training/tpv13; solver=$(command -v seissol || find /home/tools/bin -maxdepth 1 -type f -name "seissol-elastic-*" -executable | sort | head -n1); test -n "$solver"; echo "SOLVER=$solver"; sha256sum "$solver"; gmsh -3 tpv13_training.geo; pumgen -s msh2 tpv13_training.msh; mkdir -p output; mpirun -n 1 "$solver" parameters.par; test -s output/tpv13-fault.xdmf' 2>&1 | tee seissol-training.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
