@@ -9,7 +9,7 @@ permissions:
 jobs:
   periodic-carbon:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 10
     env:
       OMP_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '2'
@@ -43,4 +43,31 @@ jobs:
               rows.append(row)
           curv=(rows[0]['energy_Ha']+rows[2]['energy_Ha']-2*rows[1]['energy_Ha'])/.01**2/rows[1]['volume_bohr3']
           print('FINITE_DIFFERENCE_CURVATURE_Ha_per_bohr3',curv,flush=True)
+          PY
+
+      - name: Generic basis and reciprocal-grid convergence comparison
+        run: |
+          python - <<'PY'
+          import numpy as np, json
+          from pyscf.pbc import gto, dft
+          for basis,mesh,nk in [('gth-szv',31,1),('gth-szv',31,2),('gth-dzvp',31,2)]:
+              rows=[]
+              for stretch in [0.99,1.,1.01]:
+                  a=3.57/2*np.array([[0.,1.,1.],[1.,0.,1.],[1.,1.,0.]])
+                  p=np.array([.8925,.8925,.8925])
+                  a[:,0]*=stretch
+                  p[0]*=stretch
+                  c=gto.Cell(atom=[('C',(0,0,0)),('C',tuple(p))],a=a,unit='Angstrom',basis=basis,pseudo='gth-pade',mesh=[mesh]*3,precision=1e-7,verbose=0).build()
+                  mf=dft.KRKS(c,kpts=c.make_kpts([nk]*3))
+                  mf.xc='lda,vwn'
+                  mf.conv_tol=1e-8
+                  mf.max_cycle=80
+                  e=mf.kernel()
+                  assert mf.converged and np.isfinite(e)
+                  row=dict(basis=basis,mesh=mesh,nk=nk,stretch=stretch,energy_Ha=float(e),volume_bohr3=float(c.vol),converged=bool(mf.converged))
+                  rows.append(row)
+                  print('REFINED_RESULT',json.dumps(row),flush=True)
+              curv=(rows[0]['energy_Ha']+rows[2]['energy_Ha']-2*rows[1]['energy_Ha'])/.01**2/rows[1]['volume_bohr3']
+              slope=(rows[2]['energy_Ha']-rows[0]['energy_Ha'])/.02/rows[1]['volume_bohr3']
+              print('REFINED_CURVATURE',json.dumps(dict(basis=basis,mesh=mesh,nk=nk,curvature_Ha_per_bohr3=curv,nominal_stress_Ha_per_bohr3=slope)),flush=True)
           PY
