@@ -37,41 +37,56 @@ jobs:
           records=[]
           for f in files:
               d=f.get("content_details",{})
-              url=d.get("download_url") or f.get("download_url") or "https://data.mendeley.com/public-files/datasets/w5bt3dzhy2/files/"+f["id"]+"/file_downloaded"
+              url=d.get("download_url") or f.get("download_url")
               raw=get(url,25000000)
+              sha=hashlib.sha256(raw).hexdigest()
+              assert sha==d["sha256_hash"] and len(raw)==d["size"]
               rows=[]; skipped=[]; started=False
               for line in raw.decode("utf-8-sig").splitlines():
                   if not line.strip(): continue
                   p=re.split(r"[,;\s]+",line.strip())
                   try:
                       vals=[float(x) for x in p]
-                      if len(vals)!=4 or not all(math.isfinite(x) for x in vals): raise ValueError()
+                      if len(vals)!=4: raise ValueError()
                   except ValueError:
-                      if started: raise RuntimeError("non-numeric line inside time series: "+line[:120])
+                      if started: raise RuntimeError("unparseable row inside series: "+line[:120])
                       skipped.append(line[:150]);continue
-                  started=True;rows.append(vals)
-              print("ARCHIVE",json.dumps(dict(name=f.get("filename",f.get("name")),url=url,sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw),rows=len(rows),header=skipped[:6],first=rows[0],last=rows[-1],ranges=[[min(r[j] for r in rows),max(r[j] for r in rows)] for j in range(4)])))
+                  started=True
+                  rows.append(vals if all(math.isfinite(x) and abs(x)<1e5 for x in vals) else None)
+              valid=[r for r in rows if r is not None]
+              print("ARCHIVE",json.dumps(dict(name=f.get("filename",f.get("name")),sha256=sha,bytes=len(raw),rows=len(rows),invalid=len(rows)-len(valid),header=skipped[:6],ranges=[[min(r[j] for r in valid),max(r[j] for r in valid)] for j in range(4)])))
               assert 259180<=len(rows)<=259210
-              assert all(abs(r[0])<1e5 and abs(r[1])<1e5 and abs(r[2])<1e5 and abs(r[3])<1e5 for r in rows)
-              # 60-s nonoverlapping means relative to archive start, no interpolation.
+              # Preserve row positions, discard any incomplete 60-s mean, split gaps.
               n=len(rows)//60
-              a=[[math.fsum(rows[60*i+k][j] for k in range(60))/60 for j in range(4)] for i in range(n)]
-              dx=[(b[0]-a0[0])*1e-9 for a0,b in zip(a,a[1:])]
-              dy=[(b[1]-a0[1])*1e-9 for a0,b in zip(a,a[1:])]
-              weights=[2/(math.sqrt((i+1)*60)+math.sqrt(i*60)) for i in range(n-1)]
-              # E output mV/km; homogeneous Earth, sigma=.01 S/m
-              scale=1e6/math.sqrt(math.pi*4*math.pi*1e-7*.01)
-              p=[]; obs=[]
-              for i in range(360,n):
-                  p.append((scale*math.fsum(weights[k]*dy[i-1-k] for k in range(i)),-scale*math.fsum(weights[k]*dx[i-1-k] for k in range(i))))
-                  obs.append((a[i][2],a[i][3]))
+              a=[]
+              for i in range(n):
+                  block=rows[60*i:60*i+60]
+                  a.append([math.fsum(r[j] for r in block)/60 for j in range(4)] if all(r is not None for r in block) else None)
+              segments=[]; s=[]
+              for i,r in enumerate(a):
+                  if r is None:
+                      if s: segments.append(s);s=[]
+                  else: s.append((i,r))
+              if s: segments.append(s)
+              p=[];obs=[]
+              for seg in segments:
+                  if len(seg)<=360: continue
+                  z=[r for _,r in seg]
+                  dx=[(b[0]-a0[0])*1e-9 for a0,b in zip(z,z[1:])]
+                  dy=[(b[1]-a0[1])*1e-9 for a0,b in zip(z,z[1:])]
+                  weights=[2/(math.sqrt((i+1)*60)+math.sqrt(i*60)) for i in range(len(z)-1)]
+                  scale=1e6/math.sqrt(math.pi*4*math.pi*1e-7*.01)
+                  for i in range(360,len(z)):
+                      p.append((scale*math.fsum(weights[k]*dy[i-1-k] for k in range(i)),-scale*math.fsum(weights[k]*dx[i-1-k] for k in range(i))))
+                      obs.append((z[i][2],z[i][3]))
+              assert len(p)>0
               def center(x):
                   mean=[math.fsum(r[j] for r in x)/len(x) for j in (0,1)]
                   return [(r[0]-mean[0],r[1]-mean[1]) for r in x]
               p=center(p);obs=center(obs)
               pp=math.fsum(v*v for r in p for v in r); yy=math.fsum(v*v for r in obs for v in r); py=math.fsum(a0[j]*b[j] for a0,b in zip(p,obs) for j in (0,1))
               records.append((len(p),pp,yy,py))
-              print("MOMENTS",json.dumps(dict(n=len(p),pp=pp,yy=yy,py=py,discard_initial_minutes=360,centered_per_component=True)))
+              print("MOMENTS",json.dumps(dict(n=len(p),pp=pp,yy=yy,py=py,discard_initial_minutes_per_segment=360,centered_per_component=True,full_minute_blocks=n,invalid_blocks=sum(x is None for x in a),segment_lengths=[len(s) for s in segments])))
           n,pp,yy,py=records[0]
           gain=max(0,py/pp)
           print("TRAIN_GAIN",gain)
