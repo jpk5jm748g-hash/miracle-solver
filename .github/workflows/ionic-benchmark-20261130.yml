@@ -1,0 +1,45 @@
+name: Public ionic transport numerical benchmark
+on:
+  push:
+    branches: ['solver/ionic-benchmark-20261130']
+    paths: ['.github/workflows/ionic-benchmark-20261130.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Public textbook diffusion and data checks
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import sys, math, csv, io, urllib.request, hashlib, statistics, json
+          print("Python", sys.version)
+          n=1e28; q=1.602176634e-19; a=3e-10; nu=1e13; k=1.380649e-23; T=298.15
+          A=n*q*q*a*a*nu/(k*T)
+          print("prefactor_S_m", A)
+          print("barriers_eV", [k*T/q*math.log(A/s) for s in (1.,10.)])
+          # Uniform symmetric exclusion process: exact instantaneous charge variance rate.
+          for L,N in [(8,2),(8,4),(8,6)]:
+              from itertools import combinations
+              configs=list(combinations(range(L),N))
+              counts=[]
+              for c in configs:
+                  s=set(c)
+                  counts.append(sum((i+1)%L not in s for i in s)+sum((i-1)%L not in s for i in s))
+              assert sum(counts)* (L-1)==len(configs)*2*N*(L-N)
+              print("SSEP",L,N,statistics.mean(counts))
+          url="https://raw.githubusercontent.com/NRC-Mila/OBELiX/main/data/downloads/all.csv"
+          with urllib.request.urlopen(url,timeout=30) as f: data=f.read()
+          print("OBELiX_SHA256",hashlib.sha256(data).hexdigest())
+          rows=list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
+          vals=[]
+          for row in rows:
+              try:
+                  v=float(row["Ionic conductivity (S cm-1)"])
+                  if v>0 and math.isfinite(v): vals.append(v)
+              except (ValueError,TypeError): pass
+          print(json.dumps({"rows":len(rows),"uncensored_numeric":len(vals),"max_S_cm":max(vals),"median_S_cm":statistics.median(vals),"at_least_0.01_S_cm":sum(v>=.01 for v in vals)}))
+          PY
