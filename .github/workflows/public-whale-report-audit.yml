@@ -1,0 +1,85 @@
+name: Public whale report and Kp audit
+on:
+  push:
+    branches: [public-navigation-data-audit-20261130]
+    paths: ['.github/workflows/public-whale-report-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: python3 -m pip install --user --break-system-packages openpyxl==3.1.5
+      - name: Public NOAA records and calendar exposure summaries
+        run: |
+          python3 - <<'PY'
+          import csv, io, urllib.request, hashlib, json, datetime as dt, collections, re, math, sys, platform, statistics
+          import openpyxl
+          print("ENV",sys.version,platform.platform(),openpyxl.__version__)
+          url="https://www.fisheries.noaa.gov/s3/2023-06/LargeWhales-2005-2015.xlsx"
+          raw=urllib.request.urlopen(url,timeout=45).read()
+          print("NOAA",json.dumps(dict(url=url,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest())))
+          wb=openpyxl.load_workbook(io.BytesIO(raw),read_only=True,data_only=True)
+          print("SHEETS",[(w.title,w.max_row,w.max_column) for w in wb])
+          def norm(s):return re.sub(r"[^a-z0-9]","",str(s).lower())
+          found=[]
+          for w in wb:
+            rows=list(w.values)
+            for i,row in enumerate(rows[:15]):
+              keys=[norm(x) for x in row]
+              if any("species" in k for k in keys) and any("date" in k for k in keys):
+                print("HEADER",w.title,i,[str(x) for x in row])
+                found.append((w.title,keys,rows[i+1:]))
+                break
+          assert len(found)==1, "ambiguous data worksheet"
+          title,keys,rr=found[0]
+          def pick(options):
+            for a in options:
+              if a in keys:return keys.index(a)
+            return None
+          si=pick(["species","speciesname","commonname","speciescommonname","scientificname"])
+          if si is None: si=next(i for i,k in enumerate(keys) if "species" in k)
+          di=pick(["dateofinitialobservation","initialobservationdate","dateofstranding","strandingdate","date","initialobservation"])
+          if di is None:
+            possible=[i for i,k in enumerate(keys) if "date" in k]
+            assert len(possible)==1, "ambiguous report date columns"
+            di=possible[0]
+          ci=pick(["conditionatinitialobservation","conditioninitialobservation","initialcondition","conditioncode","condition"])
+          print("COLUMNS",keys[si],keys[di],keys[ci] if ci is not None else None)
+          print("SPECIES",collections.Counter(str(r[si]) for r in rr).most_common(25))
+          gray=[r for r in rr if re.search(r"gr[ae]y whale|eschrichtius",str(r[si]),re.I)]
+          print("GRAY",len(gray),"CONDITION",collections.Counter(str(r[ci]) for r in gray) if ci is not None else None)
+          def date(v):
+            if isinstance(v,dt.datetime):return v.date()
+            if isinstance(v,dt.date):return v
+            for f in ("%m/%d/%Y","%Y-%m-%d","%m/%d/%y"):
+              try:return dt.datetime.strptime(str(v),f).date()
+              except ValueError:pass
+          dates=[date(r[di]) for r in gray]
+          kurl="https://kp.gfz.de/fileadmin/files_for_gfz_cms/Kp_ap_Ap_SN_F107_since_1932.txt"
+          kb=urllib.request.urlopen(kurl,timeout=45).read(); lines=kb.decode().splitlines()
+          print("GFZ",json.dumps(dict(url=kurl,bytes=len(kb),sha256=hashlib.sha256(kb).hexdigest(),header=[s for s in lines if s.startswith("#")][-12:])))
+          k={}
+          for s in lines:
+            if not s or s.startswith("#"):continue
+            a=s.split()
+            try:
+              t=dt.date(*map(int,a[:3])); vals=list(map(float,a[7:15]))
+              if len(vals)==8 and all(0<=v<=9 for v in vals):k[t]=max(vals)
+            except (ValueError,IndexError):continue
+          assert k
+          good=[t for t in dates if t in k]
+          def month_days(t):
+            start=t.replace(day=1)
+            end=(start.replace(day=28)+dt.timedelta(days=4)).replace(day=1)
+            return [start+dt.timedelta(days=i) for i in range((end-start).days) if (start+dt.timedelta(days=i)).weekday()==t.weekday() and start+dt.timedelta(days=i) in k]
+          def summarize(ts):
+            if not ts:return None
+            p=[sum(k[v]>=5 for v in month_days(t))/len(month_days(t)) for t in ts]
+            return dict(records=len(ts),unique_dates=len(set(ts)),observed_storm=sum(k[t]>=5 for t in ts),expected_matched_calendar_storm=sum(p),observed_fraction=sum(k[t]>=5 for t in ts)/len(ts),calendar_fraction=sum(p)/len(ts))
+          print("GRAY_KP",json.dumps(dict(total=len(gray),matched=len(good),missing=len(gray)-len(good),all=summarize(good),distinct_dates=summarize(sorted(set(good))))))
+          if ci is not None:
+            print("BY_CONDITION",json.dumps({str(c):summarize([date(r[di]) for r in gray if r[ci]==c and date(r[di]) in k]) for c in sorted(set(r[ci] for r in gray),key=str)}))
+          PY
