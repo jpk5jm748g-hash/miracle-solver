@@ -1,0 +1,96 @@
+name: Public cosmic-ray data and CRPropa smoke checks
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-cosmic-ray-data-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify official public archives
+        shell: bash
+        run: |
+          mkdir -p public-data
+          cd public-data
+          curl --fail --location --retry 1 --max-time 120 -o auger.zip 'https://zenodo.org/records/18024023/files/xmaxAugerPhaseI2026v1.0.zip?download=1'
+          echo '8b86dc63517dc3b42e88b368ad2f8a3b  auger.zip' | md5sum -c -
+          unzip -tq auger.zip
+          unzip -Z1 auger.zip | tee members.txt
+          curl --fail --location --max-time 90 -o ebl.tar.gz 'https://zenodo.org/records/7023073/files/EBL_energydensity.tar.gz?download=1'
+          echo '7690480d2f82e3e2da2e220b6b7c1c6b  ebl.tar.gz' | md5sum -c -
+          tar -tzf ebl.tar.gz | head -40 || true
+          sha256sum auger.zip ebl.tar.gz
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('auger.zip') as z:
+              for f in z.infolist():
+                  n=f.filename.lower()
+                  if f.file_size < 20000 and ('readme' in n or 'corr' in n):
+                      print(f.filename, z.read(f).decode('utf8',errors='replace')[:12000])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-data-verified
+          path: public-data/
+          retention-days: 1
+  crpropa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: crcheck
+          python-version: '3.11'
+          channels: conda-forge,crpropa
+          channel-priority: strict
+          auto-activate-base: false
+      - name: Install public solver and inspect data
+        shell: bash -el {0}
+        run: |
+          conda install -y -c conda-forge crpropa::crpropa
+          conda list --explicit > environment.txt
+          python - <<'PY'
+          import crpropa as cp
+          import os
+          print("CRPropa:",getattr(cp,'__version__','see conda list'))
+          print("module:",cp.__file__)
+          print("data:",os.environ.get('CONDA_PREFIX'))
+          print("EBL Finke22:",hasattr(cp,'IRB_Finke22'))
+          # Straight-line public-library smoke benchmark, not a source fit.
+          cp.Random.instance().seed(620)
+          sim=cp.ModuleList()
+          sim.add(cp.SimplePropagation(0.001*cp.Mpc,0.05*cp.Mpc))
+          sim.add(cp.PhotoDisintegration(cp.CMB(),True))
+          sim.add(cp.PhotoPionProduction(cp.CMB(),True,True))
+          sim.add(cp.ElectronPairProduction(cp.CMB(),True))
+          sim.add(cp.NuclearDecay(True,True,True))
+          sim.add(cp.MinimumEnergy(1*cp.EeV))
+          obs=cp.Observer()
+          obs.add(cp.Observer1D())
+          out=cp.TextOutput("benchmark.txt",cp.Output.Event1D)
+          obs.onDetection(out)
+          sim.add(obs)
+          for A,Z in [(1,1),(4,2),(14,7),(56,26)]:
+              source=cp.Source()
+              source.add(cp.SourcePosition(3.68*cp.Mpc))
+              source.add(cp.SourceParticleType(cp.nucleusId(A,Z)))
+              source.add(cp.SourceEnergy(100*cp.EeV))
+              sim.run(source,100,True)
+          out.close()
+          print("SMOKE BENCHMARK COMPLETE")
+          PY
+          wc -l benchmark.txt
+          head -12 benchmark.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crpropa-public-benchmark
+          path: |
+            environment.txt
+            benchmark.txt
+          retention-days: 1
