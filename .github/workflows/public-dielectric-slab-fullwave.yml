@@ -1,0 +1,74 @@
+name: Public dielectric slab full-wave regression
+on:
+  push:
+    paths:
+      - '.github/workflows/public-dielectric-slab-fullwave.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fdtd:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install Meep and record versions
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-meep python3-numpy python3-matplotlib python3-scipy python3-h5py
+          dpkg-query -W python3-meep python3-numpy
+      - name: Generic 3D dispersive-loss slab regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY' | tee evidence/benchmark.log
+          import meep as mp, math, cmath, json, os
+          # Synthetic public dimensionless slab, no proprietary input.
+          f=1.; d=.5; er=4.; ei=.1
+          n=cmath.sqrt(er+1j*ei)
+          q=cmath.exp(2j*math.pi*f*n*d)
+          exact=abs(4*n*q/((1+n)**2-(1-n)**2*q*q))**2
+          def flux(res,slab):
+              g=[mp.Block(size=mp.Vector3(mp.inf,mp.inf,d),material=mp.Medium(epsilon=er,D_conductivity=2*math.pi*f*ei/er))] if slab else []
+              sim=mp.Simulation(cell_size=mp.Vector3(.25,.25,8),geometry=g,
+                boundary_layers=[mp.PML(1,direction=mp.Z)],resolution=res,
+                sources=[mp.Source(mp.GaussianSource(f, fwidth=.4), component=mp.Ex,
+                         center=mp.Vector3(0,0,-2.5),size=mp.Vector3(.25,.25,0))])
+              mon=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(0,0,2),size=mp.Vector3(.25,.25,0)))
+              sim.run(until_after_sources=80)
+              result=mp.get_fluxes(mon)[0]
+              sim.reset_meep()
+              return result
+          rows=[]
+          for r in [16,32]:
+              ref=flux(r,False); tx=flux(r,True)/ref
+              rows.append(dict(resolution=r,transmission=tx,absolute_error=abs(tx-exact)))
+          out=dict(commit=os.getenv('GITHUB_SHA'),meep=mp.__version__,analytic=exact,rows=rows)
+          print(json.dumps(out,indent=2))
+          with open('evidence/slab.json','w') as h: json.dump(out,h,indent=2)
+          assert rows[-1]['absolute_error']<.03
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-dielectric-slab
+          path: evidence/
+          retention-days: 3
+  electronic:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 10
+    steps:
+      - name: Install QE and verify executable availability
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends quantum-espresso
+          dpkg-query -W quantum-espresso
+          command -v pw.x
+          command -v ph.x
+          command -v dynmat.x
+          echo 'Availability test only; no material DFPT claimed.'
