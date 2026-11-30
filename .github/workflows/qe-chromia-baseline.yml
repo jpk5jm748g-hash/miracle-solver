@@ -1,0 +1,77 @@
+name: Quantum ESPRESSO chromia public baseline
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-chromia-baseline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install open-source solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y quantum-espresso
+          dpkg-query -W quantum-espresso
+      - name: Public corundum structure smoke test
+        env:
+          OMP_NUM_THREADS: 1
+        run: |
+          mkdir -p pseudo scratch
+          curl --fail --retry 2 -L https://pseudopotentials.quantum-espresso.org/upf_files/Cr.pbe-spn-kjpaw_psl.1.0.0.UPF -o pseudo/Cr.UPF
+          curl --fail --retry 2 -L https://pseudopotentials.quantum-espresso.org/upf_files/O.pbe-n-kjpaw_psl.1.0.0.UPF -o pseudo/O.UPF
+          sha256sum pseudo/*.UPF
+          python3 - <<'PY'
+          import math
+          # Published corundum prototype, approximate ambient lattice; see DOI:10.1103/PhysRevB.86.094430.
+          a,c=4.9607,13.599
+          ar=math.sqrt(a*a/3+c*c/9)
+          cosalpha=(c*c/9-a*a/6)/(ar*ar)
+          u,v=.3476,.5556
+          cr=[(.5-u,'CrA'),(u,'CrB'),(1-u,'CrA'),(.5+u,'CrB')]
+          with open('chromia.in','w') as f:
+              f.write("""&CONTROL
+           calculation='scf', prefix='chromia', pseudo_dir='./pseudo', outdir='./scratch',
+           tstress=.true., tprnfor=.true.
+          /
+          &SYSTEM
+           ibrav=5, celldm(1)=%0.12f, celldm(4)=%0.12f,
+           nat=10, ntyp=3, ecutwfc=50, ecutrho=500,
+           nspin=2, starting_magnetization(1)=0.25, starting_magnetization(2)=-0.25,
+           occupations='smearing', smearing='mv', degauss=0.005, nosym=.true.
+          /
+          &ELECTRONS
+           conv_thr=1.0d-8, mixing_beta=0.25, electron_maxstep=100
+          /
+          ATOMIC_SPECIES
+          CrA 51.9961 Cr.UPF
+          CrB 51.9961 Cr.UPF
+          O 15.999 O.UPF
+          ATOMIC_POSITIONS crystal
+          """%(ar/0.529177210903,cosalpha))
+              for z,s in cr:
+                  f.write(f'{s} {z:.8f} {z:.8f} {z:.8f}\n')
+              pos=(v,.5-v,.25)
+              for sign in (1,-1):
+                  for i in range(3):
+                      x=[(sign*pos[(i+j)%3])%1 for j in range(3)]
+                      f.write('O '+' '.join(f'{t:.8f}' for t in x)+'\n')
+              f.write('K_POINTS automatic\n2 2 2 0 0 0\n')
+          PY
+          cat chromia.in
+          timeout 480 mpirun -np 2 pw.x -in chromia.in > chromia.out || { tail -n 80 chromia.out; exit 1; }
+          tail -n 100 chromia.out
+          grep -q 'convergence has been achieved' chromia.out
+          grep -q 'JOB DONE' chromia.out
+      - name: Archive input and output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qe-chromia-public-scf-smoke
+          path: |
+            chromia.in
+            chromia.out
+          if-no-files-found: warn
