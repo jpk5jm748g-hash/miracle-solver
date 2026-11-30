@@ -1,0 +1,56 @@
+name: Meep generic conductive slab reference
+on:
+  pull_request:
+    paths: [".github/workflows/meep-slab-reference.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install FDTD solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-meep
+          dpkg-query -W python3-meep
+      - name: Compare periodic transverse slab FDTD to exact Maxwell solution
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import meep as mp, math, cmath, json
+          eps=2.25+0.5j
+          thickness=0.5
+          f=1.0
+          n=cmath.sqrt(eps)
+          r=(1-n)/(1+n)
+          phase=cmath.exp(2j*math.pi*f*n*thickness)
+          re=r*(1-phase**2)/(1-r*r*phase**2)
+          tr=(1-r*r)*phase/(1-r*r*phase**2)
+          R,T=abs(re)**2,abs(tr)**2
+          def sim_slab(res):
+              def make(slab):
+                  return mp.Simulation(cell_size=mp.Vector3(.125,.125,8),
+                      resolution=res,dimensions=3,k_point=mp.Vector3(),
+                      boundary_layers=[mp.PML(1,direction=mp.Z)],
+                      geometry=[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,mp.inf,thickness),
+                      material=mp.Medium(epsilon=eps.real,D_conductivity=2*math.pi*f*eps.imag/eps.real))] if slab else [],
+                      sources=[mp.Source(mp.GaussianSource(frequency=f,fwidth=.25),
+                          component=mp.Ex,center=mp.Vector3(0,0,-2),size=mp.Vector3(.125,.125,0))])
+              reg1=mp.FluxRegion(center=mp.Vector3(0,0,-1),size=mp.Vector3(.125,.125,0),direction=mp.Z)
+              reg2=mp.FluxRegion(center=mp.Vector3(0,0,1.5),size=mp.Vector3(.125,.125,0),direction=mp.Z)
+              s=make(False); refl=s.add_flux(f,0,1,reg1); tran=s.add_flux(f,0,1,reg2)
+              s.run(until_after_sources=40)
+              incident=mp.get_fluxes(tran)[0]; data=s.get_flux_data(refl)
+              s.reset_meep()
+              s=make(True); refl=s.add_flux(f,0,1,reg1); tran=s.add_flux(f,0,1,reg2)
+              s.load_minus_flux_data(refl,data)
+              s.run(until_after_sources=40)
+              rr=-mp.get_fluxes(refl)[0]/incident; tt=mp.get_fluxes(tran)[0]/incident
+              s.reset_meep()
+              return dict(resolution=res,R=rr,T=tt,A=1-rr-tt,error=max(abs(rr-R),abs(tt-T)))
+          ans=[sim_slab(i) for i in (24,48)]
+          print("MEEP_GENERIC_SLAB_RESULT",json.dumps(dict(analytic=dict(R=R,T=T,A=1-R-T),fdtd=ans)))
+          assert ans[-1]['error']<0.03 and ans[-1]['A']>0
+          print("MEEP_GENERIC_SLAB_PASS")
+          PY
