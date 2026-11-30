@@ -1,0 +1,108 @@
+name: Public CRPropa multi-messenger benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-multimessenger-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: crcheck
+          python-version: '3.11'
+          channels: conda-forge,crpropa
+          channel-priority: strict
+          auto-activate-base: false
+      - name: Run standard public-library benchmark
+        shell: bash -el {0}
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          conda install -y -c conda-forge crpropa::crpropa
+          conda list --explicit > environment.txt
+          cat > benchmark.py <<'PY'
+          import crpropa as cp
+          import numpy as np
+          import json, pathlib
+          cp.Random.instance().seed(30112026)
+          root=pathlib.Path("output")
+          root.mkdir(exist_ok=True)
+          D=3.68
+          statuses={}
+          def sim_case(mode):
+              sim=cp.ModuleList()
+              if mode=="rectilinear":
+                  sim.add(cp.SimplePropagation(.001*cp.Mpc,.05*cp.Mpc))
+              else:
+                  field=cp.UniformMagneticField(cp.Vector3d(0.,0.,1.*cp.nG))
+                  sim.add(cp.PropagationCK(field,1e-5,.001*cp.kpc,.02*cp.Mpc))
+              fields=[cp.CMB(),cp.IRB_Finke22()]
+              for f in fields:
+                  sim.add(cp.PhotoDisintegration(f,True))
+                  sim.add(cp.PhotoPionProduction(f,True,True,True))
+                  sim.add(cp.ElectronPairProduction(f,True))
+              if mode=="rectilinear":
+                  for f in fields+[cp.URB_Protheroe96()]:
+                      sim.add(cp.EMPairProduction(f,True,0.95))
+                      sim.add(cp.EMInverseComptonScattering(f,True,0.95))
+                  for f in fields:
+                      sim.add(cp.EMDoublePairProduction(f,True,0.95))
+                      sim.add(cp.EMTripletPairProduction(f,True,0.95))
+                  syn=cp.SynchrotronRadiation(1.*cp.nG,True,0.95,20)
+                  syn.setSecondaryThreshold(1e12*cp.eV)
+                  sim.add(syn)
+              sim.add(cp.NuclearDecay(True,True,True))
+              sim.add(cp.MinimumEnergy((1e12 if mode=="rectilinear" else 1e18)*cp.eV))
+              sim.add(cp.MaximumTrajectoryLength(8*cp.Mpc))
+              observer=cp.Observer()
+              if mode=="rectilinear":
+                  observer.add(cp.Observer1D())
+              else:
+                  observer.add(cp.ObserverSurface(cp.Sphere(cp.Vector3d(0.,0.,0.),.25*cp.Mpc)))
+              observer.setDeactivateOnDetection(True)
+              out=cp.TextOutput(str(root/(mode+".txt")),cp.Output.Event1D if mode=="rectilinear" else cp.Output.Event3D)
+              out.enable(cp.Output.WeightColumn)
+              out.enable(cp.Output.SourceSerialNumberColumn)
+              observer.onDetection(out)
+              sim.add(observer)
+              cases=[(cp.nucleusId(A,Z),E,60) for A,Z in [(1,1),(4,2),(14,7),(56,26)] for E in [40.,100.,200.]]
+              if mode=="rectilinear":
+                  cases += [(22,1.,40),(11,1.,40)]
+              for pid,E,n in cases:
+                  source=cp.Source()
+                  if mode=="rectilinear":
+                      source.add(cp.SourcePosition(D*cp.Mpc))
+                  else:
+                      source.add(cp.SourcePosition(cp.Vector3d(D*cp.Mpc,0.,0.)))
+                      source.add(cp.SourceDirection(cp.Vector3d(-1.,0.,0.)))
+                  source.add(cp.SourceParticleType(pid))
+                  source.add(cp.SourceEnergy(E*cp.EeV))
+                  print("CASE",mode,pid,E,n,flush=True)
+                  sim.run(source,n,True)
+              out.close()
+              rows=sum(1 for l in (root/(mode+".txt")).open() if not l.startswith("#"))
+              return {"rows":rows,"cases":cases,"complete":True}
+          for mode in ["rectilinear","sphere3d"]:
+              try:
+                  statuses[mode]=sim_case(mode)
+              except Exception as e:
+                  statuses[mode]={"complete":False,"error":repr(e)}
+              print("RESULT",mode,statuses[mode],flush=True)
+          (root/"status.json").write_text(json.dumps(statuses,indent=2))
+          assert all(x["complete"] for x in statuses.values())
+          PY
+          python -u benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-multimessenger-output
+          path: |
+            output/
+            benchmark.py
+            environment.txt
+          retention-days: 1
