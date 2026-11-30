@@ -1,0 +1,96 @@
+name: PySCF fluorinated molecule benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pyscf-fluorinated.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install specialist solvers
+        run: |
+          python -m pip install 'pyscf==2.10.0' 'rdkit==2025.3.5' 'numpy==1.26.4' 'scipy==1.15.3'
+          python -m pip freeze > versions.txt
+      - name: Run independent public-molecule benchmarks
+        run: |
+          python - <<'PY' | tee quantum.log
+          import json, platform, os
+          import numpy as np
+          from pyscf import gto, scf, dft, mp, lib
+          from rdkit import Chem
+          from rdkit.Chem import AllChem
+          lib.num_threads(2)
+          def energy(atoms,charge,spin,basis,method,water=False):
+              mol=gto.M(atom=atoms,charge=charge,spin=spin,basis=basis,unit='Angstrom',verbose=0)
+              if method=='MP2':
+                  mf=scf.UHF(mol) if spin else scf.RHF(mol)
+              else:
+                  mf=dft.UKS(mol) if spin else dft.RKS(mol)
+                  mf.xc='pbe0'; mf.grids.level=3
+              if water:
+                  mf=mf.ddCOSMO()
+                  mf.with_solvent.eps=78.3553
+              mf.conv_tol=1e-9
+              mf.max_cycle=100
+              e=mf.kernel()
+              if not mf.converged:
+                  mf=mf.newton()
+                  e=mf.kernel()
+              if not mf.converged:
+                  raise RuntimeError('SCF did not converge')
+              out=dict(scf=float(e),s2=float(mf.spin_square()[0]) if spin else 0.0,nao=mol.nao_nr())
+              if method=='MP2':
+                  post=mp.MP2(mf)
+                  corr,_=post.kernel()
+                  out['correlation']=float(corr)
+                  e+=corr
+              out['total']=float(e)
+              return out
+          h=gto.M(atom='H 0 0 0',basis='sto-3g',spin=1,verbose=0)
+          eh=scf.UHF(h).kernel()
+          assert abs(eh+0.46658184955727533)<1e-7
+          results=[]
+          # Standard public SMILES; deterministic independent RDKit conformer,
+          # not any unpublished input geometry. Electronic differences only.
+          mol=Chem.AddHs(Chem.MolFromSmiles('O=C(O)C(F)(F)F'))
+          assert AllChem.EmbedMolecule(mol,randomSeed=2026)==0
+          assert AllChem.MMFFOptimizeMolecule(mol,maxIters=1000)==0
+          conf=mol.GetConformer()
+          xyz=[(a.GetSymbol(),tuple(conf.GetAtomPosition(a.GetIdx()))) for a in mol.GetAtoms()]
+          print('GEOMETRY',json.dumps(xyz),flush=True)
+          cut=next(i for i,a in enumerate(xyz) if a[0]=='F')
+          oh=next(a.GetIdx() for a in mol.GetAtoms() if a.GetSymbol()=='H')
+          for charge,atoms in [(0,xyz),(-1,[a for i,a in enumerate(xyz) if i!=oh])]:
+              cut=next(i for i,a in enumerate(atoms) if a[0]=='F')
+              rad=[a for i,a in enumerate(atoms) if i!=cut]
+              for basis,method,water in [('sto-3g','MP2',False),('def2-svpd','PBE0',False),('def2-tzvpd','PBE0',False),('def2-svpd','PBE0',True)]:
+                  p=energy(atoms,charge,0,basis,method,water)
+                  r=energy(rad,charge,1,basis,method,water)
+                  f=energy([('F',(0,0,0))],0,1,basis,method,water)
+                  row=dict(charge=charge,basis=basis,method=method,water_continuum=water,cut=cut,parent=p,radical=r,fluorine=f,vertical_electronic_kJ_mol=(r['total']+f['total']-p['total'])*2625.499639)
+                  results.append(row)
+                  print('RESULT',json.dumps(row),flush=True)
+                  with open('quantum.json','w') as fp: json.dump(dict(geometry=xyz,results=results,python=platform.python_version(),sha=os.getenv('GITHUB_SHA')),fp,indent=2)
+          PY
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pyscf-fluorinated-benchmark
+          path: |
+            quantum.json
+            quantum.log
+            versions.txt
+          if-no-files-found: warn
+          retention-days: 7
