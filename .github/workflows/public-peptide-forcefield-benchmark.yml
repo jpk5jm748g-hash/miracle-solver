@@ -1,0 +1,98 @@
+name: Public peptide force-field comparison
+on:
+  push:
+    paths:
+      - '.github/workflows/public-peptide-forcefield-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OPENMM_CPU_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned public molecular solvers
+        run: python -m pip install openmm==8.2.0 numpy==1.26.4 biopython==1.85 PeptideBuilder==1.1.0
+      - name: Compare peptide conformations and terminal variants
+        shell: bash
+        run: |
+          mkdir -p output
+          python - <<'PY'
+          import json, hashlib, urllib.request, random, sys, platform
+          from pathlib import Path
+          import numpy as np
+          import openmm as mm
+          from openmm import app, unit as u
+          import PeptideBuilder as pb
+          from Bio.PDB import PDBIO, PDBParser
+          from Bio.PDB.vectors import calc_dihedral
+          ref=Path('output/2RVD.pdb')
+          urllib.request.urlretrieve('https://files.rcsb.org/download/2RVD.pdb',ref)
+          res=list(PDBParser(QUIET=True).get_structure('ref',ref)[0].get_residues())
+          res=[r for r in res if r.id[0]==' ']
+          assert len(res)==10
+          def dih(a,b,c,d): return float(np.degrees(calc_dihedral(*[x.get_vector() for x in (a,b,c,d)])))
+          phi=[dih(res[i-1]['C'],res[i]['N'],res[i]['CA'],res[i]['C']) for i in range(1,10)]
+          psi=[dih(res[i]['N'],res[i]['CA'],res[i]['C'],res[i+1]['N']) for i in range(9)]
+          omega=[dih(res[i-1]['CA'],res[i-1]['C'],res[i]['N'],res[i]['CA']) for i in range(1,10)]
+          ff={'ff14SB':app.ForceField('amber14-all.xml'),'ff99SB-ILDN':app.ForceField('amber99sbildn.xml')}
+          plat=mm.Platform.getPlatformByName('Reference')
+          rows=[]
+          for s,seq in enumerate(['YYDPETGTWY','GYDPETGTWY','YYDPETGTWG','GYDPETGTWG']):
+              for name in ['template_torsions','extended_torsions']:
+                  random.seed(314159+s)
+                  pp=phi if name=='template_torsions' else [-75 if a=='P' else -120 for a in seq[1:]]
+                  ps=psi if name=='template_torsions' else [130.]*9
+                  om=omega if name=='template_torsions' else [180.]*9
+                  st=pb.make_structure(seq,pp,ps,om)
+                  pb.add_terminal_OXT(st)
+                  io=PDBIO();io.set_structure(st)
+                  src=f'output/{s}_{name}.pdb';io.save(src)
+                  pdb=app.PDBFile(src)
+                  mod=app.Modeller(pdb.topology,pdb.positions)
+                  mod.addHydrogens(ff['ff14SB'],pH=7,platform=plat)
+                  # Use identical coordinates across force fields. Relax in ff14SB only.
+                  def context(forcefield):
+                      sy=forcefield.createSystem(mod.topology,nonbondedMethod=app.NoCutoff,constraints=None,rigidWater=False)
+                      ig=mm.VerletIntegrator(.001*u.picoseconds)
+                      cx=mm.Context(sy,ig,plat)
+                      return sy,ig,cx
+                  sy,ig,cx=context(ff['ff14SB']);cx.setPositions(mod.positions)
+                  mm.LocalEnergyMinimizer.minimize(cx,10*u.kilojoule_per_mole/u.nanometer,100)
+                  xyz=cx.getState(getPositions=True).getPositions(asNumpy=True).value_in_unit(u.nanometer)
+                  with open(f'output/{s}_{name}_relaxed.pdb','w') as f: app.PDBFile.writeFile(mod.topology,xyz*u.nanometer,f)
+                  del cx,ig,sy
+                  row={'sequence':seq,'conformation':name,'atoms':len(xyz),'models':{}}
+                  for key,forcefield in ff.items():
+                      sy,ig,cx=context(forcefield);cx.setPositions(xyz*u.nanometer)
+                      st=cx.getState(getEnergy=True,getForces=True)
+                      eu=u.kilojoule_per_mole; fu=eu/u.nanometer
+                      e=st.getPotentialEnergy().value_in_unit(eu)
+                      force=st.getForces(asNumpy=True).value_in_unit(fu)
+                      assert np.isfinite(e) and np.isfinite(force).all()
+                      idx=np.unravel_index(np.argmax(np.abs(force)),force.shape)
+                      ep=[]
+                      h=1.e-5
+                      for sign in [-1,1]:
+                          z=xyz.copy();z[idx]+=sign*h;cx.setPositions(z*u.nanometer)
+                          ep.append(cx.getState(getEnergy=True).getPotentialEnergy().value_in_unit(eu))
+                      fd=-(ep[1]-ep[0])/(2*h)
+                      row['models'][key]={'energy_kJmol':float(e),'force_rms_kJmol_nm':float(np.sqrt(np.mean(force**2))),'force_fd_abs_error_kJmol_nm':float(abs(fd-force[idx])),'forces':force.tolist()}
+                      del cx,ig,sy
+                  rows.append(row)
+          out={'scope':'gas-phase force-field numerical sensitivity on public peptide variants; no thermodynamic or folding-rate claim','openmm':mm.__version__,'python':sys.version,'platform':platform.platform(),'pdb_sha256':hashlib.sha256(ref.read_bytes()).hexdigest(),'template_phi_deg':phi,'template_psi_deg':psi,'template_omega_deg':omega,'rows':rows}
+          Path('output/result.json').write_text(json.dumps(out,indent=2))
+          print('SUMMARY',json.dumps([{**{k:v for k,v in row.items() if k!='models'},'models':{k:{kk:vv for kk,vv in v.items() if kk!='forces'} for k,v in row['models'].items()}} for row in rows]))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-peptide-forcefield-benchmark
+          path: output/
