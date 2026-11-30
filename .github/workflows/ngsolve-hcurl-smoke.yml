@@ -1,0 +1,49 @@
+name: NGSolve public HCurl manufactured-solution smoke
+on:
+  push:
+    branches: ['solver/ngsolve-hcurl-smoke-20261130']
+    paths: ['.github/workflows/ngsolve-hcurl-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hcurl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned NGSolve
+        run: |
+          python -m pip install --disable-pip-version-check ngsolve==6.2.2606
+          python -m pip freeze
+      - name: Solve public manufactured Maxwell field
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '2'
+        run: |
+          python - <<'PY'
+          import sys, platform, json
+          import ngsolve as ng
+          from ngsolve import *
+          from netgen.csg import unit_cube
+          SetNumThreads(2)
+          mesh=Mesh(unit_cube.GenerateMesh(maxh=0.65))
+          fes=HCurl(mesh,order=5,complex=True,dirichlet=".*")
+          u,v=fes.TnT()
+          exact=CoefficientFunction((0,0,x*(1-x)*y*(1-y)))
+          lam=2+0.5j
+          rhs=CoefficientFunction((0,0,2*(x*(1-x)+y*(1-y))))-lam*exact
+          a=BilinearForm(fes)
+          a+=(curl(u)*curl(v)-lam*u*v)*dx
+          f=LinearForm(fes)
+          f+=rhs*v*dx
+          a.Assemble(); f.Assemble()
+          sol=GridFunction(fes)
+          sol.vec.data=a.mat.Inverse(fes.FreeDofs(),inverse="umfpack")*f.vec
+          err=Integrate(InnerProduct(sol-exact,sol-exact),mesh,order=12).real**0.5
+          print(json.dumps(dict(solver=ng.__version__,python=sys.version,platform=platform.platform(),dof=fes.ndof,L2_error=err)))
+          assert err<1e-7, err
+          print("PASS: generic manufactured HCurl solution; not a private research result")
+          PY
