@@ -1,0 +1,40 @@
+name: Public SBML COBRA smoke test
+on:
+  pull_request:
+    paths: ['.github/workflows/public-cobra-sbml-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public solver
+        run: |
+          python -m pip install cobra==0.29.1 swiglpk==5.0.12
+          python -m pip freeze
+      - name: Audit published SBML model with GLPK (default bounds)
+        run: |
+          git clone --depth 1 https://github.com/SizheQiu/PigMNet2025.git public-model
+          git -C public-model rev-parse HEAD
+          sha256sum public-model/data/gems/pig_core.xml
+          python - <<'PY'
+          import cobra, json, platform, swiglpk
+          from cobra.io import read_sbml_model
+          from cobra.util.array import create_stoichiometric_matrix
+          m=read_sbml_model("public-model/data/gems/pig_core.xml")
+          m.solver="glpk"
+          sol=m.optimize()
+          print(json.dumps({"python":platform.python_version(),"cobra":cobra.__version__,"glpk":swiglpk.glp_version(),"reactions":len(m.reactions),"metabolites":len(m.metabolites),"objective":str(m.objective.expression),"status":sol.status,"objective_value":sol.objective_value,"default_medium":m.medium},default=str))
+          if sol.status=="optimal":
+              S=create_stoichiometric_matrix(m)
+              v=sol.fluxes.reindex([r.id for r in m.reactions]).to_numpy()
+              print("max_abs_Sv",abs(S@v).max())
+              print("max_bound_violation",max(0,max(max(r.lower_bound-f,f-r.upper_bound) for r,f in zip(m.reactions,v))))
+          else:
+              raise SystemExit("No optimal default-bound solution")
+          PY
