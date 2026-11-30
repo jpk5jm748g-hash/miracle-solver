@@ -1,0 +1,59 @@
+name: Free EDA solver qualification
+on:
+  push:
+    branches: [solver-eda-bootstrap-20261130]
+    paths: ['.github/workflows/eda-bootstrap.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  spice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice
+          ngspice --version
+          cat > /tmp/rc.cir <<'EOF'
+          Generic RC divider regression
+          V1 in 0 AC 1
+          R1 in out 1000
+          C1 out 0 1e-9
+          .ac lin 1 159154.943091895 159154.943091895
+          .print ac vr(out) vi(out)
+          .end
+          EOF
+          ngspice -b /tmp/rc.cir | tee /tmp/rc.log
+          python3 - <<'PY'
+          import re
+          s=open('/tmp/rc.log').read()
+          m=re.search(r'^0\s+[0-9.eE+-]+\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)',s,re.M)
+          assert m, s
+          assert abs(float(m[1])-.5)<1e-5 and abs(float(m[2])+.5)<1e-5
+          print('RC regression PASS')
+          PY
+  eda:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends kicad
+          kicad-cli version
+          kicad-cli pcb drc --help
+  electromagnetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: |
+          set -eu
+          sudo apt-get update -qq
+          apt-cache policy openems
+          sudo apt-get install -y --no-install-recommends openems
+          dpkg-query -W openems
+          command -v openEMS
+          openEMS --help || true
+          echo 'Executable availability only; no Maxwell solve claimed.'
