@@ -1,0 +1,26 @@
+name: Public offline crypto and TLC toolkit
+on:
+  push:
+    branches: [solver/offline-crypto-toolkit-20261201]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: |
+          mkdir -p toolkit/wheels
+          python -m pip download --only-binary=:all: -d toolkit/wheels py-ecc==8.0.0
+          curl -fLsS https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o toolkit/tla2tools.jar
+          cd toolkit
+          sha256sum tla2tools.jar wheels/* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-offline-solver-toolkit
+          path: toolkit/
+          retention-days: 1
