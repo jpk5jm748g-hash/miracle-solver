@@ -1,0 +1,46 @@
+name: Generic CAMB transfer verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/camb-generic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install public cosmology solver
+        run: python -m pip install camb==2.0.5
+      - name: Run standard flat LCDM transfer benchmark
+        env:
+          OMP_NUM_THREADS: '2'
+        run: |
+          python - <<'PY'
+          import camb, csv, json, platform, numpy as np
+          print("CAMB", camb.__version__, "Python", platform.python_version(), "NumPy", np.__version__)
+          p=camb.CAMBparams()
+          p.set_cosmology(H0=67.5, ombh2=0.022, omch2=0.122, tau=0.054, mnu=0.06, omk=0)
+          p.InitPower.set_params(As=2.1e-9, ns=0.965)
+          p.set_for_lmax(64, lens_potential_accuracy=0)
+          p.WantTensors=False
+          with open('transfer.csv','w') as f:
+              w=csv.writer(f); w.writerow(['accuracy','ell','k_Mpc_inv','temperature_transfer'])
+              for boost in (1,2):
+                  p.set_accuracy(AccuracyBoost=boost,lAccuracyBoost=boost,lSampleBoost=boost)
+                  t=camb.get_transfer_functions(p).get_cmb_transfer_data()
+                  ell,k,arr=t.get_transfer(0)
+                  assert np.all(np.isfinite(arr)) and np.all(np.diff(k)>0) and 2 in ell
+                  for i,l in enumerate(ell):
+                      if l<=10:
+                          w.writerows((boost,int(l),float(q),float(v)) for q,v in zip(k,arr[i]))
+                  print(json.dumps({'boost':boost,'ell_min':int(ell[0]),'k_min':float(k[0]),'k_max':float(k[-1]),'nk':len(k),'shape':list(arr.shape)}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generic-camb-transfer
+          path: transfer.csv
