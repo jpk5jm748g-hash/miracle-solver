@@ -1,0 +1,25 @@
+name: Generic passive network symbolic smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/passive-network-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  algebra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install symbolic solver
+        run: python3 -m pip install --user sympy==1.13.3
+      - name: Verify textbook energy identity
+        run: |
+          python3 - <<'PY'
+          import sympy as s, platform
+          L,C,R,G,v,i,u=s.symbols("L C R G v i u",positive=True)
+          di=(v-R*i-u)/L
+          du=(i-G*u)/C
+          residual=s.expand(L*i*di+C*u*du-(v*i-R*i*i-G*u*u))
+          assert residual==0
+          print("Python",platform.python_version(),"SymPy",s.__version__,"residual",residual)
+          PY
