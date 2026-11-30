@@ -1,0 +1,149 @@
+name: Published beta gallium oxide reference response
+on:
+  push:
+    branches: ['solver/qe-public-response-20261201']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [pbe40, pbe60, hse, dielectric]
+    env:
+      TASK: ${{ matrix.task }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMPI_ALLOW_RUN_AS_ROOT: '1'
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: '1'
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install solver and public potentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends quantum-espresso curl ca-certificates python3 openmpi-bin
+          mkdir -p evidence pseudo scratch
+          dpkg-query -W quantum-espresso | tee evidence/version.txt
+          if [[ "$TASK" == pbe* ]]; then
+            for f in Ga.pbe-dn-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF; do
+              curl --retry 1 --connect-timeout 15 --max-time 90 -fLsS "https://pseudopotentials.quantum-espresso.org/upf_files/$f" -o "pseudo/$f"
+              grep -q '<PP_HEADER' "pseudo/$f"
+            done
+          else
+            for el in Ga O; do
+              curl --retry 1 --connect-timeout 15 --max-time 90 -fLsS "https://www.pseudo-dojo.org/pseudos/nc-sr-04_pbe_standard/${el}.upf.gz" -o "pseudo/${el}.upf.gz"
+              gzip -d "pseudo/${el}.upf.gz"
+              grep -q '<PP_HEADER' "pseudo/${el}.upf"
+            done
+          fi
+          sha256sum pseudo/*.upf pseudo/*.UPF 2>/dev/null | tee evidence/pseudo_sha256.txt || true
+          sha256sum pseudo/* | tee evidence/pseudo_sha256.txt
+      - name: Prepare published reference cell
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Public reference lattice and sites only: Safieddine et al.,
+          # J. Solid State Chem. 312 (2022) 123272, Tables 3 and 4.
+          python3 - <<'PY'
+          import math,os,json
+          from pathlib import Path
+          task=os.environ['TASK']
+          a,b,c,beta=12.299,3.039,5.800,math.radians(103.77)
+          A=[(a/2,b/2,0),(-a/2,b/2,0),(c*math.cos(beta),0,c*math.sin(beta))]
+          sites=[('Ga',.341245,.685006),('Ga',.090744,.795470),('O',.173238,.562686),('O',.165834,.109864),('O',.496459,.256187)]
+          paw=task.startswith('pbe')
+          cut=int(task[3:]) if paw else 60
+          rho=cut*(8 if paw else 4)
+          ga='Ga.pbe-dn-kjpaw_psl.1.0.0.UPF' if paw else 'Ga.upf'
+          o='O.pbe-n-kjpaw_psl.1.0.0.UPF' if paw else 'O.upf'
+          mesh='2 2 2 0 0 0' if paw else '1 1 1 0 0 0'
+          extra="input_dft='HSE', nqx1=1, nqx2=1, nqx3=1, exx_fraction=0.25, screening_parameter=0.106," if task=='hse' else ""
+          system=f"ibrav=0, nat=10, ntyp=2, ecutwfc={cut}, ecutrho={rho}, occupations='fixed', {extra}"
+          cell='ATOMIC_SPECIES\n'+f'Ga 69.723 {ga}\nO 15.999 {o}\n'+'CELL_PARAMETERS angstrom\n'
+          cell+=''.join(' '.join(f'{x:.12f}' for x in v)+'\n' for v in A)
+          cell+='ATOMIC_POSITIONS crystal\n'
+          for el,x,z in sites:
+            for s in [1,-1]:
+              cell+=el+' '+' '.join(f'{v%1:.10f}' for v in (s*x,-s*x,s*z))+'\n'
+          def inp(calc,sys,elec,ks):
+            return f"""&CONTROL
+          calculation='{calc}', prefix='beta', pseudo_dir='./pseudo', outdir='./scratch',
+          tprnfor=.true., verbosity='high', disk_io='low',
+          /
+          &SYSTEM
+          {sys}
+          /
+          &ELECTRONS
+          {elec}
+          /
+          """+cell+ks
+          Path('evidence/scf.in').write_text(inp('scf',system+(' nbnd=46,' if paw else ''),'conv_thr=1.0d-8, mixing_beta=0.4, electron_maxstep=100,','K_POINTS automatic\n'+mesh+'\n'))
+          if paw:
+            dirs=[(1,0,0),(0,1,0),(0,0,1),(2**-.5,0,2**-.5)]
+            pts=[(0.,0.,0.)]
+            for h in [.025,.05]:
+              for u in dirs:
+                for s in [1,-1]:
+                  pts.append(tuple(s*h*t for t in u))
+            k='K_POINTS crystal\n'+str(len(pts))+'\n'
+            for p in pts:
+              k+=' '.join(f'{sum(x*y for x,y in zip(v,p))/(2*math.pi):.14f}' for v in A)+' 1.0\n'
+            Path('evidence/bands.in').write_text(inp('bands',system+' nbnd=46, nosym=.true., noinv=.true.,',"conv_thr=1.0d-10, diago_thr_init=1.0d-10, diago_full_acc=.true., startingpot='file',",k))
+            Path('evidence/k_cart.json').write_text(json.dumps(pts))
+          if task=='dielectric':
+            Path('evidence/ph.in').write_text("""Published reference dielectric response
+          &INPUTPH
+          prefix='beta', outdir='./scratch', tr2_ph=1.0d-12,
+          epsil=.true., trans=.false., fildyn='evidence/beta.dyn'
+          /
+          0.0 0.0 0.0
+          """)
+          PY
+      - name: Run published reference calculation
+        shell: bash
+        run: |
+          set -euo pipefail
+          n=4
+          if [[ "$TASK" == pbe* ]]; then pools=2; else pools=1; fi
+          mpirun --oversubscribe -np "$n" pw.x -nk "$pools" -in evidence/scf.in | tee evidence/scf.out
+          grep -q 'JOB DONE' evidence/scf.out
+          grep -q 'convergence has been achieved' evidence/scf.out
+          cp scratch/beta.save/data-file-schema.xml evidence/scf.xml
+          if [[ "$TASK" == pbe* ]]; then
+            mpirun --oversubscribe -np "$n" pw.x -nk 2 -in evidence/bands.in | tee evidence/bands.out
+            grep -q 'JOB DONE' evidence/bands.out
+            cp scratch/beta.save/data-file-schema.xml evidence/bands.xml
+            python3 - <<'PY'
+          import xml.etree.ElementTree as ET,json
+          from pathlib import Path
+          def vals(file):
+            root=ET.parse(file).getroot()
+            for e in root.iter(): e.tag=e.tag.split('}')[-1]
+            return [[float(x)*27.211386245988 for x in el.find('eigenvalues').text.split()] for el in root.findall('.//output/band_structure/ks_energies')]
+          e=vals('evidence/bands.xml')
+          assert len(e)==17 and all(len(v)>=45 for v in e)
+          e=[v[44] for v in e]
+          masses=[]
+          for j,h in enumerate([.025,.05]):
+            curv=[(e[1+8*j+2*i]+e[2+8*j+2*i]-2*e[0])/h**2 for i in range(4)]
+            masses.append({'h_invA':h,'curv_eVA2':curv,'m_over_me':[7.619964231/cur for cur in curv]})
+          obj={'E_gamma_eV':e[0],'energies_eV':e,'mass':masses}
+          Path('evidence/mass.json').write_text(json.dumps(obj,indent=2))
+          print(json.dumps(obj))
+          PY
+          elif [[ "$TASK" == dielectric ]]; then
+            mpirun --oversubscribe -np "$n" ph.x -in evidence/ph.in | tee evidence/ph.out
+            grep -q 'JOB DONE' evidence/ph.out
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe-reference-${{ matrix.task }}
+          path: evidence/
+          retention-days: 3
