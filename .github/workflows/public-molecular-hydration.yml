@@ -1,0 +1,62 @@
+name: Public molecular hydration solver benchmark
+on:
+  push:
+    branches: [public-molecular-hydration-20261130]
+    paths: ['.github/workflows/public-molecular-hydration.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pbe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned public solver
+        run: |
+          python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.14.1
+          python -m pip freeze
+      - name: Fixed geometry neutral molecular reference
+        run: |
+          python - <<'PY'
+          import json, platform, time, numpy as np, scipy, pyscf
+          from pyscf import gto, dft, lib
+          lib.num_threads(2)
+          u=np.array([[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]])/np.sqrt(3)
+          acid=[("P",(0.,0.,0.))]+[("O",tuple(r*v)) for r,v in zip([1.48,1.57,1.57,1.57],u)]+[("H",tuple(2.54*v)) for v in u[1:]]
+          d=u[0]; p=np.cross(d,[0,0,1]); p/=np.linalg.norm(p)
+          o=(1.48+2.8)*d; h1=o-.958*d; h2=o+.958*(-np.cos(np.deg2rad(104.5))*d+np.sin(np.deg2rad(104.5))*p)
+          water=[("O",tuple(o)),("H",tuple(h1)),("H",tuple(h2))]
+          def ghost(atoms): return [("ghost-"+a,r) for a,r in atoms]
+          def calc(atoms,basis,level):
+              mol=gto.M(atom=atoms,basis=basis,unit="Angstrom",charge=0,spin=0,verbose=0)
+              mf=dft.RKS(mol); mf.xc="PBE"; mf.grids.level=level; mf.conv_tol=1e-10; mf.max_cycle=80
+              e=float(mf.kernel()); assert mf.converged and np.isfinite(e)
+              return dict(Eh=e,converged=True,nao=mol.nao_nr(),electrons=mol.nelectron)
+          report=dict(scope="Illustrative unoptimized gas-phase H3PO4-water; electronic interaction only, no solution or biological free energy",
+                      python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,
+                      acid=acid,water=water,results=[])
+          for basis,level in [("6-31g*",2),("6-31+g*",2),("6-31+g*",3)]:
+              ab=calc(acid+water,basis,level); a=calc(acid+ghost(water),basis,level); b=calc(ghost(acid)+water,basis,level)
+              assert ab["electrons"]==a["electrons"]+b["electrons"] and ab["nao"]==a["nao"]==b["nao"]
+              cp=ab["Eh"]-a["Eh"]-b["Eh"]
+              row=dict(basis=basis,grid=level,dimer=ab,acid_ghost_water=a,water_ghost_acid=b,cp_Eh=cp,cp_kJ_mol=cp*2625.499639)
+              report["results"].append(row)
+              print(json.dumps(row),flush=True)
+          report["observed_grid_change_kJ_mol"]=abs(report["results"][2]["cp_kJ_mol"]-report["results"][1]["cp_kJ_mol"])
+          report["observed_basis_change_kJ_mol"]=abs(report["results"][1]["cp_kJ_mol"]-report["results"][0]["cp_kJ_mol"])
+          print("RESULT_JSON="+json.dumps(report),flush=True)
+          with open("hydration.json","w") as f: json.dump(report,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hydration-reference
+          path: hydration.json
+          retention-days: 3
