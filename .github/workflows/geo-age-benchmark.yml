@@ -1,0 +1,106 @@
+name: Public chronological-age regression benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/geo-age-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  age-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+    steps:
+      - name: Evaluate standard regressors on public GEO data
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/age-venv
+          /tmp/age-venv/bin/pip -q install numpy pandas scikit-learn
+          base=https://ftp.ncbi.nlm.nih.gov/geo/series/GSE40nnn/GSE40279
+          curl -fsSL --retry 1 --max-time 180 "$base/matrix/GSE40279_series_matrix.txt.gz" -o /tmp/series.gz
+          curl -fsSL --retry 1 --max-time 400 "$base/suppl/GSE40279_average_beta.txt.gz" -o /tmp/beta.gz
+          sha256sum /tmp/series.gz /tmp/beta.gz
+          /tmp/age-venv/bin/python - <<'PY'
+          import csv,gzip,re,json,hashlib,sys,heapq,math
+          import numpy as np,pandas as pd,sklearn
+          from sklearn.linear_model import Ridge
+          from sklearn.kernel_ridge import KernelRidge
+          from sklearn.preprocessing import StandardScaler
+          fields={}
+          with gzip.open('/tmp/series.gz','rt') as f:
+              for line in f:
+                  if line.startswith('!series_matrix_table_begin'):break
+                  if line.startswith('!Sample_'):
+                      row=next(csv.reader([line],delimiter='\t'))
+                      fields.setdefault(row[0],[]).append(row[1:])
+          gsm=fields['!Sample_geo_accession'][0]
+          source=fields['!Sample_source_name_ch1'][0]
+          titles=fields['!Sample_title'][0]
+          ages=[]
+          for j,t in enumerate(titles):
+              m=re.fullmatch(r'age\s+(\d+)y\s+.*',t.strip(),re.I)
+              assert m,(j,t)
+              y=int(m.group(1))
+              agevals=[v[j] for v in fields.get('!Sample_characteristics_ch1',[]) if v[j].lower().startswith('age (y):')]
+              if agevals:assert all(float(v.split(':',1)[1])==y for v in agevals)
+              ages.append(y)
+          with gzip.open('/tmp/beta.gz','rt') as f:ids=next(csv.reader(f,delimiter='\t'))[1:]
+          assert len(ids)==len(set(ids))==len(gsm)==len(ages)==656
+          maps={'GSM':dict(zip(gsm,range(656))),'source':dict(zip(source,range(656))),'source_without_X':dict(zip([s.removeprefix('X') for s in source],range(656)))}
+          candidates=[(name,[m[i] for i in ids]) for name,m in maps.items() if len(m)==656 and set(ids)==set(m)]
+          assert candidates, ('unmatched header',ids[:3],gsm[:3],source[:3])
+          name,order=candidates[0]
+          assert all(o==order for _,o in candidates)
+          y=np.array(ages,dtype=float)[order];g=[gsm[i] for i in order]
+          outer=sorted(range(656),key=lambda i:hashlib.sha256(('outer:'+g[i]).encode()).hexdigest())
+          te=np.array(outer[:132]);dev=outer[132:]
+          inner=sorted(dev,key=lambda i:hashlib.sha256(('inner:'+g[i]).encode()).hexdigest())
+          va=np.array(inner[:104]);tr=np.array(inner[104:]);dev=np.array(dev)
+          yc=y[tr]-y[tr].mean();yn=np.linalg.norm(yc)
+          top=[];seen=set();count=0;valid=0
+          for df in pd.read_csv('/tmp/beta.gz',sep='\t',index_col=0,chunksize=2048,dtype={s:float for s in ids}):
+              assert list(df.columns)==ids
+              ix=list(df.index);assert len(set(ix))==len(ix) and not seen.intersection(ix)
+              seen.update(ix);count+=len(ix)
+              X=df.to_numpy()
+              assert np.all(np.isfinite(X)) and np.all((X>=0)&(X<=1))
+              Z=X[:,tr];Z=Z-Z.mean(axis=1,keepdims=True);den=np.linalg.norm(Z,axis=1)*yn
+              cor=np.divide(np.abs(Z@yc),den,out=np.zeros(len(ix)),where=den>0);valid+=int((den>0).sum())
+              k=min(1000,len(ix));sel=np.argsort(-cor,kind='stable')[:k]
+              for i in sel:
+                  item=(float(cor[i]),str(ix[i]),X[i].copy())
+                  if len(top)<1000:heapq.heappush(top,item)
+                  elif item[:2]>top[0][:2]:heapq.heapreplace(top,item)
+          assert count==473034 and len(top)==1000
+          top=sorted(top,key=lambda v:v[:2],reverse=True)
+          X=np.stack([v[2] for v in top],axis=1)
+          def metrics(a,b):
+              return dict(MAE=float(np.mean(abs(a-b))),RMSE=float(np.sqrt(np.mean((a-b)**2))),R2=float(1-np.sum((a-b)**2)/np.sum((a-a.mean())**2)))
+          sc=StandardScaler().fit(X[tr]);a=sc.transform(X[tr]);b=sc.transform(X[va])
+          specs={
+            'ridge':[(float(p),None) for p in (.1,1,10,100,1000)],
+            'gaussian_kernel_ridge':[(float(p),float(gamma)/1000) for p in (.01,.1,1,10) for gamma in (.1,1,10)]
+          }
+          def model(kind,p,gamma):
+              return Ridge(alpha=p) if kind=='ridge' else KernelRidge(alpha=p,kernel='rbf',gamma=gamma)
+          result={'mean_age':metrics(y[te],np.full(len(te),y[dev].mean()))}
+          scaler=StandardScaler().fit(X[dev]);D=scaler.transform(X[dev]);T=scaler.transform(X[te])
+          preds={}
+          for kind,grid in specs.items():
+              trials=[]
+              for p,gamma in grid:
+                  fit=model(kind,p,gamma).fit(a,y[tr]-y[tr].mean())
+                  rmse=metrics(y[va],fit.predict(b)+y[tr].mean())['RMSE']
+                  trials.append((rmse,p,gamma))
+              best=min(trials,key=lambda r:r[0]);_,p,gamma=best
+              fit=model(kind,p,gamma).fit(D,y[dev]-y[dev].mean())
+              pred=fit.predict(T)+y[dev].mean();preds[kind]=pred
+              result[kind]=dict(metrics(y[te],pred),alpha=p,gamma=gamma,validation_RMSE=best[0])
+          rng=np.random.default_rng(20261201)
+          diff=abs(y[te]-preds['gaussian_kernel_ridge'])-abs(y[te]-preds['ridge'])
+          boot=diff[rng.integers(0,len(te),size=(10000,len(te)))].mean(axis=1)
+          print('RESULT '+json.dumps(dict(scope='public chronological-age prediction only',python=sys.version,numpy=np.__version__,pandas=pd.__version__,sklearn=sklearn.__version__,metadata_match=name,subjects=len(ids),age_range=[float(y.min()),float(y.max())],screen_train=len(tr),validation=len(va),refit=len(dev),holdout=len(te),scanned=count,nonconstant=valid,selected=1000,split_sha256=hashlib.sha256('\n'.join(g[i] for i in te).encode()).hexdigest(),feature_sha256=hashlib.sha256('\n'.join(v[1] for v in top).encode()).hexdigest(),models=result,paired_MAE_difference=float(diff.mean()),bootstrap_percentile_95=list(np.quantile(boot,[.025,.975]))),allow_nan=False))
+          PY
