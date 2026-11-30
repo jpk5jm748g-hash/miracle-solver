@@ -1,0 +1,51 @@
+name: Public geodesy source verification
+on:
+  push:
+    branches: [public-geodesy-data-check-20261130]
+    paths: ['.github/workflows/public-geodesy-data-check-20261130.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-products:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install open scientific packages
+        run: pip install --disable-pip-version-check numpy==2.2.6 scipy==1.15.3 pandas==2.2.3 xarray==2025.4.0 netCDF4==1.7.2 pyproj==3.7.1 requests==2.32.3
+      - name: Download public geodetic products and inspect schema
+        run: |
+          mkdir -p public-products
+          python - <<'PY'
+          import requests, pathlib, hashlib, json, concurrent.futures, xarray as xr, numpy as np
+          p=pathlib.Path('public-products')
+          urls={
+            'grid.nc':'https://isdc-data.gfz.de/grace/GravIS/GFZ/Level-3/ICE/GIS/GRAVIS-3_GFZOP_0600_GIS_GRID_TUD_0005.nc',
+            'basin.asc':'https://isdc-data.gfz.de/grace/GravIS/GFZ/Level-3/ICE/GIS/GRAVIS-3_GFZOP_0600_GIS_BAVE_AWI_0005.asc',
+            'THU3.tenv3':'https://geodesy.unr.edu/gps_timeseries/IGS20/tenv3/IGS20/THU3.tenv3',
+            'KULU.tenv3':'https://geodesy.unr.edu/gps_timeseries/IGS20/tenv3/IGS20/KULU.tenv3'}
+          def fetch(kv):
+              name,url=kv
+              try:
+                  r=requests.get(url,timeout=35);r.raise_for_status()
+                  b=r.content;(p/name).write_bytes(b)
+                  return name,{'url':r.url,'size':len(b),'sha256':hashlib.sha256(b).hexdigest()}
+              except Exception as e: return name,{'url':url,'error':str(e)}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex: audit=dict(ex.map(fetch,urls.items()))
+          print(json.dumps(audit,indent=2))
+          if (p/'grid.nc').exists():
+              try:
+                  d=xr.open_dataset(p/'grid.nc',decode_times=False)
+                  info={'dims':dict(d.sizes),'attrs':dict(d.attrs),'variables':{k:{'dims':v.dims,'shape':v.shape,'attrs':dict(v.attrs),'sample':str(v.values.ravel()[:8])} for k,v in d.variables.items()}}
+                  audit['schema']=info;print(json.dumps(info,default=str,indent=2))
+              except Exception as e: audit['schema_error']=str(e);print(e)
+          (p/'audit.json').write_text(json.dumps(audit,default=str,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-geodesy-products
+          path: public-products/
+          retention-days: 1
