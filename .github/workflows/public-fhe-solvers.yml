@@ -22,7 +22,7 @@ jobs:
           python -m pip install openfhe==1.5.1.0.24.4 py-ecc==8.0.0
           python - <<'PY' | tee evidence/native.log
           import importlib.metadata as im, sys, time, statistics, platform
-          from openfhe import BinFHEContext, STD128, NAND, NOT
+          from openfhe import BinFHEContext, STD128, NAND
           from py_ecc.optimized_bls12_381 import G1,G2,multiply,pairing,curve_order
           print(sys.version,platform.platform(),im.version('openfhe'),im.version('py-ecc'))
           cc=BinFHEContext();cc.GenerateBinFHEContext(STD128)
@@ -57,7 +57,9 @@ jobs:
           retention-days: 3
   lattice:
     runs-on: ubuntu-24.04
-    container: sagemath/sagemath:10.6
+    container:
+      image: sagemath/sagemath:10.6
+      options: --user root
     timeout-minutes: 20
     steps:
       - name: Install lattice estimator and evaluate a published standard example
@@ -68,6 +70,7 @@ jobs:
           sage --version | tee evidence/lattice.log
           git clone --depth 1 https://github.com/malb/lattice-estimator.git /tmp/lattice-estimator
           git -C /tmp/lattice-estimator rev-parse HEAD | tee -a evidence/lattice.log
+          sage -pip install -r /tmp/lattice-estimator/requirements.txt
           cd /tmp/lattice-estimator
           sage -python - <<'PY' | tee -a "$GITHUB_WORKSPACE/evidence/lattice.log"
           from estimator import LWE, schemes
