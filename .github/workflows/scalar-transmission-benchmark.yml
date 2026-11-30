@@ -53,3 +53,54 @@ jobs:
                       assert 1/(1-.0625+.0625/10)-1e-9 <= energy <= 1+.0625*9+1e-9
           print("PASS")
           PY
+      - name: Generic two-sphere transmission geometry bracket
+        run: |
+          python - <<'PY'
+          import numpy as np
+          from scipy.sparse import bmat
+          from scipy.sparse.linalg import spsolve
+          from skfem import (MeshTet, Basis, ElementTetP1, ElementTetRT0, ElementTetP0,
+                            BilinearForm, LinearForm, asm, condense, solve)
+          from skfem.helpers import dot, grad, div
+          radius=.18
+          centers=np.array([[.30,.5,.5],[.70,.5,.5]])
+          phi=8*np.pi*radius**3/3
+          print("analytic bounds",1/(1-.9*phi),1+9*phi)
+          for N in (8,12,16):
+              t=np.linspace(0,1,N+1)
+              m=MeshTet.init_tensor(t,t,t)
+              pts=m.p[:,m.t]
+              lo=pts.min(axis=1); hi=pts.max(axis=1)
+              inner=np.zeros(m.nelements,dtype=bool)
+              outer=inner.copy()
+              for c in centers:
+                  inner |= (np.sum((pts-c[:,None,None])**2,axis=0).max(axis=0)<radius**2-1e-12)
+                  dd=np.maximum(np.maximum(lo-c[:,None],c[:,None]-hi),0)
+                  outer |= (np.sum(dd**2,axis=0)<=radius**2+1e-12)
+              amin=np.where(inner,10.,1.)[:,None]
+              amax=np.where(outer,10.,1.)[:,None]
+              b=Basis(m,ElementTetP1(),intorder=2)
+              @BilinearForm
+              def stiff(u,v,w):return amax*dot(grad(u),grad(v))
+              A=asm(stiff,b)
+              x=b.doflocs[0].copy()
+              D=b.get_dofs().all()
+              u=solve(*condense(A,np.zeros(b.N),x=x,D=D))
+              upper=float(u@A@u)
+              rt=Basis(m,ElementTetRT0(),intorder=2)
+              p0=Basis(m,ElementTetP0(),intorder=2)
+              @BilinearForm
+              def mass(j,k,w):return dot(j,k)/amin
+              @BilinearForm
+              def coupling(j,v,w):return div(j)*v
+              @LinearForm
+              def load(k,w):return k[0]
+              M=asm(mass,rt); B=asm(coupling,rt,p0); l=asm(load,rt)
+              sol=spsolve(bmat([[M,B.T],[B,None]],format='csc'),np.r_[l,np.zeros(p0.N)])
+              j=sol[:rt.N]
+              lower=float(2*l@j-j@M@j)
+              residual=float(np.max(np.abs(B@j)))
+              print("SPHERE",N,b.N,rt.N,p0.N,lower,upper,residual)
+              assert residual<1e-8 and lower<=upper+1e-8
+          print("SPHERE PASS (floating-point; not an interval certificate)")
+          PY
