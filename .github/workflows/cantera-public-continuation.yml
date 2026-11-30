@@ -1,0 +1,67 @@
+name: Cantera public diffusion flame continuation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cantera-public-continuation.yml'
+permissions:
+  contents: read
+jobs:
+  continuation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cantera==3.2.0 numpy==2.2.6
+      - name: Methane-air two-point temperature continuation
+        run: |
+          python -u - <<'PY'
+          import cantera as ct, numpy as np, json
+          # Two-point control documented by Cantera:
+          # https://www.cantera.org/3.2/examples/python/onedim/diffusion_flame_continuation.html
+          g=ct.Solution('gri30.yaml')
+          g.TP=300,ct.one_atm
+          f=ct.CounterflowDiffusionFlame(g,width=.02)
+          f.fuel_inlet.T=300; f.fuel_inlet.X='CH4:1'
+          f.oxidizer_inlet.T=300; f.oxidizer_inlet.X='O2:1,N2:3.76'
+          f.set_refine_criteria(ratio=4,slope=.12,curve=.15)
+          for factor in [1,2,4,8,12,15,18]:
+              f.fuel_inlet.mdot=.10*factor
+              f.oxidizer_inlet.mdot=.20*factor
+              f.solve(loglevel=0,auto=(factor==1))
+              assert max(f.T)>1200
+          def record(i):
+              row=dict(step=i,points=len(f.grid),Tmax=float(max(f.T)),strain=float(f.strain_rate('max')),fuel_mdot=float(f.fuel_inlet.mdot),air_mdot=float(f.oxidizer_inlet.mdot))
+              print('CONTINUATION',json.dumps(row),flush=True)
+              return row
+          f.two_point_control_enabled=True
+          f.flame.set_bounds(spread_rate=(-1e-5,1e20))
+          f.max_time_step_count=100
+          rows=[record(0)]
+          decrement=10.; failures=0
+          for i in range(1,61):
+              peak=float(max(f.T))
+              frac=.65 if rows[-1]['strain']>.98*max(r['strain'] for r in rows) else .90
+              target=float(min(f.T))+frac*(peak-float(min(f.T)))
+              backup=f.to_array()
+              try:
+                  f.set_left_control_point(target); f.set_right_control_point(target)
+                  f.left_control_point_temperature-=decrement
+                  f.right_control_point_temperature-=decrement
+                  f.solve(loglevel=0)
+              except ct.CanteraError as e:
+                  f.from_array(backup)
+                  decrement*=.5; failures+=1
+                  print('RETRY',i,decrement,flush=True)
+                  if failures>=4: break
+                  continue
+              failures=0
+              rows.append(record(i))
+              decrement=min(15.,decrement*1.1)
+              if max(f.T)<1100: break
+              if len(rows)>12 and rows[-1]['strain']<.85*max(r['strain'] for r in rows): break
+          imax=int(np.argmax([r['strain'] for r in rows]))
+          print('SAMPLED_MAX',json.dumps(dict(points=len(rows),maximum=rows[imax],last=rows[-1],interior=(0<imax<len(rows)-1))),flush=True)
+          PY
