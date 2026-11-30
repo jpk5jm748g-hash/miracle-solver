@@ -1,0 +1,59 @@
+name: Public cavitation solver smoke test
+on:
+  push:
+    branches: [benchmark-continuum-20261130]
+  pull_request:
+    paths: ['.github/workflows/cavitation-smoke-20261130.yml']
+permissions:
+  contents: read
+jobs:
+  public-throttle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install public solver and tutorial
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          dpkg-query -W openfoam openfoam-examples
+      - name: Run public RAS throttle base mesh for five initial steps
+        shell: bash
+        run: |
+          set -eo pipefail
+          # Debian-packaged OpenFOAM environment (no external research input).
+          BASHRC=$(find /usr/share/openfoam /usr/lib/openfoam /opt -path '*/etc/bashrc' -type f 2>/dev/null | head -1 || true)
+          if [ -n "$BASHRC" ]; then source "$BASHRC" || true; fi
+          command -v cavitatingFoam
+          CASE=/usr/share/doc/openfoam-examples/examples/multiphase/cavitatingFoam/RAS/throttle
+          cp -r "$CASE" "$RUNNER_TEMP/throttle"
+          cd "$RUNNER_TEMP/throttle"
+          chmod -R u+w .
+          blockMesh > blockMesh.log
+          tail -25 blockMesh.log
+          checkMesh > checkMesh.log
+          tail -35 checkMesh.log
+          DT=$(foamDictionary system/controlDict -entry deltaT -value)
+          ET=$(python3 -c "print(5*float('$DT'))")
+          foamDictionary system/controlDict -entry endTime -set "$ET"
+          foamDictionary system/controlDict -entry adjustTimeStep -set false
+          foamDictionary system/controlDict -entry writeControl -set timeStep
+          foamDictionary system/controlDict -entry writeInterval -set 1
+          timeout 240 cavitatingFoam -noFunctionObjects > cavitatingFoam.log
+          tail -100 cavitatingFoam.log
+          grep -q '^End' cavitatingFoam.log
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, math
+          ts=[]
+          for p in Path('.').iterdir():
+              if p.is_dir():
+                  try: t=float(p.name)
+                  except ValueError: continue
+                  if t>0: ts.append((t,p))
+          assert ts
+          t,p=max(ts)
+          for field in ('p','rho','U'):
+              assert (p/field).is_file(),(p,field)
+          print('Final written time:',t)
+          print('Public tutorial base-mesh short-run smoke test: PASS; no rotor/experimental validation')
+          PY
