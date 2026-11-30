@@ -14,37 +14,58 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --disable-pip-version-check numpy scipy
-      - name: Audit published CC-BY dataset
+      - run: python -m pip install --disable-pip-version-check numpy==2.5.5 scipy==1.18.1
+      - name: Full public dataset census
         shell: bash
         run: |
           python - <<'PY'
-          import urllib.request,hashlib,zipfile,io,json,numpy as np,scipy,sys
-          from scipy.io import loadmat,whosmat
+          import urllib.request,hashlib,zipfile,io,json,numpy as np,scipy,sys,re
+          from scipy.io import loadmat
+          from collections import Counter,defaultdict
           base='https://zenodo.org/records/17750419/files/'
-          print('versions',sys.version,np.__version__,scipy.__version__)
-          for name,md5 in [('ReadMe.txt','88b46da9ca86628a5194d68d640b1bd9'),('DataHLBicL51Ions.zip','c130a911c71a297dbfbeb7305cd6ec36'),('state1_2.zip','c5e9a4fd4bb0919ae6b71278e8209bee')]:
+          def get(name,md5):
               raw=urllib.request.urlopen(base+name+'?download=1',timeout=45).read()
               assert hashlib.md5(raw).hexdigest()==md5
-              print('source',name,len(raw),hashlib.sha256(raw).hexdigest())
-              if name.endswith('.txt'):
-                  print(raw.decode());continue
-              z=zipfile.ZipFile(io.BytesIO(raw))
-              mats=[m for m in z.namelist() if m.lower().endswith('.mat') and not m.startswith('__MACOSX')]
-              print('MAT inventory',len(mats),mats[:12])
-              for m in mats[:2]:
-                  payload=z.read(m)
-                  print(m,whosmat(io.BytesIO(payload)))
-                  d=loadmat(io.BytesIO(payload),simplify_cells=True)
-                  for k,v in d.items():
-                      if k.startswith('__'):continue
-                      print(k,type(v),getattr(v,'shape',None))
-                      a=np.asarray(v)
-                      for block in (a.flat if a.dtype==object else [a]):
-                          x=np.asarray(block)
-                          print('block',x.shape,x.dtype)
-                          if x.ndim==2 and x.dtype.kind in 'iuf':
-                              print('first metadata',x[:4,0].tolist(),'first row',x[0,:min(8,x.shape[1])].tolist())
-                              print('first column unique',len(np.unique(x[:,0])))
-                          break
+              print('SOURCE',name,len(raw),hashlib.sha256(raw).hexdigest())
+              return zipfile.ZipFile(io.BytesIO(raw))
+          def arr(z,m):
+              return loadmat(io.BytesIO(z.read(m)),simplify_cells=True)['dataT']
+          def check(x,n):
+              assert np.isfinite(x).all() and (x>=0).all() and (x<2**n).all() and (x==np.floor(x)).all()
+              return x.astype(np.uint64)
+          def ones(x):
+              return sum(int(i).bit_count() for i in x.ravel())
+          print('VERSIONS',sys.version,np.__version__,scipy.__version__)
+          z=get('DataHLBicL51Ions.zip','c130a911c71a297dbfbeb7305cd6ec36')
+          ms=sorted([m for m in z.namelist() if re.search(r'DataHLBicL51Ions[0-9]+\.mat$',m)],key=lambda m:int(re.search(r'([0-9]+)\.mat$',m)[1].removeprefix('51')))
+          baseline=None
+          rows=[]
+          for m in ms:
+              t=int(re.search(r'Ions([0-9]+)\.mat$',m)[1])
+              blocks=arr(z,m)
+              counts=Counter(); sums=Counter(); shapes=Counter()
+              for a in blocks:
+                  a=np.asarray(a)
+                  shapes[str(a.shape)]+=1
+                  assert a.ndim==2 and (a[:,0]==np.floor(a[:,0])).all()
+                  for row in a:
+                      k=int(row[0]); x=check(row[1:],51)
+                      counts[k]+=x.size;sums[k]+=ones(x)
+              if t==0:baseline=(counts.copy(),sums.copy())
+              row=dict(time_us=t,blocks=len(blocks),shapes=dict(shapes),shots=sum(counts.values()),settings=len(counts),setting_min=min(counts),setting_max=max(counts),min_shots_per_setting=min(counts.values()),max_shots_per_setting=max(counts.values()),shot_count_hist=dict(Counter(counts.values())),ones=sum(sums.values()),setting_labels_sha256=hashlib.sha256(json.dumps(sorted(counts)).encode()).hexdigest())
+              rows.append(row)
+              print('ION51',json.dumps(row,sort_keys=True))
+          print('ION51_TOTAL',sum(r['shots'] for r in rows))
+          z=get('state1_2.zip','c5e9a4fd4bb0919ae6b71278e8209bee')
+          counts=Counter();sums=Counter();files=Counter()
+          for m in z.namelist():
+              if not re.search(r'state[12]/DataHLRU[0-9]+\.mat$',m):continue
+              state=re.search(r'state[12]',m)[0];files[state]+=1
+              for a in arr(z,m):
+                  for row in a:
+                      t=int(row[0]); x=check(row[1:],10)
+                      counts[state,t]+=x.size;sums[state,t]+=ones(x)
+          for key in sorted(counts):
+              print('ION10',key[0],key[1],counts[key],sums[key])
+          print('ION10_TOTAL',sum(counts.values()),dict(files))
           PY
