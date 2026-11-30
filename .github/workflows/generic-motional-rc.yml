@@ -1,0 +1,64 @@
+name: Standard passive electromechanical circuit reference
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-motional-rc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install standard ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Public dimensionless passive circuit test
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > reference.cir <<'EOF'
+          Standard reciprocal passive three-state circuit (unitless reference)
+          * x'=v; v'= -2*x -0.2*v + q; q'= 10*(x-q)
+          * H=(v^2+x^2+(q-x)^2)/2, H'=-0.2*v^2-10*(q-x)^2.
+          Cx x 0 1 IC=1
+          Cv v 0 1 IC=0
+          Cq q 0 1 IC=0
+          Bx 0 x I=V(v)
+          Bv 0 v I=-2*V(x)-0.2*V(v)+V(q)
+          Bq 0 q I=10*(V(x)-V(q))
+          .options reltol=1e-9 abstol=1e-12
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          tran 0.001 8 0 0.001 uic
+          wrdata reference.dat v(x) v(v) v(q)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b reference.cir
+          python3 - <<'PY'
+          import math, json
+          rows=[]
+          for line in open('reference.dat'):
+              try:
+                  t,x,v,q=map(float,line.split())
+                  rows.append((t,x,v,q))
+              except ValueError:
+                  pass
+          assert len(rows)>1000
+          H=lambda r: .5*(r[2]**2+r[1]**2+(r[3]-r[1])**2)
+          D=lambda r: .2*r[2]**2+10*(r[3]-r[1])**2
+          ledger=0.; err=0.; inc=0.
+          for a,b in zip(rows,rows[1:]):
+              ledger+=(b[0]-a[0])*(D(a)+D(b))*.5
+              err=max(err,abs(H(b)+ledger-1.))
+              inc=max(inc,H(b)-H(a))
+          report=dict(rows=len(rows),initial_energy=1.,final_energy=H(rows[-1]),max_energy_ledger_residual=err,max_positive_energy_increment=inc)
+          print(json.dumps(report,indent=2))
+          assert err<2e-5 and inc<2e-7 and H(rows[-1])<.3
+          PY
