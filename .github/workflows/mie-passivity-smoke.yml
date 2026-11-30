@@ -1,0 +1,51 @@
+name: Mie and quadratic phase smoke test
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/mie-passivity-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  standard-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 mpmath==1.3.0
+      - name: Independent public standard benchmarks
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, mpmath as mp, platform
+          from scipy.special import spherical_jn as j, spherical_yn as y
+          mp.mp.dps=70
+          err=0; uni=0
+          for x,n in [(0.7,1.5),(2.0,2.0),(3.0,1.33)]:
+            for l in range(1,13):
+              def psi(z): return z*j(l,z)
+              def dp(z): return j(l,z)+z*j(l,z,True)
+              def xi(z): return z*(j(l,z)+1j*y(l,z))
+              def dx(z): return dp(z)+1j*(y(l,z)+z*y(l,z,True))
+              a=(n*psi(n*x)*dp(x)-psi(x)*dp(n*x))/(n*psi(n*x)*dx(x)-xi(x)*dp(n*x))
+              b=(psi(n*x)*dp(x)-n*psi(x)*dp(n*x))/(psi(n*x)*dx(x)-n*xi(x)*dp(n*x))
+              X=mp.mpf(str(x)); N=mp.mpf(str(n))
+              p=lambda z: mp.sqrt(mp.pi*z/2)*mp.besselj(l+mp.mpf('0.5'),z)
+              h=lambda z: mp.sqrt(mp.pi*z/2)*(mp.besselj(l+mp.mpf('0.5'),z)+1j*mp.bessely(l+mp.mpf('0.5'),z))
+              aa=(N*p(N*X)*mp.diff(p,X)-p(X)*mp.diff(p,N*X))/(N*p(N*X)*mp.diff(h,X)-h(X)*mp.diff(p,N*X))
+              bb=(p(N*X)*mp.diff(p,X)-N*p(X)*mp.diff(p,N*X))/(p(N*X)*mp.diff(h,X)-N*h(X)*mp.diff(p,N*X))
+              err=max(err,abs(a-complex(aa)),abs(b-complex(bb)))
+              uni=max(uni,abs(a.real-abs(a)**2),abs(b.real-abs(b)**2))
+          assert err<1e-12 and uni<1e-13
+          print('ENV',platform.python_version(),np.__version__,scipy.__version__,mp.__version__)
+          print('MIE_INDEPENDENT_MAX_ABS_ERROR',err,'LOSSLESS_UNITARITY',uni)
+          # General Hermitian quadratic form under phase translations, synthetic inputs.
+          rng=np.random.default_rng(20); s=rng.normal(size=(7,3)); s/=np.linalg.norm(s,axis=1)[:,None]
+          q=rng.normal(size=(7,7))+1j*rng.normal(size=(7,7));q=(q+q.conj().T)/2
+          w=rng.normal(size=7)+1j*rng.normal(size=7)
+          f=lambda r: np.vdot(w*np.exp(1j*s@r),q@(w*np.exp(1j*s@r))).real
+          analytic=np.array([np.vdot(w,(1j*q*(s[None,:,a]-s[:,None,a]))@w).real for a in range(3)])
+          h=1e-5; numerical=np.array([(f(h*v)-f(-h*v))/(2*h) for v in np.eye(3)])
+          assert np.max(abs(analytic-numerical))<1e-7
+          print('GENERIC_PHASE_DERIVATIVE_MAX_ABS_ERROR',np.max(abs(analytic-numerical)))
+          PY
