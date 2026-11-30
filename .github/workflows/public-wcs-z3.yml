@@ -1,0 +1,59 @@
+name: Public data and real-algebra solver smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-wcs-z3.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install standard open-source tools
+        run: python -m pip install z3-solver==4.13.4.0 rasterio==1.4.3
+      - name: Verify general polynomial inequalities
+        run: |
+          python - <<'PY'
+          import z3
+          print("Z3", z3.get_version_string())
+          k,b,z,x,y=z3.Reals('k b z x y')
+          cases=[
+              ([k>0,b>=0,z>=0,z<=1],8*k*(-k*(1-z)**2*(1+z)+b*(1-z)*z*z)>b*b),
+              ([x>=0,y>=0], (x-y)*(x*x-y*y)<0),
+              ([x>=0,y>=0],y**3-x**3-3*x*x*(y-x)<0),
+          ]
+          for n,(hyp,bad) in enumerate(cases):
+              s=z3.SolverFor('QF_NRA');s.set(timeout=30000);s.add(*hyp,bad)
+              r=s.check();print(n,r);assert r==z3.unsat
+          PY
+      - name: Public EMODnet raster retrieval smoke test
+        run: |
+          mkdir -p public-data
+          curl --fail --location --retry 1 --max-time 90 --get 'https://ows.emodnet-bathymetry.eu/wcs' \
+            --data-urlencode 'service=WCS' --data-urlencode 'version=1.0.0' \
+            --data-urlencode 'request=GetCoverage' --data-urlencode 'coverage=emodnet:mean' \
+            --data-urlencode 'crs=EPSG:4326' --data-urlencode 'BBOX=-3.5,58.6,-2.7,58.9' \
+            --data-urlencode 'format=image/tiff' --data-urlencode 'width=480' \
+            --data-urlencode 'height=180' --data-urlencode 'interpolation=nearest' \
+            -o public-data/emodnet.tif
+          python - <<'PY'
+          import rasterio,json,numpy as np,hashlib
+          from pathlib import Path
+          p=Path('public-data/emodnet.tif')
+          with rasterio.open(p) as d:
+              a=d.read(1,masked=True); a=np.ma.masked_invalid(a)
+              assert a.count()>0
+              out=dict(crs=str(d.crs),bounds=list(d.bounds),shape=list(a.shape),valid=int(a.count()),min=float(a.min()),max=float(a.max()),sha256=hashlib.sha256(p.read_bytes()).hexdigest())
+          print(json.dumps(out)); Path('public-data/metadata.json').write_text(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-wcs-data
+          path: public-data/
+          retention-days: 3
