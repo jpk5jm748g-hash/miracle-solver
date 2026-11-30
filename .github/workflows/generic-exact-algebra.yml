@@ -1,0 +1,34 @@
+name: Generic exact algebra regression
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/generic-exact-algebra.yml']
+permissions:
+  contents: read
+jobs:
+  symbolic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install SymPy
+        run: |
+          python3 -m venv /tmp/exact-algebra
+          /tmp/exact-algebra/bin/pip install sympy==1.14.0
+      - name: Verify standard identities
+        run: |
+          /tmp/exact-algebra/bin/python - <<'PY'
+          import sympy as s
+          import sys
+          print(sys.version)
+          print("sympy",s.__version__)
+          x,y,z=s.symbols("x y z")
+          I=s.eye(3)
+          F=I+s.Matrix([x,0,y])*s.Matrix([[0,1,0]])
+          assert F.det()==1
+          assert s.simplify((F.T*F-I).det())==0
+          A,B,d,t=s.symbols("A B d t",positive=True)
+          p=(A-B/t)/(t+d)
+          assert s.simplify(s.diff(p,t)-(2*B*t+B*d-A*t*t)/(t*t*(t+d)**2))==0
+          assert s.expand((t-B/A)**2-(t*t-2*B*t/A+B*B/A**2))==0
+          print("PASS: standard determinant and rational-function derivative identities")
+          PY
