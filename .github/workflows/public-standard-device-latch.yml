@@ -1,0 +1,76 @@
+name: Public SKY130 standard-device latch sweep
+on:
+  push:
+    paths:
+      - '.github/workflows/public-standard-device-latch.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install free ngspice and pin public model snapshot
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice unzip
+          ngspice --version
+          curl --fail --location --silent --show-error --max-time 60 -o public-model.zip https://codeload.github.com/chrisklaus83188/sky130-ngspice-models/zip/84a539fb024ab87ad9b46c9008c0deb298e250c0
+          sha256sum public-model.zip
+          unzip -q public-model.zip
+      - name: Sweep a generic public six-transistor latch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,subprocess,re,json,hashlib
+          lib=next(pathlib.Path('.').rglob('sky130.lib.spice')).resolve()
+          cases=[]
+          for corner,temp in [('ss',0),('tt',27),('ff',85)]:
+            for V in [.25,.35,.5,.8,1.2]:
+              deck=f"""Public generic standard-device latch (not a foundry sign-off)
+          .lib "{lib}" {corner}
+          .temp {temp}
+          VDD dd 0 {V}
+          VWL wl 0 PWL(0 0 0.99u 0 1u {V} 3u {V} 3.01u 0 4.99u 0 5u {V} 7u {V} 7.01u 0 9u 0)
+          VBL bl 0 PWL(0 0 4u 0 4.01u {V} 9u {V})
+          VBR br 0 PWL(0 {V} 4u {V} 4.01u 0 9u 0)
+          XNQ q qb 0 0 sky130_fd_pr__nfet_01v8_lvt W=1 L=0.16
+          XPQ q qb dd dd sky130_fd_pr__pfet_01v8_lvt W=1.5 L=0.4
+          XNB qb q 0 0 sky130_fd_pr__nfet_01v8_lvt W=1 L=0.16
+          XPB qb q dd dd sky130_fd_pr__pfet_01v8_lvt W=1.5 L=0.4
+          XAQ q wl bl 0 sky130_fd_pr__nfet_01v8_lvt W=2.5 L=0.16
+          XAB qb wl br 0 sky130_fd_pr__nfet_01v8_lvt W=2.5 L=0.16
+          CQ q 0 10f IC={V}
+          CB qb 0 10f IC=0
+          .ic v(q)={V} v(qb)=0
+          .options reltol=1e-6 abstol=1e-14 vntol=1e-9
+          .tran 5n 9u 0 5n UIC
+          .meas tran q0 FIND v(q) AT=0.9u
+          .meas tran b0 FIND v(qb) AT=0.9u
+          .meas tran q1 FIND v(q) AT=4.8u
+          .meas tran b1 FIND v(qb) AT=4.8u
+          .meas tran q2 FIND v(q) AT=8.8u
+          .meas tran b2 FIND v(qb) AT=8.8u
+          .end
+          """
+              name=f"{corner}-{temp}-{V}"
+              p=pathlib.Path(name+'.cir');p.write_text(deck)
+              r=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=100)
+              log=r.stdout+r.stderr
+              pathlib.Path(name+'.log').write_text(log)
+              a={}
+              for k in ['q0','b0','q1','b1','q2','b2']:
+                match=re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',log)
+                if match:a[k]=float(match[1])
+              ok=r.returncode==0 and len(a)==6
+              good=ok and a['q0']>.8*V and a['b0']<.2*V and a['q1']<.2*V and a['b1']>.8*V and a['q2']>.8*V and a['b2']<.2*V
+              record=dict(corner=corner,temp_C=temp,V=V,executed=ok,logical_pass=good,endpoints=a,deck_sha256=hashlib.sha256(deck.encode()).hexdigest(),log_sha256=hashlib.sha256(log.encode()).hexdigest())
+              print("PUBLIC_PROCESS_CASE",json.dumps(record),flush=True)
+              if not ok:print(log[-1500:],flush=True)
+              cases.append(record)
+          pathlib.Path('public-latch-results.json').write_text(json.dumps(cases,indent=2))
+          print("PUBLIC_PROCESS_TOTAL",sum(x['executed'] for x in cases),sum(x['logical_pass'] for x in cases),len(cases))
+          assert all(x['executed'] for x in cases)
+          PY
