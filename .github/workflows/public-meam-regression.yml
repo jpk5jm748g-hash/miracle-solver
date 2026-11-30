@@ -1,0 +1,109 @@
+name: Public MEAM reference-cell regression
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-meam-regression.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install public packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lammps
+          python3 -m venv /tmp/meam-venv
+          /tmp/meam-venv/bin/pip install ase==3.26.0
+      - name: Download published force field and run reference cells
+        run: |
+          mkdir -p output
+          base='https://www.ctcms.nist.gov/potentials/Download/2018--Choi-W-M-Jo-Y-H-Sohn-S-S-et-al--Co-Ni-Cr-Fe-Mn/1'
+          curl --fail --location --max-time 40 "$base/library.meam" -o library.meam
+          curl --fail --location --max-time 40 "$base/CoNiCrFeMn.meam" -o CoNiCrFeMn.meam
+          sha256sum library.meam CoNiCrFeMn.meam > output/assets.txt
+          lmp -h > output/version.txt
+          /tmp/meam-venv/bin/pip freeze > output/pip-freeze.txt
+          /tmp/meam-venv/bin/python - <<'PY'
+          import os, json, subprocess, random, pathlib, re
+          import numpy as np
+          from ase.build import bulk
+          from ase.io import write
+          from ase.geometry import find_mic
+          p=pathlib.Path('output'); order=['Co','Ni','Cr','Fe','Mn']
+          env=dict(os.environ,OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1')
+          results={}
+          def calc(a, label, minimize=True):
+              write('cell.data',a,format='lammps-data',specorder=order,masses=True)
+              script="""units metal
+          atom_style atomic
+          boundary p p p
+          read_data cell.data
+          pair_style meam
+          pair_coeff * * library.meam Co Ni Cr Fe Mn CoNiCrFeMn.meam Co Ni Cr Fe Mn
+          thermo 100
+          thermo_style custom step atoms pe press fmax
+          thermo_modify format float %.16g
+          """
+              if minimize: script+='min_style cg\nminimize 0.0 1e-7 1500 15000\n'
+              script+='run 0\nvariable E equal pe\nvariable P equal press\nvariable F equal fmax\nprint "RESULT ${E} ${P} ${F}"\nwrite_dump all custom relaxed.dump id type x y z modify sort id format float %.16g\n'
+              pathlib.Path('input.lmp').write_text(script)
+              q=subprocess.run(['lmp','-in','input.lmp'],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=45)
+              (p/(label+'.log')).write_text(q.stdout)
+              assert q.returncode==0,(label,q.stdout[-2000:])
+              m=re.findall(r'^RESULT (\S+) (\S+) (\S+)$',q.stdout,re.M)
+              assert len(m)==1,(label,m)
+              e,pr,f=map(float,m[0])
+              z=pathlib.Path('relaxed.dump').read_text().splitlines(); k=next(i for i,s in enumerate(z) if s.startswith('ITEM: ATOMS'))
+              a2=a.copy();a2.positions=np.array([[float(t) for t in s.split()[2:]] for s in z[k+1:k+1+len(a)]])
+              results[label]={'N':len(a),'E_eV':e,'E_per_atom_eV':e/len(a),'pressure_bar':pr,'fmax_eV_A':f,'volume_A3':float(a.get_volume())}
+              print(label,results[label],flush=True);return a2,e
+          V=3.59**3/4
+          def make(phase,seed,n):
+              if phase=='fcc': a=bulk('Ni','fcc',a=(4*V)**(1/3),cubic=True).repeat((5,2,2 if n==80 else 4))
+              elif phase=='bcc': a=bulk('Fe','bcc',a=(2*V)**(1/3),cubic=True).repeat((5,2,4 if n==80 else 8))
+              else:
+                  aa=(V*4/(np.sqrt(3)*np.sqrt(8/3)))**(1/3)
+                  a=bulk('Co','hcp',a=aa,c=aa*np.sqrt(8/3),orthorhombic=True).repeat((5,2,2 if n==80 else 4))
+              assert len(a)==n and abs(a.get_volume()/n-V)<1e-8
+              symbols=order*(n//5);random.Random(seed).shuffle(symbols);a.set_chemical_symbols(symbols);return a
+          # Reference only: same composition, same initial volume, fixed box; two seeds and sizes.
+          for n in (80,160):
+              for seed in (31,79):
+                  for phase in ('fcc','bcc','hcp'):
+                      calc(make(phase,seed,n),f'{phase}_{n}_{seed}')
+          # Reference fixed-box FCC finite strain curvature, not single-crystal macroscopic modulus.
+          a,e0=calc(make('fcc',31,160),'elastic_ref')
+          for h in (.005,.01,.02):
+              for sign in (-1,1):
+                  q=a.copy();cell=q.cell.array.copy();cell[0]*=1+sign*h;q.set_cell(cell,scale_atoms=True)
+                  calc(q,f'strain_{sign*h:+.3f}')
+          curvature={}
+          for h in (.005,.01,.02):
+              ep=results[f'strain_{h:+.3f}']['E_eV'];em=results[f'strain_{-h:+.3f}']['E_eV']
+              curvature[str(h)]=(ep+em-2*e0)/(a.get_volume()*h*h)*160.2176634
+          # Same-species vacancy exchange; relaxed endpoints and a sampled straight path.
+          parent=make('fcc',31,160); pos=parent.positions.copy(); j=int(np.argmin(parent.get_distances(0,list(range(1,len(parent))),mic=True)))+1
+          start=parent.copy(); del start[0]
+          end=start.copy();end.positions[j-1]=pos[0]
+          s,es=calc(start,'vacancy_initial');t,et=calc(end,'vacancy_final')
+          d,_=find_mic(t.positions-s.positions,s.cell,pbc=True)
+          path=[]
+          for k in range(11):
+              q=s.copy();q.positions=s.positions+(k/10)*d
+              _,en=calc(q,f'path_{k:02d}',False);path.append(en)
+          # Surface energy uses identical atom counts and fixed in-plane area.
+          slab=a.copy();cell=slab.cell.array.copy();cell[2,2]+=14;slab.set_cell(cell,scale_atoms=False);slab.center(axis=2)
+          _,eslab=calc(slab,'cleaved_slab');area=np.linalg.norm(np.cross(a.cell[0],a.cell[1]))
+          summary={'scope':'public equiatomic finite-cell MEAM regression; not DFT, certified saddle, experimental strength or fracture toughness','raw':results,'finite_curvature_GPa':curvature,'vacancy_removed_species':parent[0].symbol,'moving_species':parent[j].symbol,'sampled_path_eV':path,'sampled_forward_peak_eV':max(path)-path[0],'sampled_reverse_peak_eV':max(path)-path[-1],'endpoint_delta_eV':et-es,'cleavage_energy_J_m2':(eslab-e0)/(2*area)*16.02176634}
+          (p/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
+          print(json.dumps({k:v for k,v in summary.items() if k!='raw'}),flush=True)
+          PY
+      - name: Upload regression outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-meam-reference
+          path: output/
