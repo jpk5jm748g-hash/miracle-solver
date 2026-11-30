@@ -1,0 +1,63 @@
+name: PHREEQC public calcite equilibrium benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/phreeqc-calcite-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned IPhreeqc wrapper
+        run: |
+          python -m pip install phreeqpy==0.6.0
+          python -m pip freeze
+      - name: Public USGS Example 3A equilibrium check
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          curl --fail --location --retry 2 https://raw.githubusercontent.com/phreeqc-dev/iphreeqc/v3.7.3/database/phreeqc.dat -o evidence/phreeqc.dat
+          sha256sum evidence/phreeqc.dat | tee evidence/database.sha256
+          python - <<'PY' | tee evidence/solver.log
+          import importlib.metadata, platform, hashlib, json
+          from phreeqpy.iphreeqc.phreeqc_dll import IPhreeqc
+          from pathlib import Path
+          p=IPhreeqc()
+          p.load_database('evidence/phreeqc.dat')
+          p.run_string("""TITLE Public USGS example 3A
+          SOLUTION 1 Pure water
+              pH 7.0
+              temp 25.0
+          EQUILIBRIUM_PHASES 1
+              CO2(g) -2.0
+              Calcite 0.0
+          SELECTED_OUTPUT
+              -reset false
+              -high_precision true
+              -pH true
+              -totals Ca C(4)
+              -saturation_indices Calcite CO2(g)
+          END""")
+          a=p.get_selected_output_array()
+          print('wrapper',importlib.metadata.version('phreeqpy'),'platform',platform.platform())
+          print(a)
+          v=dict(zip(a[0],a[-1]))
+          assert abs(v['si_Calcite'])<1e-6
+          assert abs(v['si_CO2(g)']+2)<1e-6
+          assert v['Ca(mol/kgw)']>0
+          Path('evidence/result.json').write_text(json.dumps({'columns':a[0],'rows':a[1:],'scope':'Public USGS pure water, calcite and fixed carbon dioxide example only'},indent=2))
+          print('PASS: equilibrium saturation and positive dissolved calcium')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phreeqc-public-calcite
+          path: evidence/
+          retention-days: 3
