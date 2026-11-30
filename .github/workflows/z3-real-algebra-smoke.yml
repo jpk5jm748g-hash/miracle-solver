@@ -1,0 +1,35 @@
+name: Z3 exact real algebra smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/z3-real-algebra-smoke.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/z3-real-algebra-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  real-algebra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned Z3
+        run: python -m pip install z3-solver==4.13.3.0
+      - name: Verify generic exact polynomial inequality
+        run: |
+          python - <<'PY'
+          import platform, z3
+          print(platform.platform(), z3.get_version_string())
+          x, y, z = z3.Reals('x y z')
+          for v in (x, y, z):
+              s = z3.SolverFor("QF_NRA")
+              s.add(x+y+z == 0, 3*v*v > 2*(x*x+y*y+z*z))
+              result = s.check()
+              print(result)
+              assert result == z3.unsat
+          print("PASS: generic trace-zero quadratic bound")
+          PY
