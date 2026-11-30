@@ -1,0 +1,52 @@
+name: Public GRI-Mech thermodynamic consistency audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cantera-gri30-consistency.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check 'cantera==3.1.0' 'numpy==1.26.4' 'scipy==1.13.1'
+      - name: Audit public mechanism at thermodynamic equilibrium
+        run: |
+          python -u - <<'PY'
+          import cantera as ct, numpy as np, scipy, json, os, fractions
+          from scipy.optimize import linprog
+          from fractions import Fraction
+          g=ct.Solution('gri30.yaml')
+          N=g.product_stoich_coeffs-g.reactant_stoich_coeffs
+          ir=[i for i,r in enumerate(g.reactions()) if not r.reversible]
+          B=N[:,ir]
+          assert np.all(B==np.rint(B))
+          lp=linprog(-B.sum(axis=1),A_ub=-B.T,b_ub=np.zeros(len(ir)),bounds=[(-1,1)]*g.n_species,method='highs')
+          witness=None
+          if lp.success:
+              v=[Fraction(float(x)).limit_denominator(1000000) for x in lp.x]
+              dots=[sum(v[k]*int(B[k,j]) for k in range(g.n_species)) for j in range(len(ir))]
+              if min(dots)>=0 and max(dots)>0:
+                  witness={'species_weights':{g.species_names[k]:str(x) for k,x in enumerate(v) if x},'stoich_dots':[str(x) for x in dots]}
+          out={'cantera':ct.__version__,'scipy':scipy.__version__,'sha':os.environ['GITHUB_SHA'],'irreversible_indices_zero_based':ir,'equations':[g.reaction(i).equation for i in ir],'exact_separator':witness,'states':[]}
+          for phi in (.6,1.,1.2):
+              g.TP=300,ct.one_atm
+              g.set_equivalence_ratio(phi,'CH4','O2:1,N2:3.76')
+              g.equilibrate('HP')
+              f=g.forward_rates_of_progress
+              r=g.reverse_rates_of_progress
+              rev=[i for i in range(g.n_reactions) if i not in ir]
+              out['states'].append({'phi':phi,'T_K':g.T,'min_X':float(g.X.min()),'max_reversible_flux_defect_kmol_m3s':float(abs((f-r)[rev]).max()),'max_irreversible_flux_kmol_m3s':float(f[ir].max()),'max_total_source_kmol_m3s':float(abs(g.net_production_rates).max()),'max_irreversible_source_kmol_m3s':float(abs(B@f[ir]).max()),'separator_flux':None if witness is None else float(sum(float(d)*f[i] for d,i in zip(dots,ir)))})
+          print(json.dumps(out),flush=True)
+          with open('gri30-consistency.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gri30-consistency
+          path: gri30-consistency.json
+          retention-days: 3
