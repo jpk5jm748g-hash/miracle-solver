@@ -1,0 +1,116 @@
+name: Public metallic bulk plane-wave reference
+on:
+  push:
+    branches: [bench/metal-pw-reference-20261201]
+    paths: ['.github/workflows/public-metal-pw-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bulk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        element: [Cu, Co, Ru]
+    env:
+      ELEMENT: ${{ matrix.element }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install public DFT binaries and pseudopotentials
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso quantum-espresso-data-sssp
+          dpkg-query -W quantum-espresso quantum-espresso-data-sssp
+      - name: Fixed-cell metallic SCF reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence scratch
+          python3 - <<'PY'
+          import os, pathlib, subprocess, hashlib
+          e=os.environ['ELEMENT']
+          files=subprocess.check_output(['dpkg','-L','quantum-espresso-data-sssp'],text=True).splitlines()
+          ps=sorted(pathlib.Path(p) for p in files if pathlib.Path(p).name.lower().startswith(e.lower()+'.') and p.lower().endswith('.upf'))
+          if not ps:
+              ps=sorted(pathlib.Path(p) for p in files if pathlib.Path(p).name.lower().startswith(e.lower()+'_') and p.lower().endswith('.upf'))
+          assert ps, (e,files[:30])
+          p=next((p for p in ps if 'efficiency' in str(p).lower()),ps[0])
+          print('Pseudopotential:',p,hashlib.sha256(p.read_bytes()).hexdigest(),flush=True)
+          a,ratio={'Cu':(6.83,1.),'Co':(4.74,1.62),'Ru':(5.11,1.58)}[e]
+          n=1 if e=='Cu' else 2
+          extra='' if e=='Cu' else f'celldm(3)={ratio},'
+          spin='nspin=2, starting_magnetization(1)=0.5,' if e=='Co' else ''
+          pos=f'{e} 0 0 0\n'+(f'{e} 0.6666666666667 0.3333333333333 0.5\n' if n==2 else '')
+          mass={'Cu':63.546,'Co':58.933,'Ru':101.07}[e]
+          for tag,cut,k in [('coarse',50,6),('fine',65,8)]:
+              s=f"""&CONTROL
+           calculation='scf', prefix='{e}_{tag}', pseudo_dir='{p.parent}', outdir='./scratch', tprnfor=.true., tstress=.true.,
+          /
+          &SYSTEM
+           ibrav={2 if n==1 else 4}, celldm(1)={a}, {extra} nat={n}, ntyp=1,
+           ecutwfc={cut}, ecutrho={8*cut}, occupations='smearing', smearing='mv', degauss=0.02, {spin}
+          /
+          &ELECTRONS
+           conv_thr=1.d-8, electron_maxstep=120, mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          {e} {mass} {p.name}
+          ATOMIC_POSITIONS crystal
+          {pos}K_POINTS automatic
+          {k} {k} {k} 0 0 0
+          """
+              pathlib.Path(f'evidence/{tag}.in').write_text(s)
+          PY
+          for tag in coarse fine; do
+            timeout 240s pw.x -in "evidence/$tag.in" > "evidence/$tag.out"
+            grep -E 'Program PWSCF|convergence has been achieved|! *total energy|total magnetization|Total force|JOB DONE' "evidence/$tag.out"
+            grep -q 'convergence has been achieved' "evidence/$tag.out"
+            grep -q 'JOB DONE' "evidence/$tag.out"
+          done
+          python3 - <<'PY'
+          import pathlib,re
+          es=[]
+          for tag in ('coarse','fine'):
+              t=pathlib.Path('evidence/'+tag+'.out').read_text()
+              es.append(float(re.findall(r'!\s+total energy\s+=\s+([-0-9.]+)',t)[-1]))
+          print('Fixed-cell total-energy change (Ry; not a rigorous error bound):',es[1]-es[0])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-metal-${{ matrix.element }}
+          path: evidence/
+          retention-days: 3
+  graph:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Independent SMT maximum flow certificate
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          cat > graph.smt2 <<'EOF'
+          (set-logic QF_LRA)
+          (declare-const a Real)
+          (declare-const b Real)
+          (declare-const c Real)
+          (declare-const d Real)
+          (declare-const e Real)
+          (assert (and (<= 0 a 3) (<= 0 b 2) (<= 0 c 1) (<= 0 d 2) (<= 0 e 3)))
+          (assert (= a (+ c d)))
+          (assert (= (+ b c) e))
+          (push)
+          (assert (> (+ a b) 5))
+          (check-sat)
+          (pop)
+          (assert (= (+ a b) 5))
+          (check-sat)
+          (get-model)
+          EOF
+          z3 graph.smt2 | tee graph.log
+          test "$(sed -n '1p' graph.log)" = unsat
+          test "$(sed -n '2p' graph.log)" = sat
