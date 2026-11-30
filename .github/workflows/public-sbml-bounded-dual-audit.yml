@@ -1,0 +1,58 @@
+name: Public SBML bounded dual audit
+on:
+  pull_request:
+    paths: ['.github/workflows/public-sbml-bounded-dual-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public solvers
+        run: |
+          python -m pip install cobra==0.29.1 swiglpk==5.0.12
+          python -m pip freeze
+      - name: Pin public input and run generic bound diagnostics
+        run: |
+          git clone https://github.com/SizheQiu/PigMNet2025.git public-model
+          git -C public-model checkout --detach 09bd072c43eacdb4d3aa693b58c22e7aac6a44d7
+          git -C public-model rev-parse HEAD
+          echo '663477fd785cef863328478b4dfafbcbceabb7e50db449198ebc9ba24d8744b5  public-model/data/gems/pig_core.xml' | sha256sum -c -
+          python - <<'PY'
+          import cobra, json, platform, swiglpk
+          from fractions import Fraction as F
+          from cobra.io import read_sbml_model
+          from cobra.util.solver import linear_reaction_coefficients
+          from cobra.util.array import create_stoichiometric_matrix
+          m=read_sbml_model("public-model/data/gems/pig_core.xml")
+          m.solver="glpk"
+          print(json.dumps({"python":platform.python_version(),"cobra":cobra.__version__,"glpk":swiglpk.glp_version(),"model_units":"unscaled public model units; generic stress test, not empirical rates"}))
+          fr=lambda x:F(str(float(x)))
+          S=create_stoichiometric_matrix(m)
+          previous=None
+          for cap in (0,1,10,100,1000):
+              with m:
+                  m.reactions.EX_o2_e.lower_bound=-cap
+                  sol=m.optimize()
+                  if sol.status!="optimal":
+                      print(json.dumps({"oxygen_cap":cap,"status":sol.status}))
+                      continue
+                  d=linear_reaction_coefficients(m)
+                  y={met.id:fr(sol.shadow_prices[met.id]) for met in m.metabolites}
+                  U=F(0)
+                  for r in m.reactions:
+                      coeff=fr(d.get(r,0))-sum((fr(s)*y[met.id] for met,s in r.metabolites.items()),F(0))
+                      U+=max(coeff*fr(r.lower_bound),coeff*fr(r.upper_bound))
+                  v=sol.fluxes.reindex([r.id for r in m.reactions]).to_numpy()
+                  obj=sol.objective_value
+                  assert obj<=float(U)+1e-7
+                  if previous is not None:
+                      assert obj>=previous-1e-7
+                  previous=obj
+                  print(json.dumps({"oxygen_cap":cap,"status":sol.status,"objective":obj,"exact_upper_fraction":str(U),"upper_decimal":float(U),"upper_minus_numerical_obj":float(U)-obj,"max_abs_Sv":float(abs(S@v).max()),"max_bound_violation":max(0,max(max(r.lower_bound-f,f-r.upper_bound) for r,f in zip(m.reactions,v)))}))
+          PY
