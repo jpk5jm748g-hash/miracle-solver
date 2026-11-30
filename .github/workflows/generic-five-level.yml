@@ -1,0 +1,72 @@
+name: Generic five-level bridge verification
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-five-level.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  circuit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install standard solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Conventional two-cell ideal-switch staircase
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import math,json
+          # Independent elementary 10 V / 10 ohm classroom example.
+          # No research inputs, private models, or optimization data.
+          states=[(0,0),(1,0),(1,1),(0,1),(0,0),(-1,0),(-1,-1),(0,-1)]
+          bits={0:(0,0),1:(1,0),-1:(0,1)}
+          h=1e-4; R=10.004; L=1e-3; a=math.exp(-R*h/L)
+          x=0.
+          for s in states: x=a*x+10*sum(s)/R*(1-a)
+          x/=1-a**8
+          deck=['Generic five level CHB','V1 p1 n1 10','V2 p2 n2 10','Rref1 n1 0 1e9','Rref2 n2 0 1e9','.model sw SW(Ron=0.001 Roff=1e12 Vt=2.5 Vh=0)','L1 out r 1m IC='+str(x),'R1 r 0 10']
+          for j,(p,n,b,c) in enumerate([('p1','n1','mid','0'),('p2','n2','out','mid')]):
+              for k,node in enumerate((b,c)):
+                  for upper in (0,1):
+                      g=f'g{j}{k}{upper}'
+                      deck.append(f'S{j}{k}{upper} '+(f'{p} {node}' if upper else f'{node} {n}')+f' {g} 0 sw')
+                      vals=[5*int(bits[s[j]][k]==upper) for s in states]
+                      pts=[f'0 {vals[0]}']
+                      for t in range(1,8):
+                          pts.extend([f'{t*h-0.5e-9:.12g} {vals[t-1]}',f'{t*h+0.5e-9:.12g} {vals[t]}'])
+                      pts.append(f'{8*h:.12g} {vals[-1]}')
+                      deck.append('V'+g+' '+g+' 0 PWL('+' '.join(pts)+')')
+          ref=[]
+          for k,s in enumerate(states):
+              t=(k+.5)*h
+              mid=math.sqrt(a)*x+10*sum(s)/R*(1-math.sqrt(a))
+              ref.append(mid)
+              deck.append(f'.meas tran i{k} FIND i(L1) AT={t:.12g}')
+              deck.append(f'.meas tran u{k} FIND v(out) AT={t:.12g}')
+              x=a*x+10*sum(s)/R*(1-a)
+          deck+=['.tran 20n 800u 0 20n UIC','.end']
+          open('generic-five-level.cir','w').write('\n'.join(deck)+'\n')
+          json.dump(ref,open('reference.json','w'))
+          PY
+          ngspice -b generic-five-level.cir > generic-five-level.log 2>&1
+          cat generic-five-level.log
+          python3 - <<'PY'
+          import re,json
+          s=open('generic-five-level.log').read()
+          ref=json.load(open('reference.json'))
+          levels=[0,10,20,10,0,-10,-20,-10]
+          def get(n):
+              m=re.search(r'^'+n+r'\s*=\s*([+-]?[\d.eE+-]+)',s,re.M)
+              assert m,n
+              return float(m.group(1))
+          ei=max(abs(get('i'+str(k))-v) for k,v in enumerate(ref))
+          eu=max(abs(get('u'+str(k))-(v-.004*get('i'+str(k)))) for k,v in enumerate(levels))
+          print('max current error A:',ei,'max level error V:',eu)
+          assert ei<2e-3 and eu<2e-3
+          PY
