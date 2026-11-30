@@ -1,0 +1,34 @@
+name: Generic symbolic oscillator check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-oscillator-symbolic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  algebra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install sympy==1.13.3
+      - name: Check standard coupled oscillator determinant
+        run: |
+          python - <<'PY'
+          import sympy as s
+          import platform
+          z,a,b,w,v,c = s.symbols('z a b w v c', real=True)
+          A = s.Matrix([[-a,w,0,0],[-w,-a,-c,0],[0,0,-b,v],[-c,0,-v,-b]])
+          expected=((z+a)**2+w*w)*((z+b)**2+v*v)-c*c*w*v
+          assert s.expand((z*s.eye(4)-A).det()-expected)==0
+          p=s.Poly(expected,z)
+          h1,h2,h3,h4=p.all_coeffs()[1:]
+          baseline=s.factor((h1*h2*h3-h3*h3-h1*h1*h4).subs(c,0))
+          assert s.expand(h1*h2*h3-h3*h3-h1*h1*h4-baseline-h1*h1*c*c*w*v)==0
+          print(platform.platform(), s.__version__)
+          print('determinant and Hurwitz identity PASS')
+          print(baseline)
+          PY
