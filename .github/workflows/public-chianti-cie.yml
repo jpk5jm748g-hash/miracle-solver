@@ -1,0 +1,40 @@
+name: Public CHIANTI CIE table verification
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-chianti-cie.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-cie:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and verify published atomic data
+        shell: bash
+        run: |
+          python --version
+          python - <<'PY'
+          import urllib.request, hashlib, math, json
+          u="https://hesperia.gsfc.nasa.gov/ssw/packages/chianti/dbase/ioneq/chianti.ioneq"
+          raw=urllib.request.urlopen(u,timeout=45).read()
+          lines=raw.decode("ascii").splitlines()
+          nt,nz=map(int,lines[0].split()[:2])
+          grid=list(map(float,lines[1].split()))
+          assert len(grid)==nt
+          rows={}
+          for line in lines[2:]:
+              parts=line.split()
+              if not parts or parts[0]=="-1": break
+              try:
+                  z,stage=int(parts[0]),int(parts[1])
+                  if z==8:
+                      values=list(map(float,parts[2:]))
+                      assert len(values)==nt
+                      rows[stage]=values
+              except ValueError:
+                  continue
+          assert len(rows)==9
+          print(json.dumps({"url":u,"sha256":hashlib.sha256(raw).hexdigest(),"nt":nt,"nz":nz,"max_oxygen_normalization_residual":max(abs(sum(rows[j][i] for j in rows)-1) for i in range(nt)),"oxygen_data":[[grid[i]]+[rows[j][i] for j in sorted(rows)] for i in range(nt) if 5.0<=grid[i]<=7.5],"reference_tail":lines[-8:]},indent=2))
+          PY
