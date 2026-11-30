@@ -1,0 +1,65 @@
+name: MPB Maxwell reference smoke
+on:
+  push:
+    branches: [mpb-maxwell-reference-20261201]
+    paths: ['.github/workflows/mpb-maxwell-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install MIT Photonic Bands
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mpb
+          dpkg-query -W mpb mpb-scm
+          echo "$GITHUB_SHA"
+      - name: Run textbook 3D homogeneous and 2D square rod Maxwell references
+        run: |
+          cat > uniform.ctl <<'EOF'
+          (set! geometry-lattice (make lattice (size 1 1 1)))
+          (set! resolution 12)
+          (set! num-bands 4)
+          (set! default-material (make dielectric (epsilon 12)))
+          (set! k-points (list (vector3 0.25 0 0) (vector3 0.25 0.125 0.125)))
+          (run)
+          EOF
+          cat > rods.ctl <<'EOF'
+          (set! geometry-lattice (make lattice (size 1 1 no-size)))
+          (set! num-bands 3)
+          (set! geometry (list (make cylinder (center 0 0 0) (radius 0.2) (height infinity) (material (make dielectric (epsilon 12))))))
+          (set! k-points (interpolate 4 (list (vector3 0 0 0) (vector3 0.5 0 0) (vector3 0.5 0.5 0) (vector3 0 0 0))))
+          (set! resolution 24)
+          (run-tm)
+          (set! resolution 48)
+          (run-tm)
+          EOF
+          OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 mpb uniform.ctl > uniform.log 2>&1
+          grep '^freqs:' uniform.log
+          OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 mpb rods.ctl > rods.log 2>&1
+          grep '^tmfreqs:' rods.log
+          python3 - <<'PY'
+          import math
+          def rows(path,prefix):
+              out=[]
+              for line in open(path):
+                  if line.startswith(prefix):
+                      try: out.append([float(x.strip()) for x in line.split(',')[1:]])
+                      except ValueError: pass
+              return out
+          a=rows('uniform.log','freqs:')
+          assert len(a)==2, a
+          err=max(abs(r[j]-math.sqrt(sum(x*x for x in r[1:4]))/math.sqrt(12)) for r in a for j in [5,6])
+          print('UNIFORM_MAX_ABS_ERROR',err)
+          assert err<2e-5
+          b=rows('rods.log','tmfreqs:')
+          assert len(b)>=6 and len(b)%2==0
+          for res,block in [(24,b[:len(b)//2]),(48,b[len(b)//2:])]:
+              lo=max(r[5] for r in block); hi=min(r[6] for r in block)
+              print('SAMPLED_TM_GAP',res,lo,hi)
+              assert hi>lo
+          print('PASS: full-vector uniform dispersion and sampled TM gap; not a continuous BZ certificate')
+          PY
