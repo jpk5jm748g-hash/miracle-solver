@@ -1,0 +1,40 @@
+name: Capytaine public BEM smoke
+on:
+  push:
+    paths:
+      - '.github/workflows/capytaine-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-sphere:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned solver and run public sphere benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install capytaine==2.3.1
+          python -m pip freeze
+          python - <<'PY'
+          import capytaine as cpt
+          import numpy as np
+          print("CAPYTAINE_VERSION", cpt.__version__)
+          mesh = cpt.mesh_sphere(radius=1., center=(0.,0.,-2.), resolution=(8,16))
+          body = cpt.FloatingBody(mesh=mesh, name="public_sphere")
+          body.add_translation_dof(name="Heave")
+          solver = cpt.BEMSolver()
+          for w in [0.5, 1., 1.5]:
+              res = solver.solve(cpt.RadiationProblem(body=body, radiating_dof="Heave", omega=w, water_depth=np.inf, rho=1000.))
+              a,b = res.added_masses["Heave"],res.radiation_dampings["Heave"]
+              print("PUBLIC_SPHERE",w,float(a),float(b))
+              assert np.isfinite(a) and np.isfinite(b) and b >= -1e-8
+          print("SMOKE_PASS")
+          PY
