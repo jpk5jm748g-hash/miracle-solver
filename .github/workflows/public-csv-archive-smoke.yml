@@ -38,3 +38,26 @@ jobs:
                           if len(header)<20: header.append(line)
                   print("PUBLIC_MEMBER",json.dumps({"name":i.filename,"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest(),"header":header,"rows":len(rows),"range":[[min(x[j] for x in rows),max(x[j] for x in rows)] for j in range(2)] if rows else None,"sum2":math.fsum(x[1] for x in rows) if rows else None}))
           PY
+      - name: Standard public histogram export
+        run: |
+          python3 - <<'PY'
+          import zipfile, re, math, json
+          from bisect import bisect_right
+          time_edges=[-10,0,5,10,15,20,25,30,35,40,45,50,55,60,65,70,75,80]
+          energy_edges=[0,8,12,16,20,24,28,32,36,40,80]
+          with zipfile.ZipFile("public.zip") as z:
+              for name in z.namelist():
+                  if not name.startswith("BL1_Series") or not name.endswith(".txt"): continue
+                  h=[0.0]*(len(time_edges)+1)
+                  eh=[[0]*(len(energy_edges)+1) for _ in h]
+                  is_event="125" in name
+                  for line in z.read(name).decode("utf-8-sig").splitlines():
+                      try:
+                          a,b=map(float,re.split(r"[,;\s]+",line.strip()))
+                          if not(math.isfinite(a) and math.isfinite(b)): continue
+                      except ValueError: continue
+                      t,w=(b,1) if is_event else (a,b)
+                      j=bisect_right(time_edges,t); h[j]+=w
+                      if is_event: eh[j][bisect_right(energy_edges,a)]+=1
+                  print("PUBLIC_HISTOGRAM",json.dumps({"name":name,"time_edges_us":time_edges,"time_counts":h,"energy_edges_keV":energy_edges if is_event else None,"energy_time_counts":eh if is_event else None}))
+          PY
