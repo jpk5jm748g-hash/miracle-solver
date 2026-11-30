@@ -17,3 +17,33 @@ try:
     print("PUBLIC_METADATA",json.dumps({"doi":a.get("doi"),"title":a.get("title"),"files":[{k:f.get(k) for k in ["id","name","size","downloadUrl","computed_md5"]} for f in a.get("files",[])]}))
 except Exception as ex:
     print("PUBLIC_METADATA_ERROR",repr(ex))
+
+# Public archive integrity and schema only; no unpublished data.
+import hashlib, tempfile, pathlib, shutil, subprocess, csv, re
+try:
+    with tempfile.TemporaryDirectory() as tmp:
+        root=pathlib.Path(tmp)
+        with urllib.request.urlopen("https://api.figshare.com/v2/file/download/67884720",timeout=30) as r:
+            data=r.read(2_000_000)
+        md5=hashlib.md5(data).hexdigest()
+        print("RAW_MD5",md5,"size",len(data))
+        assert md5=="f93a35a88b592035382f00338251b92f"
+        p=root/"data.rar"; p.write_bytes(data)
+        tool=shutil.which("7z") or shutil.which("7zz")
+        if tool is None: raise RuntimeError("7z unavailable")
+        out=root/"out";out.mkdir()
+        subprocess.run([tool,"x","-y","-o"+str(out),str(p)],check=True,capture_output=True)
+        for f in sorted(out.rglob("*")):
+            if not f.is_file(): continue
+            info={"path":str(f.relative_to(out)),"bytes":f.stat().st_size}
+            if f.suffix.lower() in [".txt",".csv",".dat",".tsv"]:
+                s=f.read_text(errors="replace")
+                lines=[line for line in s.splitlines() if line.strip()]
+                info.update(lines=len(lines),first_lines=lines[:3],last_line=lines[-1] if lines else "")
+            elif f.suffix.lower()==".xlsx":
+                import zipfile,xml.etree.ElementTree as ET
+                with zipfile.ZipFile(f) as zz:
+                    info["sheets"]=[{"path":n,"xml_head":zz.read(n).decode(errors="replace")[:1400]} for n in zz.namelist() if re.fullmatch(r"xl/worksheets/sheet[0-9]+.xml",n)]
+                    if "xl/sharedStrings.xml" in zz.namelist():info["strings_head"]=zz.read("xl/sharedStrings.xml").decode(errors="replace")[:1000]
+            print("RAW_SCHEMA",json.dumps(info,ensure_ascii=False))
+except Exception as ex: print("RAW_ARCHIVE_ERROR",repr(ex))
