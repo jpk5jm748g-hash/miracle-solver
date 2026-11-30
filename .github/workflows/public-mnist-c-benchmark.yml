@@ -1,0 +1,92 @@
+name: Public MNIST-C solver benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-mnist-c-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - name: Install pinned scientific solver
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install numpy==2.2.6 scipy==1.15.3
+          .venv/bin/pip freeze
+      - name: Official public benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --max-time 110 --max-filesize 300000000 'https://zenodo.org/records/3239543/files/mnist_c.zip?download=1' -o mnist_c.zip
+          echo '4b34b33045869ee6d424616cd3a65da3  mnist_c.zip' | md5sum -c -
+          sha256sum mnist_c.zip
+          .venv/bin/python - <<'PY' | tee benchmark.log
+          import numpy as np, scipy, zipfile, io, json, platform
+          from fractions import Fraction as F
+          from scipy.optimize import linprog
+          print("environment",platform.platform(),np.__version__,scipy.__version__)
+          z=zipfile.ZipFile("mnist_c.zip")
+          paths={n.rsplit("/",1)[0] for n in z.namelist() if n.endswith("/train_images.npy")}
+          paths=sorted(paths)
+          assert len(paths)==16 and any(p.endswith("/identity") for p in paths)
+          names=[p.rsplit("/",1)[-1] for p in paths]
+          clean=names.index("identity")
+          def load(p,s):
+              a=np.load(io.BytesIO(z.read(p+"/"+s+"_images.npy")),allow_pickle=False)
+              y=np.load(io.BytesIO(z.read(p+"/"+s+"_labels.npy")),allow_pickle=False).reshape(-1)
+              assert a.shape[0]==len(y) and a.shape[1:3]==(28,28)
+              return a.reshape(-1,14,2,14,2).mean(axis=(2,4)).reshape(-1,196).astype(np.float32)/255,y
+          def transform(x,kind):
+              if kind==0:return x
+              return x/(np.linalg.norm(x,axis=1,keepdims=True)+1e-6)
+          sums=np.zeros((2,2,10,196),np.float64); counts=np.zeros((2,10),np.int64)
+          for i,p in enumerate(paths):
+              x,y=load(p,"train"); assert len(y)==60000
+              x=x[:50000]; y=y[:50000]
+              for c in range(10):
+                  mask=y==c
+                  counts[1,c]+=mask.sum()
+                  if i==clean:counts[0,c]+=mask.sum()
+                  for k in (0,1):
+                      v=transform(x[mask],k).sum(axis=0,dtype=np.float64)
+                      sums[1,k,c]+=v
+                      if i==clean:sums[0,k,c]+=v
+          centers=(sums/counts[:,None,:,None]).astype(np.float32)
+          def errors(x,y):
+              out=[]
+              for p in range(2):
+                  for k in range(2):
+                      c=centers[p,k]
+                      v=transform(x,k)
+                      pred=np.argmax(2*v@c.T-np.sum(c*c,axis=1),axis=1)
+                      out.append(int(np.count_nonzero(pred!=y)))
+              return out
+          val=[]; test=[]
+          for p in paths:
+              x,y=load(p,"train"); val.append(errors(x[50000:],y[50000:]))
+              x,y=load(p,"test"); assert len(y)==10000; test.append(errors(x,y))
+          A=np.array(val,dtype=float)/10000
+          sol=linprog([0,0,0,0,1],A_ub=np.c_[A,-np.ones(len(A))],b_ub=np.zeros(len(A)),A_eq=[[1,1,1,1,0]],b_eq=[1],bounds=[(0,None)]*4+[(None,None)],method="highs")
+          assert sol.success
+          p=[F(float(v)).limit_denominator(10**9) for v in sol.x[:4]]
+          q=[F(float(-v)).limit_denominator(10**9) for v in sol.ineqlin.marginals]
+          p=[v/sum(p) for v in p];q=[v/sum(q) for v in q]
+          assert min(p+q)>=0
+          U=max(sum(v*F(e,10000) for v,e in zip(p,r)) for r in val)
+          L=min(sum(v*F(r[j],10000) for v,r in zip(q,val)) for j in range(4))
+          assert L<=U
+          print("BENCHMARK_JSON",json.dumps(dict(names=names,models=["clean_raw","clean_normalized","pooled_raw","pooled_normalized"],val=val,test=test,p=list(map(str,p)),q=list(map(str,q)),L=str(L),U=str(U),n_val=10000,n_test=10000)))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-mnist-c-evidence
+          path: benchmark.log
+          retention-days: 3
+          if-no-files-found: warn
