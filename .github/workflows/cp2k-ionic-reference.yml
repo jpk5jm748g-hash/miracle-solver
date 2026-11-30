@@ -1,0 +1,126 @@
+name: CP2K public antiperovskite reference
+on:
+  push:
+    branches: ['solver/ionic-benchmark-20261130']
+    paths: ['.github/workflows/cp2k-ionic-reference.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cp2k-ionic-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cp2k:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install CPU electronic structure solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cp2k cp2k-data
+          cp2k --version
+          dpkg-query -W cp2k cp2k-data
+      - name: PBE fixed ideal cubic Li3OCl reference (not a material certification)
+        shell: bash
+        run: |
+          mkdir -p results
+          basis=$(dpkg -L cp2k-data | grep '/BASIS_MOLOPT$' | head -1)
+          pot=$(dpkg -L cp2k-data | grep '/GTH_POTENTIALS$' | head -1)
+          test -s "$basis" && test -s "$pot"
+          sha256sum "$basis" "$pot" | tee results/data_sha256.txt
+          for cutoff in 300 500; do
+            cat > results/reference_${cutoff}.inp <<EOF
+          &GLOBAL
+            PROJECT loc_${cutoff}
+            RUN_TYPE ENERGY_FORCE
+            PRINT_LEVEL MEDIUM
+          &END GLOBAL
+          &FORCE_EVAL
+            METHOD Quickstep
+            STRESS_TENSOR ANALYTICAL
+            &DFT
+              BASIS_SET_FILE_NAME $basis
+              POTENTIAL_FILE_NAME $pot
+              &MGRID
+                CUTOFF $cutoff
+                REL_CUTOFF 60
+              &END MGRID
+              &QS
+                EPS_DEFAULT 1.0E-12
+              &END QS
+              &SCF
+                EPS_SCF 1.0E-7
+                MAX_SCF 150
+                SCF_GUESS ATOMIC
+                &DIAGONALIZATION
+                &END
+                &MIXING
+                  METHOD BROYDEN_MIXING
+                  ALPHA 0.2
+                &END
+              &END SCF
+              &XC
+                &XC_FUNCTIONAL PBE
+                &END XC_FUNCTIONAL
+              &END XC
+              &KPOINTS
+                SCHEME MONKHORST-PACK 2 2 2
+              &END
+            &END DFT
+            &SUBSYS
+              &CELL
+                ABC 3.907 3.907 3.907
+                PERIODIC XYZ
+              &END CELL
+              &COORD
+                SCALED T
+                Cl 0.0 0.0 0.0
+                O 0.5 0.5 0.5
+                Li 0.0 0.5 0.5
+                Li 0.5 0.0 0.5
+                Li 0.5 0.5 0.0
+              &END COORD
+              &KIND Li
+                BASIS_SET DZVP-MOLOPT-SR-GTH
+                POTENTIAL GTH-PBE-q3
+              &END KIND
+              &KIND O
+                BASIS_SET DZVP-MOLOPT-SR-GTH
+                POTENTIAL GTH-PBE-q6
+              &END KIND
+              &KIND Cl
+                BASIS_SET DZVP-MOLOPT-SR-GTH
+                POTENTIAL GTH-PBE-q7
+              &END KIND
+            &END SUBSYS
+            &PRINT
+              &FORCES ON
+              &END FORCES
+            &END PRINT
+          &END FORCE_EVAL
+          EOF
+            cp2k -i results/reference_${cutoff}.inp -o results/reference_${cutoff}.out
+            grep -E 'SCF run converged|ENERGY\| Total FORCE_EVAL|PROGRAM ENDED' results/reference_${cutoff}.out
+            grep -q 'SCF run converged' results/reference_${cutoff}.out
+            ! grep -q 'SCF run NOT converged' results/reference_${cutoff}.out
+          done
+          python3 - <<'PY'
+          import re,json
+          energies=[]
+          for c in [300,500]:
+              s=open(f'results/reference_{c}.out').read()
+              e=float(re.findall(r'ENERGY\|.*?([-+]?\d+\.\d+)\s*$',s,re.M)[-1])
+              energies.append(e)
+          out={'energies_Ha':energies,'absolute_difference_eV_per_atom':abs(energies[1]-energies[0])*27.211386245988/5,'scope':'fixed ideal reference, not converged material property'}
+          print(json.dumps(out,indent=2))
+          open('results/summary.json','w').write(json.dumps(out,indent=2))
+          PY
+      - name: Archive output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cp2k-public-reference
+          path: results/

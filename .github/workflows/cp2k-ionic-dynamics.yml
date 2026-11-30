@@ -1,0 +1,164 @@
+name: CP2K ionic reference trajectory and rigid vacancy scan
+on:
+  push:
+    branches: ['solver/ionic-benchmark-20261130']
+    paths: ['.github/workflows/cp2k-ionic-dynamics.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cp2k-ionic-dynamics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [aimd]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      TASK: ${{ matrix.task }}
+    steps:
+      - name: Install CP2K
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cp2k cp2k-data
+          cp2k --version
+          dpkg-query -W cp2k cp2k-data
+      - name: Construct public ideal Li3OCl reference cells
+        shell: bash
+        run: |
+          mkdir -p results
+          python3 - <<'PY'
+          import itertools, pathlib, os, json
+          a=3.907
+          basis=[('Cl',(0,0,0)),('O',(.5,.5,.5)),('Li',(0,.5,.5)),('Li',(.5,0,.5)),('Li',(.5,.5,0))]
+          atoms=[(el,tuple(i+j for i,j in zip(cell,p))) for cell in itertools.product(range(2),repeat=3) for el,p in basis]
+          assert len(atoms)==40
+          root=pathlib.Path('results')
+          def input_file(name,atoms,md):
+              coord='\n'.join(el+' '+ ' '.join(f'{a*x:.10f}' for x in p) for el,p in atoms)
+              motion="""
+          &MOTION
+            &MD
+              ENSEMBLE NVE
+              STEPS 8
+              TIMESTEP 0.5
+              TEMPERATURE 600
+            &END MD
+            &PRINT
+              &TRAJECTORY
+                FORMAT XYZ
+                &EACH
+                  MD 1
+                &END EACH
+              &END TRAJECTORY
+            &END PRINT
+          &END MOTION
+          """ if md else ""
+              s=f"""&GLOBAL
+            PROJECT {name}
+            RUN_TYPE {'MD' if md else 'ENERGY_FORCE'}
+            PRINT_LEVEL MEDIUM
+          &END GLOBAL
+          &FORCE_EVAL
+            METHOD Quickstep
+            &DFT
+              BASIS_SET_FILE_NAME /usr/share/cp2k/BASIS_MOLOPT
+              POTENTIAL_FILE_NAME /usr/share/cp2k/GTH_POTENTIALS
+              &MGRID
+                CUTOFF 400
+                REL_CUTOFF 60
+              &END MGRID
+              &QS
+                EPS_DEFAULT 1.0E-12
+              &END QS
+              &SCF
+                EPS_SCF 1.0E-6
+                MAX_SCF 70
+                SCF_GUESS ATOMIC
+                &OT
+                  MINIMIZER DIIS
+                  PRECONDITIONER FULL_SINGLE_INVERSE
+                &END OT
+                &OUTER_SCF
+                  MAX_SCF 8
+                  EPS_SCF 1.0E-6
+                &END OUTER_SCF
+              &END SCF
+              &XC
+                &XC_FUNCTIONAL PBE
+                &END XC_FUNCTIONAL
+              &END XC
+            &END DFT
+            &SUBSYS
+              &CELL
+                ABC {2*a} {2*a} {2*a}
+                PERIODIC XYZ
+              &END CELL
+              &COORD
+          {coord}
+              &END COORD
+              &KIND Li
+                BASIS_SET DZVP-MOLOPT-SR-GTH
+                POTENTIAL GTH-PBE-q3
+              &END KIND
+              &KIND O
+                BASIS_SET DZVP-MOLOPT-SR-GTH
+                POTENTIAL GTH-PBE-q6
+              &END KIND
+              &KIND Cl
+                BASIS_SET DZVP-MOLOPT-SR-GTH
+                POTENTIAL GTH-PBE-q7
+              &END KIND
+            &END SUBSYS
+          &END FORCE_EVAL
+          {motion}
+          """
+              (root/(name+'.inp')).write_text(s)
+          if os.environ['TASK']=='aimd':
+              input_file('ideal_aimd',atoms,True)
+          else:
+              # Remove a neutral LiCl pair; rigid interpolation of adjacent Li into vacancy.
+              vac=(0.,.5,.5); origin=(.5,0.,.5)
+              subset=[(el,p) for el,p in atoms if (el,p) not in [('Cl',(0,0,0)),('Li',vac)]]
+              assert len(subset)==38 and sum(el=='Li' for el,p in subset)==23
+              assert sum(el=='Cl' for el,p in subset)==7
+              for j,t in enumerate((0.,.5,1.)):
+                  shifted=[(el,tuple((1-t)*x+t*y for x,y in zip(p,vac)) if (el,p)==('Li',origin) else p) for el,p in subset]
+                  input_file('rigid_'+str(j),shifted,False)
+          PY
+      - name: Run CP2K and preserve raw input/output
+        shell: bash
+        run: |
+          cd results
+          sha256sum /usr/share/cp2k/BASIS_MOLOPT /usr/share/cp2k/GTH_POTENTIALS > data_sha256.txt
+          for f in *.inp; do
+            cp2k -i "$f" -o "${f%.inp}.out"
+            grep -E 'SCF run converged|ENERGY\| Total FORCE_EVAL|PROGRAM ENDED' "${f%.inp}.out"
+            grep -q 'PROGRAM ENDED' "${f%.inp}.out"
+            ! grep -q 'SCF run NOT converged' "${f%.inp}.out"
+          done
+          python3 - <<'PY'
+          import glob,re,json,os
+          if os.environ['TASK']=='vacancy':
+              E=[float(re.findall(r'ENERGY\|.*?([-+]?\d+\.\d+)\s*$',open(f'rigid_{j}.out').read(),re.M)[-1]) for j in range(3)]
+              summary={'energies_Ha':E,'relative_to_initial_eV':[(x-E[0])*27.211386245988 for x in E],'scope':'three rigid samples; not NEB or a certified barrier'}
+          else:
+              p=glob.glob('*.ener')
+              assert p, 'missing energy series'
+              rows=[list(map(float,line.split())) for line in open(p[0]) if line.strip() and not line.lstrip().startswith('#')]
+              assert len(rows)>=9, 'expected step 0 through 8'
+              summary={'n_energy_rows':len(rows),'initial_final':(rows[0],rows[-1]),'energy_series_file':p[0],'scope':'8 steps of NVE AIMD at initial 600 K, no diffusion estimate'}
+          print(json.dumps(summary,indent=2))
+          open('summary.json','w').write(json.dumps(summary,indent=2))
+          PY
+      - name: Archive output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cp2k-${{ matrix.task }}
+          path: results/
