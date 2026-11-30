@@ -1,0 +1,46 @@
+name: Public Gaussian rate interval check
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  arb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install interval solver
+        run: python -m pip install python-flint==0.8.0
+      - name: Validate public Maxwellian rate example
+        run: |
+          python - <<'PY'
+          import flint
+          from flint import arb,ctx
+          ctx.prec=100
+          print("python-flint",flint.__version__,"precision",ctx.prec)
+          k=arb("1.380649e-23"); m=arb("1.67262192369e-27"); e=arb("1.602176634e-19"); T=arb(7500)
+          a=2*k*T/m
+          low=(arb("0.1")/(k*T/e)).sqrt()
+          width=16-low
+          # Published low-energy charge exchange fit, valid on the integration interval.
+          # The omitted tail is bounded below; this is an example, not a global plasma model.
+          N=32768
+          out=arb(0)
+          assert (k*T/e)*256 < 1000
+          for i in range(N):
+              t=arb(2*i+1)/(2*N)
+              x=low+width*arb(t,arb(1)/(2*N))
+              E=(k*T/e)*x*x
+              sigma=arb("1e-4")*(arb("6.384e-8")-arb("3.14e-9")*E.log())**2
+              integrand=(2/arb.pi()).sqrt()*x*x*(-x*x/2).exp()*sigma*a.sqrt()*x
+              out+=integrand*width/N
+          # Maxwell tail above x=16: P <= sqrt(2/pi)(16+1/16) exp(-128).
+          # Published finite-band fits have sigma <= 1e-18 m^2 and g <= 1e7 m/s.
+          tail=(2/arb.pi()).sqrt()*(16+arb(1)/16)*arb(-128).exp()*arb("1e-11")
+          assert tail < arb("1e-60")
+          total=out+arb(0,arb("1e-60"))
+          print("INTERVAL",total)
+          print("LOWER",total.lower(),"UPPER",total.upper())
+          assert total>arb("6.70e-15") and total<arb("6.79e-15")
+          print("CERTIFIED", "6.70e-15 < band-limited Gaussian rate < 6.79e-15")
+          PY
