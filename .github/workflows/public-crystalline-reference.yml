@@ -1,0 +1,75 @@
+name: Public semiconductor PBE reference cells
+on:
+  push:
+    paths:
+      - '.github/workflows/public-crystalline-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        material: [GaN, AlN, hBN, WSe2, InAs, InP, diamond-vacancy]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      MATERIAL: ${{ matrix.material }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Public fixed geometry PBE reference
+        run: |
+          pip install 'pyscf==2.8.0'
+          pip freeze
+          python - <<'PY'
+          import numpy as np, json, os, pyscf
+          from pyscf.pbc import gto,dft
+          m=os.environ['MATERIAL']; cell_basis='gth-szv'
+          # Common idealized textbook crystal structures with rounded lattice constants;
+          # bulk, or repeated monolayer with vacuum. Not a material accuracy benchmark.
+          if m in ('GaN','AlN'):
+              a,c,u=(3.189,5.185,.377) if m=='GaN' else (3.112,4.982,.382)
+              A=np.array([[a,0,0],[-a/2,a*np.sqrt(3)/2,0],[0,0,c]])
+              sy=[m[:-1],'N',m[:-1],'N']
+              f=np.array([[0,0,0],[0,0,u],[2/3,1/3,.5],[2/3,1/3,.5+u]])
+              meshes=[[21,21,25],[29,29,35]]; km=[2,2,2]
+          elif m in ('hBN','WSe2'):
+              a=2.50 if m=='hBN' else 3.28
+              A=np.array([[a,0,0],[-a/2,a*np.sqrt(3)/2,0],[0,0,15.]])
+              sy=['B','N'] if m=='hBN' else ['W','Se','Se']
+              f=np.array([[0,0,.5],[2/3,1/3,.5]]) if m=='hBN' else np.array([[0,0,.5],[2/3,1/3,.5+1.67/15],[2/3,1/3,.5-1.67/15]])
+              meshes=[[21,21,51],[29,29,65]]; km=[2,2,1]
+          elif m in ('InAs','InP'):
+              a=6.058 if m=='InAs' else 5.869
+              A=a/2*np.array([[0,1,1],[1,0,1],[1,1,0]])
+              sy=['In',m[2:]]; f=np.array([[0,0,0],[.25,.25,.25]])
+              meshes=[[21]*3,[29]*3]; km=[2,2,2]
+          else:
+              # Standard neutral carbon vacancy in the very small 2x2x2
+              # primitive diamond cell, no relaxation. Spin-restricted reference only.
+              a=3.5668; A=a*np.array([[0,1,1],[1,0,1],[1,1,0]])
+              f=np.array([(np.array([i,j,k])+b)/2 for i in range(2) for j in range(2) for k in range(2) for b in [0.,.25]][1:])
+              sy=['C']*len(f); meshes=[[25]*3,[35]*3]; km=[1,1,1]
+          # Choose a supported basis from a documented PySCF built-in family.
+          for name in ['gth-szv','gth-dzvp-molopt-sr','gth-dzvp']:
+              try:
+                  for el in set(sy): gto.basis.load(name,el)
+                  cell_basis=name;break
+              except Exception: pass
+          rows=[]
+          for mesh in meshes:
+              cell=gto.M(atom=[(s,x) for s,x in zip(sy,f@A)],a=A,unit='Angstrom',pseudo='gth-pbe',basis=cell_basis,mesh=mesh,verbose=0)
+              mf=dft.KRKS(cell,kpts=cell.make_kpts(km));mf.xc='pbe';mf.conv_tol=1e-8;mf.max_cycle=80
+              E=float(mf.kernel());eps=np.asarray(mf.mo_energy);occ=np.asarray(mf.mo_occ)
+              row=dict(material=m,mesh=mesh,atoms=len(sy),basis=cell_basis,energy_Ha=E,sampled_KS_gap_Ha=float(eps[occ<1e-8].min()-eps[occ>1.99].max()),converged=bool(mf.converged))
+              print('ROW '+json.dumps(row),flush=True);rows.append(row)
+              assert mf.converged and np.isfinite(E)
+          print('RESULT_JSON '+json.dumps(dict(solver=pyscf.__version__,commit=os.environ['GITHUB_SHA'],kmesh=km,rows=rows)))
+          PY
