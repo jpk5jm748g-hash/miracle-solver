@@ -1,0 +1,48 @@
+name: Public spherical MHD regression
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-mhd-regression.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Build and run public MAG benchmark inputs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          gfortran --version
+          git clone --depth 1 https://github.com/geodynamics/mag.git /tmp/mag
+          cd /tmp/mag
+          git rev-parse HEAD
+          cd src
+          ln -sf param32s4.f param.f
+          ls -l *akefile* par.bnch*
+          make F77="gfortran -std=legacy -fallow-argument-mismatch"
+          ls -l magx
+          for k in 0 1; do
+            mkdir -p /tmp/case$k
+            cp magx par.bnch$k /tmp/case$k/
+            (cd /tmp/case$k && timeout 120 ./magx < par.bnch$k > stdout.txt; tail -40 stdout.txt; ls -l; for f in l.* ls.*; do if test -f "$f"; then tail -12 "$f"; fi; done)
+          done
+  public-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Retrieve published GGFMB data and inspect archive
+        run: |
+          set -euxo pipefail
+          curl -fL --max-time 40 --retry 1 'https://earthref.org/ERDA/download:2548/' -o ggfmb.zip
+          sha256sum ggfmb.zip
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('ggfmb.zip') as z:
+              for n in z.namelist():
+                  print(n)
+                  if not n.endswith('/') and not n.lower().endswith('.f'):
+                      print(repr(z.read(n)[:1000]))
+          PY
