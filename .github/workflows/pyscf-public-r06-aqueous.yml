@@ -1,0 +1,42 @@
+name: Public small molecular solvent and electronic reference
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-public-r06-aqueous.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy==2.4.6' 'scipy==1.17.1'
+      - name: Public solvation controls
+        run: |
+          python -u - <<'PY'
+          import json, platform, numpy as np, scipy, pyscf
+          from pyscf import gto, scf, mp, lib
+          lib.num_threads(2)
+          print("ENV",json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,platform=platform.platform())))
+          atoms=[["F",[-1.0632,1.2616,-0.0197]],["F",[-1.1343,-0.6123,1.0916]],["F",[-1.1076,-0.6386,-1.0875]],["O",[1.4528,1.1701,0.0004]],["O",[1.5489,-1.1023,0.0007]],["C",[-0.5947,-0.0118,0.0013]],["C",[0.8981,-0.0667,0.0132]],["H",[2.433,1.1321,-0.0093]]]
+          print("INPUT",json.dumps(atoms))
+          for basis in ['3-21g','def2-svp']:
+              for label,a,charge,spin in [('parent',atoms,0,0),('anion',atoms[:-1],-1,0),('fluoride',[['F',[0,0,0]]],-1,0)]:
+                  m=gto.M(atom=a,unit='Angstrom',basis=basis,charge=charge,spin=spin,verbose=0,max_memory=1200)
+                  mf=scf.RHF(m);mf.conv_tol=1e-10;mf.kernel();assert mf.converged
+                  ec=mp.MP2(mf).kernel()[0]
+                  wet=scf.RHF(m).ddCOSMO();wet.conv_tol=1e-10;wet.with_solvent.eps=78.4
+                  wet.kernel(dm0=mf.make_rdm1());assert wet.converged
+                  print("AQUEOUS",json.dumps(dict(label=label,basis=basis,charge=charge,nao=m.nao_nr(),gas_HF_Eh=float(mf.e_tot),gas_MP2_Eh=float(mf.e_tot+ec),water_HF_Eh=float(wet.e_tot),delta_Eh=float(wet.e_tot-mf.e_tot),epsilon=78.4)))
+          print("PUBLIC AQUEOUS CONTROLS FINISHED")
+          PY
