@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dataset: [ejecta]
+        dataset: [ejecta, H1, L1, neutrino]
     env:
       OPENBLAS_NUM_THREADS: '2'
       OMP_NUM_THREADS: '2'
@@ -43,7 +43,16 @@ jobs:
                           if n>cap:raise ValueError('byte cap')
                           f.write(chunk)
               return p
-          if case=='ejecta':
+          if case=='neutrino':
+              import zipfile
+              url='https://zenodo.org/records/5779691/files/Cusinatoetal2021.zip?download=1'
+              p=download(url,20_000_000)
+              assert hashlib.md5(p.read_bytes()).hexdigest()=='1083ea7d6fe0aac0c161dcedf87eabe8'
+              with zipfile.ZipFile(p) as z:
+                  with h5py.File(io.BytesIO(z.read('data.hdf5')),'r') as h:
+                      names=list(h.keys())
+                      result={'case':case,'source':url,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'simulation_ids':names,'exact_name_match_DD2_M135135_LK':('DD2_M135135_LK' in names),'note':'exact ID comparison alone cannot certify shared initial data or common spacetime'}
+          elif case=='ejecta':
               url='https://zenodo.org/records/3588344/files/DD2_M135135_LK.tar?download=1'
               p=download(url,30_000_000)
               assert hashlib.md5(p.read_bytes()).hexdigest()=='1a0c4ef2c9773cd730a06a052267c320'
@@ -58,6 +67,8 @@ jobs:
                       shapes={k:list(a.shape) for k,a in dat.items()}
                       print('HISTOGRAM',shapes,dict(h.attrs),flush=True)
                   result={'case':case,'source':url,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'shapes':shapes,'hist_total':float(hist[:,1].sum())}
+                  # Export public tabulated input values for downstream independent checks.
+                  result['public_histogram']={k:v.tolist() for k,v in dat.items()}
                   # Only accept a unique velocity axis, polar-angle axis, and mass array with compatible dimensions.
                   candidates=[]
                   for k,a in dat.items():
@@ -122,7 +133,12 @@ jobs:
               c=scores(calib);y=scores(test)
               threshold=float(np.quantile(c,.99,method='higher'))
               result={'case':case,'source':url,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'gps':gps,'samples':len(x),'training':len(train),'calibration':len(calib),'heldout':len(test),'calibration_mean':float(c.mean()),'calibration_std':float(c.std(ddof=1)),'heldout_mean':float(y.mean()),'heldout_std':float(y.std(ddof=1)),'empirical_threshold_99':threshold,'heldout_false_alarms':int(np.sum(y>threshold)),'nominal_score_per_unit_strain':float(scale),'shift_counts':{str(r):int(np.sum(y+r>threshold)) for r in [1,3,5,8]},'rank_floor':1/(len(c)+1),'note':'descriptive counts on chronologically held-out data; no exchangeability or false alarm probability guarantee; score shifts are linear software injections'}
-          print('PUBLIC_ASTRO_RESULT',json.dumps(result),flush=True)
+          if case in ['H1','L1']:
+              result['calibration_scores']=c.tolist()
+              result['heldout_scores']=y.tolist()
+              result['calibration_offsets']=calib
+              result['heldout_offsets']=test
+          print('PUBLIC_ASTRO_RESULT',json.dumps({k:v for k,v in result.items() if k not in ['public_histogram','calibration_scores','heldout_scores','calibration_offsets','heldout_offsets']}),flush=True)
           Path('public-result.json').write_text(json.dumps(result,indent=2))
           PY
       - uses: actions/upload-artifact@v4
