@@ -1,0 +1,43 @@
+name: Twist-three evolution solver validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/qcd-twist3-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  honeycomb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Build pinned Honeycomb library and upstream test executables
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libomp-dev
+          git clone https://github.com/QCDatHT/honeycomb.git
+          cd honeycomb
+          git checkout 1b510b7e93d10e487c74c3ffbf962b9050ece1ca
+          git rev-parse HEAD
+          clang --version
+          LIBOMP_PATH="$(find /usr/lib -name libomp.so -print -quit)" bash configure.sh clang
+          bash compile.sh
+          test -s lib/libtw3ev.a
+          ls -lh lib/libtw3ev.a
+  snowflake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+    steps:
+      - name: Compile pinned Snowflake library and run coarse upstream example
+        run: |
+          git clone https://github.com/VladimirovAlexey/Snowflake.git
+          cd Snowflake
+          git checkout fd3c2ce31335e09958fc4183d3148b51e67fb280
+          git rev-parse HEAD
+          gfortran --version
+          make FCompilator=gfortran
+          make program FCompilator=gfortran TARGET=prog/EXAMPLE.f90
+          timeout 300 ./a.out
