@@ -1,0 +1,84 @@
+name: Josephson circuit solver smoke tests
+on:
+  pull_request:
+    paths: ['.github/workflows/josephson-solvers.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ngspice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install standard open-source SPICE
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice python3-numpy
+          ngspice --version
+          dpkg-query -W ngspice
+      - name: Independent analytic RC and nonlinear phase-ODE smoke tests
+        run: |
+          set -eu
+          cat > rc.cir <<'EOF'
+          RC solver smoke test
+          V1 in 0 DC 1
+          R1 in out 1k
+          C1 out 0 1u IC=0
+          .options reltol=1e-9 abstol=1e-12
+          .tran 2u 5m 0 2u uic
+          .control
+          run
+          set wr_singlescale
+          wrdata rc.dat v(out)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b rc.cir
+          /usr/bin/python3 - <<'PY'
+          import numpy as np
+          t,y=np.loadtxt('rc.dat').T
+          err=np.max(abs(y-(1-np.exp(-t/.001))))
+          print('RC maximum absolute error:',err)
+          assert err<1e-5
+          PY
+          cat > phase.cir <<'EOF'
+          Generic dimensionless Josephson phase equation
+          Cphase phase 0 1 IC=0
+          Cvel vel 0 1 IC=0
+          Bphase 0 phase I=V(vel)
+          Bvel 0 vel I={0.2-0.5*V(vel)-sin(V(phase))}
+          .options reltol=1e-9 abstol=1e-12
+          .tran 0.002 50 0 0.002 uic
+          .control
+          run
+          set wr_singlescale
+          wrdata phase.dat v(phase) v(vel)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b phase.cir
+          /usr/bin/python3 - <<'PY'
+          import numpy as np
+          t,p,v=np.loadtxt('phase.dat').T
+          err=abs(p[-1]-np.arcsin(.2))
+          print('Generic normalized phase equilibrium error:',err)
+          assert err<2e-5 and abs(v[-1])<2e-5
+          PY
+  josim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Build pinned upstream Josephson solver
+        run: |
+          set -eu
+          git clone https://github.com/JoeyDelp/JoSIM.git
+          cd JoSIM
+          git checkout febd56f6fc97773c14d6ff02267cb6d9c851bbb4
+          git rev-parse HEAD
+          cmake -S . -B build/dev -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/dev --config Release --parallel 2
+          ctest --test-dir build/dev -C Release --output-on-failure --timeout 90
+          build/dev/josim-cli -o build/example.csv test/ex_dcsfq_jtl_sink.cir
+          test -s build/example.csv
