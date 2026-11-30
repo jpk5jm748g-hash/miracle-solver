@@ -1,0 +1,46 @@
+name: Generic PySCF periodic carbon smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-pyscf-periodic-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  periodic-carbon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - name: Generic public diamond benchmark
+        run: |
+          python - <<'PY'
+          import numpy as np, pyscf, json, platform
+          from pyscf.pbc import gto, dft
+          print("ENV",platform.platform(),pyscf.__version__,np.__version__)
+          rows=[]
+          for stretch in [0.99,1.,1.01]:
+              a=3.57/2*np.array([[0.,1.,1.],[1.,0.,1.],[1.,1.,0.]])
+              p=np.array([.8925,.8925,.8925])
+              a[:,0]*=stretch
+              p[0]*=stretch
+              cell=gto.Cell(atom=[('C',(0,0,0)),('C',tuple(p))],a=a,unit='Angstrom',basis='gth-szv',pseudo='gth-pade',mesh=[21,21,21],precision=1e-7,verbose=0).build()
+              mf=dft.RKS(cell)
+              mf.xc='lda,vwn'
+              mf.conv_tol=1e-8
+              mf.max_cycle=80
+              energy=mf.kernel()
+              row={'stretch':stretch,'energy_Ha':float(energy),'volume_bohr3':float(cell.vol),'converged':bool(mf.converged)}
+              print('RESULT',json.dumps(row),flush=True)
+              assert mf.converged and np.isfinite(energy)
+              rows.append(row)
+          curv=(rows[0]['energy_Ha']+rows[2]['energy_Ha']-2*rows[1]['energy_Ha'])/.01**2/rows[1]['volume_bohr3']
+          print('FINITE_DIFFERENCE_CURVATURE_Ha_per_bohr3',curv,flush=True)
+          PY
