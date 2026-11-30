@@ -1,0 +1,85 @@
+name: Generic algebraic stack and refinement lemmas
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/coq-generic-algebra-stack.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install and check generic standard lemmas
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends coq
+          coqc --version
+          cat > GenericAlgebraStack.v <<'COQ'
+          From Coq Require Import List Bool.
+          Import ListNotations.
+          Section GenericStack.
+          Context {A Op : Type}.
+          Variable apply_op : Op -> A -> A -> A.
+          Inductive expr :=
+          | EConst : A -> expr
+          | EVar : nat -> expr
+          | EBin : Op -> expr -> expr -> expr.
+          Fixpoint eval (e:expr) (s:nat->A) : A :=
+           match e with
+           | EConst n => n | EVar x => s x
+           | EBin o a b => apply_op o (eval a s) (eval b s)
+           end.
+          Inductive ins := Push (n:A) | Load (x:nat) | Bin (o:Op).
+          Fixpoint compile (e:expr) : list ins :=
+           match e with
+           | EConst n => [Push n] | EVar x => [Load x]
+           | EBin o a b => compile a ++ compile b ++ [Bin o]
+           end.
+          Fixpoint run (p:list ins) (s:nat->A) (stk:list A) : option (list A) :=
+           match p with
+           | [] => Some stk
+           | i::q => match i,stk with
+           | Push n,_ => run q s (n::stk)
+           | Load x,_ => run q s (s x::stk)
+           | Bin o,b::a::t => run q s (apply_op o a b::t)
+           | _,_ => None end end.
+          Theorem compile_cont : forall e s k t,
+           run (compile e ++ k) s t = run k s (eval e s :: t).
+          Proof.
+           induction e; intros; simpl.
+           - reflexivity.
+           - reflexivity.
+           - repeat rewrite <- app_assoc. rewrite IHe1, IHe2. reflexivity.
+          Qed.
+          Theorem compile_correct : forall e s t,
+           run (compile e) s t = Some (eval e s :: t).
+          Proof.
+           intros. rewrite <- (app_nil_r (compile e)).
+           apply (compile_cont e s [] t).
+          Qed.
+          End GenericStack.
+          Theorem sandwich {A:Type} (lo mid hi:A->Prop) :
+           (forall x, lo x -> mid x) ->
+           (forall x, mid x -> hi x) ->
+           (forall x, hi x -> lo x) ->
+           forall x, lo x <-> mid x.
+          Proof. firstorder. Qed.
+          Theorem relation_compose {A B C:Type}
+           (R:A->B->Prop) (S:B->C->Prop)
+           (P:A->Prop) (Q:B->Prop) (T:C->Prop) :
+           (forall a b, P a -> R a b -> Q b) ->
+           (forall b c, Q b -> S b c -> T c) ->
+           forall a c, P a -> (exists b,R a b /\ S b c) -> T c.
+          Proof. firstorder. Qed.
+          Print Assumptions compile_cont.
+          Print Assumptions compile_correct.
+          Print Assumptions sandwich.
+          Print Assumptions relation_compose.
+          COQ
+          sha256sum GenericAlgebraStack.v
+          coqc GenericAlgebraStack.v
+          coqchk GenericAlgebraStack
+          echo "KERNEL_REPLAY_PASS"
