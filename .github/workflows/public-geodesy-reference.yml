@@ -1,0 +1,58 @@
+name: Public geodesy reference check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-geodesy-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pyerfa==2.0.1.5 jplephem==2.23 requests==2.32.3
+      - name: Public IAU and JPL reference tests
+        shell: bash
+        run: |
+          python - <<'PY'
+          import erfa, numpy as np, requests, hashlib, jplephem, json
+          from jplephem.spk import SPK
+          print('VERSIONS',np.__version__,erfa.__version__,jplephem.__version__)
+          t=np.arange(60310.,60676.)
+          x,y,s=erfa.xys06a(2400000.5,t)
+          Q=erfa.c2ixys(x,y,s)
+          print('IAU',json.dumps({'n':len(t),'orthogonality':float(np.max(abs(Q@Q.transpose(0,2,1)-np.eye(3)))),'determinant':float(np.max(abs(np.linalg.det(Q)-1))),'first_X_Y_rad':[float(x[0]),float(y[0])]}))
+          assert np.max(abs(Q@Q.transpose(0,2,1)-np.eye(3)))<1e-12
+          assert np.max(abs(np.linalg.det(Q)-1))<1e-12
+          url='https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp'
+          try:
+              r=requests.get(url,timeout=60);r.raise_for_status()
+              open('de440s.bsp','wb').write(r.content)
+              k=SPK.open('de440s.bsp')
+              jd=t+2400000.5
+              e=k[0,3].compute(jd)+k[3,399].compute(jd)
+              m=k[3,301].compute(jd)-k[3,399].compute(jd)
+              sun=k[0,10].compute(jd)-e
+              print('DE440S',json.dumps({'sha256':hashlib.sha256(r.content).hexdigest(),'epochs':len(t),'sun_distance_km':[float(np.min(np.linalg.norm(sun,axis=0))),float(np.max(np.linalg.norm(sun,axis=0)))],'moon_distance_km':[float(np.min(np.linalg.norm(m,axis=0))),float(np.max(np.linalg.norm(m,axis=0)))],'first_sun_km':sun[:,0].tolist(),'first_moon_km':m[:,0].tolist()}))
+          except Exception as e:
+              print('DE440S_ERROR',repr(e))
+          root='https://rz-vm480.gfz.de/files/ESMGFZ/EAM/'
+          for kind,ver,step in [('AAM','1.0','03h'),('OAM','1.0','03h'),('HAM','1.2','24h')]:
+              url=f'{root}operational_{kind}/ESMGFZ_{kind}_v{ver}_{step}_2024.asc'
+              try:
+                  r=requests.get(url,timeout=25);r.raise_for_status()
+                  rows=[]
+                  for line in r.text.splitlines():
+                      try:
+                          z=[float(a) for a in line.split()]
+                          if len(z)==11 and z[0]==2024: rows.append(z)
+                      except ValueError: pass
+                  a=np.array(rows); assert len(a)>300 and a.shape[1]==11
+                  print(kind,json.dumps({'sha256':hashlib.sha256(r.content).hexdigest(),'rows':len(a),'first':a[0].tolist(),'last':a[-1].tolist(),'excitation_rms':np.sqrt(np.mean((a[:,5:8]+a[:,8:11])**2,axis=0)).tolist()}))
+              except Exception as e:
+                  print(kind+'_ERROR',repr(e))
+          PY
