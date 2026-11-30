@@ -1,0 +1,116 @@
+name: Public Earth orientation integration benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-earth-orientation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 pyerfa==2.0.1.5 jplephem==2.23 requests==2.32.3
+      - name: Standard public-data integration and comparison
+        shell: bash
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, erfa, requests, hashlib, json, re
+          from scipy.integrate import solve_ivp
+          from jplephem.spk import SPK
+          from pathlib import Path
+          def retrieve(url):
+              r=requests.get(url,timeout=50);r.raise_for_status()
+              print('SOURCE',url,hashlib.sha256(r.content).hexdigest(),len(r.content))
+              return r.content
+          def numeric(b,n):
+              rows=[]
+              for line in b.decode('ascii',errors='replace').splitlines():
+                  try:
+                      a=[float(x) for x in line.split()]
+                      if len(a)==n and a[0]==2024: rows.append(a)
+                  except ValueError: pass
+              return np.array(rows)
+          def rms(x): return float(np.sqrt(np.mean(np.abs(x)**2)))
+          def emit(name,d): print(name,json.dumps(d))
+          c04=numeric(retrieve('https://datacenter.iers.org/data/221/eopc04_14_IAU2000.24.txt'),16)
+          assert c04.shape==(366,16) and np.all(np.diff(c04[:,3])==1)
+          t=c04[:,3]; arc=180/np.pi*3600
+          # Full ITRS <- GCRS matrix using actual C04, UTC->TAI->TT and UT1.
+          utc=erfa.dtf2d('UTC',c04[:,0].astype(int),c04[:,1].astype(int),c04[:,2].astype(int),0,0,0.)
+          tt=erfa.taitt(*erfa.utctai(*utc)); ut1=erfa.utcut1(*utc,c04[:,6])
+          x,y,s=erfa.xys06a(*tt); xc=x+c04[:,8]/arc; yc=y+c04[:,9]/arc
+          rc=erfa.c2ixys(xc,yc,erfa.s06(*tt,xc,yc))
+          rp=erfa.pom00(c04[:,4]/arc,c04[:,5]/arc,erfa.sp00(*tt))
+          Q=erfa.c2tcio(rc,erfa.era00(*ut1),rp)
+          emit('ATTITUDE',dict(n=len(t),orth_max=float(np.max(abs(Q@Q.transpose(0,2,1)-np.eye(3)))),det_max=float(np.max(abs(np.linalg.det(Q)-1))),cip_offset_rms_mas=rms((c04[:,8]+1j*c04[:,9])*1000),ut1_lod_trapezoid_rms_us=rms(np.diff(c04[:,6])+(c04[1:,7]+c04[:-1,7])/2)*1e6))
+          # Public DE440s axisymmetric spin benchmark; days measured from first TT.
+          Path('de440s.bsp').write_bytes(retrieve('https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp'))
+          k=SPK.open('de440s.bsp')
+          H=.0032737949; omega=7.292115e-5; c=299792458.; day=86400.
+          jd0=float(tt[0][0]+tt[1][0])
+          def rhs(d,u,rel):
+              # Geocentric TDB-TT correction; single-double JD is adequate for this diagnostic.
+              jd=jd0+d; td=jd+erfa.dtdb(jd,0.,d%1,0.,0.,0.)/day
+              emb,ve=k[0,3].compute_and_differentiate(td); e,v=k[3,399].compute_and_differentiate(td)
+              sun,vs=k[0,10].compute_and_differentiate(td); moon=k[3,301].compute(td)
+              r1=(sun-emb-e)*1e3; r2=(moon-e)*1e3
+              ds=np.zeros(3)
+              for gm,r in [(1.32712440018e20,r1),(4.902800118e12,r2)]:
+                  rad=np.linalg.norm(r); n=r/rad
+                  ds+=3*gm*H/omega/rad**3*(n@u)*np.cross(n,u)
+              if rel:
+                  ds+=np.cross(1.5*1.32712440018e20/c**2/np.linalg.norm(r1)**3*np.cross(r1,(vs-ve-v)*1e3/day),u)
+              return ds*day
+          u0=np.array([xc[0],yc[0],np.sqrt(1-xc[0]**2-yc[0]**2)])
+          target=np.column_stack((xc,yc,np.sqrt(1-xc*xc-yc*yc)))
+          epoch=t-t[0]; sols=[]
+          for rel,step in [(False,.5),(True,.5),(True,.25)]:
+              sol=solve_ivp(lambda d,u:rhs(d,u,rel),(0,epoch[-1]),u0,t_eval=epoch,method='DOP853',rtol=2e-13,atol=2e-15,max_step=step)
+              assert sol.success and len(sol.t)==len(t)
+              a=sol.y.T; sols.append(a)
+              ang=np.arctan2(np.linalg.norm(np.cross(a,target),axis=1),np.sum(a*target,axis=1))*arc
+              emit('SPIN',dict(relativity=rel,max_step_days=step,nfev=sol.nfev,model_vs_cip_rms_arcsec=rms(ang),max_arcsec=float(np.max(ang)),norm_error=float(np.max(abs(np.linalg.norm(a,axis=1)-1)))))
+          emit('SPIN_CONVERGENCE',dict(max_vector_diff_mas=float(np.max(np.linalg.norm(sols[1]-sols[2],axis=1))*arc*1000)))
+          # GFZ public mass and motion excitations; SLAM included when available.
+          root='https://rz-vm480.gfz.de/files/ESMGFZ/EAM/'
+          eams={}
+          for kind,ver,step in [('AAM','1.0','03h'),('OAM','1.0','03h'),('HAM','1.2','24h'),('SLAM','1.0','24h')]:
+              for version in ([ver,'1.2','1.1'] if kind=='SLAM' else [ver]):
+                  try:
+                      a=numeric(retrieve(f'{root}operational_{kind}/ESMGFZ_{kind}_v{version}_{step}_2024.asc'),11)
+                      if len(a)<300 or not np.all(np.diff(a[:,4])>0): raise ValueError('invalid rows')
+                      eams[kind]=a;break
+                  except Exception as exc: print('EAM_ERROR',kind,version,repr(exc))
+          assert all(q in eams for q in ['AAM','OAM','HAM'])
+          common=(t>=max(a[0,4] for a in eams.values()))&(t<=min(a[-1,4] for a in eams.values()))
+          t=t[common]; p=(c04[common,4]-1j*c04[common,5]); lod=c04[common,7]
+          parts={q:np.column_stack([np.interp(t,a[:,4],a[:,5+i]+a[:,8+i]) for i in range(3)]) for q,a in eams.items()}
+          agg=sum(parts.values()); chi=(agg[:,0]+1j*agg[:,1])*arc
+          z=2j*np.pi/433.1*(1+1j/(2*100.))
+          # Observational derivatives only for diagnostics/training.
+          obs=p+1j/(2*np.pi/433.1*(1+1j/(2*100.)))*np.gradient(p,t)
+          train=t<60401; test=t>=60401; assert np.sum(train)>60
+          bias=np.mean((obs-chi)[train & (t>t[0]) & (t<60400)])
+          lod_bias=np.mean((lod-86400*agg[:,2])[train])
+          chi_error=obs-chi-bias
+          emit('EAM_COMPARISON',dict(parts=list(parts),n=len(t),train=int(sum(train)),test=int(sum(test)),pole_excitation_bias_arcsec=[bias.real,bias.imag],test_excitation_rms_mas=rms(chi_error[test & (t<t[-1])])*1000,lod_bias_ms=lod_bias*1000,test_lod_rms_ms=rms((lod-86400*agg[:,2]-lod_bias)[test])*1000,test_lod_constant_rms_ms=rms(lod[test]-np.mean(lod[train]))*1000))
+          h=1.; E=np.exp(z*h); B=1-np.expm1(z*h)/(z*h)
+          def prop(p0,seq):
+              for a,b in zip(seq[:-1],seq[1:]): p0=E*p0+(1-E)*a+B*(b-a)
+              return p0
+          for h in [1,7,30]:
+              errs=[]
+              for i in range(np.flatnonzero(test)[0],len(t)-h,h):
+                  # Reanalysis future excitation is retrospective, not a real forecast.
+                  truth=p[i+h]; pred=prop(p[i],chi[i:i+h+1]+bias)
+                  hold=prop(p[i],np.full(h+1,chi[i]+bias))
+                  free=p[i]*np.exp(z*h)
+                  linear=p[i]+h*(p[i]-p[i-1])
+                  errs.append([pred-truth,hold-truth,free-truth,p[i]-truth,linear-truth])
+              emit('HINDCAST',dict(horizon=h,n=len(errs),methods=['known_future_EAM','held_EAM','free_Chandler','persistence','linear'],vector_rmse_mas=(np.sqrt(np.mean(np.abs(errs)**2,axis=0))*1000).tolist()))
+          PY
