@@ -1,0 +1,45 @@
+name: Public Cambridge data DOI availability
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cambridge-public-data-availability.yml'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check public DOI and repository discovery endpoints
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.parse
+          queries = [
+            ("doi", "https://doi.org/10.17863/CAM.134561"),
+            ("datacite", "https://api.datacite.org/dois/10.17863/CAM.134561"),
+            ("handle", "https://doi.org/api/handles/10.17863/CAM.134561"),
+            ("article-record", "https://api.repository.cam.ac.uk/server/api/core/items/7deefd35-544c-47d2-9705-34d2509f472d"),
+            ("search-doi", "https://api.repository.cam.ac.uk/server/api/discover/search/objects?query="+urllib.parse.quote("CAM.134561")),
+            ("search-title", "https://api.repository.cam.ac.uk/server/api/discover/search/objects?query="+urllib.parse.quote('"Fate of an impurity strongly interacting with a thermal Bose gas"')),
+          ]
+          for tag,url in queries:
+              try:
+                  req=urllib.request.Request(url,headers={"User-Agent":"Academic public data availability check/1.0","Accept":"application/json, text/html"})
+                  with urllib.request.urlopen(req, timeout=18) as r:
+                      b=r.read(2_000_001); print(tag, r.status, r.geturl(),len(b),r.headers.get("Content-Type"))
+                  try: d=json.loads(b)
+                  except Exception: continue
+                  if tag=="datacite": print("DataCite landing:", d.get("data",{}).get("attributes",{}).get("url"))
+                  elif tag=="handle": print("Handle response:",str(d)[:2000])
+                  elif tag=="article-record": print("Article identity",d.get("uuid"), d.get("name"),"metadata", {k:v for k,v in d.get("metadata",{}).items() if "relation" in k or "identifier" in k})
+                  else:
+                      def walk(obj):
+                          if isinstance(obj,dict):
+                              if obj.get("uuid") and obj.get("name"): print("Repository item:",obj["uuid"],obj["name"])
+                              for v in obj.values(): walk(v)
+                          elif isinstance(obj,list):
+                              for v in obj:walk(v)
+                      walk(d)
+              except Exception as e: print(tag,type(e).__name__,str(e))
+          PY
