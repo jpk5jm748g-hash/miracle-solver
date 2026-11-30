@@ -1,0 +1,106 @@
+name: Public dataset and Rust toolchain check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-data-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Public input integrity and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          printf 'fn main(){assert_eq!(2+2,4);println!("rust smoke passed");}\n' > /tmp/smoke.rs
+          rustc /tmp/smoke.rs -o /tmp/smoke
+          /tmp/smoke
+          curl --fail --location --retry 1 --max-time 60 https://snap.stanford.edu/data/email-Eu-core-temporal.txt.gz -o /tmp/email.gz
+          gzip -t /tmp/email.gz
+          sha256sum /tmp/email.gz
+          python3 - <<'PY'
+          import gzip
+          with gzip.open('/tmp/email.gz','rt') as f:
+              rows=[tuple(map(int,l.split())) for l in f if l.strip() and not l.startswith('#')]
+          assert len(rows)==332334
+          assert all(len(r)==3 for r in rows)
+          print('events',len(rows),'nodes',len({x for u,v,t in rows for x in (u,v)}))
+          print('timestamp bounds',min(t for u,v,t in rows),max(t for u,v,t in rows))
+          PY
+
+      - name: Public temporal graph baseline cross-check (Python and Rust)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import gzip, collections, time
+          raw=[]
+          with gzip.open('/tmp/email.gz','rt') as f:
+              for i,l in enumerate(f):
+                  if not l.strip() or l.startswith('#'): continue
+                  u,v,t=map(int,l.split())
+                  if u!=v: raw.append((t,i,u,v))
+          raw.sort()
+          ids={v:i for i,v in enumerate(sorted({x for _,_,u,v in raw for x in (u,v)}))}
+          n=len(ids); counts=collections.Counter(); window=collections.deque(); ops=[]
+          for _,_,u,v in raw:
+              e=tuple(sorted((ids[u],ids[v])))
+              if len(window)==10000:
+                  old=window.popleft();counts[old]-=1
+                  if not counts[old]:
+                      del counts[old];ops.append((*old,-1))
+              if not counts[e]:ops.append((*e,1))
+              counts[e]+=1;window.append(e)
+          with open('/tmp/ops.txt','w') as f:
+              print(n,file=f)
+              for o in ops: print(*o,file=f)
+          a=[set() for _ in range(n)];total=0;peak=0;m=0
+          start=time.perf_counter()
+          with open('/tmp/py.out','w') as f:
+              for u,v,d in ops:
+                  total+=d*len(a[u]&a[v])
+                  if d==1:a[u].add(v);a[v].add(u)
+                  else:a[u].remove(v);a[v].remove(u)
+                  m+=d;peak=max(peak,m);print(total,file=f)
+          assert total==sum(len(a[u]&a[v]) for u in range(n) for v in a[u])//6
+          print('nonloop_events',len(raw),'updates',len(ops),'peak_edges',peak,'final_edges',m,'final_triangles',total,'python_seconds_including_output',time.perf_counter()-start)
+          PY
+          cat > /tmp/baseline.rs <<'RS'
+          use std::io::{self,Read,Write,BufWriter};
+          fn main(){
+              let mut s=String::new();io::stdin().read_to_string(&mut s).unwrap();
+              let mut t=s.split_whitespace();let n:usize=t.next().unwrap().parse().unwrap();
+              let w=(n+63)/64;let mut a=vec![vec![0u64;w];n];let mut total:i64=0;let mut count=0;
+              let start=std::time::Instant::now();
+              let mut out=BufWriter::new(io::stdout().lock());
+              while let Some(x)=t.next(){
+                  let u:usize=x.parse().unwrap();let v:usize=t.next().unwrap().parse().unwrap();
+                  let d:i64=t.next().unwrap().parse().unwrap();
+                  assert_ne!(u,v);assert!(d==1||d== -1);
+                  let bit=1u64<<(v%64);let old=(a[u][v/64]&bit)!=0;assert_eq!(old,d== -1);
+                  let c:i64=a[u].iter().zip(a[v].iter()).map(|(x,y)|(x&y).count_ones() as i64).sum();
+                  total+=d*c;a[u][v/64]^=bit;a[v][u/64]^=1u64<<(u%64);
+                  writeln!(out,"{}",total).unwrap();count+=1;
+              }
+              out.flush().unwrap();eprintln!("rust_updates {} final_triangles {} rust_seconds_including_output {:.6}",count,total,start.elapsed().as_secs_f64());
+          }
+          RS
+          rustc -O --edition=2021 /tmp/baseline.rs -o /tmp/baseline
+          /tmp/baseline < /tmp/ops.txt > /tmp/rust.out
+          cmp /tmp/py.out /tmp/rust.out
+          sha256sum /tmp/ops.txt /tmp/py.out /tmp/rust.out
+          echo 'ALL_PUBLIC_BASELINE_ANSWERS_MATCH'
+
+      - name: Preserve derived public trace and reference answers
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-temporal-reference
+          path: |
+            /tmp/ops.txt
+            /tmp/py.out
+          retention-days: 3
+          if-no-files-found: error
