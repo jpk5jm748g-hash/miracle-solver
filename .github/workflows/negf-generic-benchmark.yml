@@ -1,0 +1,44 @@
+name: Generic NEGF benchmark
+on:
+  push:
+    branches: ['solver/negf-generic-benchmark-20261130']
+    paths: ['.github/workflows/negf-generic-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  textbook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Independent SciPy numerical reference
+        run: |
+          python -m pip install --disable-pip-version-check numpy==2.2.6 scipy==1.15.3
+          python - <<'PY'
+          import numpy as np, scipy, platform
+          from scipy.integrate import quad
+          from scipy.optimize import brentq
+          from scipy.special import expit
+          # Dimensionless textbook uniform nearest-neighbor chain, t=1.
+          # Surface lead self-energy, dense Caroli transmission vs exact T=1.
+          worst=0.0
+          for N in [1,2,5,16,32]:
+              H=np.diag(np.ones(N-1),1)+np.diag(np.ones(N-1),-1)
+              for E in np.linspace(-1.99,1.99,201):
+                  sig=(E-1j*np.sqrt(4-E*E))/2
+                  gam=-2*sig.imag
+                  A=E*np.eye(N,dtype=complex)-H
+                  A[0,0]-=sig; A[-1,-1]-=sig
+                  g=np.linalg.solve(A,np.eye(N)[:,0])
+                  worst=max(worst,abs(gam**2*abs(g[-1])**2-1))
+          assert worst<1e-11
+          # Independently integrated scalar wide-band Hartree equation.
+          # A normalized Lorentzian with two thermal reservoirs.
+          def occ(x):
+              return quad(lambda z: (0.4*expit(-(x+0.2*np.tan(z))/0.1)+0.6*expit(-(x+0.2*np.tan(z)+0.3)/0.1))/np.pi,-np.pi/2,np.pi/2,epsabs=1e-11)[0]
+          root=brentq(lambda x:x+0.15-0.5*occ(x),-0.15,0.35,xtol=1e-13)
+          res=abs(root+0.15-0.5*occ(root))
+          assert res<1e-10
+          assert occ(root-0.01)>occ(root+0.01)
+          print("Python",platform.python_version(),"NumPy",np.__version__,"SciPy",scipy.__version__)
+          print("uniform_chain_max_abs_error",worst,"Hartree_root",root,"residual",res)
+          PY
