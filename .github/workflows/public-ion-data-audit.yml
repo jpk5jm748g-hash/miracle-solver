@@ -1,0 +1,50 @@
+name: Public ion dataset integrity
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-ion-data-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check numpy scipy
+      - name: Audit published CC-BY dataset
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request,hashlib,zipfile,io,json,numpy as np,scipy,sys
+          from scipy.io import loadmat,whosmat
+          base='https://zenodo.org/records/17750419/files/'
+          print('versions',sys.version,np.__version__,scipy.__version__)
+          for name,md5 in [('ReadMe.txt','88b46da9ca86628a5194d68d640b1bd9'),('DataHLBicL51Ions.zip','c130a911c71a297dbfbeb7305cd6ec36'),('state1_2.zip','c5e9a4fd4bb0919ae6b71278e8209bee')]:
+              raw=urllib.request.urlopen(base+name+'?download=1',timeout=45).read()
+              assert hashlib.md5(raw).hexdigest()==md5
+              print('source',name,len(raw),hashlib.sha256(raw).hexdigest())
+              if name.endswith('.txt'):
+                  print(raw.decode());continue
+              z=zipfile.ZipFile(io.BytesIO(raw))
+              mats=[m for m in z.namelist() if m.lower().endswith('.mat') and not m.startswith('__MACOSX')]
+              print('MAT inventory',len(mats),mats[:12])
+              for m in mats[:2]:
+                  payload=z.read(m)
+                  print(m,whosmat(io.BytesIO(payload)))
+                  d=loadmat(io.BytesIO(payload),simplify_cells=True)
+                  for k,v in d.items():
+                      if k.startswith('__'):continue
+                      print(k,type(v),getattr(v,'shape',None))
+                      a=np.asarray(v)
+                      for block in (a.flat if a.dtype==object else [a]):
+                          x=np.asarray(block)
+                          print('block',x.shape,x.dtype)
+                          if x.ndim==2 and x.dtype.kind in 'iuf':
+                              print('first metadata',x[:4,0].tolist(),'first row',x[0,:min(8,x.shape[1])].tolist())
+                              print('first column unique',len(np.unique(x[:,0])))
+                          break
+          PY
