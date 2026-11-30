@@ -1,0 +1,42 @@
+name: Public observation summary
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  observation-summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summarize published public science data
+        run: |
+          python - <<'PY'
+          import json,urllib.request,urllib.parse,hashlib,math,statistics
+          base="https://cdaweb.gsfc.nasa.gov/hapi/data"
+          start="2026-07-01T00:00:00Z"; stop="2026-07-01T00:05:00Z"
+          for ds in ["IMAP_MAG_L2_NORM-RTN","IMAP_SWAPI_L3A_PROTON-SW"]:
+              try:
+                  url=base+"?"+urllib.parse.urlencode({"id":ds,"time.min":start,"time.max":stop,"format":"json","include":"header"})
+                  with urllib.request.urlopen(url,timeout=25) as f: b=f.read()
+                  r=json.loads(b); rows=r["data"]
+                  print("SOURCE",ds,len(rows),hashlib.sha256(b).hexdigest())
+                  valid=lambda x: math.isfinite(x) and abs(x)<1e30
+                  if "MAG" in ds:
+                      good=[x for x in rows if x[2]==0 and valid(x[3]) and all(valid(z) for z in x[1])]
+                      vals=[x[3] for x in good]
+                      out={"good":len(good),"mean_B_nT":statistics.mean(vals),"min_B_nT":min(vals),"max_B_nT":max(vals),"mean_Bvec_RTN_nT":[statistics.mean(x[1][i] for x in good) for i in range(3)],"mean_magnetic_pressure_nPa":statistics.mean((x*1e-9)**2/(2*4e-7*math.pi)*1e9 for x in vals)}
+                  else:
+                      good=[x for x in rows if x[7]==0 and all(valid(z) for z in x[1:5]) and all(valid(z) for z in x[5])]
+                      ps=[1.67262192369e-27*x[4]*1e6*(x[5][0]*1e3)**2*1e9 for x in good]
+                      out={"good":len(good),"mean_n_cm3":statistics.mean(x[4] for x in good),"mean_speed_sun_kms":statistics.mean(x[2] for x in good),"mean_T_K":statistics.mean(x[3] for x in good),"mean_radial_ram_nPa":statistics.mean(ps),"range_radial_ram_nPa":[min(ps),max(ps)]}
+                  print("SUMMARY",ds,json.dumps(out))
+              except Exception as e: print("FAIL",ds,repr(e))
+          for instrument in ["hi","lo","ultra"]:
+              try:
+                  url="https://api.imap-mission.com/query?"+urllib.parse.urlencode({"table":"science","instrument":instrument,"data_level":"l2","start_date":"20260701","end_date":"20260731"})
+                  with urllib.request.urlopen(url,timeout=25) as f: b=f.read()
+                  res=json.loads(b)
+                  print("ENA_QUERY",instrument,len(b),hashlib.sha256(b).hexdigest(),json.dumps(res,separators=(",",":"))[:4000])
+              except Exception as e:print("ENA_ACCESS_FAILURE",instrument,repr(e))
+          PY

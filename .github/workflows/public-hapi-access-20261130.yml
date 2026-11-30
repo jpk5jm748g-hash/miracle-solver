@@ -1,0 +1,34 @@
+name: Public HAPI data access check
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  public-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query documented public science endpoints
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.parse, hashlib
+          base="https://cdaweb.gsfc.nasa.gov/hapi/"
+          ids=["IMAP_MAG_L2_NORM-RTN","IMAP_SWAPI_L3A_PROTON-SW"]
+          def get(path,args):
+              url=base+path+"?"+urllib.parse.urlencode(args)
+              with urllib.request.urlopen(url,timeout=25) as f: b=f.read()
+              print("PUBLIC_HTTP",url,len(b),hashlib.sha256(b).hexdigest())
+              return json.loads(b)
+          for ds in ids:
+              try:
+                  meta=get("info",{"id":ds})
+                  print("INFO",ds,json.dumps(meta,separators=(",",":"))[:16000])
+                  start="2026-07-01T00:00:00Z"; stop="2026-07-01T00:05:00Z"
+                  result=get("data",{"id":ds,"time.min":start,"time.max":stop,"format":"json","include":"header"})
+                  records=result.get("data",[])
+                  print("DATA_STATUS",ds,json.dumps(result.get("status")),len(records))
+                  print("PUBLIC_RECORDS",ds,json.dumps(records[:10],separators=(",",":")))
+              except Exception as e:
+                  print("ACCESS_FAILURE",ds,repr(e))
+          PY
