@@ -1,0 +1,36 @@
+name: Standard real-algebra smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/standard-green-kernel.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install pinned SMT solver
+        run: python -m pip install z3-solver==4.13.3.0
+      - name: Verify elementary real inequalities
+        run: |
+          python - <<'PY'
+          import z3
+          print("Z3", z3.get_version_string())
+          R,x,y = z3.Reals('R x y')
+          s=z3.SolverFor('QF_NRA')
+          s.add(R>0, x>=0, x<=y, y<=R)
+          s.add(z3.Or(x*(R-y)<0, 4*x*(R-y)>R*R))
+          ans=s.check()
+          print("Dirichlet Green kernel numerator bound:", ans)
+          assert ans==z3.unsat
+          a,b,m,A,B=z3.Reals('a b m A B')
+          s=z3.SolverFor('QF_NRA')
+          s.add(a>0,b>0,m>=1,A>=a,A<=m*a,B>=b,B<=m*b)
+          s.add(A*(a+m*b)<a*(A+B))
+          ans=s.check()
+          print("Positive weighted ratio bound:", ans)
+          assert ans==z3.unsat
+          print("PASS")
+          PY
