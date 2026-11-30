@@ -1,0 +1,41 @@
+name: Public multi-omics score interoperability
+on:
+  push:
+    branches: ['solver/public-omics-score-smoke-20261130']
+    paths: ['.github/workflows/public-omics-score-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Open scientific Python stack
+        run: python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-learn==1.6.1
+      - name: Audit already-published public scores, aggregate outputs only
+        run: |
+          python - <<'PY'
+          import csv, hashlib, io, json, math, platform, urllib.request
+          import numpy as np, scipy, sklearn
+          from scipy.optimize import linprog
+          from sklearn.metrics import roc_auc_score
+          base = 'https://raw.githubusercontent.com/sterrettJD/poly-omics-risk/9afd1d1eb1ed1cf94fec9915e8620db855443f4a/'
+          print('VERSIONS', platform.python_version(), np.__version__, scipy.__version__, sklearn.__version__)
+          # Generic LP reference: maximize x+y with 2x+y<=4, x+2y<=4.
+          lp = linprog([-1,-1], A_ub=[[2,1],[1,2]], b_ub=[4,4], bounds=(0,None), method='highs')
+          assert lp.success and abs(lp.fun+8/3)<1e-10
+          print('LP_REFERENCE',lp.x.tolist(),lp.fun)
+          for layer in ('metagenomics','metatranscriptomics','metabolomics','viromics'):
+              path = f'{layer}/{layer}_features_scores.txt'
+              with urllib.request.urlopen(base+path,timeout=20) as f: raw=f.read(1000000)
+              rows=list(csv.DictReader(io.StringIO(raw.decode()),delimiter='\t'))
+              assert rows and set(rows[0])=={'External_ID','actual','predicted'}
+              vals=[float(r['predicted']) for r in rows]
+              assert all(math.isfinite(x) for x in vals)
+              # Scores are published derived values, not raw assay measurements.
+              print('SOURCE',json.dumps({'layer':layer,'sha256':hashlib.sha256(raw).hexdigest(),'n_rows':len(rows),'unique_ids':len(set(r['External_ID'] for r in rows)),'label_counts':{k:sum(r['actual']==k for r in rows) for k in sorted(set(r['actual'] for r in rows))}}))
+          PY
