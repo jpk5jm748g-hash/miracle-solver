@@ -1,0 +1,134 @@
+name: Public photonics and lattice solver benchmarks
+on:
+  push:
+    paths:
+      - '.github/workflows/public-photonics-benchmarks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quantum-optics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: QuTiP reference damped Jaynes-Cummings dynamics
+        run: |
+          pip install 'qutip==5.2.1'
+          pip freeze
+          python - <<'PY'
+          import qutip as q, numpy as np, json, os
+          from scipy.integrate import trapezoid
+          # Standard textbook single-excitation model, generic normalized units.
+          a=q.tensor(q.qeye(2),q.destroy(2))
+          s=q.tensor(q.destroy(2),q.qeye(2))
+          n=a.dag()*a; e=s.dag()*s
+          g=1.; G=.2; ki=.1; ke=.7; phi=.05; delta=.3; k=ki+ke
+          H=delta*e+g*(a.dag()*s+a*s.dag())
+          cs=[np.sqrt(G)*s,np.sqrt(k)*a,np.sqrt(2*phi)*e]
+          initial=q.tensor(q.basis(2,1),q.basis(2,0))
+          aa=(G+k)/2+phi; R=2*g*g*aa/(aa*aa+delta*delta)
+          exact=ke*R/(G*k+(G+k)*R)
+          rows=[]
+          for steps in [2001,4001]:
+              t=np.linspace(0,100,steps)
+              r=q.mesolve(H,initial,t,cs,e_ops=[e,n],options={'atol':1e-11,'rtol':1e-10,'nsteps':10000})
+              Pe,Pc=map(np.asarray,r.expect)
+              flux=ke*trapezoid(Pc,t)
+              ledger=G*trapezoid(Pe,t)+k*trapezoid(Pc,t)+Pe[-1]+Pc[-1]
+              rows.append(dict(steps=steps,port=flux,exact=exact,error=abs(flux-exact),ledger=ledger))
+          assert rows[-1]['error']<2e-6 and abs(rows[-1]['ledger']-1)<2e-6
+          print('RESULT_JSON '+json.dumps(dict(solver=q.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)))
+          PY
+  electromagnetic:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install Meep and run generic open 3D ring benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-meep python3-numpy
+          dpkg-query -W python3-meep python3-numpy
+          /usr/bin/python3 - <<'PY'
+          import meep as mp, numpy as np, json, os
+          mp.verbosity(0)
+          rows=[]
+          for res in [12,18]:
+              # Dimensionless textbook dielectric annulus plus bus, nondispersive.
+              sx=5.6; sy=5.6; sz=2.8; dp=.65
+              mat=mp.Medium(index=2.0)
+              geom=[mp.Cylinder(radius=1.2,height=.3,material=mat),
+                    mp.Cylinder(radius=.8,height=.3,material=mp.air),
+                    mp.Block(size=mp.Vector3(mp.inf,.3,.3),center=mp.Vector3(0,-1.45,0),material=mat)]
+              sim=mp.Simulation(cell_size=mp.Vector3(sx,sy,sz),geometry=geom,
+                  boundary_layers=[mp.PML(dp)],resolution=res,
+                  sources=[mp.Source(mp.GaussianSource(1.25,fwidth=.3),component=mp.Ex,center=mp.Vector3(0,1,0))])
+              x=1.95;y=1.95;z=.6
+              faces=[mp.FluxRegion(center=mp.Vector3(x,0,0),size=mp.Vector3(0,2*y,2*z),direction=mp.X),
+                     mp.FluxRegion(center=mp.Vector3(-x,0,0),size=mp.Vector3(0,2*y,2*z),direction=mp.X,weight=-1),
+                     mp.FluxRegion(center=mp.Vector3(0,y,0),size=mp.Vector3(2*x,0,2*z),direction=mp.Y),
+                     mp.FluxRegion(center=mp.Vector3(0,-y,0),size=mp.Vector3(2*x,0,2*z),direction=mp.Y,weight=-1),
+                     mp.FluxRegion(center=mp.Vector3(0,0,z),size=mp.Vector3(2*x,2*y,0),direction=mp.Z),
+                     mp.FluxRegion(center=mp.Vector3(0,0,-z),size=mp.Vector3(2*x,2*y,0),direction=mp.Z,weight=-1)]
+              allflux=sim.add_flux(1.25,.2,5,*faces)
+              port=sim.add_flux(1.25,.2,5,mp.FluxRegion(center=mp.Vector3(x,-1.45,0),size=mp.Vector3(0,.7,1.0),direction=mp.X))
+              sim.run(until_after_sources=60)
+              tot=np.array(mp.get_fluxes(allflux)); p=np.array(mp.get_fluxes(port))
+              row=dict(resolution=res,frequencies=mp.get_flux_freqs(allflux),total=tot.tolist(),port_patch=p.tolist(),ratio=(p/tot).tolist())
+              assert np.isfinite(tot).all() and np.isfinite(p).all() and (tot>0).all()
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+              sim.reset_meep()
+          print('RESULT_JSON '+json.dumps(dict(solver=getattr(mp,'__version__','see dpkg'),commit=os.environ.get('GITHUB_SHA'),rows=rows)))
+          PY
+  lattice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PySCF and Phonopy and run reference crystals
+        run: |
+          pip install 'pyscf==2.8.0' 'phonopy==2.38.0'
+          pip freeze
+          python - <<'PY'
+          import numpy as np, json, os, pyscf, phonopy
+          from pyscf.pbc import gto,dft
+          from phonopy import Phonopy
+          from phonopy.structure.atoms import PhonopyAtoms
+          rows=[]
+          # Public ideal diamond and zinc-blende SiC primitive cells; fixed geometry PBE.
+          for symbols,a in [(('C','C'),3.5668),(('Si','C'),4.3581)]:
+              for mesh in [21,31]:
+                  A=a/2*np.array([[0,1,1],[1,0,1],[1,1,0]])
+                  cell=gto.M(atom=[(symbols[0],[0,0,0]),(symbols[1],[a/4]*3)],a=A,unit='Angstrom',pseudo='gth-pbe',basis='gth-szv',mesh=[mesh]*3,verbose=0)
+                  mf=dft.KRKS(cell,kpts=cell.make_kpts([2,2,2]));mf.xc='pbe';mf.conv_tol=1e-8
+                  E=float(mf.kernel()); eps=np.asarray(mf.mo_energy);occ=np.asarray(mf.mo_occ)
+                  row=dict(symbols=symbols,mesh=mesh,energy_Ha=E,sampled_KS_gap_Ha=float(eps[occ<1e-8].min()-eps[occ>1.99].max()),converged=bool(mf.converged))
+                  assert mf.converged and np.isfinite(E)
+                  rows.append(row);print('ROW '+json.dumps(row),flush=True)
+          # Independent analytic harmonic two-site primitive reference (not DFT forces).
+          unit=PhonopyAtoms(symbols=['Si','C'],cell=np.eye(3)*4,scaled_positions=[[0,0,0],[.5,.5,.5]])
+          ph=Phonopy(unit,np.eye(3,dtype=int))
+          K=2.;fc=np.zeros((2,2,3,3));fc[0,0]=fc[1,1]=K*np.eye(3);fc[0,1]=fc[1,0]=-K*np.eye(3)
+          ph.force_constants=fc
+          ph.run_qpoints([[0,0,0]],with_eigenvectors=True)
+          freqs=ph.get_qpoints_dict()['frequencies'][0]
+          assert np.max(np.abs(freqs[:3]))<1e-5 and np.min(freqs[3:])>0
+          print('RESULT_JSON '+json.dumps(dict(pyscf=pyscf.__version__,phonopy=phonopy.__version__,commit=os.environ['GITHUB_SHA'],rows=rows,synthetic_gamma_THz=freqs.tolist())))
+          PY
