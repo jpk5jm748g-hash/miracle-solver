@@ -1,0 +1,121 @@
+name: Public EDF waveform and annotation smoke test
+on:
+  push:
+    branches: [verification/public-edf-smoke-20261130]
+    paths: ['.github/workflows/public-edf-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check numpy==2.2.6 scipy==1.15.3 scikit-learn==1.6.1 pyedflib==0.1.42
+      - name: Public PhysioNet data smoke test
+        shell: bash
+        run: |
+          python - <<'PY'
+          import collections, concurrent.futures, hashlib, json, math, os, pathlib, re, sys, tempfile, urllib.request
+          import numpy as np, scipy, sklearn, pyedflib
+          from sklearn.pipeline import make_pipeline
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.linear_model import LogisticRegression
+          from sklearn.metrics import log_loss, f1_score, confusion_matrix
+          print('VERSIONS',sys.version, np.__version__,scipy.__version__,sklearn.__version__,pyedflib.__version__,flush=True)
+          base='https://physionet.org/files/sleep-edfx/1.0.0/'
+          def download(path):
+              req=urllib.request.Request(base+path,headers={'User-Agent':'public-edf-benchmark/1.0'})
+              with urllib.request.urlopen(req,timeout=120) as f: return f.read()
+          manifest={}
+          for line in download('SHA256SUMS.txt').decode().splitlines():
+              p=line.split(maxsplit=1)
+              if len(p)==2: manifest[p[1].lstrip('*').removeprefix('./')]=p[0]
+          ann=[p for p in sorted(manifest) if re.fullmatch(r'sleep-cassette/SC4\d{3}[A-Z0-9]{2}-Hypnogram\.edf',p)]
+          psg=[p for p in sorted(manifest) if re.fullmatch(r'sleep-cassette/SC4\d{3}[A-Z0-9]{2}-PSG\.edf',p)]
+          subjects={}
+          for a in ann:
+              stem=pathlib.Path(a).name[:6]
+              match=[p for p in psg if pathlib.Path(p).name.startswith(stem)]
+              if len(match)==1: subjects.setdefault(stem[:5],(a,match[0]))
+          selected=list(subjects.items())[:6]
+          assert len(selected)==6, (len(ann),len(psg),len(subjects))
+          mapping={'Sleep stage W':0,'Sleep stage 1':1,'Sleep stage 2':2,'Sleep stage 3':3,'Sleep stage 4':3,'Sleep stage R':4}
+          def read_one(item):
+              sid,(a,p)=item
+              with tempfile.TemporaryDirectory() as tmp:
+                  paths=[]
+                  for rel in (a,p):
+                      data=download(rel)
+                      sha=hashlib.sha256(data).hexdigest()
+                      assert sha==manifest[rel],rel
+                      dest=pathlib.Path(tmp)/pathlib.Path(rel).name
+                      dest.write_bytes(data); paths.append(dest)
+                  with pyedflib.EdfReader(str(paths[0])) as f:
+                      onset,duration,desc=f.readAnnotations(); ast=f.getStartdatetime()
+                  with pyedflib.EdfReader(str(paths[1])) as f:
+                      off=(ast-f.getStartdatetime()).total_seconds()
+                      labels=f.getSignalLabels()
+                      channels=[next(i for i,l in enumerate(labels) if key.lower() in l.lower()) for key in ('Fpz-Cz','Pz-Oz','EOG','EMG')]
+                      rate=[f.getSampleFrequency(i) for i in channels]
+                      units=[f.getPhysicalDimension(i) for i in channels]
+                      spans={}
+                      for t,d,label in zip(onset,duration,desc):
+                          if label not in mapping: continue
+                          assert d>0 and abs(d/30-round(d/30))<1e-6,(sid,d)
+                          k=round((off+t)/30)
+                          assert abs(off+t-30*k)<1e-5,(sid,off,t)
+                          for j in range(k,k+round(d/30)):
+                              assert j not in spans,(sid,j)
+                              spans[j]=mapping[label]
+                      sleeps=[j for j,v in spans.items() if v>0]
+                      assert sleeps,sid
+                      ep=np.array(sorted(j for j in spans if min(sleeps)-60<=j<=max(sleeps)+60 and j>=0 and all((j+1)*round(r*30)<=f.getNSamples()[i] for i,r in zip(channels,rate))))
+                      y=np.array([spans[j] for j in ep])
+                      feats=[]
+                      for c,r in zip(channels,rate):
+                          n=round(r*30); assert abs(n-r*30)<1e-6
+                          data=f.readSignal(c)
+                          blocks=data[ep[:,None]*n+np.arange(n)]
+                          assert np.isfinite(blocks).all()
+                          feats.append(np.log1p(np.std(blocks,axis=1)))
+                          feats.append(np.log1p(np.mean(np.abs(blocks),axis=1)))
+                          if r>=64:
+                              z=(blocks-blocks.mean(1,keepdims=True))*np.hanning(n)
+                              power=abs(np.fft.rfft(z,axis=1))**2
+                              freq=np.fft.rfftfreq(n,1/r)
+                              denom=power[:,(freq>=.5)&(freq<30)].sum(1)+1e-20
+                              for lo,hi in ((.5,4),(4,8),(8,12),(12,16),(16,30)):
+                                  feats.append(np.log((power[:,(freq>=lo)&(freq<hi)].sum(1)+1e-20)/denom))
+                      X=np.column_stack(feats); assert len(y)>100 and np.isfinite(X).all()
+                      rec=dict(subject=sid,annotation=a,psg=p,annotation_sha=manifest[a],psg_sha=manifest[p],n=len(y),counts=np.bincount(y,minlength=5).tolist(),rates=rate,units=units,channels=[labels[i] for i in channels],offset=off)
+                      print('RECORD',json.dumps(rec),flush=True)
+                      return X,y,ep,rec
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex: data=list(ex.map(read_one,selected))
+          scores=[]; matrix=np.zeros((5,5),int)
+          for i,(X,y,ep,rec) in enumerate(data):
+              train=[v for j,v in enumerate(data) if j!=i]; xt=np.concatenate([v[0] for v in train]); yt=np.concatenate([v[1] for v in train])
+              model=make_pipeline(StandardScaler(),LogisticRegression(max_iter=1000,random_state=0))
+              model.fit(xt,yt); assert np.array_equal(model.classes_,np.arange(5))
+              pred=model.predict(X); prob=model.predict_proba(X)
+              prior=(np.bincount(yt,minlength=5)+.5)/(len(yt)+2.5)
+              mat=confusion_matrix(y,pred,labels=np.arange(5)); matrix+=mat
+              # Separate observed-stage prediction baseline and state-specific Markov comparison.
+              C=np.full((5,5),.5)
+              for _,v,t,_ in train:
+                  adj=np.diff(t)==1
+                  np.add.at(C,(v[:-1][adj],v[1:][adj]),1)
+              adj=np.diff(ep)==1
+              P=C/C.sum(1,keepdims=True); F=C.sum(0)/C.sum()
+              N=np.zeros((5,5),int); np.add.at(N,(y[:-1][adj],y[1:][adj]),1)
+              st=C.trace()/C.sum()
+              pers=(1-st)*np.broadcast_to(F,(5,5))/(1-F[:,None])
+              np.fill_diagonal(pers,st)
+              row=dict(subject=rec['subject'],n=len(y),acc=float(np.mean(pred==y)),nll=log_loss(y,prob,labels=np.arange(5)),prior_nll=float(-np.log(prior[y]).mean()),macro_f1=f1_score(y,pred,labels=np.arange(5),average='macro',zero_division=0),pairs=int(N.sum()),markov_nll=float(-(N*np.log(P)).sum()/N.sum()),persistence_nll=float(-(N*np.log(pers)).sum()/N.sum()),iid_nll=float(-(N*np.log(F)).sum()/N.sum()))
+              scores.append(row); print('FOLD',json.dumps(row),flush=True)
+          n=sum(s['n'] for s in scores); pairs=sum(s['pairs'] for s in scores)
+          report=dict(subjects=len(scores),files_verified=2*len(scores),epochs=n,pairs=pairs,confusion=matrix.tolist(),**{k:sum(s[k]*s['n'] for s in scores)/n for k in ('acc','nll','prior_nll')},**{k:sum(s[k]*s['pairs'] for s in scores)/pairs for k in ('markov_nll','persistence_nll','iid_nll')},mean_macro_f1=float(np.mean([s['macro_f1'] for s in scores])))
+          print('SUMMARY',json.dumps(report),flush=True)
+          PY
