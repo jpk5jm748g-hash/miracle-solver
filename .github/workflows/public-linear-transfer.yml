@@ -52,58 +52,34 @@ jobs:
           # Cubic symmetry decomposes the real quadrupole into a two-dimensional diagonal
           # irrep and a three-dimensional off-diagonal irrep. Fourth shell moments.
           eigen=[]
-          for L in [24000,26000,28000,30000,32000,36000]:
-              for N in [64,128,256]:
-                  nn=np.arange(-N,N+1,dtype=np.int64); sq=nn*nn
-                  a=np.bincount(sq,minlength=N*N+1).astype(float)
-                  v=np.arange(N*N+1,dtype=float)
-                  a2=a*v; a4=a*v*v
-                  def conv(x,y,z):return fftconvolve(fftconvolve(x,y),z)[:N*N+1]
-                  c0=np.rint(conv(a,a,a)); m4=conv(a4,a,a); m22=conv(a2,a2,a)
-                  ix=np.arange(1,N*N+1); k=2*np.pi*np.sqrt(ix)/L
-                  mask=(c0[1:]>0)&(k>=q[0])&(k<=q[-1])
-                  ix=ix[mask]; k=k[mask]; mult=c0[ix]; ss=ix.astype(float)**2
-                  # (x^2+y^2+z^2)^2 identity
-                  moment_error=float(np.max(np.abs(3*m4[ix]+6*m22[ix]-ss*mult)/(ss*mult)))
-                  t=CubicSpline(q,ts[idx[0]])(k)
-                  wt=(4*np.pi)**2/L**3*2*np.pi**2*pk(k)/k**3*t*t/cont[0]
-                  eg=float(wt@(5/(16*np.pi)*(9*m4[ix]/ss-mult)))
-                  tg=float(wt@(15/(4*np.pi)*m22[ix]/ss))
+          # Direct nonnegative-octant enumeration. Each shell sum is a nonnegative
+          # integer, and all sums are bounded by (2N+1)^3*N^4 < 2^60.
+          # Check each actual accumulator < 2^53; for N=256 even each shell
+          # has <= (2N+1)^2*2 points, giving m4 < 2^53.
+          for N in [64,128,256]:
+              v=np.arange(N+1,dtype=np.int64); y,z=np.meshgrid(v,v,indexing='ij')
+              syz=y*y+z*z; wyz=(1+(y>0).astype(np.int64))*(1+(z>0).astype(np.int64))
+              counts=np.zeros(N*N+1,dtype=np.int64); m4=counts.copy(); m22=counts.copy()
+              for x in v:
+                  sq=x*x+syz; mask=sq<=N*N; ss=sq[mask]; ww=wyz[mask]*(1+int(x>0))
+                  # integer summands; positive partial sums exact below 2^53
+                  cc=np.bincount(ss,weights=ww,minlength=N*N+1).astype(np.int64)
+                  mm=np.bincount(ss,weights=ww*x**4,minlength=N*N+1).astype(np.int64)
+                  nn=np.bincount(ss,weights=ww*x*x*y[mask]**2,minlength=N*N+1).astype(np.int64)
+                  counts+=cc;m4+=mm;m22+=nn
+              ix=np.arange(1,N*N+1,dtype=np.int64)
+              assert np.max(m4)<2**53 and np.max(m22)<2**53
+              assert np.array_equal(3*m4[1:]+6*m22[1:],ix*ix*counts[1:])
+              for L in [24000,26000,28000,30000,32000,36000]:
+                  k=2*np.pi*np.sqrt(ix)/L
+                  mask=(counts[1:]>0)&(k>=q[0])&(k<=q[-1]); j=ix[mask]; kk=k[mask]; mult=counts[j]
+                  ss=j.astype(float)**2
+                  t=CubicSpline(q,ts[idx[0]])(kk)
+                  wt=(4*np.pi)**2/L**3*2*np.pi**2*pk(kk)/kk**3*t*t/cont[0]
+                  eg=float(wt@(5/(16*np.pi)*(9*m4[j]/ss-mult)))
+                  tg=float(wt@(15/(4*np.pi)*m22[j]/ss))
                   trace_ratio=(2*eg+3*tg)/5
                   expected_KL=.5*(2*(eg-1-np.log(eg))+3*(tg-1-np.log(tg)))
-                  eigen.append(dict(L=L,N=N,Eg=eg,T2g=tg,trace_ratio=trace_ratio,moment_identity_relative_error=moment_error,KL_nats=float(expected_KL)))
+                  eigen.append(dict(L=L,N=N,Eg=eg,T2g=tg,trace_ratio=trace_ratio,moment_identity_exact=True,KL_nats=float(expected_KL)))
           print(json.dumps({'eigen_scans':eigen},separators=(',',':')))
-          PY
-  siren:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install numpy scipy
-      - name: Reweight public LVK posterior samples
-        run: |
-          python - <<'PY'
-          import urllib.request,hashlib,io,json,numpy as np
-          from scipy.stats import gaussian_kde
-          url='https://dcc.ligo.org/public/0145/P1700296/005/Figure1.csv'
-          raw=urllib.request.urlopen(url,timeout=40).read()
-          print('sha256',hashlib.sha256(raw).hexdigest(),'bytes',len(raw))
-          x=np.loadtxt(io.BytesIO(raw),skiprows=1); assert x.ndim==1 and np.all(x>0)
-          xs=np.sort(x)
-          def stats(w):
-              w=np.asarray(w)[np.argsort(x)]
-              c=np.cumsum(w)/w.sum()
-              q=np.interp([.1585,.5,.8415],c,xs)
-              # KDE bandwidth sensitivity, weighted likelihood only within released support.
-              vals=[]
-              for bw in [.5,1,1.5]:
-                  kde=gaussian_kde(xs,weights=w,bw_method=lambda obj: bw*obj.scotts_factor())
-                  p=kde([67.4,73.04])
-                  grid=np.linspace(48,130,1500); pg=kde(grid)
-                  vals.append(dict(bandwidth_multiple=bw,mode=float(grid[np.argmax(pg)]),ratio_73_04_over_67_4=float(p[1]/p[0])))
-              return dict(equal_tail_68=q.tolist(),ess=float(w.sum()**2/(w@w)),kde=vals)
-          n=int(np.floor(.683*len(xs))); i=int(np.argmin(xs[n:]-xs[:-n]))
-          print(json.dumps(dict(n=len(x),min=float(xs[0]),max=float(xs[-1]),sample_shortest_68=[float(xs[i]),float(xs[i+n])],original_log_prior=stats(np.ones(len(x))),flat_prior_reweight=stats(x),scope='published GW170817 H0 posterior reweight by H0 for original 1/H0 prior; selection and all event modeling unchanged; no strain refit'),indent=2))
           PY
