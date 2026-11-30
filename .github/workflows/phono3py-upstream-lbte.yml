@@ -1,0 +1,65 @@
+name: Phono3py public silicon LBTE and boundary benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/phono3py-upstream-lbte.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        mesh: [7, 11]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install verified package versions
+        run: |
+          python -m pip install --only-binary=:all: phono3py==4.11.0 phonopy==4.11.0 numpy==2.5.5 scipy==1.18.1
+          python -m pip freeze
+      - name: Standard public silicon calculations
+        env:
+          MESH: ${{ matrix.mesh }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/si-reference
+          cd /tmp/si-reference
+          for f in phono3py_disp.yaml FORCES_FC3; do
+            curl -fsSL --retry 2 "https://raw.githubusercontent.com/phonopy/phono3py/4f67aec66cd275b96029ed2ede8131848f14e0e7/example/Si-PBEsol/$f" -o "$f"
+          done
+          sha256sum *
+          python - <<'PY'
+          import json, os
+          import numpy as np
+          import phono3py
+          m=int(os.environ["MESH"])
+          p=phono3py.load("phono3py_disp.yaml",log_level=0)
+          p.mesh_numbers=[m,m,m]
+          p.init_phph_interaction()
+          def calc(**kw):
+              p.run_thermal_conductivity(temperatures=[300],**kw)
+              k=np.asarray(p.thermal_conductivity.kappa)
+              assert np.isfinite(k).all()
+              return float(k.reshape(-1,6)[0,0])
+          # Public conventional sample-size response, no research manuscript data.
+          l,h=0.1,1.0
+          target=50.
+          kl,kh=calc(boundary_mfp=l),calc(boundary_mfp=h)
+          print("BRACKET",json.dumps({"mesh":m,"length_um":[l,h],"kappa":[kl,kh]}),flush=True)
+          assert kl<target<kh
+          for i in range(8):
+              x=(l+h)/2; k=calc(boundary_mfp=x)
+              if k<target: l,kl=x,k
+              else: h,kh=x,k
+          print("BOUNDARY",json.dumps({"mesh":m,"target":target,"length_um":[l,h],"kappa":[kl,kh]}),flush=True)
+          if m==7:
+              print("LBTE",json.dumps({"mesh":m,"rta":calc(),"direct":calc(is_LBTE=True)}),flush=True)
+          PY
