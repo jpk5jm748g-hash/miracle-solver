@@ -1,0 +1,66 @@
+name: Two-electron molecular reference checks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/two-electron-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - name: H2 H3+ standard molecular reference calculations
+        run: |
+          python - <<'PY'
+          import json, numpy as np, scipy.linalg as la
+          from pyscf import gto, scf, fci, ao2mo
+          def calc(atom,charge,basis):
+              mol=gto.M(atom=atom,charge=charge,basis=basis,unit='Bohr',verbose=0)
+              mf=scf.RHF(mol).run(conv_tol=1e-12)
+              assert mf.converged
+              ci=fci.FCI(mf); ci.conv_tol=1e-11
+              e,_=ci.kernel()
+              assert ci.converged
+              return mol,mf,float(e)
+          r=1.4011
+          h2=[('H',(0,0,-r/2)),('H',(0,0,r/2))]
+          a=1.65
+          h3=[('H',(-a/2,0,0)),('H',(a/2,0,0)),('H',(0,3**.5*a/2,0))]
+          for label,atom,charge in [('H2',h2,0),('H3+',h3,1)]:
+              for basis in ('cc-pvdz','cc-pvtz','cc-pvqz','cc-pv5z'):
+                  mol,mf,e=calc(atom,charge,basis)
+                  print(json.dumps(dict(kind='energy',molecule=label,basis=basis,n=mol.nao_nr(),rhf=mf.e_tot,fci=e)),flush=True)
+          for basis in ('cc-pvdz','cc-pvtz'):
+              mol,mf,eref=calc(h2,0,basis)
+              C=mf.mo_coeff; n=C.shape[1]; I=np.eye(n)
+              h=C.T@mf.get_hcore()@C
+              eri=ao2mo.restore(1,ao2mo.kernel(mol,C),n)
+              H=np.kron(h,I)+np.kron(I,h)+eri.transpose(0,2,1,3).reshape(n*n,n*n)
+              H+=mol.energy_nuc()*np.eye(n*n)
+              ev,U=la.eigh(H)
+              assert abs(ev[0]-eref)<1e-8
+              z=C.T@mol.intor('int1e_r',comp=3)[2]@C
+              D=np.kron(z,I)+np.kron(I,z)
+              g=U[:,0]; d=U[:,1:].T@D@g; gaps=ev[1:]-ev[0]
+              assert np.min(gaps)>0
+              alpha=2*np.sum(d*d/gaps); trk=2*np.sum(d*d*gaps)
+              # Generic finite-basis time-dependent fixed-nuclei pulse, atomic units.
+              de,V=la.eigh(U.T@D@U)
+              for dt in (.2,.1,.05):
+                  T=100.; steps=int(round(T/dt)); psi=np.zeros(n*n,complex); psi[0]=1.
+                  phase=np.exp(-.5j*dt*(ev-ev[0]))
+                  for k in range(steps):
+                      t=(k+.5)*dt; field=.02*np.sin(np.pi*t/T)**2*np.cos(.25*t)
+                      psi=phase*(V@(np.exp(-1j*dt*field*de)*(V.T@(phase*psi))))
+                  print(json.dumps(dict(kind='response',basis=basis,dimension=n*n,energy=ev[0],alpha_z=alpha,TRK_z=trk,dt=dt,T=T,final_ground_probability=abs(psi[0])**2,norm_error=abs(np.vdot(psi,psi)-1))),flush=True)
+          PY
