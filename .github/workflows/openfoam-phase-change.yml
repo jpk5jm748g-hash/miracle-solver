@@ -1,0 +1,38 @@
+name: OpenFOAM phase change reference
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/openfoam-phase-change.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase-change:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install CFD solver and public examples
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          dpkg-query -W openfoam openfoam-examples
+      - name: Run short public condensation tutorial
+        shell: bash
+        run: |
+          export WM_PROJECT_DIR=/usr/share/openfoam
+          export FOAM_ETC=/usr/share/openfoam/etc
+          source /usr/share/openfoam/etc/bashrc || true
+          command -v interCondensatingEvaporatingFoam
+          interCondensatingEvaporatingFoam -help > "$RUNNER_TEMP/solver-help.txt" 2>&1
+          cp -r /usr/share/doc/openfoam-examples/examples/multiphase/interCondensatingEvaporatingFoam/condensatingVessel "$RUNNER_TEMP/condensatingVessel"
+          cd "$RUNNER_TEMP/condensatingVessel"
+          chmod -R u+w .
+          blockMesh > log.blockMesh 2>&1 || { tail -80 log.blockMesh; exit 1; }
+          foamDictionary system/controlDict -entry endTime -set 0.001
+          foamDictionary system/controlDict -entry deltaT -set 0.0001
+          foamDictionary system/controlDict -entry writeControl -set timeStep
+          foamDictionary system/controlDict -entry writeInterval -set 1
+          timeout 180 interCondensatingEvaporatingFoam > log.phaseChange 2>&1 || { tail -100 log.phaseChange; exit 1; }
+          tail -80 log.phaseChange
+          grep -q '^End' log.phaseChange
+          echo PUBLIC_TUTORIAL_PASS
