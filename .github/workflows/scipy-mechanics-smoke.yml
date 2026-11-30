@@ -1,0 +1,39 @@
+name: SciPy mechanics solver smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/scipy-mechanics-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3
+      - name: Standard numerical solver examples
+        shell: bash
+        run: |
+          python - <<'PY'
+          import platform, sys, numpy as np, scipy
+          from scipy.linalg import expm
+          from scipy.spatial.transform import Rotation
+          from scipy.optimize import minimize
+          print(platform.platform(), sys.version, np.__version__, scipy.__version__)
+          # Textbook rotation matrix exponential and orthogonality.
+          A=np.array([[0.,-1.,0.],[1.,0.,0.],[0.,0.,0.]])
+          R=expm(A)
+          e=np.linalg.norm(R-Rotation.from_rotvec([0,0,1]).as_matrix(),ord=np.inf)
+          o=np.linalg.norm(R.T@R-np.eye(3),ord=np.inf)
+          assert max(e,o)<1e-12
+          # Standard convex quadratic program with a unilateral constraint.
+          fun=lambda x: 0.5*((x[0]+1)**2+(x[1]-2)**2)
+          jac=lambda x: np.array([x[0]+1,x[1]-2])
+          r=minimize(fun,[1.,0.],jac=jac,bounds=[(0.,None),(None,None)],method='L-BFGS-B',options={'gtol':1e-12})
+          q=np.linalg.norm(r.x-[0,2],ord=np.inf)
+          assert r.success and q<1e-8
+          print({'rotation_crosscheck_inf':float(e),'orthogonality_inf':float(o),'box_qp_error_inf':float(q)})
+          PY
