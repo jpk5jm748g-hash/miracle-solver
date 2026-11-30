@@ -1,0 +1,49 @@
+name: Public 3D Poisson residual benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/poisson3d-residual-20261130.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3
+      - name: Manufactured solution and exact discrete residual
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, sys, json
+          from scipy.sparse import diags, kronsum
+          from scipy.sparse.linalg import spsolve
+          from fractions import Fraction
+          print(sys.version, np.__version__, scipy.__version__)
+          for N in (8,16,24):
+              n=N-1
+              A=diags([-np.ones(n-1),2*np.ones(n),-np.ones(n-1)],[-1,0,1],format='csr')
+              L=N*N*kronsum(kronsum(A,A),A,format='csr')
+              x=np.arange(1,N)/N
+              X,Y,Z=np.meshgrid(x,x,x,indexing='ij')
+              a,b,c=X*(1-X),Y*(1-Y),Z*(1-Z)
+              f=2*(a*b+b*c+c*a)
+              u=spsolve(L,f.ravel()).reshape((n,n,n))
+              S=10**12
+              U=np.pad(np.rint(S*u).astype(np.int64),1)
+              C=U[1:-1,1:-1,1:-1]
+              d=6*C-U[:-2,1:-1,1:-1]-U[2:,1:-1,1:-1]-U[1:-1,:-2,1:-1]-U[1:-1,2:,1:-1]-U[1:-1,1:-1,:-2]-U[1:-1,1:-1,2:]
+              M=0
+              E=0
+              for i,j,k in np.ndindex(C.shape):
+                  p=(i+1)*(N-i-1); q=(j+1)*(N-j-1); r=(k+1)*(N-k-1)
+                  M=max(M,abs(int(d[i,j,k])*N**6-2*S*(p*q+q*r+r*p)))
+                  E=max(E,abs(int(C[i,j,k])*N**6-S*p*q*r))
+              residual=Fraction(M,S*N**4)
+              error=Fraction(E,S*N**6)
+              assert error<=residual/8
+              print(json.dumps(dict(N=N,residual=str(residual),certified_error_upper=str(residual/8),actual_error=str(error),passed=True)))
+          PY
