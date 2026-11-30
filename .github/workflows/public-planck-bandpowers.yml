@@ -1,0 +1,48 @@
+name: Public Planck bandpower sanity test
+on:
+  pull_request:
+    paths: ['.github/workflows/public-planck-bandpowers.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  planck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install public science software
+        run: python -m pip install cobaya camb numpy scipy
+      - name: Download official public likelihood packages
+        run: cobaya-install planck_2018_highl_plik.TTTEEE_lite_native planck_2018_lowl.TT planck_2018_lowl.EE -p "$RUNNER_TEMP/cosmo" --skip camb
+      - name: Evaluate Planck TTTEEE lite and low multipoles at specified public benchmarks
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os,sys,json,numpy as np,camb,cobaya,scipy
+          from cobaya.model import get_model
+          info=dict(packages_path=os.environ['RUNNER_TEMP']+'/cosmo',
+            theory={'camb':{'extra_args':{'mnu':.06,'omk':0}}},
+            likelihood={'planck_2018_highl_plik.TTTEEE_lite_native':None,'planck_2018_lowl.TT':None,'planck_2018_lowl.EE':None},
+            params={'H0':{'prior':{'min':55,'max':85}},
+                    'ombh2':{'prior':{'min':.019,'max':.027}},
+                    'omch2':{'prior':{'min':.08,'max':.16}},
+                    'As':2.1e-9,'ns':.9649,'tau':.0544,'A_planck':1.0})
+          model=get_model(info)
+          print('sampled parameters',list(model.parameterization.sampled_params()))
+          points={'Planck_like':[67.36,.02237,.1200],
+                  'compressed_CMB_BAO_best':[68.52254659095846,.022526342336232824,.11819405260530161],
+                  'local_H0_same_physical_densities':[73.04,.02237,.1200],
+                  'local_H0_BAO_shape':[73.04,.02237,.29746*(.7304)**2-.02237-.06/93.14]}
+          out={}
+          for k,(h,b,c) in points.items():
+              val,der=model.loglikes({'H0':h,'ombh2':b,'omch2':c})
+              assert np.all(np.isfinite(val)), (k,val)
+              out[k]={'H0':h,'ombh2':b,'omch2':c,'minus2_loglike':(-2*np.asarray(val)).tolist(),'sum_minus2_loglike':float(-2*np.sum(val))}
+          print(json.dumps({'python':sys.version,'numpy':np.__version__,'scipy':scipy.__version__,'camb':camb.__version__,'cobaya':cobaya.__version__,'likelihood_order':list(model.likelihood),'points':out,'scope':'fixed-point spectra likelihood check; not fit, not raw-map or torus likelihood'},indent=2))
+          PY

@@ -1,0 +1,64 @@
+name: Public joint cosmology profile test
+on:
+  pull_request:
+    paths: ['.github/workflows/public-joint-cosmology.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [lcdm, lcdm_local, wcdm, wcdm_local, ede, ede_local]
+    env:
+      CASE: ${{ matrix.case }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install camb==2.0.5 cobaya==3.6.2 numpy scipy py-bobyqa
+      - run: cobaya-install planck_2018_highl_plik.TTTEEE_lite_native planck_2018_lowl.TT planck_2018_lowl.EE planck_2018_lensing.native bao.desi_dr2 -p "$RUNNER_TEMP/cosmo" --skip camb
+      - name: Reoptimize public spectra and BAO
+        run: |
+          python - <<'PY'
+          import os,sys,json,numpy as np,camb,cobaya,scipy,pybobyqa
+          from cobaya.model import get_model
+          case=os.environ['CASE']; local=case.endswith('_local'); typ=case.split('_')[0]
+          keys=['H0','ombh2','omch2','As','ns','tau','A_planck']
+          mid=[67.7,.02237,.120,2.10e-9,.965,.054,1.]
+          scale=[5,.001,.012,.3e-9,.03,.03,.005]
+          low=[55,.019,.08,1.3e-9,.87,.015,.98]
+          high=[85,.027,.18,3e-9,1.12,.15,1.02]
+          extra={'mnu':.06,'omk':0}
+          if typ=='wcdm':
+              keys+=['w'];mid+=[-1.];scale+=[.2];low+=[-1.6];high+=[-.65]
+              extra['dark_energy_model']='ppf'
+          if typ=='ede':
+              keys+=['fde_zc'];mid+=[.06];scale+=[.06];low+=[.005];high+=[.18]
+              extra.update(dark_energy_model='EarlyQuintessence',n=3,theta_i=2.7,zc=3500,use_zc=True)
+          mid,scale,low,high=map(np.array,(mid,scale,low,high))
+          info=dict(packages_path=os.environ['RUNNER_TEMP']+'/cosmo',theory={'camb':{'extra_args':extra}},
+              likelihood={k:None for k in ['planck_2018_highl_plik.TTTEEE_lite_native','planck_2018_lowl.TT','planck_2018_lowl.EE','planck_2018_lensing.native','bao.desi_dr2']},
+              params={k:{'prior':{'min':float(a),'max':float(b)}} for k,a,b in zip(keys,low,high)})
+          model=get_model(info)
+          print('sampled',list(model.parameterization.sampled_params()),flush=True)
+          def unpack(x): return dict(zip(keys,map(float,mid+scale*x)))
+          best=[float('inf'),None,None]; calls=[0]
+          def objective(x):
+              v=unpack(x)
+              val,_=model.loglikes(v)
+              terms=(-2*np.asarray(val)).tolist()+[((v['A_planck']-1)/.0025)**2]+([((v['H0']-73.04)/1.04)**2] if local else [])
+              f=float(sum(terms));calls[0]+=1
+              if np.isfinite(f) and f<best[0]:
+                  best[:]=[f,v,terms]
+              return f if np.isfinite(f) else 1e12
+          initial=objective(np.zeros(len(keys)))
+          fit=pybobyqa.solve(objective,np.zeros(len(keys)),bounds=((low-mid)/scale,(high-mid)/scale),rhobeg=.15,rhoend=.002,maxfun=150,seek_global_minimum=False)
+          print(json.dumps(dict(case=case,python=sys.version,camb=camb.__version__,cobaya=cobaya.__version__,numpy=np.__version__,scipy=scipy.__version__,likelihood_order=list(model.likelihood)+['A_planck prior']+(['local summary'] if local else []),initial=initial,best_objective=best[0],best_params=best[1],components=best[2],calls=calls[0],optimizer_flag=fit.flag,optimizer_msg=fit.msg,scope='bounded local optimization, EDE fixed zc and theta; lite nuisance marginalized; not global posterior'),indent=2))
+          assert best[1] is not None
+          PY
