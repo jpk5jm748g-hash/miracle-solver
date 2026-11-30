@@ -67,7 +67,11 @@ jobs:
               observer.setDeactivateOnDetection(True)
               out=cp.TextOutput(str(root/(mode+".txt")),cp.Output.Event1D if mode=="rectilinear" else cp.Output.Event3D)
               out.enable(cp.Output.WeightColumn)
-              out.enable(cp.Output.SourceSerialNumberColumn)
+              for name in ['SourceSerialNumberColumn','SourceSerialNumber','SerialNumberColumn']:
+                  if hasattr(cp.Output,name):
+                      out.enable(getattr(cp.Output,name))
+                      print('OPTIONAL SERIAL COLUMN',name,flush=True)
+                      break
               observer.onDetection(out)
               sim.add(observer)
               cases=[(cp.nucleusId(A,Z),E,60) for A,Z in [(1,1),(4,2),(14,7),(56,26)] for E in [40.,100.,200.]]
