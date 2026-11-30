@@ -1,0 +1,32 @@
+name: Standard wave identities
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/standard-wave-identities.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  standard-identities:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python - <<'PY'
+          import cmath, math, sys
+          from fractions import Fraction as F
+          print(sys.version)
+          for x in [0.1, 0.5, 1, 2, 5, 20]:
+              h = -cmath.exp(1j*x)*(1+1j/x)
+              hp = -cmath.exp(1j*x)*(1j-1/x-1j/x**2)
+              assert abs((h.conjugate()*hp).imag-1)<1e-12
+              assert abs((hp/h).imag-x*x/(1+x*x))<1e-12
+          for a in [F(1,7),F(2),F(19,11)]:
+              for b in [F(0),F(1,3),F(2)]:
+                  for c in [F(1,4),F(1),F(11,5)]:
+                      assert a*b-c*b*b <= a*a/(4*c)
+          print("PASS: standard spherical Hankel Wronskian and scalar quadratic inequality")
+          PY
