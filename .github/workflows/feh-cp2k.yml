@@ -1,0 +1,121 @@
+name: Public Fe-H CP2K PBE diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/feh-cp2k.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cp2k:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install CP2K and locate public basis data
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cp2k cp2k-data
+          dpkg-query -W cp2k
+          cp2k --version
+          find /usr/share/cp2k -name 'BASIS_MOLOPT' -o -name 'GTH_POTENTIALS'
+      - name: Spin-polarized fixed-geometry small-cell energy diagnostic
+        run: |
+          python3 - <<'PY'
+          import itertools,pathlib,subprocess,re,json,hashlib,shutil
+          data=pathlib.Path('/usr/share/cp2k')
+          basis=next(data.rglob('BASIS_MOLOPT'))
+          pot=next(data.rglob('GTH_POTENTIALS'))
+          for p in (basis,pot): print("DATA_HASH",str(p),hashlib.sha256(p.read_bytes()).hexdigest(),flush=True)
+          a=2.8553
+          fe=[tuple(a*(x+s) for x in c) for c in itertools.product(range(2),range(2),range(1)) for s in (0,.5)]
+          energies={}
+          for vac,hyd in itertools.product((False,True),repeat=2):
+              atoms=[("Fe",*p) for p in (fe[1:] if vac else fe)]
+              if hyd: atoms.append(("H",a*.5,a*.25,0.))
+              mult=2*(8-int(vac))+1+int(hyd)
+              label=f"v{int(vac)}_h{int(hyd)}"
+              coords="\n".join(f"    {s} {x:.12f} {y:.12f} {z:.12f}" for s,x,y,z in atoms)
+              hkind=f"""
+            &KIND H
+              ELEMENT H
+              BASIS_SET DZVP-MOLOPT-SR-GTH-q1
+              POTENTIAL GTH-PBE-q1
+            &END KIND
+          """ if hyd else ""
+              inp=f"""&GLOBAL
+            PROJECT {label}
+            RUN_TYPE ENERGY
+            PRINT_LEVEL MEDIUM
+          &END GLOBAL
+          &FORCE_EVAL
+            METHOD QUICKSTEP
+            &DFT
+              BASIS_SET_FILE_NAME {basis}
+              POTENTIAL_FILE_NAME {pot}
+              UKS TRUE
+              MULTIPLICITY {mult}
+              &MGRID
+                CUTOFF 400
+                REL_CUTOFF 50
+              &END MGRID
+              &SCF
+                MAX_SCF 160
+                EPS_SCF 1.0E-6
+                SCF_GUESS ATOMIC
+                ADDED_MOS 16
+                &DIAGONALIZATION
+                  ALGORITHM STANDARD
+                &END DIAGONALIZATION
+                &MIXING
+                  METHOD BROYDEN_MIXING
+                  ALPHA 0.15
+                  NBROYDEN 8
+                &END MIXING
+                &SMEAR
+                  METHOD FERMI_DIRAC
+                  ELECTRONIC_TEMPERATURE 1200
+                &END SMEAR
+              &END SCF
+              &XC
+                &XC_FUNCTIONAL PBE
+                &END XC_FUNCTIONAL
+              &END XC
+            &END DFT
+            &SUBSYS
+              &CELL
+                ABC {2*a} {2*a} {a}
+                PERIODIC XYZ
+              &END CELL
+              &COORD
+          {coords}
+              &END COORD
+              &KIND Fe
+                ELEMENT Fe
+                BASIS_SET DZVP-MOLOPT-SR-GTH-q16
+                POTENTIAL GTH-PBE-q16
+                MAGNETIZATION 2
+              &END KIND
+          {hkind}
+            &END SUBSYS
+          &END FORCE_EVAL
+          """
+              p=pathlib.Path(label+".inp");p.write_text(inp)
+              o=pathlib.Path(label+".out")
+              print("INPUT",label,inp,flush=True)
+              try:
+                  r=subprocess.run([shutil.which("cp2k.psmp") or "cp2k","-i",str(p),"-o",str(o)],text=True,capture_output=True,timeout=120)
+              except subprocess.TimeoutExpired:
+                  if o.exists(): print(o.read_text()[-20000:],flush=True)
+                  raise
+              s=o.read_text() if o.exists() else r.stdout
+              print(s[-30000:],flush=True)
+              if r.returncode or not re.search(r"SCF run converged in",s,re.I):raise RuntimeError(r.stderr+"\n"+s[-2000:])
+              energy=float(re.findall(r"ENERGY\| Total FORCE_EVAL.*?([-+][0-9.]+)\s*$",s,re.M)[-1])
+              energies[vac,hyd]=energy
+              print("CP2K_CASE",json.dumps({"case":label,"energy_Ha":energy,"multiplicity_input":mult}),flush=True)
+          bind=(energies[False,True]-energies[False,False]-energies[True,True]+energies[True,False])*27.211386245988
+          print("CP2K_BINDING",json.dumps({"binding_eV":bind,"scope":"8-Fe fixed-ion periodic Gamma-only PBE/GTH, DZVP, 400Ry auxiliary grid, input spin branches and 1200K electronic smearing; diagnostic only"}),flush=True)
+          PY
