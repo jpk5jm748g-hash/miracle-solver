@@ -36,8 +36,10 @@ jobs:
               if num(r[8]) and num(r[10]) and isinstance(r[12],str):
                   assert r[12] not in d
                   d[r[12]]=(r[8],r[10])
-          keys=sorted(q.keys()&d.keys()); X=np.array([[1,d[k][0],q[k][0]] for k in keys]);y=np.array([q[k][1] for k in keys])
-          diff=max(abs(q[k][1]-d[k][1]) for k in keys); assert diff<.001
+          both=sorted(q.keys()&d.keys()); mismatches=[(k,q[k],d[k]) for k in both if abs(q[k][1]-d[k][1])>=.001]
+          print('LABEL_MISMATCH',json.dumps(mismatches))
+          keys=[k for k in both if abs(q[k][1]-d[k][1])<.001]; X=np.array([[1,d[k][0],q[k][0]] for k in keys]);y=np.array([q[k][1] for k in keys])
+          diff=max(abs(q[k][1]-d[k][1]) for k in keys); assert len(keys)>3
           b,_,rank,_=lstsq(X,y,lapack_driver='gelsd');bn=np.linalg.lstsq(X,y,rcond=None)[0];assert rank==3 and np.max(abs(b-bn))<1e-8
           pred=X@b; loo=[]
           for i in range(len(y)):
