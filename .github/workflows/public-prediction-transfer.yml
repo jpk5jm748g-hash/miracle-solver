@@ -1,0 +1,72 @@
+name: Public multi-year prediction transfer check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-prediction-transfer.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 requests==2.32.3
+      - name: Frozen-weight transfer to later issue dates
+        shell: bash
+        run: |
+          python - <<'PY'
+          import numpy as np, requests, hashlib, json
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import date,timedelta
+          def get(url):
+              r=requests.get(url,timeout=40);r.raise_for_status()
+              return r.content
+          def emit(k,x): print(k,json.dumps(x))
+          b=get('https://datacenter.iers.org/data/254/eopc04_20u24.1962-now.txt')
+          target={}
+          for line in b.decode('ascii',errors='replace').splitlines():
+              try:
+                  a=[float(x) for x in line.split()]
+                  if len(a)==21 and 2024<=a[0]<=2026: target[int(a[4])]=np.array(a[5:8])
+              except ValueError:pass
+          assert len(target)>900 and min(target)==60310
+          emit('CURRENT_C04',dict(rows=len(target),mjd_min=min(target),mjd_max=max(target),sha256=hashlib.sha256(b).hexdigest()))
+          roman={2024:'xxxvii',2025:'xxxviii',2026:'xxxix'}
+          def issue(yj):
+              year,j=yj;vol=roman[year]
+              try:
+                  url=f'https://datacenter.iers.org/products/eop/rapid/bulletina/{year-1987}-volume-{vol}/bulletina-{vol}-{j:03d}.txt'
+                  b=get(url);q=[];f={}
+                  for l in b.decode('ascii',errors='replace').splitlines():
+                      v=l.split()
+                      try:
+                          if len(v)==10 and v[0] in (str(year%100),str(year%100-1)) and 60300<=int(v[3])<=61400:q.append([int(v[3]),float(v[4]),float(v[6]),float(v[8])])
+                          if len(v)==7 and v[0] in (str(year),str(year+1)) and 60300<=int(v[3])<=61800:f[int(v[3])]=np.array([float(x) for x in v[4:7]])
+                      except ValueError:pass
+                  q=np.array(q);assert len(q)==7 and np.all(np.diff(q[:,0])==1) and len(f)>300,(len(q),len(f))
+                  o=int(q[-1,0]);assert min(f)==o+1
+                  return year,j,o,q,f,hashlib.sha256(b).hexdigest()
+              except Exception as e:return year,j,str(e)
+          with ThreadPoolExecutor(max_workers=4) as pool: raw=list(pool.map(issue,[(2024,1)]+[(2025,i) for i in range(1,53)]+[(2026,i) for i in range(1,44)]))
+          good=[a for a in raw if len(a)==6]
+          emit('TRANSFER_ARCHIVE',dict(n=len(good),failed=[a for a in raw if len(a)!=6],hashes={f'{a[0]}-{a[1]}':a[5] for a in good}))
+          W={1:([.6016397895094302,0.],[.1644090361274684,0.]),7:([.3156711596942367,0.],[.3014147964544892,0.]),30:([.26114574228265197,.06567917439139824],[.29928399834716507,.057710909944999604])}
+          # Weights are fixed from the earlier public 2024 benchmark; no later observations used to refit.
+          for period,flt in [('2025',lambda y,j:y==2025),('2026_before_42',lambda y,j:y==2026 and j<42),('2026_42_onward',lambda y,j:y==2026 and j>=42)]:
+              for h,(w,wg) in W.items():
+                  err=[]
+                  for y,j,o,q,f,sha in good:
+                      if not flt(y,j) or o+h not in target or o+h not in f:continue
+                      v=q[:,1:];base=f[o+h];truth=target[o+h]
+                      d=v[-1]+h*(v[-1]-v[-2])-base
+                      g=np.exp(-.5*(np.arange(6)/2)**2);g/=g.sum()
+                      dg=v[-1]+h*(g@np.diff(v,axis=0)[::-1])-base
+                      err.append(np.stack([base-truth,base+d*np.array([w[0],w[0],w[1]])-truth,base+dg*np.array([wg[0],wg[0],wg[1]])-truth]))
+                  if len(err)==0:emit('TRANSFER',dict(period=period,h=h,n=0));continue
+                  e=np.array(err)
+                  emit('TRANSFER',dict(period=period,h=h,n=len(e),pole_rmse_mas=(np.sqrt(np.mean(np.sum(e[:,:,:2]**2,axis=2),axis=0))*1000).tolist(),ut1_rmse_us=(np.sqrt(np.mean(e[:,:,2]**2,axis=0))*1e6).tolist(),methods=['Bulletin_A','frozen_linear','frozen_gaussian']))
+          PY
