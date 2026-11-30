@@ -1,0 +1,38 @@
+name: Finite matrix exponential smoke test
+on:
+  push:
+    branches: [solver-smoke-unitary-20261130]
+    paths: ['.github/workflows/unitary-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  scipy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3
+      - name: Matrix exponential and spectral cross-check
+        run: |
+          python - <<'PY'
+          import sys, platform, numpy as np, scipy
+          from scipy.linalg import expm, eigh
+          print(sys.version, platform.platform(), np.__version__, scipy.__version__)
+          print("Rabi model: omega=1, gap=0.7, time=2")
+          for N in [8,16,32]:
+              b=np.diag(np.sqrt(np.arange(1,N)),1)
+              n=np.diag(np.arange(N)); sx=np.array([[0.,1.],[1.,0.]])
+              for g in [0.02,0.1,0.3]:
+                  H=np.kron(np.diag([0.,.7]),np.eye(N))+np.kron(np.eye(2),n)+g*np.kron(sx,b+b.T)
+                  v=np.zeros(2*N); v[0]=1
+                  U=expm(-2j*H)
+                  d,Q=eigh(H); w=Q@(np.exp(-2j*d)*(Q.T@v))
+                  err=np.linalg.norm(U@v-w)
+                  p=np.linalg.norm(w[N:])**2
+                  p2=g*g*4*np.sin(1.7)**2/(1.7**2)
+                  assert err<1e-11 and abs(np.linalg.norm(w)-1)<1e-11
+                  print(N,g,p,p2,err)
+          print("PASS")
+          PY
