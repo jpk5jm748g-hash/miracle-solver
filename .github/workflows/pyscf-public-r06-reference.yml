@@ -1,0 +1,70 @@
+name: Public TFA molecular reference relaxation and aqueous checks
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-public-r06-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy==2.4.6' 'scipy==1.17.1'
+      - name: Public reference computations
+        run: |
+          python -u - <<'PY'
+          import json, platform, numpy as np, scipy, pyscf
+          from scipy.optimize import minimize
+          from scipy.linalg import null_space
+          from pyscf import gto, scf, mp, lib
+          lib.num_threads(2)
+          print("ENV",json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,platform=platform.platform())))
+          # Public PubChem CID 6422 conformer, angstrom. No private input.
+          atoms=[["F",[-1.0632,1.2616,-0.0197]],["F",[-1.1343,-0.6123,1.0916]],["F",[-1.1076,-0.6386,-1.0875]],["O",[1.4528,1.1701,0.0004]],["O",[1.5489,-1.1023,0.0007]],["C",[-0.5947,-0.0118,0.0013]],["C",[0.8981,-0.0667,0.0132]],["H",[2.433,1.1321,-0.0093]]]
+          print("INPUT",json.dumps(atoms))
+          def calc(a,charge,spin,x,basis='def2-svp',water=False):
+              m=gto.M(atom=list(zip([s for s,r in a],x.reshape(-1,3))),basis=basis,charge=charge,spin=spin,unit='Bohr',verbose=0,max_memory=1800)
+              mf=scf.RHF(m) if spin==0 else scf.UHF(m)
+              if water:
+                  mf=mf.ddCOSMO();mf.with_solvent.eps=78.4
+              mf.conv_tol=1e-10;mf.max_cycle=100;mf.kernel()
+              assert mf.converged,(charge,spin,basis,water)
+              return mf
+          data={}
+          for label,a,charge,spin in [('parent',atoms,0,0),('radical',atoms[1:],0,1),('anion',atoms[:-1],-1,0),('atom',[['F',[0.,0.,0.]]],0,1)]:
+              x0=np.array([r for s,r in a]).ravel()/lib.param.BOHR
+              def fg(x):
+                  mf=calc(a,charge,spin,x);return float(mf.e_tot),mf.nuc_grad_method().kernel().ravel()
+              e0=float(calc(a,charge,spin,x0).e_tot)
+              if label=='atom':
+                  x=x0;nit=0;success=True
+              else:
+                  z=minimize(fg,x0,jac=True,method='BFGS',options={'gtol':3e-5,'maxiter':40})
+                  x=z.x;nit=int(z.nit);success=bool(z.success)
+              mf=calc(a,charge,spin,x)
+              grad=mf.nuc_grad_method().kernel()
+              info=dict(label=label,charge=charge,spin=spin,basis='def2-svp',E_initial_Eh=e0,E_relaxed_Eh=float(mf.e_tot),max_gradient_Eh_bohr=float(np.max(abs(grad))),optimizer_success=success,iterations=nit,symbols=[s for s,r in a],geometry_bohr=x.reshape(-1,3).tolist(),S2=float(mf.spin_square()[0]) if spin else 0.)
+              print("GEOMETRY",json.dumps(info))
+              # Standard polarized/diffuse energy at the same relaxed coordinate.
+              big=calc(a,charge,spin,x,basis='aug-cc-pvdz')
+              corr=mp.MP2(big).kernel()[0]
+              row=dict(label=label,basis='aug-cc-pvdz',HF_Eh=float(big.e_tot),MP2_Eh=float(big.e_tot+corr),nao=big.mol.nao_nr(),S2=float(big.spin_square()[0]) if spin else 0.)
+              print("ENERGY",json.dumps(row))
+              data[label]=row
+              if label in ['parent','anion']:
+                  wat=calc(a,charge,spin,x,basis='aug-cc-pvdz',water=True)
+                  print("SOLVENT",json.dumps(dict(label=label,basis='aug-cc-pvdz',epsilon=78.4,gas_HF_Eh=float(big.e_tot),water_HF_Eh=float(wat.e_tot),delta_Eh=float(wat.e_tot-big.e_tot))))
+          print("RELAXED_MP2_DIFFERENCE", (data['radical']['MP2_Eh']+data['atom']['MP2_Eh']-data['parent']['MP2_Eh'])*2625.4996394799)
+          print("PUBLIC REFERENCE FINISHED")
+          PY
