@@ -9,13 +9,24 @@ permissions:
 jobs:
   scf:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash -el {0}
     steps:
-      - name: Install open-source solver
+      - name: Install pinned conda-forge solver
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            qe=7.6=mpi_openmpi_hdb26816_104
+            python=3.12
+          init-shell: bash
+      - name: Record environment
         run: |
-          sudo apt-get update
-          sudo apt-get install -y quantum-espresso
-          dpkg-query -W quantum-espresso
+          micromamba list
+          command -v pw.x
+          command -v mpirun
       - name: Public corundum structure smoke test
         env:
           OMP_NUM_THREADS: 1
