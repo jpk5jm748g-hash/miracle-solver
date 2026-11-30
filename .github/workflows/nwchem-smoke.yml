@@ -1,0 +1,52 @@
+name: NWChem installation smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/nwchem-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  water-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install and record package
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nwchem
+          dpkg-query -W nwchem | tee nwchem-version.txt
+      - name: Public generic water DFT smoke test
+        run: |
+          cat > water.nw <<'EOF'
+          start water_smoke
+          memory total 500 mb
+          geometry units angstrom noautosym
+            O 0.000000 0.000000 0.000000
+            H 0.758602 0.000000 0.504284
+            H -0.758602 0.000000 0.504284
+          end
+          basis spherical
+            * library sto-3g
+          end
+          dft
+            xc pbe0
+            mult 1
+            convergence energy 1e-8
+          end
+          task dft energy
+          EOF
+          set -o pipefail
+          nwchem water.nw | tee water.log
+          grep 'Total DFT energy' water.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nwchem-smoke-logs
+          path: |
+            nwchem-version.txt
+            water.nw
+            water.log
