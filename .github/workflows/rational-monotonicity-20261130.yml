@@ -1,0 +1,35 @@
+name: Rational monotonicity algebra check
+on:
+  push:
+    branches: [solver/rational-monotonicity-20261130]
+    paths: ['.github/workflows/rational-monotonicity-20261130.yml']
+permissions:
+  contents: read
+jobs:
+  exact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install z3-solver==4.13.4.0
+      - name: Generic rational inequality tests
+        shell: bash
+        run: |
+          python - <<'PY'
+          import z3, platform
+          print(platform.python_version(), z3.get_version_string())
+          a,b,x,y,u,v=z3.Reals('a b x y u v')
+          def prove(name, assumptions, conclusion):
+              s=z3.SolverFor("QF_NRA"); s.set(timeout=10000)
+              s.add(*assumptions,z3.Not(conclusion))
+              r=s.check()
+              print(name,r,flush=True)
+              assert r==z3.unsat
+          pos=[a>0,b>0,x>=0,y>x]
+          prove("ratio decreasing",pos+[a<b],(a+x)*(b+y)>(a+y)*(b+x))
+          prove("ratio increasing",pos+[a>b],(a+x)*(b+y)<(a+y)*(b+x))
+          prove("fraction increasing", [a>0,x>=0,y>x],y*(a+x)>x*(a+y))
+          prove("convex combination enclosure",[u<=v,a>=0,b>=0,a+b>0],z3.And(a*u+b*v>=(a+b)*u,a*u+b*v<=(a+b)*v))
+          PY
