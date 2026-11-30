@@ -1,0 +1,129 @@
+name: Public gap-aware genome audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-gap-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install public tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bedtools
+          bedtools --version
+          python3 --version
+      - name: Retrieve versioned public annotations
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 1 --max-time 90 https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/hg38.chrom.sizes -o sizes.tsv
+          curl -fL --retry 1 --max-time 180 https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_49/gencode.v49.annotation.gtf.gz -o genes.gtf.gz
+          curl -fL --retry 1 --max-time 180 https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/rmsk.txt.gz -o repeat.gz
+          curl -fL --retry 1 --max-time 120 https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/phastConsElements100way.txt.gz -o conserved.gz
+          curl -fL --retry 1 --max-time 90 https://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/bigBedToBed -o bigBedToBed
+          chmod +x bigBedToBed
+          curl -fL --retry 1 --max-time 120 https://hgdownload.soe.ucsc.edu/gbdb/hg38/encode3/ccre/encodeCcreCombined.bb -o ccre.bb
+          ./bigBedToBed ccre.bb ccre.raw.bed
+          curl -fL --retry 1 --max-time 90 https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/gap.txt.gz -o gap.gz
+          sha256sum gap.gz
+          sha256sum sizes.tsv genes.gtf.gz repeat.gz conserved.gz ccre.bb bigBedToBed
+      - name: Independent annotation intersections
+        run: |
+          python3 - <<'PY'
+          import collections, gzip, json, re, subprocess
+          from pathlib import Path
+          chroms={'chr'+str(i) for i in range(1,23)}|{'chrX','chrY'}
+          sizes={c:int(n) for c,n in map(str.split,Path('sizes.tsv').read_text().splitlines()) if c in chroms}
+          assert set(sizes)==chroms
+          keys=['gene','CDS','pseudogene','lncRNA','repeat','cCRE','conserved','gap']
+          fs={k:open(k+'.raw.bed','w') for k in keys if k!='cCRE'}
+          count=collections.Counter()
+          def add(k,c,a,b):
+              if c not in sizes:return
+              assert 0<=a<b<=sizes[c],(k,c,a,b)
+              fs[k].write(f'{c}\t{a}\t{b}\n');count[k]+=1
+          with gzip.open('genes.gtf.gz','rt') as f:
+              for line in f:
+                  if line.startswith('#'):continue
+                  c,_,typ,a,b,_,_,_,attrs=line.rstrip('\n').split('\t')
+                  if c not in sizes:continue
+                  a=int(a)-1;b=int(b)
+                  if typ=='CDS':add('CDS',c,a,b)
+                  if typ=='gene':
+                      add('gene',c,a,b)
+                      mt=re.search(r'gene_type "([^"]+)"',attrs)
+                      assert mt
+                      t=mt.group(1)
+                      if 'pseudogene' in t:add('pseudogene',c,a,b)
+                      if t=='lncRNA':add('lncRNA',c,a,b)
+          with gzip.open('repeat.gz','rt') as f:
+              for line in f:
+                  r=line.split('\t');add('repeat',r[5],int(r[6]),int(r[7]))
+          with gzip.open('conserved.gz','rt') as f:
+              for line in f:
+                  r=line.split('\t');add('conserved',r[1],int(r[2]),int(r[3]))
+          with gzip.open('gap.gz','rt') as f:
+              for line in f:
+                  r=line.split('\t');add('gap',r[1],int(r[2]),int(r[3]))
+          for f in fs.values():f.close()
+          with open('cCRE.raw.bed','w') as f:
+              for line in Path('ccre.raw.bed').open():
+                  c,a,b,*_=line.split('\t')
+                  if c not in sizes:continue
+                  a=int(a);b=int(b);assert 0<=a<b<=sizes[c]
+                  f.write(f'{c}\t{a}\t{b}\n');count['cCRE']+=1
+          assert all(count[k]>0 for k in keys)
+          with open('canonical.sizes','w') as f:
+              for c in sorted(sizes):f.write(f'{c}\t{sizes[c]}\n')
+          for k in keys:
+              with open(k+'.bed','w') as out:
+                  p=subprocess.Popen(['sort','-k1,1','-k2,2n',k+'.raw.bed'],stdout=subprocess.PIPE,env={'LC_ALL':'C','PATH':'/usr/bin:/bin'})
+                  q=subprocess.run(['bedtools','merge','-i','-'],stdin=p.stdout,stdout=out,check=True)
+                  p.stdout.close();assert p.wait()==0
+          h=collections.Counter();per=collections.defaultdict(collections.Counter)
+          cov=collections.Counter()
+          p=subprocess.Popen(['bedtools','multiinter','-empty','-g','canonical.sizes','-i']+[k+'.bed' for k in keys],stdout=subprocess.PIPE,text=True)
+          candidates=open('candidates.bed','w')
+          for line in p.stdout:
+              c,a,b,n,_,*flags=line.rstrip('\n').split('\t')
+              a,b,n=map(int,(a,b,n));assert len(flags)==len(keys)
+              flags=list(map(int,flags));assert sum(flags)==n
+              mask=sum(v<<i for i,v in enumerate(flags));h[mask]+=b-a;per[c][mask]+=b-a
+              if not mask&130 and mask&96==96:candidates.write(f'{c}\t{a}\t{b}\n')
+          candidates.close()
+          assert p.wait()==0
+          assert all(sum(per[c].values())==sizes[c] for c in sizes)
+          for i,k in enumerate(keys):
+              v=sum(int(b)-int(a) for c,a,b in map(str.split,Path(k+'.bed').open()))
+              x=sum(v for m,v in h.items() if m&(1<<i));assert v==x
+              cov[k]=v
+          assert all(not m&2 or m&1 for m in h)
+          n=sum(sizes.values());assert sum(h.values())==n
+          result=dict(scope='hg38 chr1-22,X,Y; includes gaps; GENCODE v49 and UCSC legacy ENCODE3 cCRE, RepeatMasker, phastCons100way',length=n,tracks=keys,records=dict(count),coverage=dict(cov),masks=dict(h),non_CDS_ccre_conserved=sum(v for m,v in h.items() if not m&2 and m&96==96),no_track=sum(v for m,v in h.items() if m==0),chromosome_mask_counts={c:dict(x) for c,x in per.items()})
+          result['gap_excluded_length']=n-cov['gap']
+          result['gap_excluded_coverage']={k:sum(v for m,v in h.items() if not m&128 and m&(1<<i)) for i,k in enumerate(keys)}
+          result['gap_excluded_no_track']=h[0]
+          result['gap_excluded_candidate']=sum(v for m,v in h.items() if not m&130 and m&96==96)
+          with open('candidate_merged.bed','w') as f:subprocess.run(['bedtools','merge','-i','candidates.bed'],stdout=f,check=True)
+          segs=[(c,int(a),int(b)) for c,a,b in map(str.split,Path('candidate_merged.bed').open())]
+          assert sum(b-a for c,a,b in segs)==result['gap_excluded_candidate']
+          result['candidate_segments']=len(segs)
+          result['candidate_bed_sha256']=__import__('hashlib').sha256(Path('candidate_merged.bed').read_bytes()).hexdigest()
+          ch=collections.Counter()
+          for c,a,b in segs:ch[c]+=b-a
+          result['candidate_bp_by_chromosome']=dict(ch)
+          Path('multi_audit.json').write_text(json.dumps(result,indent=2))
+          # Full chromosome masks are stored in artifact; compact summary in logs.
+          print('MULTI_RESULT='+json.dumps({k:v for k,v in result.items() if k!='chromosome_mask_counts'},separators=(',',':')))
+          PY
+      - name: Save aggregate data
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-gap-audit
+          path: |
+            multi_audit.json
+            candidate_merged.bed
