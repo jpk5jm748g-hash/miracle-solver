@@ -1,0 +1,33 @@
+name: Generic exact algebra certificates
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-nra-20261130.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-algebra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install z3-solver==4.13.3.0
+      - name: Universal elementary polynomial inequalities
+        run: |
+          python - <<'PY'
+          import z3, sys
+          print(sys.version, z3.get_version_string())
+          a,b,x,y,n = z3.Reals('a b x y n')
+          cases = [
+            ('weighted quadratic inequality', [a>0,b>0], (a+b)*(b*x*x+a*y*y) >= a*b*(x+y)**2),
+            ('monotone reciprocal marginal', [n>0], (n+1)*(n+2) >= n*(n+1)),
+            ('square difference', [], (x-y)**2 >= 0),
+            ('product lower bound', [a>=0,b>=0,x>=a,y>=b], x*y>=a*b)
+          ]
+          for name, hyp, goal in cases:
+            s=z3.SolverFor('QF_NRA'); s.add(*hyp,z3.Not(goal))
+            r=s.check(); print(name,r); assert r==z3.unsat
+          PY
