@@ -1,0 +1,61 @@
+name: Public Touchstone archive diagnostics
+on:
+  push:
+    branches: [solver-passive-network-20261130]
+    paths: ['.github/workflows/touchstone-archive-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Public archive and NumPy diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-numpy
+          curl --fail --location --retry 1 --max-time 120 --max-filesize 134217728 -o public.zip https://www.ieee802.org/3/dj/public/tools/c2c/heck_3dj_02_2403.zip
+          sha256sum public.zip
+          /usr/bin/python3 - <<'PY'
+          import zipfile,hashlib,math,json,platform
+          import numpy as np
+          from fractions import Fraction as F
+          z=zipfile.ZipFile('public.zip')
+          names=sorted(n for n in z.namelist() if n.lower().endswith('.s4p'))
+          rows=[]
+          # Parse V1 4-port S files in RI form. Transpose does not change singular values.
+          for name in names:
+              raw=z.read(name); vals=[]; opt=None
+              for line in raw.decode('ascii').splitlines():
+                  code=line.split('!',1)[0].strip()
+                  if not code: continue
+                  if code.startswith('#'): opt=code[1:].upper().split();continue
+                  if code.startswith('['): raise ValueError('Touchstone 2 unsupported')
+                  vals.extend(code.split())
+              assert opt and opt[1:]==['S','RI','R','50'] or opt and opt[1:4]==['S','RI','R'] and float(opt[4])==50
+              a=np.array(vals,dtype=float).reshape(-1,33)
+              f=a[:,0]*{'HZ':1,'KHZ':1e3,'MHZ':1e6,'GHZ':1e9}[opt[0]]
+              assert np.isfinite(a).all() and np.all(np.diff(f)>0)
+              S=(a[:,1::2]+1j*a[:,2::2]).reshape(-1,4,4)
+              sv=np.linalg.svd(S,compute_uv=False)[:,0]; k=int(np.argmax(sv))
+              # At the maximum sample, use exact decimal rational input and a rationalized singular vector to prove a strict violation if present.
+              _,_,vh=np.linalg.svd(S[k]); x=vh[0].conj()
+              X=[(F(round(t.real*10**9),10**9),F(round(t.imag*10**9),10**9)) for t in x]
+              v=vals[k*33+1:(k+1)*33]
+              y=[]
+              for i in range(4):
+                  re=im=F(0)
+                  for j in range(4):
+                      p,q=F(v[2*(i*4+j)]),F(v[2*(i*4+j)+1]); u,w=X[j]
+                      re+=p*u-q*w; im+=p*w+q*u
+                  y.append((re,im))
+              defect=sum(u*u+w*w for u,w in y)-sum(u*u+w*w for u,w in X)
+              row=dict(name=name,points=len(f),min_hz=float(f[0]),max_hz=float(f[-1]),max_sv=float(sv[k]),worst_hz=float(f[k]),above_1=int((sv>1).sum()),above_1p001=int((sv>1.001).sum()),reciprocity=float(np.max(abs(S-S.transpose(0,2,1)))),exact_positive_witness=defect>0,witness_defect=float(defect),sha256=hashlib.sha256(raw).hexdigest())
+              rows.append(row)
+              print('ROW',json.dumps(row),flush=True)
+          print('SUMMARY',json.dumps(dict(files=len(rows),samples=sum(r['points'] for r in rows),max_sv=max(r['max_sv'] for r in rows),witness_files=sum(r['exact_positive_witness'] for r in rows),above_1p001=sum(r['above_1p001'] for r in rows),python=platform.python_version(),numpy=np.__version__)))
+          assert len(rows)==104
+          PY
