@@ -1,0 +1,46 @@
+name: Arb special-function integration smoke
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/arb-integral-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install open-source ball arithmetic
+        run: python -m pip install --disable-pip-version-check python-flint==0.8.0
+      - name: Verify standard integrals and series with Arb
+        run: |
+          python - <<'PY'
+          import flint, platform, os
+          from flint import arb, acb, ctx
+          ctx.prec = 192
+          print("python", platform.python_version(), "python-flint", flint.__version__, "commit", os.environ.get("GITHUB_SHA"))
+          pi = arb.pi()
+          r = acb.integral(lambda z, analytic: 1/(1+z*z), 0, 1, rel_tol=arb("1e-40"))
+          print("integral 1/(1+x^2):",r)
+          assert r.real.overlaps(pi/4) and r.real.rad() < arb("1e-35") and r.imag.contains(0)
+          # Textbook odd-square sum with explicit integral-test remainder.
+          N = 8192
+          S = sum((arb(1)/(2*k+1)**2 for k in range(N)), arb(0))
+          lo = 2*S + arb(1)/(2*N+1)
+          hi = 2*S + arb(1)/(2*N-1)
+          print("odd-square series bounds:", lo, hi)
+          assert lo.upper() < (pi*pi/4).lower()
+          assert (pi*pi/4).upper() < hi.lower()
+          print("PASS: standard analytic integral and explicit series bounds")
+          PY
+      - name: Public data catalog connectivity
+        continue-on-error: true
+        run: |
+          curl -fL --retry 1 --connect-timeout 10 --max-time 30 https://data.nist.gov/od/ds/mds2-3859/README.txt -o public-readme.txt
+          sha256sum public-readme.txt
+          wc -c public-readme.txt
+          head -c 12000 public-readme.txt
