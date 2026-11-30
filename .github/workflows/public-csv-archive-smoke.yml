@@ -1,0 +1,40 @@
+name: Public scientific CSV archive smoke
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-csv-archive-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download public NIST archive and verify structure
+        run: |
+          set -euo pipefail
+          curl -fL --retry 1 --connect-timeout 10 --max-time 90 --max-filesize 100000000 https://data.nist.gov/od/ds/mds2-3859/BL1simanddata.zip -o public.zip
+          sha256sum public.zip
+          python3 - <<'PY'
+          import zipfile, hashlib, math, re, json, sys
+          print("python",sys.version)
+          with zipfile.ZipFile("public.zip") as z:
+              assert z.testzip() is None
+              for i in z.infolist():
+                  if i.is_dir() or not i.filename.lower().endswith(".txt") or "/__macosx/" in i.filename.lower() or "__MACOSX" in i.filename: continue
+                  raw=z.read(i)
+                  try: text=raw.decode("utf-8-sig")
+                  except UnicodeDecodeError: continue
+                  rows=[]; header=[]
+                  for line in text.splitlines():
+                      p=re.split(r"[,;\s]+",line.strip())
+                      try:
+                          if len(p)!=2: raise ValueError()
+                          a,b=map(float,p)
+                          if not (math.isfinite(a) and math.isfinite(b)): raise ValueError()
+                          rows.append((a,b))
+                      except ValueError:
+                          if len(header)<20: header.append(line)
+                  print("PUBLIC_MEMBER",json.dumps({"name":i.filename,"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest(),"header":header,"rows":len(rows),"range":[[min(x[j] for x in rows),max(x[j] for x in rows)] for j in range(2)] if rows else None,"sum2":math.fsum(x[1] for x in rows) if rows else None}))
+          PY
