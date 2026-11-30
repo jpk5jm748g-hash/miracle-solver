@@ -1,0 +1,41 @@
+name: Public NDBC 44100 2024 resource histogram
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-ndbc-44100-2024.yml'
+permissions:
+  contents: read
+jobs:
+  ndbc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and summarize public 2024 NDBC standard meteorology
+        run: |
+          python - <<'PY'
+          import urllib.request, gzip, hashlib, json, datetime, bisect
+          url='https://www.ndbc.noaa.gov/data/historical/stdmet/44100h2024.txt.gz'
+          raw=urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Public scientific resource benchmark'}),timeout=45).read()
+          lines=gzip.decompress(raw).decode('ascii').splitlines()
+          hdr=lines[0].lstrip('#').split()
+          ap=hdr.index('APD'); wh=hdr.index('WVHT')
+          # APD and WVHT resource bins, one valid observation per record; no WEC model.
+          counts=[[0]*15 for _ in range(10)]
+          dates=set(); valid=0; missing=0; unique=set()
+          period_edges=[3,4,5,6,7,8,9,10,11]
+          height_edges=[.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5,12.5,13.5]
+          for line in lines[1:]:
+              if line.startswith('#') or not line.strip(): continue
+              f=line.split()
+              ts=tuple(map(int,f[:5]))
+              if ts in unique: continue
+              unique.add(ts)
+              try: h=float(f[wh]); t=float(f[ap])
+              except (ValueError,IndexError): missing+=1; continue
+              if not (0<=h<40 and 0<t<40): missing+=1; continue
+              dates.add(ts[:3]); valid+=1
+              counts[bisect.bisect_right(period_edges,t)][bisect.bisect_right(height_edges,h)]+=1
+          assert valid>1000 and sum(map(sum,counts))==valid
+          print(json.dumps(dict(url=url,sha256=hashlib.sha256(raw).hexdigest(),header=hdr,unique_records=len(unique),valid=valid,missing=missing,distinct_dates=len(dates),period_edges=period_edges,height_edges=height_edges,counts=counts)))
+          PY
