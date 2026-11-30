@@ -1,0 +1,69 @@
+name: Public archival reads reference alignment
+on:
+  push:
+    branches: [public-fastq-align-20261201]
+    paths: ['.github/workflows/public-fastq-align.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-qc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install standard alignment solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bwa
+          bwa 2>&1 | head -10 || true
+      - name: Audit published reference and fixed read prefix
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --max-time 90 'https://raw.githubusercontent.com/fml-ethz/dt4dds-benchmark_notebooks/c45b36098bb3ded2d0c75d6b0e7468056841b7cb/07_PoolExperiments/exp_data/bestcase/design_files.fasta' -o reference.fa
+          python - <<'PY'
+          import gzip,hashlib,urllib.request,platform
+          raw=open('reference.fa','rb').read()
+          assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()=='cedb67538d90a6a4fbb320ddfdfc34ee1571c6a7'
+          print('REFERENCE',hashlib.sha256(raw).hexdigest(),sum(x.startswith(b'>') for x in raw.splitlines()))
+          print('ENV',platform.platform(),platform.python_version())
+          url='https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR151/035/ERR15127735/ERR15127735_1.fastq.gz'
+          with urllib.request.urlopen(url,timeout=50) as r,gzip.GzipFile(fileobj=r) as f,open('reads.fq','wb') as out:
+              for i in range(2000):
+                  lines=[f.readline() for j in range(4)]
+                  assert lines[0].startswith(b'@') and lines[2].startswith(b'+') and len(lines[1].strip())==len(lines[3].strip())
+                  out.write(b''.join(lines))
+          print('READS_SHA256',hashlib.sha256(open('reads.fq','rb').read()).hexdigest())
+          assert hashlib.sha256(open('reads.fq','rb').read()).hexdigest()=='d73954a198efd9c7ec21bc260e8102a62bd2cd68f9b83de3bc76c24caf1ef421'
+          PY
+          bwa index reference.fa
+          bwa mem -t 2 reference.fa reads.fq > aligned.sam
+          python - <<'PY'
+          import json,re,collections
+          counts=collections.Counter(); levels={str(q):collections.Counter() for q in (0,10,20,30)}
+          for line in open('aligned.sam'):
+              if line.startswith('@'): continue
+              p=line.rstrip('\n').split('\t'); flag=int(p[1])
+              if flag&0x900: continue
+              counts['primary']+=1
+              if flag&4: counts['unmapped']+=1; continue
+              counts['mapped']+=1
+              ops=collections.Counter()
+              for length,op in re.findall(r'(\d+)([MIDNSHP=X])',p[5]): ops[op]+=int(length)
+              nm=int(next(x[5:] for x in p[11:] if x.startswith('NM:i:')))
+              sub=nm-ops['I']-ops['D']
+              assert sub>=0 and ops['M']+ops['=']+ops['X']+ops['I']+ops['S']==len(p[9])
+              for q,c in levels.items():
+                  if int(p[4])>=int(q):
+                      c['reads']+=1
+                      c['aligned_query']+=ops['M']+ops['=']+ops['X']+ops['I']
+                      c['aligned_reference']+=ops['M']+ops['=']+ops['X']+ops['D']
+                      c['paired_columns']+=ops['M']+ops['=']+ops['X']
+                      c['substitutions']+=sub
+                      c['insertions']+=ops['I']
+                      c['deletions']+=ops['D']
+                      c['softclipped']+=ops['S']
+                      c['edit_distance']+=nm
+          assert counts['primary']==2000
+          print('ALIGN_QC',json.dumps(dict(counts=counts,mapq=levels),sort_keys=True))
+          PY
