@@ -1,0 +1,97 @@
+name: Public genome interval audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-genome-interval-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  annotation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install public interval solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bedtools
+          bedtools --version
+          python3 --version
+      - name: Download reference annotations
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 1 --max-time 90 https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/hg38.chrom.sizes -o sizes.tsv
+          curl -fL --retry 1 --max-time 120 https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/ncbiRefSeq.txt.gz -o refseq.gz
+          sha256sum sizes.tsv refseq.gz
+      - name: Audit canonical chromosome coordinates
+        run: |
+          python3 - <<'PY'
+          import gzip, collections, json, subprocess
+          from pathlib import Path
+          chroms = {'chr'+str(i) for i in range(1,23)} | {'chrX','chrY'}
+          sizes = {c:int(n) for c,n in map(str.split,Path('sizes.tsv').read_text().splitlines()) if c in chroms}
+          assert set(sizes)==chroms
+          data = {k:collections.defaultdict(list) for k in ('tx','exon','cds','intron','noncoding_tx')}
+          records=collections.Counter()
+          def add(k,c,a,b):
+              assert 0<=a<=b<=sizes[c]
+              if a<b:data[k][c].append((a,b))
+          with gzip.open('refseq.gz','rt') as f:
+              for line in f:
+                  r=line.rstrip('\n').split('\t')
+                  c=r[2]
+                  if c not in chroms:continue
+                  name=r[1]; a,b,d,e=map(int,r[4:8])
+                  starts=list(map(int,r[9].rstrip(',').split(',')))
+                  ends=list(map(int,r[10].rstrip(',').split(',')))
+                  assert len(starts)==len(ends)==int(r[8])
+                  assert a<=d<=e<=b
+                  records[c]+=1;add('tx',c,a,b)
+                  if d==e:add('noncoding_tx',c,a,b)
+                  for i,(s,t) in enumerate(zip(starts,ends)):
+                      assert a<=s<t<=b
+                      add('exon',c,s,t)
+                      if max(s,d)<min(t,e):add('cds',c,max(s,d),min(t,e))
+                      if i:add('intron',c,ends[i-1],s)
+          def merge(x):
+              out=[]
+              for a,b in sorted(x):
+                  if out and a<=out[-1][1]:out[-1]=(out[-1][0],max(b,out[-1][1]))
+                  else:out.append((a,b))
+              return out
+          merged={k:{c:merge(v.get(c,[])) for c in sorted(chroms)} for k,v in data.items()}
+          summary={}
+          for k,v in data.items():
+              with open(k+'.bed','w') as f:
+                  for c in sorted(chroms):
+                      for a,b in sorted(v.get(c,[])):f.write(f'{c}\t{a}\t{b}\n')
+              output=subprocess.check_output(['bedtools','merge','-i',k+'.bed'],text=True)
+              actual=collections.Counter()
+              for line in output.splitlines():
+                  c,a,b=line.split();actual[c]+=int(b)-int(a)
+              expected={c:sum(b-a for a,b in merged[k][c]) for c in chroms}
+              assert all(actual[c]==expected[c] for c in chroms)
+              summary[k]=expected
+          hist=collections.Counter()
+          bychrom={}
+          for c,n in sizes.items():
+              events=collections.defaultdict(int);events[0]=0;events[n]=0
+              for i,k in enumerate(merged):
+                  for a,b in merged[k][c]:
+                      events[a]^=1<<i;events[b]^=1<<i
+              mask=0;last=0;h=collections.Counter()
+              for x,change in sorted(events.items()):
+                  h[mask]+=x-last;mask^=change;last=x
+              assert mask==0 and last==n and sum(h.values())==n
+              assert all(not (m&4) or (m&3)==3 for m in h)
+              hist.update(h);bychrom[c]=dict(length=n,records=records[c],coverage={k:v[c] for k,v in summary.items()},masks=dict(h))
+          assert sum(hist.values())==sum(sizes.values())
+          result=dict(assembly='hg38',scope='chr1-22,X,Y; includes reference gaps; no alternate loci',tracks=list(merged),coordinate_count=sum(sizes.values()),records=sum(records.values()),coverage={k:sum(v.values()) for k,v in summary.items()},masks=dict(hist),chromosomes=bychrom)
+          Path('audit.json').write_text(json.dumps(result,indent=2))
+          print('AUDIT_RESULT='+json.dumps(result,separators=(',',':')))
+          PY
+      - name: Save aggregate data
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-genome-interval-audit
+          path: audit.json

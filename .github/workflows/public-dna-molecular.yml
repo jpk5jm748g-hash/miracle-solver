@@ -1,0 +1,122 @@
+name: Public molecular benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-dna-molecular.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  electronic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install electronic structure solver
+        run: python -m pip install 'pyscf==2.10.0'
+      - name: Public neutral nucleobase finite-basis benchmark
+        run: |
+          python - <<'PY'
+          import urllib.request, json, hashlib, math, sys
+          from pathlib import Path
+          import numpy as np, pyscf
+          from pyscf import gto, scf
+          out={}
+          print('ENV',sys.version,pyscf.__version__,np.__version__)
+          for name,cid,formula in [('A',190,{'C':5,'H':5,'N':5}),('C',597,{'C':4,'H':5,'N':3,'O':1}),('G',764,{'C':5,'H':5,'N':5,'O':1}),('T',1135,{'C':5,'H':6,'N':2,'O':2})]:
+              try:
+                  url=f'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{cid}/SDF?record_type=3d'
+                  with urllib.request.urlopen(url,timeout=30) as f: data=f.read()
+                  Path(name+'.sdf').write_bytes(data)
+                  lines=data.decode().splitlines()
+                  n=int(lines[3][:3]);atoms=[]
+                  for line in lines[4:4+n]:
+                      x,y,z,e=line.split()[:4];atoms.append((e,(float(x),float(y),float(z))))
+                  from collections import Counter
+                  assert dict(Counter(e for e,_ in atoms))==formula,atoms
+                  results={}
+                  for basis in ['sto-3g','6-31g']:
+                      mol=gto.M(atom=atoms,basis=basis,unit='Angstrom',charge=0,spin=0,verbose=0)
+                      mf=scf.RHF(mol);mf.conv_tol=1e-10;mf.conv_tol_grad=1e-6;mf.max_cycle=100
+                      energy=mf.kernel();assert mf.converged
+                      D=mf.make_rdm1();S=mf.get_ovlp();F=mf.get_fock(dm=D)
+                      ne=float(np.trace(D@S));assert abs(ne-mol.nelectron)<1e-7
+                      residual=float(np.linalg.norm(F@D@S-S@D@F))
+                      i=mol.nelectron//2
+                      dipole=mf.dip_moment(unit='Debye',verbose=0)
+                      results[basis]=dict(energy_Eh=float(energy),electrons=mol.nelectron,electron_count=ne,orbitals=mol.nao_nr(),scf_commutator_frobenius=residual,dipole_D=float(np.linalg.norm(dipole)),orbital_gap_eV=float((mf.mo_energy[i]-mf.mo_energy[i-1])*27.211386245988))
+                  out[name]=dict(cid=cid,sha256=hashlib.sha256(data).hexdigest(),atoms=n,bases=results)
+              except Exception as e:out[name]=dict(cid=cid,error=repr(e))
+              print('BASE_RESULT='+json.dumps({name:out[name]}))
+          Path('electronic.json').write_text(json.dumps(out,indent=2))
+          print('ELECTRONIC_RESULT='+json.dumps(out,separators=(',',':')))
+          assert all('bases' in v for v in out.values())
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-electronic-benchmark
+          path: |
+            electronic.json
+            *.sdf
+  mechanics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OPENMM_CPU_THREADS: "2"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install molecular mechanics solver
+        run: python -m pip install 'openmm==8.4.0'
+      - name: Public crystal structure 1BNA
+        run: |
+          curl -fL --retry 1 --max-time 45 https://files.rcsb.org/download/1BNA.pdb -o 1BNA.pdb
+          python - <<'PY'
+          import json, hashlib, sys
+          from pathlib import Path
+          import numpy as np
+          import openmm as mm
+          from openmm import app, unit as u
+          pdb=app.PDBFile('1BNA.pdb')
+          mod=app.Modeller(pdb.topology,pdb.positions)
+          mod.delete([r for r in mod.topology.residues() if r.name not in ('DA','DC','DG','DT','DA5','DC5','DG5','DT5','DA3','DC3','DG3','DT3')])
+          assert sum(1 for _ in mod.topology.residues())==24
+          ff=app.ForceField('amber14/DNA.OL15.xml','implicit/gbn2.xml')
+          mod.addHydrogens(ff, pH=7.0)
+          system=ff.createSystem(mod.topology,nonbondedMethod=app.NoCutoff,constraints=None)
+          integrator=mm.VerletIntegrator(0.001*u.picoseconds)
+          context=mm.Context(system,integrator,mm.Platform.getPlatformByName('CPU'))
+          context.setPositions(mod.positions)
+          def metrics():
+              state=context.getState(getEnergy=True,getForces=True,getPositions=True)
+              forces=state.getForces(asNumpy=True).value_in_unit(u.kilojoule_per_mole/u.nanometer)
+              return float(state.getPotentialEnergy().value_in_unit(u.kilojoule_per_mole)),float(np.sqrt(np.mean(forces**2))),state.getPositions(asNumpy=True).value_in_unit(u.nanometer)
+          e0,f0,x0=metrics()
+          mm.LocalEnergyMinimizer.minimize(context,10*u.kilojoule_per_mole/u.nanometer,500)
+          e1,f1,x1=metrics()
+          heavy=np.array([a.element!=app.element.hydrogen for a in mod.topology.atoms()])
+          A=x0[heavy]-x0[heavy].mean(axis=0);B=x1[heavy]-x1[heavy].mean(axis=0)
+          U,S,V=np.linalg.svd(B.T@A);D=np.eye(3);D[-1,-1]=np.linalg.det(U@V);R=U@D@V
+          rmsd=float(np.sqrt(np.mean(np.sum((B@R-A)**2,axis=1))))
+          assert np.isfinite([e0,e1,f0,f1,rmsd]).all() and e1<=e0
+          result=dict(pdb='1BNA',sha256=hashlib.sha256(Path('1BNA.pdb').read_bytes()).hexdigest(),openmm=mm.__version__,python=sys.version,model='OL15 + GBN2 implicit solvent; no explicit water or ions; unconstrained local minimization',atoms=system.getNumParticles(),residues=24,initial_kJ_mol=e0,final_kJ_mol=e1,initial_force_component_rms_kJ_mol_nm=f0,final_force_component_rms_kJ_mol_nm=f1,heavy_atom_aligned_rmsd_nm=rmsd,iteration_cap=500)
+          Path('mechanics.json').write_text(json.dumps(result,indent=2))
+          with open('minimized.pdb','w') as f:app.PDBFile.writeFile(mod.topology,context.getState(getPositions=True).getPositions(),f)
+          print('MECHANICS_RESULT='+json.dumps(result,separators=(',',':')))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-mechanics-benchmark
+          path: |
+            mechanics.json
+            1BNA.pdb
+            minimized.pdb
