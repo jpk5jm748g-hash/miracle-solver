@@ -1,0 +1,81 @@
+name: Public SKY130 model benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/sky130-model-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Fetch public pinned model library
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice python3-venv
+          dpkg-query -W ngspice
+          python3 -m venv "$RUNNER_TEMP/volare-env"
+          "$RUNNER_TEMP/volare-env/bin/pip" install volare
+          "$RUNNER_TEMP/volare-env/bin/pip" freeze
+          export PDK_ROOT="$RUNNER_TEMP/pdk"
+          "$RUNNER_TEMP/volare-env/bin/volare" enable --pdk sky130 c6d73a35f524070e85faff4a6a9eef49553ebc2b
+          lib="$PDK_ROOT/sky130A/libs.tech/ngspice/sky130.lib.spice"
+          test -r "$lib"
+          readlink -f "$lib"
+          sha256sum "$lib"
+          echo "PDK_LIB=$lib" >> "$GITHUB_ENV"
+      - name: Generic inverter and latch DC and transient simulation
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          python3 - <<'PY'
+          import pathlib,subprocess,os,math,hashlib,json
+          lib=os.environ['PDK_LIB']
+          def simulate(name, deck):
+              pathlib.Path(name+'.cir').write_text(deck)
+              r=subprocess.run(['ngspice','-b','-o',name+'.log',name+'.cir'],check=False)
+              log=pathlib.Path(name+'.log').read_text(errors='replace')
+              if r.returncode or any(x in log.lower() for x in ['fatal error','error:','simulation interrupted']):
+                  print(log);raise RuntimeError(name)
+              print('DECK_SHA256',name,hashlib.sha256(deck.encode()).hexdigest())
+          def rows(file):
+              ret=[]
+              for line in pathlib.Path(file).read_text().splitlines():
+                  try: ret.append([float(x) for x in line.split()])
+                  except ValueError: continue
+              assert ret and all(math.isfinite(x) for r in ret for x in r)
+              return ret
+          for corner in ('tt','ff','ss','fs','sf'):
+              for temp in (-40,27,125):
+                  for vdd in (1.62,1.8):
+                      tag=f'{corner}_{temp}_{vdd}'
+                      h=f'Generic SKY130 CMOS benchmark\n.lib "{lib}" {corner}\n.temp {temp}\nVdd vdd 0 {vdd}\n'
+                      inv=f'Xn y a 0 0 sky130_fd_pr__nfet_01v8 W=1 L=0.15\nXp y a vdd vdd sky130_fd_pr__pfet_01v8 W=2 L=0.15\n'
+                      # Sweep from 0 to VDD using exactly 180 increments.
+                      simulate('dc',h+'Vin a 0 0\n'+inv+f'.dc Vin 0 {vdd} {vdd/180}\n.control\nset wr_singlescale\nset wr_vecnames\nrun\nwrdata dc.dat v(a) v(y)\nquit\n.endc\n.end\n')
+                      rr=rows('dc.dat'); assert len(rr)>=180 and len(rr[0])==3
+                      z=[(r[1],r[2]) for r in rr]; assert z[0][1]>0.8*vdd and z[-1][1]<0.2*vdd
+                      roots=[(u,v,w,t) for (u,v),(w,t) in zip(z,z[1:]) if v-u>=0 and t-w<=0]
+                      assert roots
+                      u,v,w,t=roots[0]; mid=u+(w-u)*(v-u)/((v-u)-(t-w))
+                      gain=(t-v)/(w-u)
+                      # Compute an actual diagonal equilibrium via an operating point.
+                      simulate('op',h+inv.replace('y a','y y')+'.op\n.control\nset wr_singlescale\nset wr_vecnames\nrun\nwrdata op.dat v(y)\nquit\n.endc\n.end\n')
+                      vstar=rows('op.dat')[-1][-1]
+                      assert 0.1*vdd<vstar<0.9*vdd
+                      latch=inv.replace('y a','q qb')+inv.replace('Xn','Xn2').replace('Xp','Xp2').replace('y a','qb q')
+                      ends=[]
+                      for sign in (-1,1):
+                          deck=h+latch+f'C1 q 0 5f\nC2 qb 0 5f\n.ic v(q)={vstar+sign*.001} v(qb)={vstar-sign*.001}\n.tran 2p 5n uic\n.control\nset wr_singlescale\nset wr_vecnames\nrun\nwrdata tr.dat v(q) v(qb)\nquit\n.endc\n.end\n'
+                          simulate('tr',deck); tr=rows('tr.dat')
+                          q,qb=tr[-1][1:]; assert tr[-1][0]>4.99e-9
+                          assert (q>0.8*vdd and qb<0.2*vdd) if sign==1 else (qb>0.8*vdd and q<0.2*vdd), (tag,sign,q,qb)
+                          ends.append([sign,q,qb])
+                      print('PDK_POINT',json.dumps({'corner':corner,'temp_C':temp,'vdd_V':vdd,'op_vstar_V':vstar,'linear_interpolated_vtc_crossing_V':mid,'sampled_vtc_gain':gain,'final_rails':ends}),flush=True)
+          print('PUBLIC_PDK_BENCHMARK_PASS 30 PVT points, 60 transient trajectories',flush=True)
+          PY
