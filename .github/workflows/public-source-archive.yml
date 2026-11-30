@@ -1,0 +1,38 @@
+name: Public source archive checksum
+on:
+  push:
+    branches: [public-data-audit-20261130]
+    paths: ['.github/workflows/public-source-archive.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-source-archive.yml']
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Download and check publicly deposited archive
+        run: |
+          python3 - <<'PY'
+          import urllib.request, hashlib, json, zipfile, pathlib
+          req=urllib.request.Request('https://zenodo.org/api/records/15751158',headers={'User-Agent':'public-data-audit/1.0'})
+          with urllib.request.urlopen(req,timeout=30) as r: rec=json.load(r)
+          f=next(f for f in rec['files'] if f['key']=='Freq reproducibility data.zip')
+          req=urllib.request.Request(f['links']['self'],headers={'User-Agent':'public-data-audit/1.0'})
+          with urllib.request.urlopen(req,timeout=30) as r: b=r.read(5000001)
+          assert len(b)==f['size'] and len(b)<=5000000
+          assert hashlib.md5(b).hexdigest()==f['checksum'].split(':')[1]
+          p=pathlib.Path('source.zip');p.write_bytes(b)
+          print('sha256',hashlib.sha256(b).hexdigest())
+          with zipfile.ZipFile(p) as z:
+              print('members',len(z.infolist()))
+              print('zip check',z.testzip())
+              for i in z.infolist()[:100]:print(i.filename,i.file_size)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-source-archive
+          path: source.zip
+          retention-days: 1

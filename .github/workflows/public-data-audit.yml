@@ -1,0 +1,55 @@
+name: Open data integrity audit
+on:
+  push:
+    branches: [public-data-audit-20261130]
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-data-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch public CSV and verify catalog checksums
+        shell: bash
+        run: |
+          mkdir -p public-data
+          python3 - <<'PY'
+          import csv, hashlib, io, json, pathlib, sys, urllib.request
+          records = {15751158: ['2025-11-13_Th_record_db.csv'], 23341251: ['beat_T20s.csv','beat_T30min.csv','allan_T20s.csv','allan_T30min.csv']}
+          def get(url):
+              req = urllib.request.Request(url, headers={'User-Agent':'public-research-data-audit/1.0'})
+              with urllib.request.urlopen(req, timeout=35) as r:
+                  return r.read(25_000_001)
+          failures = []
+          for rid, names in records.items():
+              try:
+                  record = json.loads(get(f'https://zenodo.org/api/records/{rid}'))
+                  files = {f['key']:f for f in record['files']}
+                  for name in names:
+                      try:
+                          f = files[name]
+                          data = get(f['links']['self'])
+                          assert len(data) == f['size'] and len(data) <= 25_000_000
+                          algo, expected = f['checksum'].split(':')
+                          assert hashlib.new(algo,data).hexdigest() == expected
+                          rows = list(csv.reader(io.StringIO(data.decode('utf-8-sig'))))
+                          pathlib.Path('public-data',str(rid)+'_'+name).write_bytes(data)
+                          print(json.dumps(dict(record=rid,file=name,rows=len(rows)-1,header=rows[0],sha256=hashlib.sha256(data).hexdigest(),catalog_checksum=f['checksum'])), flush=True)
+                      except Exception as e:
+                          failures.append(f'{rid}/{name}: {e!r}')
+              except Exception as e:
+                  failures.append(f'{rid}: {e!r}')
+          print('Python',sys.version,'failures',failures,flush=True)
+          pathlib.Path('public-data/status.json').write_text(json.dumps(failures))
+          if failures: sys.exit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-csv-audit
+          path: public-data/
+          retention-days: 1
