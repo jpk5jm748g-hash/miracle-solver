@@ -1,0 +1,50 @@
+name: Public thermophysical and elasticity solver smoke
+on:
+  push:
+    branches: [cryo-solver-smoke-20261130]
+    paths: ['.github/workflows/thermophysical-elasticity-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install independent public solvers
+        run: python -m pip install 'CoolProp==7.2.0' 'numpy==2.2.6' 'scipy==1.15.3' 'scikit-fem==11.0.0'
+      - name: Public solver checks (no private research input)
+        shell: bash
+        run: |
+          python - <<'PY'
+          import sys, CoolProp, numpy as np, scipy, skfem
+          from CoolProp.CoolProp import PropsSI
+          from skfem import MeshTet, Basis, ElementTetP1, ElementVector, asm, condense, solve
+          from skfem.models.elasticity import linear_elasticity
+          print('versions',sys.version,CoolProp.__version__,np.__version__,scipy.__version__,skfem.__version__)
+          T=90.
+          p=PropsSI('P','T',T,'Q',0,'Oxygen')
+          dl=PropsSI('Dmass','T',T,'Q',0,'Oxygen')
+          dv=PropsSI('Dmass','T',T,'Q',1,'Oxygen')
+          h=PropsSI('Hmass','T',T,'Q',1,'Oxygen')-PropsSI('Hmass','T',T,'Q',0,'Oxygen')
+          dp=(PropsSI('P','T',T+.001,'Q',0,'Oxygen')-PropsSI('P','T',T-.001,'Q',0,'Oxygen'))/.002
+          cc=h/(T*(1/dv-1/dl))
+          assert abs(dp/cc-1)<1e-6 and dl>dv>0
+          print('PUBLIC_OXYGEN_CLAPEYRON',p,dp,cc,abs(dp/cc-1))
+          mesh=MeshTet.init_tensor(*([np.linspace(0.,1.,5)]*3))
+          basis=Basis(mesh,ElementVector(ElementTetP1()))
+          K=asm(linear_elasticity(2.,3.),basis)
+          u=np.zeros(basis.N)
+          u[basis.nodal_dofs[0]]=0.01*mesh.p[0]
+          u[basis.nodal_dofs[1]]=-0.002*mesh.p[1]
+          u[basis.nodal_dofs[2]]=-0.002*mesh.p[2]
+          D=basis.get_dofs().all()
+          out=solve(*condense(K,np.zeros(basis.N),x=u.copy(),D=D))
+          err=np.max(np.abs(out-u))
+          print('PUBLIC_ELASTIC_AFFINE_PATCH',basis.N,err)
+          assert err<1e-10
+          print('PUBLIC_SOLVER_SMOKE_PASS')
+          PY
