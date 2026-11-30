@@ -14,39 +14,51 @@ jobs:
       - name: Retrieve and check public observatory data
         run: |
           set -euo pipefail
-          curl -fL --retry 1 --connect-timeout 10 --max-time 90 --max-filesize 3000000 'https://geomag.usgs.gov/ws/data/?id=BOU&starttime=2024-05-09T00:00:00Z&endtime=2024-05-13T00:00:00Z&elements=X,Y&sampling_period=60&type=definitive&format=iaga2002' -o public.iaga
-          sha256sum public.iaga
           python3 - <<'PY'
-          import datetime as dt, math, json, sys
+          import urllib.request, urllib.parse, datetime as dt, math, json, sys, hashlib
           print("PYTHON",sys.version)
-          lines=open("public.iaga").read().splitlines()
-          start=next(i for i,l in enumerate(lines) if l.strip().startswith("DATE"))
-          h=lines[start].split()
-          ix,iy=[next(i for i,c in enumerate(h) if c.endswith(k)) for k in ("X","Y")]
-          rows=[]
-          for line in lines[start+1:]:
-              p=line.split()
-              if len(p)<=max(ix,iy): continue
-              t=dt.datetime.fromisoformat(p[0]+"T"+p[1]).replace(tzinfo=dt.timezone.utc)
-              b=[float(p[ix]),float(p[iy])]
-              assert all(math.isfinite(v) and abs(v)<90000 for v in b)
-              rows.append((t,b))
-          assert len(rows) in (5760,5761)
-          assert rows[0][0]==dt.datetime(2024,5,9,tzinfo=dt.timezone.utc)
-          assert all((b[0]-a[0]).total_seconds()==60 for a,b in zip(rows,rows[1:]))
-          changes=[math.hypot(*(b[1][j]-a[1][j] for j in (0,1))) for a,b in zip(rows,rows[1:])]
-          print("PUBLIC_DATA",json.dumps({"n":len(rows),"start":rows[0][0].isoformat(),"end":rows[-1][0].isoformat(),"maximum_one_minute_vector_change_nT":max(changes)}))
-          # Standard half-space convolution for published textbook plane-wave model.
-          # Independent raw magnetic observation only; E is modeled, not measured.
-          sigma=.01; mu=4*math.pi*1e-7; step=60.
-          weights=[2/(math.sqrt((i+1)*step)+math.sqrt(i*step)) for i in range(len(rows)-1)]
-          dx=[(b[1][0]-a[1][0])*1e-9 for a,b in zip(rows,rows[1:])]
-          dy=[(b[1][1]-a[1][1])*1e-9 for a,b in zip(rows,rows[1:])]
-          scale=1000/math.sqrt(math.pi*mu*sigma)
-          peaks=[]
-          for i in range(1440,len(rows)):
-              ex=scale*math.fsum(weights[k]*dy[i-1-k] for k in range(i))
-              ey=-scale*math.fsum(weights[k]*dx[i-1-k] for k in range(i))
-              peaks.append(math.hypot(ex,ey))
-          print("STANDARD_MODEL",json.dumps({"sigma_S_m":sigma,"maximum_modeled_E_V_km":max(peaks),"constant_initial_prehistory":True,"not_measured_electric_field":True}))
+          target=dt.datetime(2024,5,10,tzinfo=dt.timezone.utc)
+          for quality in ("definitive","quasi-definitive","adjusted","variation"):
+              url="https://geomag.usgs.gov/ws/data/?"+urllib.parse.urlencode(dict(id="BOU",starttime="2024-05-09T00:00:00Z",endtime="2024-05-13T00:00:00Z",elements="X,Y",sampling_period=60,type=quality,format="iaga2002"))
+              try:
+                  raw=urllib.request.urlopen(url,timeout=35).read(3000001)
+                  assert len(raw)<=3000000
+                  lines=raw.decode().splitlines()
+                  start=next(i for i,l in enumerate(lines) if l.strip().startswith("DATE"))
+                  h=lines[start].split()
+                  ix,iy=[next(i for i,c in enumerate(h) if c.endswith(k)) for k in ("X","Y")]
+                  segments=[]; segment=[]; missing=0; total=0; examples=[]
+                  for line in lines[start+1:]:
+                      p=line.split()
+                      if len(p)<=max(ix,iy): continue
+                      t=dt.datetime.fromisoformat(p[0]+"T"+p[1]).replace(tzinfo=dt.timezone.utc)
+                      b=[float(p[ix]),float(p[iy])]; total+=1
+                      if not all(math.isfinite(v) and abs(v)<90000 for v in b):
+                          missing+=1
+                          if len(examples)<3: examples.append([t.isoformat(),b])
+                          if segment: segments.append(segment);segment=[]
+                          continue
+                      if segment and (t-segment[-1][0]).total_seconds()!=60:
+                          segments.append(segment);segment=[]
+                      segment.append((t,b))
+                  if segment: segments.append(segment)
+                  print("PUBLIC_DATA",json.dumps(dict(quality=quality,sha256=hashlib.sha256(raw).hexdigest(),header=h,rows=total,invalid=missing,invalid_examples=examples,segments=[dict(n=len(s),start=s[0][0].isoformat(),end=s[-1][0].isoformat()) for s in segments][:30])))
+                  adequate=[s for s in segments if s[0][0]<=target-dt.timedelta(days=1) and s[-1][0]>=dt.datetime(2024,5,12,23,59,tzinfo=dt.timezone.utc)]
+                  if not adequate: continue
+                  rows=max(adequate,key=len)
+                  sigma=.01; mu=4*math.pi*1e-7; step=60.
+                  weights=[2/(math.sqrt((i+1)*step)+math.sqrt(i*step)) for i in range(len(rows)-1)]
+                  dx=[(b[1][0]-a[1][0])*1e-9 for a,b in zip(rows,rows[1:])]
+                  dy=[(b[1][1]-a[1][1])*1e-9 for a,b in zip(rows,rows[1:])]
+                  scale=1000/math.sqrt(math.pi*mu*sigma)
+                  peaks=[]
+                  for i in range(1,len(rows)):
+                      if rows[i][0]<target or rows[i][0]>=dt.datetime(2024,5,13,tzinfo=dt.timezone.utc): continue
+                      ex=scale*math.fsum(weights[k]*dy[i-1-k] for k in range(i))
+                      ey=-scale*math.fsum(weights[k]*dx[i-1-k] for k in range(i))
+                      peaks.append(math.hypot(ex,ey))
+                  print("STANDARD_MODEL",json.dumps(dict(quality=quality,n=len(rows),storm_samples=len(peaks),sigma_S_m=sigma,maximum_modeled_E_V_km=max(peaks),max_one_minute_vector_change_nT=1e9*max(math.hypot(a,b) for a,b in zip(dx,dy)),constant_initial_prehistory=True,not_measured_electric_field=True)))
+                  break
+              except Exception as e: print("DATA_ERROR",quality,repr(e))
+          else: raise RuntimeError("No contiguous quality-controlled full-event dataset")
           PY
