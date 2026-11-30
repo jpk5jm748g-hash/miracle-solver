@@ -1,0 +1,40 @@
+name: Public CRRfast upstream smoke test
+on:
+  push:
+    branches: [cmb-public-benchmark-20261130]
+    paths: ['.github/workflows/cmb-public-benchmark.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cmb-public-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Upstream public recombination radiation code
+        env:
+          MPLBACKEND: Agg
+        run: |
+          set -euxo pipefail
+          python -m pip install numpy scipy matplotlib
+          git clone --depth 1 https://github.com/luccamatteo/CRRfast.git /tmp/crrfast
+          cd /tmp/crrfast
+          git rev-parse HEAD
+          python -V
+          python -m pip freeze
+          find . -maxdepth 2 -type f | head -100
+          python - <<'PY'
+          import ast, pathlib, runpy
+          files = sorted(pathlib.Path('.').glob('*.py'))
+          assert files, 'No upstream Python entrypoint found'
+          for f in files:
+              print('FILE',f)
+              tree=ast.parse(f.read_text())
+              print('FUNCTIONS',[(n.name,ast.unparse(n.args)) for n in tree.body if isinstance(n,ast.FunctionDef)])
+              runpy.run_path(str(f),run_name='__main__')
+          PY
