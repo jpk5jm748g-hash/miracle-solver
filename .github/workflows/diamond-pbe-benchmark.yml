@@ -1,0 +1,53 @@
+name: Public diamond PBE smoke test
+on:
+  push:
+    branches: ['benchmark/diamond-pbe-20261130']
+  pull_request:
+    paths: ['.github/workflows/diamond-pbe-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  diamond:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - name: Public example; not a material qualification
+        run: |
+          python - <<'PY' | tee diamond-result.txt
+          import numpy as np, pyscf, sys
+          from pyscf.pbc import gto, dft
+          print(sys.version, pyscf.__version__)
+          a = 3.567
+          cell = gto.Cell()
+          cell.unit = 'Angstrom'
+          cell.a = a/2*np.array([[0,1,1],[1,0,1],[1,1,0]])
+          cell.atom = [('C',(0,0,0)),('C',(a/4,a/4,a/4))]
+          cell.basis='gth-szv'
+          cell.pseudo='gth-pbe'
+          cell.mesh=[25,25,25]
+          cell.verbose=4
+          cell.build()
+          for n in (2,3):
+              mf=dft.KRKS(cell,cell.make_kpts([n,n,n]))
+              mf.xc='PBE'
+              mf.conv_tol=1e-8
+              mf.max_cycle=80
+              mf.kernel()
+              assert mf.converged
+              e=np.asarray(mf.mo_energy)
+              occ=np.asarray(mf.mo_occ)
+              gap=(e[occ<1].min()-e[occ>1].max())*27.211386245988
+              print('sampled_kmesh',n,'Kohn-Sham gap eV',gap,flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diamond-result
+          path: diamond-result.txt
