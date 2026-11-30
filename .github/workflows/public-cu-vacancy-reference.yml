@@ -1,0 +1,74 @@
+name: Public copper frozen-vacancy reference
+on:
+  push:
+    branches: [bench/metal-pw-reference-20261201]
+    paths: ['.github/workflows/public-cu-vacancy-reference.yml']
+permissions:
+  contents: read
+jobs:
+  vacancy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        state: [perfect, vacancy, midpoint]
+    env:
+      STATE: ${{ matrix.state }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install public solver and pseudopotential
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/qe76" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          ./bin/micromamba list -p "$RUNNER_TEMP/qe76"
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+      - name: Frozen periodic Cu configuration
+        run: |
+          set -euo pipefail
+          mkdir -p evidence scratch
+          python3 - <<'PY'
+          import itertools,os,pathlib,hashlib
+          state=os.environ['STATE']
+          p=pathlib.Path('/usr/share/espresso/pseudo/Cu.paw.z_11.ld1.psl.v1.0.0-low.upf')
+          print('Pseudopotential:',p,hashlib.sha256(p.read_bytes()).hexdigest())
+          # 2x2x2 primitive fcc cell, 8 lattice sites; not a dilute vacancy.
+          positions=list(itertools.product((0.,0.5),repeat=3))
+          if state!='perfect': positions.remove((0.,0.,0.))
+          if state=='midpoint':
+              positions.remove((0.,0.,0.5))
+              positions.append((0.,0.,0.25))
+          a=6.83
+          s=f"""&CONTROL
+           calculation='scf', prefix='cu_{state}', pseudo_dir='{p.parent}', outdir='./scratch', tprnfor=.true.,
+          /
+          &SYSTEM
+           ibrav=2, celldm(1)={2*a}, nat={len(positions)}, ntyp=1,
+           ecutwfc=50, ecutrho=400, occupations='smearing', smearing='mv', degauss=0.02, nosym=.true.,
+          /
+          &ELECTRONS
+           conv_thr=1.d-8, electron_maxstep=120, mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          Cu 63.546 {p.name}
+          ATOMIC_POSITIONS crystal
+          """
+          s+=''.join('Cu %g %g %g\n'%x for x in positions)
+          s+='K_POINTS automatic\n3 3 3 0 0 0\n'
+          pathlib.Path('evidence/cu.in').write_text(s)
+          print('Fixed atomic coordinates; no relaxation:',positions)
+          PY
+          timeout 360s mpiexec -n 2 pw.x -in evidence/cu.in > evidence/cu.out 2>&1 || { tail -80 evidence/cu.out; exit 1; }
+          grep -E 'Program PWSCF|convergence has been achieved|! *total energy|Total force|JOB DONE' evidence/cu.out
+          grep -q 'convergence has been achieved' evidence/cu.out
+          grep -q 'JOB DONE' evidence/cu.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu-frozen-${{ matrix.state }}
+          path: evidence/
+          retention-days: 3
