@@ -1,0 +1,61 @@
+name: LAMMPS public diboride smoke
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/lammps-diboride-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install standard open-source LAMMPS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lammps
+          dpkg-query -W lammps
+          lmp -h | head -n 35 || true
+      - name: Public NIST reference potential smoke (HfB2)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 45 'https://www.ctcms.nist.gov/potentials/Download/2011--Daw-M-S-Lawson-J-W-Bauschlicher-C-W--Hf-B/1/HfB_DLB2011.lbtrsff' -o HfB.tersoff
+          sha256sum HfB.tersoff
+          cat HfB.tersoff
+          cat > in.hfb <<'EOF'
+          units metal
+          atom_style atomic
+          boundary p p p
+          lattice custom 1.0 a1 3.15 0 0 a2 -1.575 2.727980021921 0 a3 0 0 3.52 basis 0 0 0 basis 0.3333333333333333 0.6666666666666667 0.5 basis 0.6666666666666667 0.3333333333333333 0.5
+          region cell prism 0 6 0 6 0 6 0 0 0 units lattice
+          create_box 2 cell
+          create_atoms 1 cell basis 1 1 basis 2 2 basis 3 2
+          mass 1 178.49
+          mass 2 10.81
+          pair_style tersoff
+          pair_coeff * * HfB.tersoff Hf B
+          thermo_style custom step atoms pe press
+          run 0
+          variable ecoh equal pe/atoms
+          print "PUBLIC_REFERENCE_ENERGY_EV_ATOM=${ecoh}"
+          EOF
+          # Use a true triclinic C32 supercell from a generated data file.
+          python3 - <<'PY'
+          import math
+          a,c,n=3.15,3.52,6
+          with open('hfb.data','w') as f:
+              f.write(f'C32 public reference\n\n{3*n**3} atoms\n2 atom types\n\n0 {n*a} xlo xhi\n0 {n*a*math.sqrt(3)/2} ylo yhi\n0 {n*c} zlo zhi\n{-n*a/2} 0 0 xy xz yz\n\nAtoms # atomic\n\n')
+              idx=0
+              for i in range(n):
+                  for j in range(n):
+                      for k in range(n):
+                          for typ,u,v,w in [(1,0,0,0),(2,1/3,2/3,1/2),(2,2/3,1/3,1/2)]:
+                              idx+=1
+                              f.write(f'{idx} {typ} {a*(i+u-(j+v)/2):.15g} {a*math.sqrt(3)/2*(j+v):.15g} {c*(k+w):.15g}\n')
+          PY
+          sed -i '/^lattice custom/,/^create_atoms/c\read_data hfb.data' in.hfb
+          lmp -in in.hfb | tee lammps.log
+          grep 'PUBLIC_REFERENCE_ENERGY_EV_ATOM=' lammps.log
