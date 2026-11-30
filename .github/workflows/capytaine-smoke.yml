@@ -1,0 +1,52 @@
+name: Generic Capytaine potential-flow smoke
+on:
+  push:
+    paths:
+      - '.github/workflows/capytaine-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install open-source BEM solver
+        run: python -m pip install --disable-pip-version-check capytaine==2.3.1
+      - name: Generic immersed hemisphere benchmark
+        run: |
+          python - <<'PY'
+          import os, sys, json, numpy as np, capytaine as cpt
+          from capytaine.bem.airy_waves import froude_krylov_force
+          print("ENV", sys.version, cpt.__version__, np.__version__, os.environ.get("GITHUB_SHA"))
+          assert cpt.__version__ == "2.3.1"
+          # Standard unit hemisphere; no research-specific geometry or inputs.
+          for res in [(8,16),(12,24)]:
+              mesh=cpt.mesh_sphere(radius=1.,center=(0,0,0),resolution=res).immersed_part()
+              body=cpt.FloatingBody(mesh=mesh,name="unit_hemisphere")
+              body.add_translation_dof(name="Heave")
+              body.add_translation_dof(name="Surge")
+              names=list(body.dofs)
+              solver=cpt.BEMSolver()
+              kw=dict(body=body,omega=1.,water_depth=10.,rho=1000.,g=9.81)
+              A=np.zeros((2,2)); B=A.copy()
+              for j,d in enumerate(names):
+                  r=solver.solve(cpt.RadiationProblem(radiating_dof=d,**kw))
+                  A[:,j]=[r.added_mass[x] for x in names]
+                  B[:,j]=[r.radiation_damping[x] for x in names]
+              dp=cpt.DiffractionProblem(wave_direction=0.,**kw)
+              dr=solver.solve(dp); fk=froude_krylov_force(dp)
+              F=np.array([dr.forces[d]+fk[d] for d in names])
+              ev=np.linalg.eigvalsh((B+B.T)/2)
+              reciprocity=np.linalg.norm(B-B.T)/max(np.linalg.norm(B),1.)
+              print("GENERIC_BEM",json.dumps(dict(panels=mesh.nb_faces,A=A.tolist(),B=B.tolist(),F_re=F.real.tolist(),F_im=F.imag.tolist(),B_eig=ev.tolist(),reciprocity=float(reciprocity))))
+              assert np.isfinite(A).all() and np.isfinite(B).all() and np.isfinite(F).all()
+              assert ev.min()>0 and reciprocity<1e-3
+          print("PASS: generic hemisphere smoke, not continuum certification")
+          PY
