@@ -1,0 +1,59 @@
+name: Public transport certificates
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-transport-certificates.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install exact and interval solvers
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install z3-solver==4.13.3.0 python-flint==0.8.0
+          .venv/bin/pip freeze
+      - name: Generic public mathematical benchmarks
+        run: |
+          .venv/bin/python - <<'PY' | tee certificate.log
+          import z3, flint
+          from flint import arb, ctx
+          print("Z3", z3.get_version_string(), "python-flint", flint.__version__)
+          # Exact algebraic benchmark: two parallel linear resistances.
+          R,L,p,b,q=z3.Reals('R L p b q')
+          s=z3.SolverFor('QF_NRA')
+          s.add(R>0,L>0,p>=0,p<=1,b>=0,b<1,q>=0,q*(R+L)==R)
+          s.add(R<=b*(R+L), q>b)
+          assert s.check()==z3.unsat
+          print("UNSAT: leak upper-bound violation")
+          # Generic two-stage survival inequality.
+          a,c,e=z3.Reals('a c e')
+          s=z3.SolverFor('QF_NRA')
+          s.add(a>=0,a<=1,c>=0,c<=1,b>=0,b<=1,e>=0,e<=b)
+          s.add(e+(1-e)*a*c>b+(1-b)*a*c)
+          assert s.check()==z3.unsat
+          print("UNSAT: serial survival upper-bound violation")
+          # Standard unit square Dirichlet Poisson torsional rigidity:
+          # integral of solution of -Laplace u=1. Positive double sine sum.
+          ctx.prec=160
+          N=101
+          S=arb(0)
+          for m in range(1,N+1,2):
+              for n in range(1,N+1,2):
+                  S += arb(64)/(arb.pi()**6*m*m*n*n*(m*m+n*n))
+          # omitted union bounded by 2*(sum n^-2)*(integral_N^infty x^-4)
+          tail=arb(128)/(arb.pi()**6)* (arb.pi()**2/6)/(3*N**3)
+          assert S>arb("0.03514")
+          assert S+tail<arb("0.03515")
+          print("Square duct lower interval",S,"upper interval",S+tail)
+          print("PASS: generic public benchmarks only")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-transport-certificate
+          path: certificate.log
+          retention-days: 3
