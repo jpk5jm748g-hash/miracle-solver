@@ -15,14 +15,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image=dolfinx/dolfinx:v0.9.0
+          image=dolfinx/dolfinx@sha256:628f40dd62c7f37962ccadc5a745f23d52c56b2ac3ad9b9b6a86c567c07aa27b
           docker pull "$image"
           docker image inspect "$image" --format '{{json .RepoDigests}}'
           cat > benchmark.py <<'PY'
           import dolfinx, ufl, numpy as np
           from mpi4py import MPI
           from petsc4py import PETSc
-          from dolfinx import fem, mesh, nls
+          from dolfinx import fem, mesh
+          from dolfinx.nls.petsc import NewtonSolver
           from dolfinx.fem.petsc import NonlinearProblem, LinearProblem
           print("DOLFINx", dolfinx.__version__, "PETSc", PETSc.Sys.getVersion(), flush=True)
           results = []
@@ -47,7 +48,7 @@ jobs:
               f=2*np.pi**2*exact
               dx=ufl.Measure("dx",domain=m,metadata={"quadrature_degree":6})
               problem=NonlinearProblem((ufl.inner(P,ufl.grad(v))-ufl.inner(f,v))*dx,u,bcs=[bc])
-              solver=nls.petsc.NewtonSolver(m.comm,problem)
+              solver=NewtonSolver(m.comm,problem)
               solver.atol=1e-10; solver.rtol=1e-10; solver.max_it=25
               ksp=solver.krylov_solver
               opts=PETSc.Options(); prefix=ksp.getOptionsPrefix()
