@@ -1,0 +1,170 @@
+name: Public GST crystalline stability repair
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-crystal-repair.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  harmonic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        model: [S1-unstable-mode, rocksalt-vacancies]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch public solver and potential
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==2.2.6
+          mkdir -p evidence /tmp/lmpdist
+          curl -fsSL --retry 2 "https://github.com/lammps/lammps/releases/download/stable_30Sep2026/lammps-linux-x86_64-30Sep2026.tar.gz" -o /tmp/lmpdist.tar.gz
+          sha256sum /tmp/lmpdist.tar.gz | tee evidence/solver.sha256
+          tar -xf /tmp/lmpdist.tar.gz -C /tmp/lmpdist
+          exe=/tmp/lmpdist/lammps-static/bin/lmp
+          "$exe" -h > evidence/lammps-help.log
+          grep -qw pace evidence/lammps-help.log
+          grep -qw dynamical_matrix evidence/lammps-help.log
+          echo "LMP_EXE=$exe" >> "$GITHUB_ENV"
+          cd evidence
+          curl -fsSL --retry 2 'https://zenodo.org/records/12173540/files/ACE-Indir2.yace?download=1' -o ACE-Indir2.yace
+          echo '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' | md5sum -c -
+          sha256sum ACE-Indir2.yace > inputs.sha256
+      - name: Retrieve ordered S1 stationary point
+        if: matrix.model == 'S1-unstable-mode'
+        uses: actions/download-artifact@v4
+        with:
+          name: gst-harmonic-ordered-S1
+          path: parent
+          run-id: 46527092663
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare public crystal stability test
+        run: |
+          set -euo pipefail
+          cd evidence
+          python - <<'PY'
+          import numpy as np,os,gzip
+          mass=np.array([72.63,121.76,127.60])
+          N=504; volume=25.3662501**3
+          if os.environ['MODEL']=='S1-unstable-mode':
+              txt=open('../parent/relaxed.data').read()
+              part=txt.split('Atoms # atomic',1)[1].split('Velocities',1)[0]
+              a=np.array([list(map(float,l.split())) for l in part.splitlines() if len(l.split())==8])
+              a=a[np.argsort(a[:,0])]
+              assert len(a)==504
+              with gzip.open('../parent/dyn1.dat.gz','rt') as f: M=np.loadtxt(f).reshape(3*N,3*N)
+              M=(M+M.T)/2; ev,Q=np.linalg.eigh(M)
+              assert ev[0]<0
+              dr=Q[:,0].reshape(N,3)/np.sqrt(mass[a[:,1].astype(int)-1,None])
+              dr*=.10/np.max(np.linalg.norm(dr,axis=1))
+              a[:,2:5]+=dr
+              header=txt.split('Atoms # atomic',1)[0]
+              with open('start.data','w') as f:
+                  f.write(header+'Atoms # atomic\n\n')
+                  for row in a:
+                      f.write(f'{int(row[0])} {int(row[1])} '+ ' '.join(f'{v:.16g}' for v in row[2:5])+' '+' '.join(str(int(v)) for v in row[5:8])+'\n')
+          else:
+              # 70 conventional rocksalt cells, 280 Te sites and 280 cation sites;
+              # 56 cation vacancies, 112 Ge + 112 Sb; density equal to public cell.
+              rng=np.random.default_rng(12345)
+              reps=np.array([5,7,2]); a=(volume/70)**(1/3)
+              fcc=np.array([[0,0,0],[0,.5,.5],[.5,0,.5],[.5,.5,0]])
+              te=np.concatenate([(fcc+j)*a for j in np.ndindex(*reps)])
+              cat=np.concatenate([(((fcc+[.5,0,0])%1)+j)*a for j in np.ndindex(*reps)])
+              ids=rng.permutation(280);xyz=np.vstack([cat[ids[:112]],cat[ids[112:224]],te]);typ=np.repeat([1,2,3],[112,112,280])
+              xyz=(xyz+rng.normal(0,.015,xyz.shape))%(reps*a)
+              with open('start.data','w') as f:
+                  f.write('Public rocksalt prototype at matched density, fixed shape\n\n504 atoms\n3 atom types\n\n')
+                  for L,ax in zip(reps*a,'xyz'):f.write(f'0 {L:.16g} {ax}lo {ax}hi\n')
+                  f.write('\nMasses\n\n1 72.63\n2 121.76\n3 127.60\n\nAtoms # atomic\n\n')
+                  for i,(k,x) in enumerate(zip(typ,xyz),1):f.write(f'{i} {k} '+' '.join(f'{v:.16g}' for v in x)+'\n')
+          PY
+          sha256sum start.data >> inputs.sha256
+      - name: Relax and finite-difference the Hessian
+        run: |
+          set -euo pipefail
+          cd evidence
+          cat > harm.in <<'EOF'
+          units metal
+          boundary p p p
+          atom_style atomic
+          atom_modify map array sort 0 0.0
+          read_data start.data
+          mass 1 72.63
+          mass 2 121.76
+          mass 3 127.60
+          pair_style pace
+          pair_coeff * * ACE-Indir2.yace Ge Sb Te
+          velocity all set 0 0 0
+          thermo 100
+          thermo_style custom step pe fnorm fmax press vol
+          thermo_modify format float %.14g flush yes
+          min_style cg
+          min_modify dmax 0.05 norm max
+          minimize 0.0 1e-6 3000 10000
+          run 0
+          write_data relaxed.data
+          variable U equal pe
+          variable fm equal fmax
+          print "MINIMUM_CANDIDATE_PE_EV ${U} FORCE_MAX ${fm}"
+          dynamical_matrix all regular 0.0001 file dyn1.dat
+          dynamical_matrix all regular 0.0002 file dyn2.dat
+          EOF
+          "$LMP_EXE" -in harm.in -log harm.log > screen.log
+          python - <<'PY'
+          import numpy as np,json,re,math
+          a=open('relaxed.data').read().split('Atoms # atomic',1)[1].split('Velocities',1)[0]
+          a=np.array([list(map(float,l.split())) for l in a.splitlines() if len(l.split())==8])
+          a=a[np.argsort(a[:,0])]
+          assert len(a)==504 and np.array_equal(a[:,0],np.arange(1,505))
+          masses=np.array([72.63,121.76,127.60])[a[:,1].astype(int)-1]
+          n=3*len(a); Q=np.zeros((n,3))
+          for d in range(3):Q[d::3,d]=np.sqrt(masses/masses.sum())
+          # Projection preserves all internal modes, shift translational subspace by a known scalar.
+          P=np.eye(n)-Q@Q.T
+          mats=[]; results=[]; spectra=[]
+          log=open('harm.log').read()
+          m=re.findall(r'MINIMUM_CANDIDATE_PE_EV\s+([-+0-9.eE]+)\s+FORCE_MAX\s+([-+0-9.eE]+)',log)[-1]
+          for fn in ('dyn1.dat','dyn2.dat'):
+              raw=np.loadtxt(fn).reshape(n,n); S=(raw+raw.T)/2
+              residual=float(np.linalg.norm(S@Q,ord=2))
+              A=P@S@P; shift=2*np.linalg.norm(S,ord=np.inf)+1
+              ev=np.linalg.eigvalsh(A+shift*(Q@Q.T))[:-3]
+              assert len(ev)==n-3
+              spectra.append(ev); mats.append(A)
+              results.append({'matrix':fn,'antisymmetric_frobenius':float(np.linalg.norm(raw-raw.T)),'translation_residual_2norm':residual,'minimum_internal_eigenvalue':float(ev[0]),'negative_modes':int((ev<=0).sum()),'maximum_internal_eigenvalue':float(ev[-1])})
+              if ev[0]>0:
+                  # Classical harmonic oscillator partition functions with COM modes omitted.
+                  kb=8.617333262145e-5; omega=np.sqrt(ev*1.602176634e-19/(1e-20*1.66053906660e-27)); hbar=6.582119569e-16
+                  results[-1]['classical_harmonic_F_per_atom_eV']={str(T):float((float(m[0])+kb*T*np.log(hbar*omega/(kb*T)).sum())/504) for T in (300,358,575)}
+          np.savetxt('eigenvalues.csv',np.column_stack(spectra),delimiter=',',header='delta_0.0001_A,delta_0.0002_A')
+          result={'potential_eV':float(m[0]),'maximum_force_eV_A':float(m[1]),'atoms':504,'difference_symmetric_projected_spectral_norm':float(np.linalg.norm(mats[0]-mats[1],ord=2)),'matrices':results}
+          open('result.json','w').write(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+          gzip -f dyn1.dat dyn2.dat
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-harmonic-${{ matrix.model }}
+          path: |
+            evidence/*.log
+            evidence/*.sha256
+            evidence/*.data
+            evidence/harm.in
+            evidence/result.json
+            evidence/eigenvalues.csv
+            evidence/dyn*.dat.gz
+          retention-days: 3
+          if-no-files-found: warn
