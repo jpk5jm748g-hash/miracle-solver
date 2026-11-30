@@ -1,0 +1,72 @@
+name: Public MT archive validation
+on:
+  push:
+    branches: ['solver/public-mt-archive-20261201']
+    paths: ['.github/workflows/public-mt-archive.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Public paired field records and textbook baseline
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import urllib.request, json, hashlib, re, math, sys
+          print("PYTHON",sys.version)
+          def get(url, cap):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0","Accept":"*/*"}),timeout=45) as r:
+                  b=r.read(cap+1)
+              assert len(b)<=cap
+              return b
+          metadata=json.loads(get("https://data.mendeley.com/public-api/datasets/w5bt3dzhy2/files?version=1",2000000))
+          if isinstance(metadata,dict): metadata=metadata.get("files",metadata.get("data",[]))
+          print("METADATA",json.dumps(metadata)[:10000])
+          files=sorted([f for f in metadata if str(f.get("filename",f.get("name",""))).lower().endswith(".txt")],key=lambda f:f.get("filename",f.get("name","")))
+          assert len(files)==2, "Expected two published ASCII files"
+          records=[]
+          for f in files:
+              d=f.get("content_details",{})
+              url=d.get("download_url") or f.get("download_url") or "https://data.mendeley.com/public-files/datasets/w5bt3dzhy2/files/"+f["id"]+"/file_downloaded"
+              raw=get(url,25000000)
+              rows=[]; skipped=[]; started=False
+              for line in raw.decode("utf-8-sig").splitlines():
+                  if not line.strip(): continue
+                  p=re.split(r"[,;\s]+",line.strip())
+                  try:
+                      vals=[float(x) for x in p]
+                      if len(vals)!=4 or not all(math.isfinite(x) for x in vals): raise ValueError()
+                  except ValueError:
+                      if started: raise RuntimeError("non-numeric line inside time series: "+line[:120])
+                      skipped.append(line[:150]);continue
+                  started=True;rows.append(vals)
+              print("ARCHIVE",json.dumps(dict(name=f.get("filename",f.get("name")),url=url,sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw),rows=len(rows),header=skipped[:6],first=rows[0],last=rows[-1],ranges=[[min(r[j] for r in rows),max(r[j] for r in rows)] for j in range(4)])))
+              assert 259180<=len(rows)<=259210
+              assert all(abs(r[0])<1e5 and abs(r[1])<1e5 and abs(r[2])<1e5 and abs(r[3])<1e5 for r in rows)
+              # 60-s nonoverlapping means relative to archive start, no interpolation.
+              n=len(rows)//60
+              a=[[math.fsum(rows[60*i+k][j] for k in range(60))/60 for j in range(4)] for i in range(n)]
+              dx=[(b[0]-a0[0])*1e-9 for a0,b in zip(a,a[1:])]
+              dy=[(b[1]-a0[1])*1e-9 for a0,b in zip(a,a[1:])]
+              weights=[2/(math.sqrt((i+1)*60)+math.sqrt(i*60)) for i in range(n-1)]
+              # E output mV/km; homogeneous Earth, sigma=.01 S/m
+              scale=1e6/math.sqrt(math.pi*4*math.pi*1e-7*.01)
+              p=[]; obs=[]
+              for i in range(360,n):
+                  p.append((scale*math.fsum(weights[k]*dy[i-1-k] for k in range(i)),-scale*math.fsum(weights[k]*dx[i-1-k] for k in range(i))))
+                  obs.append((a[i][2],a[i][3]))
+              def center(x):
+                  mean=[math.fsum(r[j] for r in x)/len(x) for j in (0,1)]
+                  return [(r[0]-mean[0],r[1]-mean[1]) for r in x]
+              p=center(p);obs=center(obs)
+              pp=math.fsum(v*v for r in p for v in r); yy=math.fsum(v*v for r in obs for v in r); py=math.fsum(a0[j]*b[j] for a0,b in zip(p,obs) for j in (0,1))
+              records.append((len(p),pp,yy,py))
+              print("MOMENTS",json.dumps(dict(n=len(p),pp=pp,yy=yy,py=py,discard_initial_minutes=360,centered_per_component=True)))
+          n,pp,yy,py=records[0]
+          gain=max(0,py/pp)
+          print("TRAIN_GAIN",gain)
+          for i,(n,pp,yy,py) in enumerate(records):
+              print("METRICS",json.dumps(dict(event=i+1,n=n,fixed_baseline_rmse=math.sqrt((pp+yy-2*py)/(2*n)),fixed_baseline_PE=1-(pp+yy-2*py)/yy,gain=gain,gain_rmse=math.sqrt((gain*gain*pp+yy-2*gain*py)/(2*n)),gain_PE=1-(gain*gain*pp+yy-2*gain*py)/yy,centered_vector_cosine=py/math.sqrt(pp*yy))))
+          PY
