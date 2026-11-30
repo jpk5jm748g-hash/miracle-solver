@@ -1,0 +1,48 @@
+name: Thermophysical solver smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/thermophysical-solver.yml'
+permissions:
+  contents: read
+jobs:
+  thermophysical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install open-source thermophysical solver
+        run: python -m pip install --disable-pip-version-check CoolProp==7.1.0
+      - name: Verify public reference-state invariants
+        run: |
+          python - <<'PY'
+          import json, math, platform, sys
+          import CoolProp
+          from CoolProp.CoolProp import PropsSI
+          rows=[]
+          for fluid in ('Water','IsoButane','R245fa'):
+              for temperature in (300.0, 320.0):
+                  p=PropsSI('P','T',temperature,'Q',0,fluid)
+                  h0=PropsSI('H','T',temperature,'Q',0,fluid)
+                  h1=PropsSI('H','T',temperature,'Q',1,fluid)
+                  v0=1/PropsSI('D','T',temperature,'Q',0,fluid)
+                  v1=1/PropsSI('D','T',temperature,'Q',1,fluid)
+                  s0=PropsSI('S','T',temperature,'Q',0,fluid)
+                  s1=PropsSI('S','T',temperature,'Q',1,fluid)
+                  tback=PropsSI('T','P',p,'Q',0,fluid)
+                  err=abs((h1-h0)-temperature*(s1-s0))
+                  assert p>0 and h1>h0 and v1>v0
+                  assert abs(tback-temperature)<1e-6
+                  assert err<1e-5*max(1,h1-h0)
+                  rows.append(dict(fluid=fluid,T_K=temperature,p_Pa=p,latent_Jkg=h1-h0,coexistence_identity_abs_Jkg=err))
+          report=dict(solver=CoolProp.__version__,python=sys.version,platform=platform.platform(),reference_states=rows)
+          print(json.dumps(report,indent=2))
+          with open('thermophysical-smoke.json','w') as f:json.dump(report,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thermophysical-smoke
+          path: thermophysical-smoke.json
