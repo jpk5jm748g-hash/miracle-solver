@@ -1,0 +1,90 @@
+name: Public inorganic phosphate electronic-energy benchmark
+on:
+  push:
+    branches:
+      - public-phosphate-benchmark-20261130
+    paths:
+      - '.github/workflows/public-phosphate-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public solver and geometry dependencies
+        run: |
+          python -m pip install --disable-pip-version-check pyscf==2.8.0 rdkit==2024.9.6 numpy==1.26.4 scipy==1.14.1
+          python -m pip freeze
+      - name: Independent fixed-geometry inorganic reference
+        run: |
+          python - <<'PY'
+          import json, platform, time, hashlib
+          import numpy as np, scipy, pyscf
+          from rdkit import Chem, rdBase
+          from rdkit.Chem import AllChem
+          from pyscf import gto, dft, lib
+          lib.num_threads(2)
+          report={'scope':'public inorganic fixed-geometry electronic endpoints; neither solution Gibbs energies nor transition-state barriers',
+                  'python':platform.python_version(),'pyscf':pyscf.__version__,'rdkit':rdBase.rdkitVersion,
+                  'numpy':np.__version__,'scipy':scipy.__version__,'systems':[],'reactions':[]}
+          systems={'water':('O',0),'dihydrogen_phosphate':('[O-]P(=O)(O)O',-1),
+                   'trimetaphosphate':('[O-]P1(=O)OP(=O)([O-])OP(=O)([O-])O1',-3)}
+          geoms={}
+          for name,(smiles,charge) in systems.items():
+              m=Chem.AddHs(Chem.MolFromSmiles(smiles))
+              assert Chem.GetFormalCharge(m)==charge
+              ps=AllChem.ETKDGv3(); ps.randomSeed=12345; ps.numThreads=1
+              assert AllChem.EmbedMolecule(m,ps)==0, name
+              assert AllChem.UFFHasAllMoleculeParams(m), name
+              opt=AllChem.UFFOptimizeMolecule(m,maxIters=1000)
+              conf=m.GetConformer()
+              atoms=[(a.GetSymbol(),tuple(float(x) for x in conf.GetAtomPosition(a.GetIdx()))) for a in m.GetAtoms()]
+              counts={s:sum(a[0]==s for a in atoms) for s in ['H','O','P']}
+              geoms[name]=(atoms,charge,counts,opt)
+          assert geoms['water'][2]=={'H':2,'O':1,'P':0}
+          assert geoms['dihydrogen_phosphate'][2]=={'H':2,'O':4,'P':1}
+          assert geoms['trimetaphosphate'][2]=={'H':0,'O':9,'P':3}
+          for basis,level in [('6-31+g*',1),('6-31+g*',2)]:
+              energies={}
+              for name,(atoms,q,counts,opt) in geoms.items():
+                  start=time.monotonic()
+                  row={'species':name,'charge':q,'counts':counts,'geometry_angstrom':atoms,'UFF_status':opt,
+                       'basis':basis,'xc':'PBE','grid_level':level,'dielectric':78.3553}
+                  try:
+                      mol=gto.M(atom=atoms,unit='Angstrom',basis=basis,charge=q,spin=0,verbose=0)
+                      mf=dft.RKS(mol).ddCOSMO()
+                      mf.xc='PBE'; mf.grids.level=level; mf.with_solvent.eps=78.3553
+                      mf.conv_tol=1e-8; mf.max_cycle=80
+                      e=float(mf.kernel())
+                      row.update(converged=bool(mf.converged),energy_Eh=e if mf.converged and np.isfinite(e) else None)
+                      if row['energy_Eh'] is not None: energies[name]=e
+                  except Exception as exc:
+                      row.update(converged=False,error=repr(exc))
+                  row['seconds']=time.monotonic()-start
+                  report['systems'].append(row); print(json.dumps(row),flush=True)
+              if len(energies)==3:
+                  delta=3*energies['dihydrogen_phosphate']-energies['trimetaphosphate']-3*energies['water']
+                  rx={'grid_level':level,'balanced_reaction':'P3O9^3- + 3 H2O -> 3 H2PO4^-',
+                      'delta_e_Eh':delta,'delta_e_kJ_mol':delta*2625.499639}
+                  report['reactions'].append(rx); print(json.dumps(rx),flush=True)
+          if len(report['reactions'])==2:
+              report['grid_difference_kJ_mol']=abs(report['reactions'][1]['delta_e_kJ_mol']-report['reactions'][0]['delta_e_kJ_mol'])
+          with open('phosphate-benchmark.json','w') as f: json.dump(report,f,indent=2)
+          assert len(report['reactions'])==2, 'Incomplete SCF screen; inspect report.'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phosphate-public-benchmark
+          path: phosphate-benchmark.json
+          if-no-files-found: warn
+          retention-days: 3
