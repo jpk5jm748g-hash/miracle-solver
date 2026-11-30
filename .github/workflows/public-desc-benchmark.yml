@@ -1,0 +1,56 @@
+name: Public solver benchmarks (CPU)
+on:
+  pull_request:
+    paths: [".github/workflows/public-desc-benchmark.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-arithmetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install z3-solver
+      - name: Generic exact arithmetic benchmark
+        run: |
+          python - <<'PY'
+          import z3
+          print("Z3", z3.get_version_string())
+          x,y=z3.Reals("x y")
+          s=z3.Solver()
+          s.add((x*x+y*y)*(1+2*2)<(x+2*y)**2)
+          r=s.check()
+          print("Cauchy-Schwarz violation:",r)
+          assert r==z3.unsat
+          PY
+  desc-public-equilibrium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      JAX_PLATFORMS: cpu
+      JAX_ENABLE_X64: 'true'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install desc-opt==0.17.4
+      - name: Standard published ARIES-CS example
+        run: |
+          python - <<'PY'
+          import importlib.metadata as m
+          import numpy as np
+          import desc
+          from desc.examples import get
+          from desc.grid import LinearGrid
+          print("DESC",m.version("desc-opt"),"JAX",m.version("jax"))
+          eq=get("ARIES-CS")
+          grid=LinearGrid(rho=np.array([0.25,0.5,0.75]),M=4,N=4,NFP=eq.NFP,sym=False)
+          d=eq.compute(["|B|","|F|"],grid=grid)
+          b=np.asarray(d["|B|"]); f=np.asarray(d["|F|"])
+          print("public ARIES-CS NFP",eq.NFP,"samples",len(b),"B_min_sample_T",b.min(),"force_RMS_N_m3",np.sqrt(np.mean(f*f)))
+          assert np.all(np.isfinite(b)) and np.all(b>0) and np.all(np.isfinite(f))
+          PY
