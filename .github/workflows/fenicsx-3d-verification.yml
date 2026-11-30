@@ -1,0 +1,78 @@
+name: FEniCSx 3D verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/fenicsx-3d-verification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install versioned FEniCSx container and run generic manufactured tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=dolfinx/dolfinx@sha256:628f40dd62c7f37962ccadc5a745f23d52c56b2ac3ad9b9b6a86c567c07aa27b
+          docker pull "$image"
+          docker image inspect "$image" --format '{{json .RepoDigests}}'
+          cat > benchmark.py <<'PY'
+          import dolfinx, ufl, numpy as np
+          from mpi4py import MPI
+          from petsc4py import PETSc
+          from dolfinx import fem, mesh
+          from dolfinx.nls.petsc import NewtonSolver
+          from dolfinx.fem.petsc import NonlinearProblem, LinearProblem
+          print("DOLFINx", dolfinx.__version__, "PETSc", PETSc.Sys.getVersion(), flush=True)
+          results = []
+          for n in (4, 8, 12):
+              m = mesh.create_unit_cube(MPI.COMM_WORLD, n,n,n)
+              V = fem.functionspace(m, ("Lagrange",1,(3,)))
+              x = ufl.SpatialCoordinate(m)
+              exact = ufl.as_vector((0.05*ufl.sin(np.pi*x[1])*ufl.sin(np.pi*x[2]),0,0))
+              def boundary(x):
+                  return np.any(np.isclose(x,0)|np.isclose(x,1),axis=0)
+              def ue(x):
+                  return np.array([0.05*np.sin(np.pi*x[1])*np.sin(np.pi*x[2]),0*x[0],0*x[0]])
+              dofs=fem.locate_dofs_geometrical(V,boundary)
+              g=fem.Function(V); g.interpolate(ue)
+              u=fem.Function(V); u.x.array[:]=g.x.array
+              bc=fem.dirichletbc(g,dofs)
+              v=ufl.TestFunction(V)
+              F=ufl.variable(ufl.Identity(3)+ufl.grad(u))
+              J=ufl.det(F)
+              W=0.5*(ufl.tr(F.T*F)-3)-ufl.ln(J)+ufl.ln(J)**2
+              P=ufl.diff(W,F)
+              f=2*np.pi**2*exact
+              dx=ufl.Measure("dx",domain=m,metadata={"quadrature_degree":6})
+              problem=NonlinearProblem((ufl.inner(P,ufl.grad(v))-ufl.inner(f,v))*dx,u,bcs=[bc])
+              solver=NewtonSolver(m.comm,problem)
+              solver.atol=1e-10; solver.rtol=1e-10; solver.max_it=25
+              ksp=solver.krylov_solver
+              opts=PETSc.Options(); prefix=ksp.getOptionsPrefix()
+              opts[prefix+"ksp_type"]="preonly"; opts[prefix+"pc_type"]="lu"; ksp.setFromOptions()
+              its,ok=solver.solve(u); u.x.scatter_forward(); assert ok
+              def norm(q): return np.sqrt(m.comm.allreduce(fem.assemble_scalar(fem.form(q*dx)),op=MPI.SUM))
+              err=norm(ufl.inner(u-exact,u-exact))
+              Q=fem.functionspace(m,("DG",0)); jac=fem.Function(Q)
+              jac.interpolate(fem.Expression(J,Q.element.interpolation_points()))
+              jmin=float(jac.x.array.min()); assert jmin>0.7
+              # Independent ALE metric diffusion test on an exact isochoric shear.
+              C=fem.functionspace(m,("Lagrange",1))
+              ce=1+ufl.sin(np.pi*x[0])*ufl.sin(np.pi*x[1])*ufl.sin(np.pi*x[2])
+              Fe=ufl.Identity(3)+ufl.grad(exact)
+              A=ufl.inv(Fe)*ufl.inv(Fe).T
+              rhs=-ufl.div(A*ufl.grad(ce))+ce
+              c=ufl.TrialFunction(C); w=ufl.TestFunction(C)
+              bd=fem.locate_dofs_geometrical(C,boundary)
+              bc2=fem.dirichletbc(PETSc.ScalarType(1),bd,C)
+              ch=LinearProblem((ufl.inner(A*ufl.grad(c),ufl.grad(w))+c*w)*dx,rhs*w*dx,bcs=[bc2],petsc_options={"ksp_type":"preonly","pc_type":"lu"}).solve()
+              e2=norm((ch-ce)**2)
+              results.append((err,e2))
+              print("n",n,"elastic L2",err,"ALE diffusion L2",e2,"min J",jmin,"Newton",its,flush=True)
+          assert all(results[i][j]<results[i-1][j] for i in range(1,len(results)) for j in range(2))
+          print("PASS: generic separate hyperelastic and ALE metric tests; not a coupled FSI solve",flush=True)
+          PY
+          docker run --rm -v "$PWD:/work" -w /work "$image" python3 benchmark.py
