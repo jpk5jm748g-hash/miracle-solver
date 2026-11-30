@@ -1,0 +1,38 @@
+name: Generic interval linear algebra check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-interval-la-check.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Exact arithmetic regression
+        run: |
+          python3 - <<'PY'
+          from fractions import Fraction as Q
+          from math import factorial
+          import platform, sys
+          # Generic interpolation remainder for a quadratic, with rational inputs.
+          for n in range(1,101):
+              x=Q(n,101)
+              assert x*(1-x) <= Q(1,4)
+              assert abs(x*x-x) <= Q(2,8)
+          # Taylor remainder bound on [-3.15,3.15] for degree 39.
+          assert Q(315,100)**40/factorial(40) < Q(1,10**22)
+          # Standard binary64 gamma bound for a complex dot-product budget.
+          u=Q(1,2**53)
+          assert 4096*u/(1-4096*u) < Q(1,10**12)
+          # Generic feedback Lyapunov example, exact rational 2x2 algebra.
+          A=((0,1),(-2,-3))
+          P=((Q(5,4),Q(1,4)),(Q(1,4),Q(1,4)))
+          for i in range(2):
+              for j in range(2):
+                  assert sum(A[k][i]*P[k][j]+P[i][k]*A[k][j] for k in range(2)) == -(i==j)
+          assert P[0][0]*P[1][1]-P[0][1]**2 > 0
+          print(sys.version, platform.platform())
+          print('PASS: rational interpolation, Taylor and Lyapunov regression')
+          PY
