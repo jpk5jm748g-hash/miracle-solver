@@ -1,0 +1,43 @@
+name: PySCF water-ion public smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pyscf-hydration-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install 'pyscf==2.8.0'
+      - name: Closed-shell ion-water fixed-geometry HF counterpoise test
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          python - <<'PY'
+          import pyscf, numpy, platform, json
+          from pyscf import gto, scf
+          def energy(atoms, charge):
+              mol=gto.M(atom=atoms,basis='def2-svp',charge=charge,spin=0,unit='Angstrom',verbose=0)
+              mf=scf.RHF(mol)
+              mf.conv_tol=1e-10
+              en=mf.kernel()
+              assert mf.converged, atoms
+              return en
+          H2O='O 0 0 0; H 0.75695 0 0.58588; H -0.75695 0 0.58588'
+          ghostwater='ghost-O 0 0 0; ghost-H 0.75695 0 0.58588; ghost-H -0.75695 0 0.58588'
+          print(json.dumps({'pyscf':pyscf.__version__,'numpy':numpy.__version__,'python':platform.python_version(),'basis':'def2-svp','method':'RHF counterpoise, fixed geometry, vacuum, electronic energies in Eh'}))
+          for ion in ['Na','K']:
+              for r in [2.2,2.8,3.4]:
+                  ip=f'{ion} 0 0 {-r}'
+                  ec=energy(H2O+'; '+ip,1)
+                  ew=energy(H2O+f'; ghost-{ion} 0 0 {-r}',0)
+                  ei=energy(ghostwater+'; '+ip,1)
+                  print(json.dumps({'ion':ion,'r_A':r,'complex_Eh':ec,'water_ghost_Eh':ew,'ion_ghost_Eh':ei,'CP_interaction_Eh':ec-ew-ei}))
+          PY
