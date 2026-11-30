@@ -14,14 +14,13 @@ jobs:
     steps:
       - name: Build pinned Honeycomb library and upstream test executables
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang libomp-dev
+          gcc --version
           git clone https://github.com/QCDatHT/honeycomb.git
           cd honeycomb
           git checkout 1b510b7e93d10e487c74c3ffbf962b9050ece1ca
           git rev-parse HEAD
-          clang --version
-          LIBOMP_PATH="$(find /usr/lib -name libomp.so -print -quit)" bash configure.sh clang
+          gcc --version
+          bash configure.sh gcc
           bash compile.sh
           test -s lib/libtw3ev.a
           ls -lh lib/libtw3ev.a
@@ -40,4 +39,19 @@ jobs:
           gfortran --version
           make FCompilator=gfortran
           make program FCompilator=gfortran TARGET=prog/EXAMPLE.f90
-          timeout 300 ./a.out
+          # Coarse smoke grid; compute kernels instead of reading absent cached files.
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("prog/TEST.ini")
+          s=p.read_text().splitlines()
+          settings={"A.2":"8","A.3":"6","C.1":"2","D.2":"T","D.3":"T","X.1":"F"}
+          for i,line in enumerate(s[:-1]):
+              key=line.split(":")[0].strip()
+              if key in settings: s[i+1]=settings[key]
+          p.write_text("\n".join(s)+"\n")
+          PY
+          mkdir -p kernels/24x12 prog/kernels/24x12
+          set -o pipefail
+          timeout 300 ./a.out | tee snowflake.log
+          if grep -iE 'error:|fatal|nan|infinity' snowflake.log; then exit 1; fi
+          grep -F '1 GeV->20 GeV. U-quark' snowflake.log
