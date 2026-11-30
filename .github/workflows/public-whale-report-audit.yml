@@ -39,18 +39,20 @@ jobs:
             for a in options:
               if a in keys:return keys.index(a)
             return None
-          si=pick(["species","speciesname","commonname","speciescommonname","scientificname"])
+          si=pick(["commonname"])
           if si is None: si=next(i for i,k in enumerate(keys) if "species" in k)
-          di=pick(["dateofinitialobservation","initialobservationdate","dateofstranding","strandingdate","date","initialobservation"])
+          di=pick(["observationdate"])
           if di is None:
             possible=[i for i,k in enumerate(keys) if "date" in k]
             assert len(possible)==1, "ambiguous report date columns"
             di=possible[0]
-          ci=pick(["conditionatinitialobservation","conditioninitialobservation","initialcondition","conditioncode","condition"])
+          ci=pick(["observationstatus"])
           print("COLUMNS",keys[si],keys[di],keys[ci] if ci is not None else None)
           print("SPECIES",collections.Counter(str(r[si]) for r in rr).most_common(25))
           gray=[r for r in rr if re.search(r"gr[ae]y whale|eschrichtius",str(r[si]),re.I)]
           print("GRAY",len(gray),"CONDITION",collections.Counter(str(r[ci]) for r in gray) if ci is not None else None)
+          for key in ["findings of human interaction","boat collision","fishery interaction","observation date act/est","restrand","necropsied flag"]:
+            j=keys.index(norm(key));print("LABEL",key,json.dumps(dict(collections.Counter(str(r[j]) for r in gray))))
           def date(v):
             if isinstance(v,dt.datetime):return v.date()
             if isinstance(v,dt.date):return v
