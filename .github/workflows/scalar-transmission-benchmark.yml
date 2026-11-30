@@ -1,0 +1,55 @@
+name: Scalar elliptic transmission benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/scalar-transmission-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Textbook layered scalar transmission verification
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, skfem
+          from skfem import MeshTet, Basis, ElementTetP1, BilinearForm, asm, condense, solve
+          from skfem.helpers import dot, grad
+          print("versions", np.__version__, scipy.__version__, skfem.__version__)
+          for N in (8,16,24):
+              t=np.linspace(0,1,N+1)
+              m=MeshTet.init_tensor(t,t,t)
+              b=Basis(m,ElementTetP1())
+              for case in ("layer","cubes"):
+                  @BilinearForm
+                  def form(u,v,w):
+                      x,y,z=w.x
+                      if case=="layer":
+                          a=np.where(x<.5,1.,10.)
+                      else:
+                          a=np.where(((x>.25)&(x<.375)|(x>.5)&(x<.625))&(y>.25)&(y<.75)&(z>.25)&(z<.75),10.,1.)
+                      return a*dot(grad(u),grad(v))
+                  A=asm(form,b)
+                  x=b.doflocs[0]
+                  if case=="layer":
+                      v=np.where(x<=.5,x/0.55,.5/0.55+(x-.5)/5.5)
+                  else:
+                      v=x.copy()
+                  D=b.get_dofs().all()
+                  u=solve(*condense(A,np.zeros(b.N),x=v.copy(),D=D))
+                  energy=float(u@A@u)
+                  err=float(np.max(np.abs(u-v)))
+                  residual=float(np.linalg.norm((A@u)[np.setdiff1d(np.arange(b.N),D)]))
+                  print(N,case,b.N,energy,err,residual)
+                  assert residual<1e-8
+                  if case=="layer":
+                      assert abs(energy-1/.55)<1e-9 and err<1e-9
+                  else:
+                      assert 1/(1-.0625+.0625/10)-1e-9 <= energy <= 1+.0625*9+1e-9
+          print("PASS")
+          PY
