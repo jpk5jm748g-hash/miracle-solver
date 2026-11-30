@@ -1,0 +1,54 @@
+name: Public geophysical data availability audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-data-availability-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check public data sources with standard Python
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request, hashlib, json, calendar, sys
+          from concurrent.futures import ThreadPoolExecutor
+          urls={
+              'NASA_OMNI_2024':'https://spdf.gsfc.nasa.gov/pub/data/omni/low_res_omni/omni2_2024.dat',
+              'BGS_aa_inquiry':'https://geomag.bgs.ac.uk/data_service/data/magnetic_indices/aaindex.html',
+              'ISGI_aa_metadata':'https://isgi.unistra.fr/indices_aa.php',
+              'NOAA_GODAS_catalog':'https://psl.noaa.gov/data/gridded/data.godas.html',
+              'NOAA_drifter_metadata':'https://erddap.aoml.noaa.gov/gdp/erddap/info/drifter_annualmeans/index.csv',
+          }
+          def audit(item):
+              name,url=item
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Scientific-data-availability-audit/1.0'}),timeout=25) as r:
+                      data=r.read(12_000_001)
+                      assert len(data)<=12_000_000
+                      out={'source':name,'status':r.status,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}
+                  if name=='NASA_OMNI_2024':
+                      rows=[s.split() for s in data.decode('ascii').splitlines() if s.strip()]
+                      assert len(rows)==8784
+                      assert all(len(s)==55 and list(map(int,s[:3]))==[2024,i//24+1,i%24] for i,s in enumerate(rows))
+                      dst=[int(s[40]) for s in rows]
+                      assert all(-3000<v<3000 for v in dst)
+                      out.update(rows=len(rows),min_dst=min(dst),hours_le_minus100=sum(v<=-100 for v in dst),dst_sum=sum(dst))
+                  if name=='BGS_aa_inquiry':
+                      from html.parser import HTMLParser
+                      class Forms(HTMLParser):
+                          def __init__(self): super().__init__(); self.forms=[]
+                          def handle_starttag(self,tag,attrs):
+                              if tag in ('form','input','select'): self.forms.append((tag,dict(attrs)))
+                      p=Forms();p.feed(data.decode('utf-8',errors='replace'))
+                      out['form_fields']=p.forms[:30]
+                  return out
+              except Exception as e: return {'source':name,'error':repr(e)}
+          with ThreadPoolExecutor(max_workers=5) as pool:
+              results=list(pool.map(audit,urls.items()))
+          print(json.dumps({'python':sys.version,'results':results},indent=2))
+          assert any(r.get('rows')==8784 for r in results), 'OMNI validation did not complete'
+          PY
