@@ -1,0 +1,77 @@
+name: Public relaxed molecular thermochemistry benchmark
+on:
+  push:
+    branches: ['solver/pyscf-public-relaxed-bde-20261130']
+    paths: ['.github/workflows/public-relaxed-bde.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PySCF and geometry optimizer
+        run: |
+          python -m pip install pyscf==2.15.1 geometric==1.1
+          python -m pip freeze
+      - name: Standard methane and methyl thermochemistry
+        run: |
+          python - <<'PY'
+          import json, platform, importlib.metadata as md
+          import numpy as np
+          from pyscf import gto, dft, lib
+          from pyscf.geomopt.geometric_solver import kernel
+          from pyscf.hessian import thermo
+          lib.num_threads(2)
+          species = [
+              ('CH4','C 0 0 0; H .63 .63 .63; H -.63 -.63 .63; H -.63 .63 -.63; H .63 -.63 -.63',0),
+              ('CH3','C 0 0 0; H 1.08 0 0; H -.54 .935 0; H -.54 -.935 0',1),
+              ('H','H 0 0 0',1)]
+          results={}
+          for basis in ['def2-svp','def2-tzvp']:
+              table={}
+              for name,atoms,spin in species:
+                  mol=gto.M(atom=atoms,unit='Angstrom',basis=basis,spin=spin,verbose=0)
+                  def make(m):
+                      mf=dft.UKS(m) if spin else dft.RKS(m)
+                      mf.xc='B3LYP'; mf.grids.level=3; mf.conv_tol=1e-10
+                      return mf
+                  initial=make(mol); e0=float(initial.kernel()); assert initial.converged
+                  if mol.natm>1:
+                      converged, mol=kernel(initial,maxsteps=50)
+                      assert converged
+                  mf=make(mol); e=float(mf.kernel()); assert mf.converged
+                  grad=float(np.max(np.abs(mf.nuc_grad_method().kernel())))
+                  assert grad<1e-3 and e<=e0+1e-7
+                  freq=[]
+                  if mol.natm>1:
+                      hess=mf.Hessian().kernel()
+                      vib=thermo.harmonic_analysis(mol,hess,exclude_trans=True,exclude_rot=True)
+                      f=np.asarray(vib['freq_wavenumber'])
+                      assert np.max(np.abs(f.imag))<1e-6 and np.min(f.real)>0
+                      freq=f.real.tolist()
+                  zpe=sum(freq)/(2*219474.6313632)
+                  table[name]=dict(E_initial_Ha=e0,E_relaxed_Ha=e,ZPE_Ha=zpe,max_gradient_Ha_bohr=grad,frequencies_cm=freq,spin2=float(mf.spin_square()[0]) if spin else 0.0,geometry_bohr=mol.atom_coords().tolist())
+                  print(json.dumps(dict(basis=basis,species=name,**table[name])),flush=True)
+              D=table['CH3']['E_relaxed_Ha']+table['H']['E_relaxed_Ha']-table['CH4']['E_relaxed_Ha']
+              Z=table['CH3']['ZPE_Ha']-table['CH4']['ZPE_Ha']
+              results[basis]=dict(species=table,De_kJ_mol=D*2625.499639,D0_kJ_mol=(D+Z)*2625.499639)
+              assert 250<results[basis]['D0_kJ_mol']<550
+          out=dict(pyscf=md.version('pyscf'),geometric=md.version('geometric'),python=platform.python_version(),results=results)
+          print('THERMOCHEM_JSON',json.dumps(out),flush=True)
+          with open('thermochem.json','w') as f: json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-relaxed-thermochemistry
+          path: thermochem.json
+          retention-days: 3
