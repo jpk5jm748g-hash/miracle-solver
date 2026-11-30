@@ -51,37 +51,38 @@ jobs:
           import pathlib,subprocess,re,json
           lib=next(pathlib.Path('.').rglob('sky130.lib.spice')).resolve()
           print('MODEL',lib,flush=True)
-          cases=[('lvt',16),('lvt',64),('lvt',128)]
-          corner,temp,vdd='ss',0,1.62
+          # Standard public dummy-switch pedestal benchmark, no private design data.
+          cases=[('ss',0,1.62,0.9,k) for k in [0,0.25,0.5,0.75,1.0]]+ [('ss',0,1.62,vin,0.5) for vin in [0.4,1.4]]+[('tt',27,1.8,0.9,0.5)]
           fail=0
-          for variant,w in cases:
-              suffix='_lvt' if variant=='lvt' else ''
-              devices='\n'.join(f'XMN{i} in clk out 0 sky130_fd_pr__nfet_01v8{suffix} W=10 L=0.16\nXMP{i} in clkb out dd sky130_fd_pr__pfet_01v8{suffix} W=20 L=0.4' for i in range(w))
+          for corner,temp,vdd,vin,k in cases:
+              devices='\n'.join(f'XMN{i} in clk out 0 sky130_fd_pr__nfet_01v8_lvt W=10 L=0.16\nXMP{i} in clkb out dd sky130_fd_pr__pfet_01v8_lvt W=20 L=0.4' for i in range(16))
+              dummy='\n'.join(f'XDN{i} out clkb out 0 sky130_fd_pr__nfet_01v8_lvt W={10*k} L=0.16\nXDP{i} out clk out dd sky130_fd_pr__pfet_01v8_lvt W={20*k} L=0.4' for i in range(16)) if k else ''
               p=pathlib.Path('tg.cir')
-              p.write_text(f"""Generic public MOS transmission gate
+              p.write_text(f"""Generic public dummy-switch transient
           .lib "{lib}" {corner}
           .temp {temp}
           VDD dd 0 {vdd}
-          VIN in 0 0.9
+          VIN in 0 {vin}
           VCLK clk 0 PULSE(0 {vdd} 1n 50p 50p 15n 40n)
           BCLKB clkb 0 V=v(dd)-v(clk)
           {devices}
+          {dummy}
           CLOAD out 0 10p IC=0
           .tran 5p 20n UIC
           .meas tran vend FIND v(out) AT=15.9n
           .meas tran vhold FIND v(out) AT=16.5n
-          .meas tran vclock_max MAX v(out) FROM=16n TO=17n
+          .meas tran vlate FIND v(out) AT=19.9n
           .end
           """)
               try:
                   result=subprocess.run(['ngspice','-b',str(p)],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=55)
               except subprocess.TimeoutExpired:
-                  print('TIMEOUT',variant,w,flush=True);fail+=1;continue
+                  print('TIMEOUT',corner,vin,k,flush=True);fail+=1;continue
               s=result.stdout
-              vals={k:float(m.group(1)) for k in ['vend','vhold','vclock_max'] if (m:=re.search(r'^\s*'+k+r'\s*=\s*([+\-\d.eE]+)',s,re.M))}
+              vals={key:float(m.group(1)) for key in ['vend','vhold','vlate'] if (m:=re.search(r'^\s*'+key+r'\s*=\s*([+\-\d.eE]+)',s,re.M))}
               if result.returncode or len(vals)!=3:
-                  print('SOLVER_FAILURE',variant,w,result.returncode,s[-3000:],flush=True);fail+=1;continue
-              print('TG_VARIANT',variant,w,json.dumps(vals),flush=True)
+                  print('SOLVER_FAILURE',corner,vin,k,result.returncode,s[-3000:],flush=True);fail+=1;continue
+              print('DUMMY_TEST',corner,temp,vdd,vin,k,json.dumps(vals),flush=True)
           print('COMPLETED_CASES',len(cases)-fail,'FAILED',fail,flush=True)
           assert fail==0
           PY
