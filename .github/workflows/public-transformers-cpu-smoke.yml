@@ -47,8 +47,21 @@ jobs:
           emit(dict(kind="environment",python=sys.version,torch=torch.__version__,transformers=transformers.__version__,hub=huggingface_hub.__version__,runner=os.environ.get("RUNNER_OS"),commit=os.environ.get("GITHUB_SHA"),run=os.environ.get("GITHUB_RUN_ID"),powercap=[str(p) for p in pathlib.Path("/sys/class/powercap").glob("**/energy_uj")]))
           docs=[]
           for book in [11,84,1342]:
-              url=f"https://www.gutenberg.org/cache/epub/{book}/pg{book}.txt"
-              r=requests.get(url,timeout=45); r.raise_for_status()
+              urls=[f"https://raw.githubusercontent.com/GITenberg/{name}/master/{file}" for name,file in {
+                  11:[("Alice-s-Adventures-in-Wonderland_11","11.txt"),("Alice-s-Adventures-in-Wonderland_11","11-0.txt")],
+                  84:[("Frankenstein-Or-The-Modern-Prometheus_84","84.txt"),("Frankenstein-Or-The-Modern-Prometheus_84","84-0.txt")],
+                  1342:[("Pride-and-Prejudice_1342","1342.txt"),("Pride-and-Prejudice_1342","1342-0.txt")]
+              }[book]]
+              urls += [f"https://www.gutenberg.org/files/{book}/{book}-0.txt",f"https://www.gutenberg.org/cache/epub/{book}/pg{book}.txt"]
+              r=None
+              for url in urls:
+                  try:
+                      rr=requests.get(url,timeout=15)
+                      if rr.ok and len(rr.content)>45000:
+                          r=rr;break
+                      print("CORPUS_ATTEMPT",url,rr.status_code,len(rr.content),flush=True)
+                  except requests.RequestException as e: print("CORPUS_ATTEMPT",url,str(e),flush=True)
+              if r is None: raise RuntimeError(f"public corpus unavailable: {book}")
               text=r.content.decode("utf-8-sig")
               start=text.find("*** START OF"); end=text.find("*** END OF")
               if start>=0: text=text[text.find("\n",start)+1:end if end>=0 else None]
