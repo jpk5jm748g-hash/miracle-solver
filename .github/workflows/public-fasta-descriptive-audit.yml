@@ -1,0 +1,84 @@
+name: Public processed FASTA descriptive audit
+on:
+  push:
+    branches: [public-phosphate-benchmark-20261130]
+    paths: ['.github/workflows/public-fasta-descriptive-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Audit public archive without executing publisher notebooks
+        run: |
+          curl --fail --location --retry 1 --connect-timeout 15 --max-time 150 'https://zenodo.org/records/13891380/files/fidelity_zenodo.zip?download=1' -o source.zip
+          echo '80e57bd2dc2b5eed17f11abb6bb4c71a  source.zip' | md5sum -c -
+          python - <<'PY'
+          import zipfile,json,collections,re,hashlib,pathlib,io
+          def fasta(f):
+              header=None; parts=[]
+              for line in f:
+                  line=line.strip()
+                  if not line: continue
+                  if line.startswith('>'):
+                      if header is not None: yield header,''.join(parts).upper()
+                      header=line[1:]; parts=[]
+                  else:
+                      if header is None: raise ValueError('sequence before header')
+                      parts.append(line)
+              if header is not None: yield header,''.join(parts).upper()
+          report={'scope':'Descriptive counts of processed FASTA records, not biological molecule counts or a reproduction of the published fidelity analysis','archive_md5':'80e57bd2dc2b5eed17f11abb6bb4c71a','references':{},'files':[]}
+          base='fidelity_zenodo/self_analysis_zenodo/'
+          with zipfile.ZipFile('source.zip') as z:
+              refs={}
+              for strand in ['plus','minus']:
+                  p=base+'QT45'+strand+'ref.fasta'
+                  with z.open(p) as bf:
+                      records=list(fasta(io.TextIOWrapper(bf)))
+                  assert len(records)==1
+                  ref=records[0][1]; refs[strand]=ref
+                  report['references'][strand]={'length':len(ref),'sha256':hashlib.sha256(ref.encode()).hexdigest(),'alphabet':sorted(set(ref))}
+              nbook=json.loads(z.read(base+'self_fid_slim.ipynb'))
+              # static inventory only; no arbitrary notebook execution
+              hints=[]
+              for cell in nbook.get('cells',[]):
+                  if cell.get('cell_type')!='code': continue
+                  for line in ''.join(cell.get('source',[])).splitlines():
+                      if re.search(r'count|weight|fidel|full.length|reference|parse|SeqIO|split\(',line,re.I):
+                          hints.append(line[:240])
+              report['notebook_static_hints']=hints[:120]
+              for name in sorted(z.namelist()):
+                  if not name.startswith(base+'processed_self/') or not name.endswith('.fasta'): continue
+                  strand='minus' if 'minus' in name else 'plus'
+                  ref=refs[strand]
+                  n=0; exact=0; eqlen=0; match=0; chars=0; lengths=collections.Counter(); head_formats=collections.Counter()
+                  with z.open(name) as bf:
+                      for h,s in fasta(io.TextIOWrapper(bf)):
+                          n+=1; lengths[len(s)]+=1
+                          fmt=re.sub(r'\d+','#',h.split()[0] if h.split() else '')
+                          head_formats[fmt]+=1
+                          if len(s)==len(ref):
+                              eqlen+=1; exact+=int(s==ref)
+                              match+=sum(x==y for x,y in zip(s,ref)); chars+=len(ref)
+                  row={'file':name.rsplit('/',1)[-1],'reference_length':len(ref),'records':n,
+                       'same_length_records':eqlen,'exact_reference_records':exact,
+                       'exact_fraction_of_same_length_records':exact/eqlen if eqlen else None,
+                       'ungapped_identity_same_length_records':match/chars if chars else None,
+                       'length_histogram':dict(sorted(lengths.items())),'header_formats':dict(head_formats.most_common(5))}
+                  report['files'].append(row); print(json.dumps(row))
+          pathlib.Path('public-fasta-audit.json').write_text(json.dumps(report,indent=2))
+          print('REFERENCE_METADATA',json.dumps(report['references']))
+          print('STATIC_NOTEBOOK_HINTS',json.dumps(report['notebook_static_hints']))
+          print('FASTA_FILES_AUDITED',len(report['files']))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-fasta-descriptive-audit
+          path: public-fasta-audit.json
+          retention-days: 3
