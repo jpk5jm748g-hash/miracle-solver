@@ -1,0 +1,122 @@
+name: Public Fe-H migration and gamma PBE benchmarks
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/feh-neb-gamma.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  neb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install LAMMPS and verify potential
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps
+          dpkg-query -W lammps
+          curl -fL --retry 2 --max-time 60 'https://www.ctcms.nist.gov/potentials/Download/2021--Wen-M--Fe-H/1/FeH_Wen.eam.fs' -o FeH_Wen.eam.fs
+          echo 'bafd5981d3d811431a9a8bef4ed65c2394bd73443c40da5bbd3e9d921379b1a3  FeH_Wen.eam.fs' | sha256sum -c -
+      - name: Relax endpoints and run climbing image NEB
+        run: |
+          python3 - <<'PY'
+          import subprocess, pathlib, re, json, math
+          a=2.8553
+          def execute(cmd, name, args=()):
+              p=pathlib.Path(name);p.write_text("\n".join(cmd)+"\n")
+              r=subprocess.run(list(args)+["lmp","-in",name,"-log","none"],text=True,capture_output=True,timeout=180)
+              print(r.stdout,flush=True)
+              if r.returncode: raise RuntimeError(r.stderr)
+              return r.stdout
+          for n in (4,6):
+              base=["units metal","atom_style atomic","atom_modify map array sort 0 0.0","boundary p p p",f"lattice bcc {a}",f"region box block 0 {n} 0 {n} 0 {n} units lattice","create_box 2 box","create_atoms 1 box","mass 1 55.845","mass 2 1.008"]
+              pair=["pair_style eam/fs","pair_coeff * * FeH_Wen.eam.fs Fe H"]
+              c=n//2
+              for label,xyz in (("A",(c+.5,c+.25,c)),("B",(c+.5,c,c+.25))):
+                  s=execute(base+[f"create_atoms 2 single {xyz[0]*a} {xyz[1]*a} {xyz[2]*a} units box"]+pair+["min_style cg","minimize 0.0 1e-8 3000 30000","write_data "+label+".data","write_dump all custom "+label+".dump id x y z modify sort id format float %.17g"],"in.endpoint")
+                  assert "Stopping criterion = force tolerance" in s
+              rows=pathlib.Path("B.dump").read_text().split("ITEM: ATOMS id x y z\n")[-1].strip().splitlines()
+              pathlib.Path("end.neb").write_text(str(len(rows))+"\n"+"\n".join(rows)+"\n")
+              for replicas in (5,7):
+                  cmds=["units metal","atom_style atomic","atom_modify map array sort 0 0.0","boundary p p p","read_data A.data"]+pair+["fix band all neb 1.0","min_style fire","timestep 0.001", "thermo 100","neb 0.0 1e-5 2500 2500 100 final end.neb"]
+                  p=pathlib.Path("in.neb");p.write_text("\n".join(cmds)+"\n")
+                  r=subprocess.run(["mpirun","--oversubscribe","-np",str(replicas),"lmp","-partition",f"{replicas}x1","-in","in.neb","-log","none","-screen","neb.screen"],text=True,capture_output=True,timeout=180)
+                  s=pathlib.Path("neb.screen").read_text() if pathlib.Path("neb.screen").exists() else r.stdout
+                  print("NEB_CASE",n,replicas,flush=True);print(s,flush=True)
+                  if r.returncode: raise RuntimeError(r.stderr+"\n"+s[-3000:])
+                  vals=[]
+                  for line in s.splitlines():
+                      fields=line.split()
+                      if len(fields)==9+2*replicas and fields[0].isdigit():
+                          try: vals.append([float(v) for v in fields])
+                          except ValueError: pass
+                  # Preserve the raw final line independently of parser assumptions.
+                  print("NEB_FINAL",json.dumps({"n":n,"replicas":replicas,"last_numeric_row":vals[-1] if vals else None,"tail":s[-3000:]}),flush=True)
+          PY
+  pbe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install Quantum ESPRESSO and verify inputs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso
+          dpkg-query -W quantum-espresso
+          mkdir -p pseudo
+          for p in Fe.pbe-spn-kjpaw_psl.1.0.0.UPF H.pbe-kjpaw_psl.1.0.0.UPF; do
+            curl -fL --retry 2 --max-time 60 "https://pseudopotentials.quantum-espresso.org/upf_files/$p" -o "pseudo/$p"
+          done
+          echo 'a8c4ca198bc91c217b6b05670605b6d0c7865e8d36eb0d2154e9c33ba58e279a  pseudo/Fe.pbe-spn-kjpaw_psl.1.0.0.UPF' | sha256sum -c -
+          echo 'dd48be99c7a91c4163ed123cdac938af189a9f62f382c41e3f664d00a586839d  pseudo/H.pbe-kjpaw_psl.1.0.0.UPF' | sha256sum -c -
+      - name: Smaller gamma-only fixed-ion spin PBE diagnostic
+        run: |
+          python3 - <<'PY'
+          import itertools, pathlib, subprocess, re, json, os
+          a=2.8553
+          fe=[tuple(a*(x+s) for x in c) for c in itertools.product(range(2),range(2),range(1)) for s in (0,.5)]
+          pathlib.Path("scratch").mkdir(exist_ok=True)
+          allrows=[]
+          for cut in (35,45):
+              energies={}
+              for vac,hyd in itertools.product((False,True),repeat=2):
+                  rows=[("Fe",*p) for p in (fe[1:] if vac else fe)]
+                  if hyd: rows.append(("H",a*.5,a*.25,0.))
+                  label=f"c{cut}_v{int(vac)}_h{int(hyd)}"
+                  inp=f"""&CONTROL
+           calculation='scf', prefix='{label}', pseudo_dir='./pseudo/', outdir='./scratch/', disk_io='low'
+          /
+          &SYSTEM
+           ibrav=0, nat={len(rows)}, ntyp={1+int(hyd)}, ecutwfc={cut}, ecutrho={8*cut},
+           nspin=2, starting_magnetization(1)=0.5, occupations='smearing', smearing='mv', degauss=0.04,
+          /
+          &ELECTRONS
+           conv_thr=1.0d-7, mixing_beta=0.2, electron_maxstep=160
+          /
+          CELL_PARAMETERS angstrom
+          {2*a} 0 0
+          0 {2*a} 0
+          0 0 {a}
+          ATOMIC_SPECIES
+          Fe 55.845 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF
+          """
+                  if hyd: inp+="H 1.008 H.pbe-kjpaw_psl.1.0.0.UPF\n"
+                  inp+="ATOMIC_POSITIONS angstrom\n"+"\n".join(f"{s} {x:.12f} {y:.12f} {z:.12f}" for s,x,y,z in rows)+"\nK_POINTS gamma\n"
+                  pathlib.Path("qe.in").write_text(inp)
+                  print("INPUT",label,inp,flush=True)
+                  with open("qe.out","w") as f:
+                      r=subprocess.run(["mpirun","-np","2","pw.x","-in","qe.in"],stdout=f,stderr=subprocess.STDOUT,timeout=150)
+                  s=pathlib.Path("qe.out").read_text()
+                  print(s,flush=True)
+                  if r.returncode or "JOB DONE." not in s or "convergence has been achieved" not in s: raise RuntimeError(label+" failed")
+                  val=float(re.findall(r"!\s+total energy\s+=\s+([-+0-9.eE]+)\s+Ry",s)[-1])
+                  energies[vac,hyd]=val
+                  allrows.append({"case":label,"energy_Ry":val})
+              print("GAMMA_BINDING",json.dumps({"cutoff_Ry":cut,"binding_eV":(energies[False,True]-energies[False,False]-energies[True,True]+energies[True,False])*13.605693122994,"scope":"8-Fe 2x2x1 Gamma-only fixed ions; not a converged bulk/trap benchmark"}),flush=True)
+          print("GAMMA_JSON",json.dumps(allrows),flush=True)
+          PY
