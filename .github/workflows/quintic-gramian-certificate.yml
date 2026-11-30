@@ -1,0 +1,40 @@
+name: Generic quintic Gramian algebra certificate
+on:
+  push:
+    branches: [solver/quintic-gramian-certificate-20261130]
+    paths: ['.github/workflows/quintic-gramian-certificate.yml']
+permissions:
+  contents: read
+jobs:
+  certificate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install public symbolic solver
+        run: python -m pip install sympy==1.14.0 z3-solver==4.15.4.0
+      - name: Generic polynomial identities
+        run: |
+          python - <<'PY'
+          import sympy as s
+          import z3, sys
+          print(sys.version, s.__version__, z3.get_version_string())
+          t=s.symbols('t', real=True)
+          p=10*t**3-15*t**4+6*t**5
+          d=[s.diff(p,t,k) for k in range(4)]
+          assert [f.subs(t,0) for f in d[:3]]==[0,0,0]
+          assert [f.subs(t,1) for f in d[:3]]==[1,0,0]
+          a=[s.integrate(f*f,(t,0,1)) for f in d[1:]]
+          assert a==[s.Rational(10,7),s.Rational(120,7),720]
+          assert s.integrate(d[3]*d[1],(t,0,1))==-a[1]
+          assert s.integrate(d[2]*d[1],(t,0,1))==0
+          assert s.integrate(d[3]*d[2],(t,0,1))==0
+          c,L=z3.Reals('c L')
+          solver=z3.Solver()
+          # Positivity of polynomial numerator after clearing positive denominators.
+          solver.add(c>0,L>0, 10*c*c*L**4+120*(1+c*c)*L**2+5040<=0)
+          assert solver.check()==z3.unsat
+          print('GENERIC_CERTIFICATE_PASS',a)
+          PY
