@@ -1,0 +1,52 @@
+name: Generic pulse and PWL RL convergence audit
+on:
+  push:
+    paths:
+      - '.github/workflows/ngspice-pulse-pwl-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install official ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice
+          ngspice --version
+          dpkg-query -W ngspice
+      - name: Generic analytic benchmark
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import math, subprocess, json
+          from pathlib import Path
+          V=10.; R=10.; L=.01
+          period=100000; rise=1; width=49999; fall=1; end=2000000
+          knots=sorted({k*period+x for k in range(end//period+1) for x in (0,rise,rise+width,rise+width+fall) if k*period+x<=end}|{end})
+          def val(n):
+              d=n%period
+              return -V+2*V*d/rise if d<rise else V if d<rise+width else V-2*V*(d-rise-width)/fall if d<rise+width+fall else -V
+          exact=0.
+          for a,b in zip(knots,knots[1:]):
+              x=R*(b-a)*1e-9/L; B=-math.expm1(-x)
+              phi=x*(.5-x/6+x*x/24) if x<1e-5 else (x-B)/x
+              exact=math.exp(-x)*exact+(val(a)*B+(val(b)-val(a))*phi)/R
+          print('analytic endpoint A',format(exact,'.16g'))
+          pwl='PWL('+ ' '.join(f'{k}n {val(k)}' for k in knots)+')'
+          results=[]
+          for mode,source in [('pulse','PULSE(-10 10 0 1n 1n 49.999u 100u)'),('pwl',pwl)]:
+              for label,opts,step in [('default','', '0.1u'),('tight','.options reltol=1e-9 abstol=1e-13 vntol=1e-10','0.05u')]:
+                  name=f'{mode}_{label}'
+                  Path(name+'.cir').write_text(f'Generic RL benchmark\nV1 a 0 {source}\nR1 a b 10\nL1 b 0 10m IC=0\n{opts}\n.tran 0.1u 2m 0 {step} UIC\n.control\nset numdgt=16\nset wr_singlescale\nset wr_vecnames\nrun\nwrdata {name}.dat v(a) i(L1)\nquit\n.endc\n.end\n')
+                  p=subprocess.run(['ngspice','-b',name+'.cir'],capture_output=True,text=True,timeout=60)
+                  print(p.stdout[-1000:],p.stderr[-1000:]);p.check_returncode()
+                  rows=Path(name+'.dat').read_text().splitlines()
+                  t,u,i=map(float,rows[-1].split());assert abs(t-.002)<1e-10
+                  err=abs(i-exact)
+                  results.append(dict(mode=mode,tolerance=label,rows=len(rows)-1,current_A=i,error_A=err))
+                  assert err < 1e-3
+          print(json.dumps(results,indent=2))
+          PY
