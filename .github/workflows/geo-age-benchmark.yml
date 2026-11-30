@@ -103,4 +103,56 @@ jobs:
           diff=abs(y[te]-preds['gaussian_kernel_ridge'])-abs(y[te]-preds['ridge'])
           boot=diff[rng.integers(0,len(te),size=(10000,len(te)))].mean(axis=1)
           print('RESULT '+json.dumps(dict(scope='public chronological-age prediction only',python=sys.version,numpy=np.__version__,pandas=pd.__version__,sklearn=sklearn.__version__,metadata_match=name,subjects=len(ids),age_range=[float(y.min()),float(y.max())],screen_train=len(tr),validation=len(va),refit=len(dev),holdout=len(te),scanned=count,nonconstant=valid,selected=1000,split_sha256=hashlib.sha256('\n'.join(g[i] for i in te).encode()).hexdigest(),feature_sha256=hashlib.sha256('\n'.join(v[1] for v in top).encode()).hexdigest(),models=result,paired_MAE_difference=float(diff.mean()),bootstrap_percentile_95=list(np.quantile(boot,[.025,.975]))),allow_nan=False))
+          # External dataset is not used for tuning, feature selection or scaling.
+          import subprocess
+          base2='https://ftp.ncbi.nlm.nih.gov/geo/series/GSE73nnn/GSE73103'
+          for url,dest in [(base2+'/matrix/GSE73103_series_matrix.txt.gz','/tmp/ext-series.gz'),(base2+'/suppl/GSE73103_beta.txt.gz','/tmp/ext-beta.gz')]:
+              subprocess.run(['curl','-fsSL','--retry','1','--max-time','400',url,'-o',dest],check=True)
+          subprocess.run(['sha256sum','/tmp/ext-series.gz','/tmp/ext-beta.gz'],check=True)
+          ext={}
+          with gzip.open('/tmp/ext-series.gz','rt') as f:
+              for line in f:
+                  if line.startswith('!series_matrix_table_begin'):break
+                  if line.startswith('!Sample_'):
+                      row=next(csv.reader([line],delimiter='\t'))
+                      ext.setdefault(row[0],[]).append(row[1:])
+          eg=ext['!Sample_geo_accession'][0]
+          es=ext['!Sample_source_name_ch1'][0];et=ext['!Sample_title'][0]
+          with gzip.open('/tmp/ext-beta.gz','rt') as f: eh=next(csv.reader(f,delimiter='\t'))
+          eids=eh[1:]
+          assert len(eids)==len(set(eids))==len(eg)==355,('external header lengths',len(eh),len(eg),eh[:4])
+          emaps={'GSM':dict(zip(eg,range(355))),'source':dict(zip(es,range(355))),'title':dict(zip(et,range(355)))}
+          ecandidates=[(k,[m[i] for i in eids]) for k,m in emaps.items() if len(m)==355 and set(eids)==set(m)]
+          assert ecandidates,('external IDs unmatched',eids[:3],eg[:3],es[:3],et[:3])
+          ename,eo=ecandidates[0];assert all(o==eo for _,o in ecandidates)
+          eages=[]
+          for j in range(355):
+              vals=[]
+              for v in ext.get('!Sample_characteristics_ch1',[]):
+                  m=re.fullmatch(r'age(?:\s*\([^)]*\))?\s*:\s*(\d+(?:\.\d+)?)\s*(?:years?|y)?',v[j].strip(),re.I)
+                  if m:vals.append(float(m.group(1)))
+              assert vals and len(set(vals))==1,('age field',j,[v[j] for v in ext.get('!Sample_characteristics_ch1',[])])
+              eages.append(vals[0])
+          ey=np.array(eages)[eo]
+          assert np.all((ey>=14)&(ey<=34.999)),(ey.min(),ey.max())
+          wanted={v[1]:i for i,v in enumerate(top)}
+          E=np.tile(scaler.mean_,(355,1));got=set();missing_cells=0;erows=0
+          for df in pd.read_csv('/tmp/ext-beta.gz',sep='\t',index_col=0,chunksize=2048,dtype={s:float for s in eids}):
+              assert list(df.columns)==eids
+              erows+=len(df)
+              for key,row in df.loc[df.index.isin(wanted)].iterrows():
+                  assert key not in got;got.add(key)
+                  z=row.to_numpy(dtype=float);ok=np.isfinite(z)
+                  assert np.all((z[ok]>=0)&(z[ok]<=1))
+                  E[ok,wanted[key]]=z[ok];missing_cells+=int((~ok).sum())
+          assert erows>300000 and len(got)>0
+          E=scaler.transform(E)
+          emetrics={};epreds={}
+          for kind in specs:
+              p=result[kind]['alpha'];gamma=result[kind]['gamma']
+              fit=model(kind,p,gamma).fit(D,y[dev]-y[dev].mean())
+              ep=fit.predict(E)+y[dev].mean();epreds[kind]=ep
+              emetrics[kind]=dict(metrics(ey,ep),bias=float(np.mean(ep-ey)))
+          ediff=np.abs(epreds['gaussian_kernel_ridge']-ey)-np.abs(epreds['ridge']-ey)
+          print('EXTERNAL '+json.dumps(dict(cohort='GSE73103',metadata_match=ename,subjects=len(ey),age_range=[float(ey.min()),float(ey.max())],rows=erows,matched_features=len(got),absent_features=1000-len(got),missing_cells=missing_cells,imputation='training mean; frozen GSE40279 regressors',models=emetrics,paired_MAE_difference=float(ediff.mean())),allow_nan=False))
           PY
