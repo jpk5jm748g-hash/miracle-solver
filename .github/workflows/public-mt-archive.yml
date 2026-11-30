@@ -21,8 +21,16 @@ jobs:
                   b=r.read(cap+1)
               assert len(b)<=cap
               return b
-          metadata=json.loads(get("https://data.mendeley.com/public-api/datasets/w5bt3dzhy2/files?version=1",2000000))
-          if isinstance(metadata,dict): metadata=metadata.get("files",metadata.get("data",[]))
+          metadata=[]
+          for url in ("https://data.mendeley.com/public-api/datasets/w5bt3dzhy2/files?folder_id=root&version=1","https://data.mendeley.com/public-api/datasets/w5bt3dzhy2/files?version=1&folder_id=root","https://api.data.mendeley.com/datasets/publics/w5bt3dzhy2/files?version=1","https://data.mendeley.com/public-api/datasets/w5bt3dzhy2/files?version=2&folder_id=root"):
+              try:
+                  x=json.loads(get(url,2000000))
+                  print("METADATA_RESPONSE",url,str(x)[:3000])
+                  if isinstance(x,dict): x=x.get("files",x.get("data",x.get("results",[])))
+                  if isinstance(x,list) and len([f for f in x if str(f.get("filename",f.get("name",""))).lower().endswith(".txt")])==2:
+                      metadata=x
+                      break
+              except Exception as e: print("METADATA_ERROR",url,repr(e))
           print("METADATA",json.dumps(metadata)[:10000])
           files=sorted([f for f in metadata if str(f.get("filename",f.get("name",""))).lower().endswith(".txt")],key=lambda f:f.get("filename",f.get("name","")))
           assert len(files)==2, "Expected two published ASCII files"
