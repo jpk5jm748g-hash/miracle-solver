@@ -1,0 +1,102 @@
+name: Public SCF and harmonic curvature refinement
+on:
+  push:
+    paths:
+      - '.github/workflows/public-scf-phonon-refinement.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        material: [InAs, GaN, hBN]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      MATERIAL: ${{ matrix.material }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Refine public reference SCF
+        run: |
+          pip install 'pyscf==2.8.0'
+          pip freeze
+          python - <<'PY'
+          import numpy as np, json, os, pyscf
+          from pyscf.pbc import gto,dft,scf
+          m=os.environ['MATERIAL']
+          if m=='InAs':
+              a=6.058; A=a/2*np.array([[0,1,1],[1,0,1],[1,1,0]])
+              sy=['In','As']; f=np.array([[0,0,0],[.25,.25,.25]])
+              basis='gth-dzvp-molopt-sr'; meshes=[[29]*3,[39]*3]; km=[2,2,2]
+          elif m=='GaN':
+              a,c,u=3.189,5.185,.377; A=np.array([[a,0,0],[-a/2,a*np.sqrt(3)/2,0],[0,0,c]])
+              sy=['Ga','N','Ga','N']; f=np.array([[0,0,0],[0,0,u],[2/3,1/3,.5],[2/3,1/3,.5+u]])
+              basis='gth-szv'; meshes=[[43,43,51],[59,59,71]]; km=[2,2,2]
+          else:
+              a=2.50; A=np.array([[a,0,0],[-a/2,a*np.sqrt(3)/2,0],[0,0,15.]])
+              sy=['B','N'];f=np.array([[0,0,.5],[2/3,1/3,.5]])
+              basis='gth-szv';meshes=[[43,43,91],[55,55,121]];km=[2,2,1]
+          rows=[]
+          for mesh in meshes:
+              cell=gto.M(atom=[(s,x) for s,x in zip(sy,f@A)],a=A,unit='Angstrom',pseudo='gth-pbe',basis=basis,mesh=mesh,verbose=0)
+              assert set(sy).issubset(set(cell._pseudo))
+              mf=dft.KRKS(cell,kpts=cell.make_kpts(km));mf.xc='pbe';mf.conv_tol=1e-8;mf.max_cycle=100
+              if m=='InAs':
+                  mf=scf.addons.smearing_(mf,sigma=.01,method='fermi')
+                  mf.damp=.2
+              E=float(mf.kernel());occ=np.asarray(mf.mo_occ);eps=np.asarray(mf.mo_energy)
+              row=dict(material=m,mesh=mesh,basis=basis,energy_Ha=E,converged=bool(mf.converged),electron_count_per_cell=float(occ.sum()/len(mf.kpts)),expected_electrons=int(cell.nelectron),fractional_occupations=int(np.sum((occ>1e-5)&(occ<2-1e-5))))
+              if m!='InAs':row['sampled_KS_gap_Ha']=float(eps[occ<1e-8].min()-eps[occ>1.99].max())
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+          print('RESULT_JSON '+json.dumps(dict(solver=pyscf.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          assert all(r['converged'] and abs(r['electron_count_per_cell']-r['expected_electrons'])<1e-5 for r in rows)
+          PY
+  harmonic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Diamond primitive-cell frozen phonon curvature
+        run: |
+          pip install 'pyscf==2.8.0' 'phonopy==2.38.0'
+          pip freeze
+          python - <<'PY'
+          import numpy as np, json, os, pyscf, phonopy
+          from pyscf.pbc import gto,dft
+          from phonopy import Phonopy
+          from phonopy.structure.atoms import PhonopyAtoms
+          a=3.5668; A=a/2*np.array([[0,1,1],[1,0,1],[1,1,0]])
+          def energy(mesh,h):
+              cell=gto.M(atom=[('C',[0,0,0]),('C',[a/4+h,a/4,a/4])],a=A,unit='Angstrom',pseudo='gth-pbe',basis='gth-szv',mesh=[mesh]*3,verbose=0)
+              mf=dft.KRKS(cell,kpts=cell.make_kpts([2,2,2]));mf.xc='pbe';mf.conv_tol=1e-10
+              E=float(mf.kernel()); assert mf.converged
+              print('ENERGY '+json.dumps(dict(mesh=mesh,h=h,E_Ha=E)),flush=True);return E
+          rows=[]
+          for mesh in [31,41]:
+              E0=energy(mesh,0.)
+              for h in [.01,.02]:
+                  ep,em=energy(mesh,h),energy(mesh,-h)
+                  K=(ep-2*E0+em)/h**2*27.211386245988
+                  unit=PhonopyAtoms(symbols=['C','C'],cell=A,scaled_positions=[[0,0,0],[.25,.25,.25]])
+                  ph=Phonopy(unit,np.eye(3,dtype=int))
+                  fc=np.zeros((2,2,3,3));fc[0,0]=fc[1,1]=K*np.eye(3);fc[0,1]=fc[1,0]=-K*np.eye(3)
+                  ph.force_constants=fc;ph.run_qpoints([[0,0,0]])
+                  freq=ph.get_qpoints_dict()['frequencies'][0]
+                  row=dict(mesh=mesh,h_A=h,curvature_eV_A2=K,odd_energy_difference_Ha=ep-em,gamma_THz=freq.tolist())
+                  rows.append(row);print('ROW '+json.dumps(row),flush=True)
+          print('RESULT_JSON '+json.dumps(dict(pyscf=pyscf.__version__,phonopy=phonopy.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          PY
