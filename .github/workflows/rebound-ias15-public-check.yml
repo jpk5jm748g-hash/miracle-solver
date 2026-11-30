@@ -1,0 +1,60 @@
+name: REBOUND IAS15 public solver check
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/rebound-ias15-public-check.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/rebound-ias15-public-check.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install rebound==4.4.10
+      - name: Standard dimensionless Newtonian regressions
+        run: |
+          python - <<'PY'
+          import math, json, sys, rebound
+          print(sys.version, rebound.__version__)
+          sim=rebound.Simulation()
+          sim.G=1
+          sim.integrator="ias15"
+          sim.add(m=1)
+          sim.add(m=0,x=1,vy=1)
+          err=0.
+          for i in range(1,301):
+              t=6*math.pi*i/300
+              sim.integrate(t)
+              p=sim.particles[1]
+              e=math.sqrt((p.x-math.cos(t))**2+(p.y-math.sin(t))**2+(p.vx+math.sin(t))**2+(p.vy-math.cos(t))**2)
+              err=max(err,e)
+          print(json.dumps({"circular_max_state_error":err}))
+          assert err<1e-10
+          s=rebound.Simulation()
+          s.G=1
+          s.integrator="ias15"
+          s.add(m=1)
+          s.add(m=0.001,x=1,vy=1)
+          s.add(m=0.00001,y=1.4,vx=-1/math.sqrt(1.4))
+          s.move_to_com()
+          e0=s.energy()
+          def ledger(s):
+              ps=s.particles
+              P=[sum(p.m*getattr(p,k) for p in ps) for k in ("vx","vy","vz")]
+              L=[sum(p.m*(p.y*p.vz-p.z*p.vy) for p in ps),sum(p.m*(p.z*p.vx-p.x*p.vz) for p in ps),sum(p.m*(p.x*p.vy-p.y*p.vx) for p in ps)]
+              return [s.energy()]+P+L
+          l0=ledger(s)
+          drift=[0.]*7
+          for i in range(1,401):
+              s.integrate(20*i/400)
+              drift=[max(d,abs(a-b)) for d,a,b in zip(drift,ledger(s),l0)]
+          print(json.dumps({"three_body_max_abs_ledger_drift":drift}))
+          assert max(drift)<1e-10
+          PY
