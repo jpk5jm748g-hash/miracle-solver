@@ -1,0 +1,58 @@
+name: WinNet public legacy-input compatibility check
+on:
+  push:
+    branches: [public-ame2020-check-20261129]
+    paths: ['.github/workflows/public-winnet-legacy-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Test upstream benchmark with a single documented parameter rename
+        shell: bash
+        run: |
+          set -eu
+          image=ghcr.io/nuc-astro/winnet@sha256:7bdb91095943fccaaabb27d83a7496b3e00760730ac96c9bb7a5fd83b9571042
+          docker pull "$image"
+          docker run -i --rm --network none --entrypoint bash "$image" -s <<'BASH'
+          set -eo pipefail
+          cd /home/winnet/WinNet
+          git rev-parse HEAD
+          python --version
+          if ! command -v ifx >/dev/null 2>&1; then source /opt/intel/oneapi/setvars.sh --force; fi
+          ifx --version
+          export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 WinNet_path="$PWD/"
+          make -j2 > /tmp/build.log 2>&1 || { tail -40 /tmp/build.log; exit 1; }
+          test -x bin/winnet
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("test/rprocess-noheating.py")
+          p.write_text(p.read_text()+r'''
+          def prepare_legacy_parameter():
+              import re
+              from pathlib import Path
+              p=Path(t.testdir)/"testrun"/t.parfile_name
+              s=p.read_text()
+              new,n=re.subn(r"(?m)^([ \t]*)traj_file([ \t]*=)",r"\1trajectory_file\2",s)
+              assert n==1, ("expected exactly one obsolete key",n)
+              p.write_text(new)
+              print("Renamed exactly one obsolete key; reference output and tolerances unchanged")
+          t.prepare_function=prepare_legacy_parameter
+          ''')
+          PY
+          set +e
+          python bin/run_tests.py --keep rprocess-noheating charged-current_reaction neutral-current_reaction fissfrag_custom | tee /tmp/test.log
+          rc=$?
+          set -e
+          echo "Harness exit $rc"
+          for t in rprocess-noheating charged-current_reaction neutral-current_reaction fissfrag_custom; do
+            echo "=== $t ==="
+            test ! -f test/"$t".log || cat test/"$t".log
+            test ! -f test/"$t"/testrun/ERR || tail -30 test/"$t"/testrun/ERR
+            test ! -f test/"$t"/testrun/OUT || grep -E 'Final time reached|Final time:|Total number of iterations:' test/"$t"/testrun/OUT || true
+          done
+          grep -F "all tests have passed successfully" /tmp/test.log
+          BASH
