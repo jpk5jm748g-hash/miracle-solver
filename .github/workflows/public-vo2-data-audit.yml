@@ -1,0 +1,74 @@
+name: Public VO2 ellipsometry data audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-vo2-data-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download verified public Zenodo archive and summarize finite-band differential spectra
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import urllib.request, zipfile, io, hashlib, math, re, json, sys, platform
+          URLS = [
+              'https://zenodo.org/records/11241993/files/repository_thinfilm_VO2.zip?download=1',
+              'https://zenodo.org/api/records/11241993/files/repository_thinfilm_VO2.zip/content'
+          ]
+          expected = '461756c8ecbfe1d1967658801aca44c5'
+          for url in URLS:
+              try:
+                  req = urllib.request.Request(url, headers={'User-Agent':'Public-data-reproducibility-audit/1.0'})
+                  with urllib.request.urlopen(req, timeout=80) as f:
+                      data = f.read()
+                  if hashlib.md5(data).hexdigest() != expected:
+                      raise ValueError('MD5 mismatch')
+                  break
+              except Exception as exc:
+                  print('download attempt failed:', repr(exc), flush=True)
+          else:
+              raise RuntimeError('No verified public dataset downloaded')
+          print(json.dumps({'doi':'10.5281/zenodo.11241993','md5':expected,'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data),'python':sys.version,'platform':platform.platform()}), flush=True)
+          z = zipfile.ZipFile(io.BytesIO(data))
+          names = [n for n in z.namelist() if n.lower().endswith('diffpseudoepsilon2.txt') and '__MACOSX' not in n and not n.split('/')[-1].startswith('._')]
+          def parse(name):
+              text=z.read(name).decode('utf-8-sig',errors='replace')
+              lines=[line.strip() for line in text.splitlines() if line.strip()]
+              tok=lambda line:[x for x in re.split(r'[\s,;]+',line) if x]
+              rows=[]
+              for line in lines[1:]:
+                  try: row=[float(x) for x in tok(line)]
+                  except ValueError: continue
+                  if len(row)>2 and math.isfinite(row[0]): rows.append(row)
+              if not rows: raise ValueError('No numeric rows in '+name)
+              width=len(rows[0])
+              rows=[row for row in rows if len(row)==width]
+              ts=[]
+              for x in tok(lines[0]):
+                  try: ts.append(float(x))
+                  except ValueError: continue
+              if len(ts)==width: ts=ts[1:]
+              if len(ts)!=width-1: raise ValueError(('header width',name,len(ts),width,lines[0][:150]))
+              return ts,rows
+          out=[]
+          for name in sorted(names):
+              name1=name[:-len('diffpseudoepsilon2.txt')]+'diffpseudoepsilon1.txt'
+              if name1 not in z.namelist(): raise ValueError('Missing paired spectrum '+name1)
+              ts,r2=parse(name); ts1,r1=parse(name1)
+              if ts != ts1 or len(r1)!=len(r2) or any(x[0]!=y[0] for x,y in zip(r1,r2)):
+                  raise ValueError('Grid mismatch: '+name)
+              rec={'folder':name.rsplit('/',1)[0],'energy_min_eV':min(x[0] for x in r2),'energy_max_eV':max(x[0] for x in r2),'delay_min_ps':min(ts),'delay_max_ps':max(ts),'n_energy':len(r2),'n_delay':len(ts),'samples':[]}
+              for wanted in [-0.1,0.2,1,10,100,1000]:
+                  j=min(range(len(ts)),key=lambda j:abs(ts[j]-wanted))
+                  vals=[(x[j+1],y[j+1]) for x,y in zip(r1,r2) if 1.8<=x[0]<=3.3 and math.isfinite(x[j+1]) and math.isfinite(y[j+1])]
+                  if vals: rec['samples'].append({'requested_ps':wanted,'actual_ps':ts[j],'rms_complex_delta_pseudo_epsilon':math.sqrt(sum(a*a+b*b for a,b in vals)/len(vals)),'n_band':len(vals)})
+              out.append(rec)
+          assert len(out)==10, ('Expected 10 fluence conditions',len(out),z.namelist()[:10])
+          print(json.dumps({'scope':'Public differential pseudo-dielectric data, not intrinsic conductivity or dc','records':out},indent=2),flush=True)
+          PY
