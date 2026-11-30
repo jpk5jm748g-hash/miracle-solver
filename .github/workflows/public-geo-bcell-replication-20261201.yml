@@ -1,0 +1,71 @@
+name: Public GEO B cell marker reproduction
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-geo-bcell-replication-20261201.yml']
+  push:
+    branches: ['public-geo-bcell-replication-20261201']
+permissions:
+  contents: read
+jobs:
+  marker_audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Reproduce published B-cell marker direction in public series
+        run: |
+          curl -fL --retry 1 --max-time 120 https://ftp.ncbi.nlm.nih.gov/geo/platforms/GPLnnn/GPL570/annot/GPL570.annot.gz -o gpl.gz
+          curl -fL --retry 1 --max-time 120 https://ftp.ncbi.nlm.nih.gov/geo/series/GSE22nnn/GSE22229/matrix/GSE22229_series_matrix.txt.gz -o GSE22229.gz
+          curl -fL --retry 1 --max-time 120 https://ftp.ncbi.nlm.nih.gov/geo/series/GSE22nnn/GSE22707/matrix/GSE22707_series_matrix.txt.gz -o GSE22707.gz
+          sha256sum *.gz
+          python - <<'PY'
+          import csv,gzip,re,json,statistics as st,math,collections,sys
+          genes=['TCL1A','BLNK','MS4A1','EBF1','FCRL2']
+          # Published marker panel: PMID 28894317 / PMC5577301.
+          # Exact single-symbol mapping; no marker selection using labels.
+          csv.field_size_limit(10000000)
+          mapping={}
+          with gzip.open('gpl.gz','rt',errors='replace') as f:
+              active=False
+              for line in f:
+                  if line.startswith('!platform_table_begin'):
+                      active=True
+                      headers=next(csv.reader([next(f)],delimiter='\t'))
+                      k=[x.strip().lower() for x in headers].index('gene symbol')
+                      continue
+                  if line.startswith('!platform_table_end'): break
+                  if active:
+                      row=next(csv.reader([line],delimiter='\t'))
+                      if len(row)>k and row[k].strip() in genes: mapping[row[0]]=row[k].strip()
+          print('ANNOTATION',json.dumps({g:sorted(p for p,v in mapping.items() if v==g) for g in genes},sort_keys=True))
+          def read(acc):
+              vals={g:[] for g in genes}; active=False; titles=[]; ids=[]; rows=0
+              with gzip.open(acc+'.gz','rt') as f:
+                  for line in f:
+                      if line.startswith('!Sample_title'): titles=next(csv.reader([line],delimiter='\t'))[1:]
+                      if line.startswith('!Sample_geo_accession'): ids=next(csv.reader([line],delimiter='\t'))[1:]
+                      if line.startswith('!series_matrix_table_begin'):
+                          active=True; header=next(csv.reader([next(f)],delimiter='\t'))[1:]; assert header==ids; continue
+                      if line.startswith('!series_matrix_table_end'):break
+                      if active:
+                          rows+=1; row=next(csv.reader([line],delimiter='\t'))
+                          if row[0] in mapping:
+                              v=list(map(float,row[1:]))
+                              assert len(v)==len(ids) and all(math.isfinite(x) for x in v)
+                              vals[mapping[row[0]]].append(v)
+              groups=[re.search(r'([A-Z]+)\d+$',t.strip()).group(1) for t in titles]
+              assert len(ids)==len(set(ids))==len(groups) and rows==54675
+              scores={g:[st.median(c) for c in zip(*vs)] for g,vs in vals.items() if vs}
+              print('SERIES',json.dumps({'accession':acc,'groups':collections.Counter(groups),'rows':rows,'n_probes':{g:len(v) for g,v in vals.items()},'python':sys.version},sort_keys=True))
+              return groups,scores
+          def compare(acc,groups,scores,positive,negative):
+              aa=[j for j,g in enumerate(groups) if g==positive]; bb=[j for j,g in enumerate(groups) if g==negative]
+              assert aa and bb
+              out={}
+              for g,v in scores.items():
+                  a=[v[j] for j in aa]; b=[v[j] for j in bb]
+                  out[g]={'median_difference':st.median(a)-st.median(b),'rank_auc':sum((x>y)+.5*(x==y) for x in a for y in b)/(len(a)*len(b))}
+              print('CONTRAST',json.dumps({'accession':acc,'positive':positive,'negative':negative,'n':[len(aa),len(bb)],'markers':out},sort_keys=True))
+          g,s=read('GSE22229'); compare('GSE22229',g,s,'TOL','SI'); compare('GSE22229',g,s,'TOL','HC')
+          g,s=read('GSE22707'); compare('GSE22707',g,s,'KTOL','KSTA'); compare('GSE22707',g,s,'LTOL','LNTOL')
+          PY
