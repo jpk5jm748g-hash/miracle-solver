@@ -1,0 +1,27 @@
+name: Quantum ESPRESSO toolchain smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-toolchain-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qe-toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install and inspect distro Quantum ESPRESSO
+        run: |
+          set -eux
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso
+          dpkg-query -W quantum-espresso
+          command -v pw.x
+          command -v ph.x
+          sha256sum "$(command -v pw.x)" "$(command -v ph.x)"
+          ldd "$(command -v pw.x)"
+          ldd "$(command -v ph.x)"
+          python3 --version
+          uname -a
+          # Only the installed toolchain is checked. No private input, DFT calculation, or research data.
