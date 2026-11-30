@@ -1,0 +1,72 @@
+name: Public LAMMPS thermal sliding smoke
+on:
+  push:
+    branches: [lammps-public-smoke-20261130]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  lammps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install distribution LAMMPS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps
+          dpkg-query -W lammps
+      - name: Generic 3D Lennard-Jones thermal sliding benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > in.slide <<'EOF'
+          units lj
+          atom_style atomic
+          boundary p p f
+          region box block 0 12 0 12 0 12 units box
+          create_box 3 box
+          lattice sc 0.2962962962962963
+          region lower block INF INF INF INF 3.99 4.01 units box
+          region mobile block INF INF INF INF 5.49 5.51 units box
+          region upper block INF INF INF INF 6.99 7.01 units box
+          lattice sc 0.2962962962962963 origin 0.0 0.0 0.6666666666666666
+          create_atoms 1 region lower
+          create_atoms 3 region upper
+          lattice sc 0.2962962962962963 origin 0.5 0.5 0.6666666666666666
+          create_atoms 2 region mobile
+          mass * 1.0
+          pair_style lj/cut 2.5
+          pair_coeff * * 1.0 1.0 2.5
+          pair_modify shift yes
+          group mobile type 2
+          group top type 3
+          group bottom type 1
+          velocity all set 0 0 0
+          velocity mobile create 0.1 12345 mom yes rot no dist gaussian
+          fix tether mobile spring/self 10.0
+          fix_modify tether energy yes
+          fix nve mobile nve
+          fix bath mobile langevin 0.1 0.1 1.0 23456 tally yes
+          compute tempm mobile temp
+          compute fx top reduce sum fx
+          compute fz top reduce sum fz
+          timestep 0.002
+          thermo 1000
+          thermo_style custom step atoms c_tempm pe ke c_fx c_fz f_bath
+          run 10000
+          fix drive top move linear 0.1 0 0 units box
+          variable stagepower equal -0.1*c_fx
+          fix avg all ave/time 10 1000 10000 v_stagepower c_fz c_tempm file averages.dat
+          run 30000
+          EOF
+          lmp -in in.slide > run.log
+          cat run.log
+          cat averages.dat
+          python3 - <<'PY'
+          import math
+          rows=[list(map(float,s.split())) for s in open('averages.dat') if not s.startswith('#')]
+          assert len(rows)==3
+          assert all(math.isfinite(x) for r in rows for x in r)
+          print('GENERIC_LJ_SMOKE',rows)
+          PY
