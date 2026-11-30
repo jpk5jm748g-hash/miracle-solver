@@ -1,0 +1,88 @@
+name: Public GST quench and structure benchmark
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-quench.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  md:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        ramp: [2000, 4000]
+        seed: [12345, 23456]
+    env:
+      OMP_NUM_THREADS: '1'
+      RAMP: ${{ matrix.ramp }}
+      SEED: ${{ matrix.seed }}
+    steps:
+      - name: Fetch public reference data and fixed solver
+        run: |
+          set -euo pipefail
+          mkdir -p evidence /tmp/lmpdist
+          curl -fsSL --retry 2 "https://github.com/lammps/lammps/releases/download/stable_30Sep2026/lammps-linux-x86_64-30Sep2026.tar.gz" -o /tmp/lmpdist.tar.gz
+          sha256sum /tmp/lmpdist.tar.gz | tee evidence/solver.sha256
+          tar -xf /tmp/lmpdist.tar.gz -C /tmp/lmpdist
+          exe=/tmp/lmpdist/lammps-static/bin/lmp
+          "$exe" -h > evidence/lammps-help.log
+          grep -qw pace evidence/lammps-help.log
+          echo "LMP_EXE=$exe" >> "$GITHUB_ENV"
+          cd evidence
+          for f in ACE-Indir2.yace GST_config.data; do
+            curl -fsSL --retry 2 "https://zenodo.org/records/12173540/files/$f?download=1" -o "$f"
+          done
+          printf '%s\n' '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' '07644cbfe1f3e17b0776e3b403a443c1  GST_config.data' | md5sum -c -
+          sha256sum ACE-Indir2.yace GST_config.data | tee inputs.sha256
+      - name: Run public reference cooling schedule
+        run: |
+          set -euo pipefail
+          cd evidence
+          cat > quench.in <<'EOF'
+          units metal
+          boundary p p p
+          atom_style atomic
+          read_data GST_config.data
+          mass 1 72.63
+          mass 2 121.76
+          mass 3 127.60
+          pair_style pace
+          pair_coeff * * ACE-Indir2.yace Ge Sb Te
+          velocity all create 1200 ${seed} mom yes rot no dist gaussian
+          timestep 0.001
+          thermo 100
+          thermo_style custom step time pe ke etotal temp press density
+          thermo_modify format float %.12g flush yes
+          dump traj all custom 100 traj.lammpstrj id type x y z xu yu zu
+          dump_modify traj sort id
+          fix hot all nvt temp 1200 1200 0.1
+          run 2000
+          unfix hot
+          fix cool all nvt temp 1200 300 0.1
+          run ${ramp}
+          unfix cool
+          fix cold all nvt temp 300 300 0.1
+          run 2000
+          unfix cold
+          write_data final.data
+          EOF
+          "$LMP_EXE" -var seed "$SEED" -var ramp "$RAMP" -in quench.in -log quench.log > screen.log
+          grep 'Total wall time' quench.log
+          gzip -f traj.lammpstrj
+          sha256sum traj.lammpstrj final.data quench.in > results.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-quench-${{ matrix.ramp }}-${{ matrix.seed }}
+          path: |
+            evidence/*.log
+            evidence/*.sha256
+            evidence/quench.in
+            evidence/traj.lammpstrj.gz
+            evidence/final.data
+          retention-days: 3
+          if-no-files-found: warn
