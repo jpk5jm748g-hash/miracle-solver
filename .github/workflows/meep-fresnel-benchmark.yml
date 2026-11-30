@@ -1,0 +1,48 @@
+name: Standard Meep Fresnel benchmark
+on:
+  push:
+    branches: ['solver-check/meep-fresnel-20261130']
+permissions:
+  contents: read
+jobs:
+  fresnel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install distribution solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep
+          dpkg-query -W python3-meep
+      - name: Standard dielectric interface
+        shell: bash
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import meep as mp
+          print("Meep", mp.__version__)
+          for res in (32,64):
+              def make(block):
+                  return mp.Simulation(cell_size=mp.Vector3(16,0,0),
+                      dimensions=1, resolution=res,
+                      boundary_layers=[mp.PML(1.5)],
+                      sources=[mp.Source(mp.GaussianSource(1,fwidth=0.3),
+                                component=mp.Ez, center=mp.Vector3(-5))],
+                      geometry=[mp.Block(mp.Vector3(8,mp.inf,mp.inf),
+                                center=mp.Vector3(4),material=mp.Medium(index=2))] if block else [])
+              s=make(False)
+              r=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(-2.5)))
+              t=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(2.5)))
+              s.run(until_after_sources=80)
+              inc_r=mp.get_fluxes(r)[0]; inc_t=mp.get_fluxes(t)[0]
+              data=s.get_flux_data(r)
+              s.reset_meep()
+              s=make(True)
+              r=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(-2.5)))
+              t=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(2.5)))
+              s.load_minus_flux_data(r,data)
+              s.run(until_after_sources=80)
+              R=-mp.get_fluxes(r)[0]/inc_r; T=mp.get_fluxes(t)[0]/inc_t
+              print("resolution",res,"R",R,"T",T,"error",max(abs(R-1/9),abs(T-8/9)))
+              assert abs(R-1/9)<0.02 and abs(T-8/9)<0.02 and abs(R+T-1)<0.02
+              s.reset_meep()
+          PY
