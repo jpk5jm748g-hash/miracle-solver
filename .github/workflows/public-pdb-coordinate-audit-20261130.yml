@@ -1,0 +1,33 @@
+name: Public PDB coordinate audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-pdb-coordinate-audit-20261130.yml']
+permissions:
+  contents: read
+jobs:
+  coordinate-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download public PDB and compute simple CA geometry
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request, hashlib, math, json, sys
+          print(sys.version)
+          for id in ['5OQV','5O3L','6CU7','6EZ8','7PY2']:
+              url=f'https://files.rcsb.org/download/{id}.pdb'
+              raw=urllib.request.urlopen(url,timeout=30).read()
+              chains={}
+              for line in raw.decode().splitlines():
+                  if line.startswith('ATOM  ') and line[12:16].strip()=='CA' and line[16] in (' ','A'):
+                      key=(line[21],line[22:27])
+                      chains.setdefault(key,tuple(float(line[a:b]) for a,b in [(30,38),(38,46),(46,54)]))
+              c=list(chains.values())
+              assert c
+              n=len(c)
+              center=[sum(p[i] for p in c)/n for i in range(3)]
+              rg=math.sqrt(sum(sum((p[i]-center[i])**2 for i in range(3)) for p in c)/n)
+              print(json.dumps(dict(pdb=id,sha256=hashlib.sha256(raw).hexdigest(),ca=n,chains=len({k[0] for k in chains}),rg_A=rg)))
+          PY
