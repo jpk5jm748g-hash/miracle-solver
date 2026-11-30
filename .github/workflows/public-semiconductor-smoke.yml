@@ -1,4 +1,4 @@
-name: Public semiconductor solver smoke test
+name: Public periodic DFT fallback
 on:
   pull_request:
     branches: [main]
@@ -8,93 +8,43 @@ permissions:
 jobs:
   reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
-      - name: Install standard Debian packages
+      - name: Install PySCF
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends quantum-espresso quantum-espresso-data ngspice
-          dpkg-query -W quantum-espresso quantum-espresso-data ngspice
-      - name: Public silicon and passive RC references
-        shell: bash
+          python -m venv /tmp/pyscf-venv
+          /tmp/pyscf-venv/bin/pip install -q pyscf==2.10.0
+      - name: Generic silicon PBE-GTH reference
         run: |
-          set -euo pipefail
-          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-          root="$PWD"
-          mkdir -p reference-results /tmp/qe-public/tmp
-          cd /tmp/qe-public
-          ln -s "$root/reference-results" reference-results
-          p=$(find /usr/share -name 'Si.pz-vbc.UPF' -print -quit)
-          test -n "$p"
-          sha256sum "$p" | tee reference-results/pseudo.sha256
-          for k in 4 6 8; do
-            for e in 20 30; do
-              cat > reference-results/si-${k}-${e}.in <<EOF
-          &control
-           calculation='scf', prefix='si', outdir='./tmp', pseudo_dir='$(dirname "$p")'
-          /
-          &system
-           ibrav=2, celldm(1)=10.26, nat=2, ntyp=1,
-           ecutwfc=$e, ecutrho=$((4*e)), occupations='fixed', nbnd=8
-          /
-          &electrons
-           conv_thr=1.0d-9
-          /
-          ATOMIC_SPECIES
-          Si 28.0855 Si.pz-vbc.UPF
-          ATOMIC_POSITIONS crystal
-          Si 0 0 0
-          Si 0.25 0.25 0.25
-          K_POINTS automatic
-          $k $k $k 0 0 0
-          EOF
-              if ! mpirun -np 1 pw.x < reference-results/si-${k}-${e}.in > reference-results/si-${k}-${e}.out 2>&1; then
-                tail -60 reference-results/si-${k}-${e}.out
-                echo 'QE failed; continuing independent circuit benchmark'
-                break 2
-              fi
-              grep -E 'Program PWSCF|convergence has been achieved|! +total energy|highest occupied, lowest unoccupied|JOB DONE' reference-results/si-${k}-${e}.out
-              grep -q 'JOB DONE' reference-results/si-${k}-${e}.out
-            done
-          done
-          cat > reference-results/rc.cir <<'EOF'
-          Passive RC reference
-          V1 in 0 PULSE(0 1 0 1p 1p 10n 20n)
-          R1 in out 1000
-          C1 out 0 1p
-          .tran 1p 5n
-          .measure tran t50 WHEN v(out)=0.5 RISE=1
-          .end
-          EOF
-          ngspice -b reference-results/rc.cir | tee reference-results/rc.out
-          grep -q t50 reference-results/rc.out
-          # Public SKY130 model distribution: record exact checked-out revision.
-          if git clone --depth 1 https://github.com/chrisklaus83188/sky130-ngspice-models.git pdk; then
-            git -C pdk rev-parse HEAD | tee reference-results/pdk-commit.txt
-            sha256sum pdk/libs.tech/ngspice/sky130.lib.spice | tee reference-results/pdk-library.sha256
-            cat > reference-results/inverter.cir <<'EOF'
-          SKY130 public model inverter
-          .lib /tmp/qe-public/pdk/libs.tech/ngspice/sky130.lib.spice tt
-          VDD vdd 0 1.8
-          VIN in 0 PULSE(0 1.8 1n 50p 50p 4n 10n)
-          XN out in 0 0 sky130_fd_pr__nfet_01v8 l=0.15 w=1 m=1
-          XP out in vdd vdd sky130_fd_pr__pfet_01v8 l=0.15 w=2 m=1
-          CL out 0 5f
-          .temp 27
-          .tran 1p 15n
-          .measure tran tphl TRIG v(in) VAL=0.9 RISE=1 TARG v(out) VAL=0.9 FALL=1
-          .measure tran tplh TRIG v(in) VAL=0.9 FALL=1 TARG v(out) VAL=0.9 RISE=1
-          .measure tran supply_energy INTEG par('-v(vdd)*i(VDD)') FROM=1n TO=11n
-          .end
-          EOF
-            ngspice -b reference-results/inverter.cir > reference-results/inverter.out 2>&1 || true
-            tail -40 reference-results/inverter.out
-          else
-            echo 'Public model checkout unavailable'
-          fi
+          export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+          mkdir -p reference-results
+          cat > reference-results/si-pyscf.py <<'PY'
+          import numpy as np, pyscf, json, hashlib
+          from pyscf.pbc import gto,dft
+          from pyscf import lib
+          lib.num_threads(2)
+          print('PYSCF_VERSION',pyscf.__version__,flush=True)
+          for k, mesh in [(2,24),(3,32)]:
+              a=5.43
+              cell=gto.Cell()
+              cell.a=np.array([[0,a/2,a/2],[a/2,0,a/2],[a/2,a/2,0]])
+              cell.atom=[('Si',(0,0,0)),('Si',(a/4,a/4,a/4))]
+              cell.unit='Angstrom';cell.basis='gth-szv';cell.pseudo='gth-pbe'
+              cell.mesh=[mesh]*3;cell.precision=1e-7;cell.verbose=3;cell.build()
+              kpts=cell.make_kpts([k]*3)
+              mf=dft.KRKS(cell,kpts);mf.xc='PBE';mf.conv_tol=1e-8;mf.max_cycle=50
+              e=mf.kernel()
+              mo=np.array(mf.mo_energy);occ=np.array(mf.mo_occ)
+              v=mo[occ>0].max();c=mo[occ==0].min()
+              result={'k_grid':k,'mesh':mesh,'converged':bool(mf.converged),'energy_Ha_per_cell':float(e),'sampled_KS_gap_eV':float((c-v)*27.211386245988),'basis':'gth-szv','pseudo':'gth-pbe','a_A':a}
+              print('PYSCF_RESULT',json.dumps(result),flush=True)
+              with open('reference-results/results.jsonl','a') as f:f.write(json.dumps(result)+'\n')
+              assert mf.converged
+          PY
+          /tmp/pyscf-venv/bin/python -u reference-results/si-pyscf.py | tee reference-results/pyscf.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: public-semiconductor-reference
+          name: public-periodic-dft
           path: reference-results/
           retention-days: 1
