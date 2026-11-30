@@ -1,0 +1,52 @@
+name: Public HDL SAT and STA smoke
+on:
+  push:
+    paths:
+      - '.github/workflows/public-hdl-sta-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Install open source solvers
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y iverilog yosys ngspice opensta
+          dpkg-query -W iverilog yosys ngspice opensta
+          yosys -V
+          iverilog -V
+          ngspice --version
+      - name: Standard full-adder equivalence and exhaustive simulation
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > adder.v <<'EOF'
+          module adder(input a,b,c,output s,co,output ok);
+          wire [1:0] expected={1'b0,a}+{1'b0,b}+{1'b0,c};
+          assign s=a^b^c;
+          assign co=(a&b)|(a&c)|(b&c);
+          assign ok=({co,s}==expected);
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+          reg a,b,c;
+          wire s,co,ok;
+          adder dut(a,b,c,s,co,ok);
+          integer i;
+          initial begin
+            for(i=0;i<8;i=i+1)begin {a,b,c}=i;#1;if(ok!==1)$fatal(1,"adder mismatch");end
+            $display("FULL_ADDER_EXHAUSTIVE PASS cases=8");$finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o sim adder.v tb.v
+          vvp sim
+          yosys -Q -p 'read_verilog adder.v; prep -top adder; sat -verify -prove ok 1 -show-inputs' | tee sat.log
+          grep -F 'SUCCESS' sat.log
+          sta -version
+          sha256sum adder.v tb.v sat.log
