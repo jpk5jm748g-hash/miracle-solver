@@ -31,7 +31,8 @@ jobs:
           import openmm as mm
           from openmm import app, unit as u
           import PeptideBuilder as pb
-          from Bio.PDB import PDBIO, PDBParser
+          from Bio.PDB import PDBIO, PDBParser, Atom
+          import copy
           from Bio.PDB.vectors import calc_dihedral
           ref=Path('output/2RVD.pdb')
           urllib.request.urlretrieve('https://files.rcsb.org/download/2RVD.pdb',ref)
@@ -46,13 +47,33 @@ jobs:
           plat=mm.Platform.getPlatformByName('Reference')
           rows=[]
           for s,seq in enumerate(['YYDPETGTWY','GYDPETGTWY','YYDPETGTWG','GYDPETGTWG']):
-              for name in ['template_torsions','extended_torsions']:
+              for name in ['template_heavy_coordinates','extended_torsions']:
                   random.seed(314159+s)
-                  pp=phi if name=='template_torsions' else [-75 if a=='P' else -120 for a in seq[1:]]
-                  ps=psi if name=='template_torsions' else [130.]*9
-                  om=omega if name=='template_torsions' else [180.]*9
-                  st=pb.make_structure(seq,pp,ps,om)
-                  pb.add_terminal_OXT(st)
+                  pp=phi if name=='template_heavy_coordinates' else [-75 if a=='P' else -120 for a in seq[1:]]
+                  ps=psi if name=='template_heavy_coordinates' else [130.]*9
+                  om=omega if name=='template_heavy_coordinates' else [180.]*9
+                  if name=='template_heavy_coordinates':
+                      st=copy.deepcopy(PDBParser(QUIET=True).get_structure('template',ref)[0])
+                      rr=[r for r in st.get_residues() if r.id[0]==' ']
+                      for chain in st:
+                          for r in list(chain):
+                              if r.id[0]!=' ': chain.detach_child(r.id)
+                      for i,r in enumerate(rr):
+                          for a in list(r):
+                              if a.element in ('H','D'): r.detach_child(a.id)
+                          if seq[i]=='G' and r.resname=='TYR':
+                              r.resname='GLY'
+                              for a in list(r):
+                                  if a.name not in ('N','CA','C','O','OXT'): r.detach_child(a.id)
+                      terminal=rr[-1]
+                      if 'OXT' not in terminal:
+                          c=terminal['C'].coord; ca=terminal['CA'].coord; o=terminal['O'].coord
+                          v=-(ca-c)/np.linalg.norm(ca-c)-(o-c)/np.linalg.norm(o-c)
+                          v/=np.linalg.norm(v)
+                          terminal.add(Atom.Atom('OXT',c+1.25*v,0.,1.,' ',' OXT',9999,element='O'))
+                  else:
+                      st=pb.make_structure(seq,pp,ps,om)
+                      pb.add_terminal_OXT(st)
                   io=PDBIO();io.set_structure(st)
                   src=f'output/{s}_{name}.pdb';io.save(src)
                   pdb=app.PDBFile(src)
@@ -87,7 +108,7 @@ jobs:
                       row['models'][key]={'energy_kJmol':float(e),'force_rms_kJmol_nm':float(np.sqrt(np.mean(force**2))),'force_fd_abs_error_kJmol_nm':float(abs(fd-force[idx])),'forces':force.tolist()}
                       del cx,ig,sy
                   rows.append(row)
-          out={'scope':'fixed gas-phase coordinates, numerical force-field comparison only; no thermodynamic or folding-rate claim','openmm':mm.__version__,'python':sys.version,'platform':platform.platform(),'pdb_sha256':hashlib.sha256(ref.read_bytes()).hexdigest(),'template_phi_deg':phi,'template_psi_deg':psi,'template_omega_deg':omega,'rows':rows}
+          out={'scope':'NMR heavy-coordinate template with terminal variants and extended fixed gas-phase coordinates; numerical comparison only','openmm':mm.__version__,'python':sys.version,'platform':platform.platform(),'pdb_sha256':hashlib.sha256(ref.read_bytes()).hexdigest(),'template_phi_deg':phi,'template_psi_deg':psi,'template_omega_deg':omega,'rows':rows}
           Path('output/result.json').write_text(json.dumps(out,indent=2))
           print('SUMMARY',json.dumps([{**{k:v for k,v in row.items() if k!='models'},'models':{k:{kk:vv for kk,vv in v.items() if kk!='forces'} for k,v in row['models'].items()}} for row in rows]))
           PY
