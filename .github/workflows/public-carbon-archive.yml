@@ -1,0 +1,51 @@
+name: Public carbon dataset integrity
+on:
+  push:
+    branches: [public-carbon-archive-20261130]
+    paths: ['.github/workflows/public-carbon-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify published Zenodo archives and inspect XYZ structure
+        run: |
+          set -euo pipefail
+          python3 --version
+          for f in Figures-files.zip Input-files-metalwalls.zip; do
+            curl -fsSL --retry 1 --connect-timeout 15 --max-time 60 --max-filesize 5000000 "https://zenodo.org/records/5564144/files/$f?download=1" -o "$f"
+          done
+          echo '0ea7bb36fc4916b242578371f0ff1fb5  Figures-files.zip' | md5sum -c -
+          echo '03f576ed70332ed3a2d9c650c29e7fd9  Input-files-metalwalls.zip' | md5sum -c -
+          sha256sum *.zip
+          python3 - <<'PY'
+          import zipfile, hashlib, json, collections, math
+          for archive in ('Figures-files.zip','Input-files-metalwalls.zip'):
+              with zipfile.ZipFile(archive) as z:
+                  assert z.testzip() is None
+                  for i in z.infolist():
+                      if i.is_dir(): continue
+                      raw=z.read(i)
+                      print('MEMBER', json.dumps({'name':i.filename,'size':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}))
+                      if not i.filename.lower().endswith('.xyz'): continue
+                      try:
+                          lines=raw.decode().splitlines()
+                          n=int(lines[0]); atoms=lines[2:2+n]
+                          assert len(atoms)==n
+                          counts=collections.Counter(); xyz=[]
+                          for line in atoms:
+                              p=line.split(); counts[p[0]]+=1; xyz.append(tuple(map(float,p[1:4])))
+                          assert all(len(p)==3 and all(map(math.isfinite,p)) for p in xyz)
+                          print('XYZ',json.dumps({'file':i.filename,'n':n,'labels':dict(counts),'bounds':[[min(p[j] for p in xyz),max(p[j] for p in xyz)] for j in range(3)],'comment':lines[1][:200]}))
+                      except (ValueError,AssertionError,IndexError,UnicodeError) as e:
+                          print('XYZ_UNPARSED',i.filename,type(e).__name__)
+          PY
+      - name: Preserve public input archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-zenodo-5564144
+          path: '*.zip'
+          retention-days: 1
