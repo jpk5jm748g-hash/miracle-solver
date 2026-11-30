@@ -1,0 +1,52 @@
+name: Public periodic Cu PBE smoke test
+on:
+  push:
+    branches: ['solver/periodic-cu-pbe-smoke-20261130']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/periodic-cu-pbe-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  cu-pbe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned solver
+        run: python -m pip install pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - name: Standard periodic copper example
+        run: |
+          python - <<'PY'
+          import json, platform, sys
+          import numpy as np, scipy, pyscf
+          from pyscf.pbc import gto, dft
+          a=3.615
+          cell=gto.Cell()
+          cell.a=np.array([[0,a/2,a/2],[a/2,0,a/2],[a/2,a/2,0]])
+          cell.atom='Cu 0 0 0'
+          cell.unit='Angstrom'
+          cell.basis='gth-szv-molopt-sr'
+          cell.pseudo='gth-pbe'
+          cell.precision=1e-7
+          cell.verbose=4
+          cell.build()
+          print(json.dumps(dict(pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,python=sys.version,platform=platform.platform(),mesh=cell.mesh.tolist(),nelectron=cell.nelectron,nao=cell.nao_nr())))
+          for nk in [1,2]:
+              kpts=cell.make_kpts([nk]*3)
+              mf=dft.KRKS(cell,kpts=kpts)
+              mf.xc='PBE'
+              mf.conv_tol=1e-8
+              mf.max_cycle=80
+              mf=pyscf.pbc.scf.addons.smearing_(mf,sigma=0.01,method='fermi')
+              e=mf.kernel()
+              print(json.dumps(dict(kmesh=[nk]*3,converged=bool(mf.converged),energy_Ha=float(e),free_energy_Ha=float(mf.e_free),fermi_smearing_Ha=0.01,occupation_sum_per_cell=float(np.sum(mf.mo_occ)/len(kpts)),eigenvalue_min_Ha=float(np.min(mf.mo_energy)),eigenvalue_max_Ha=float(np.max(mf.mo_energy)))))
+              assert mf.converged
+              assert abs(np.sum(mf.mo_occ)/len(kpts)-cell.nelectron)<1e-6
+          PY
