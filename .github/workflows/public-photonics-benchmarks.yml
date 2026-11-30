@@ -23,7 +23,7 @@ jobs:
           pip freeze
           python - <<'PY'
           import qutip as q, numpy as np, json, os
-          from scipy.integrate import trapezoid
+          from scipy.integrate import simpson
           # Standard textbook single-excitation model, generic normalized units.
           a=q.tensor(q.qeye(2),q.destroy(2))
           s=q.tensor(q.destroy(2),q.qeye(2))
@@ -39,11 +39,11 @@ jobs:
               t=np.linspace(0,100,steps)
               r=q.mesolve(H,initial,t,cs,e_ops=[e,n],options={'atol':1e-11,'rtol':1e-10,'nsteps':10000})
               Pe,Pc=map(np.asarray,r.expect)
-              flux=ke*trapezoid(Pc,t)
-              ledger=G*trapezoid(Pe,t)+k*trapezoid(Pc,t)+Pe[-1]+Pc[-1]
+              flux=ke*simpson(Pc,x=t)
+              ledger=G*simpson(Pe,x=t)+k*simpson(Pc,x=t)+Pe[-1]+Pc[-1]
               rows.append(dict(steps=steps,port=flux,exact=exact,error=abs(flux-exact),ledger=ledger))
+          print('RESULT_JSON '+json.dumps(dict(solver=q.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
           assert rows[-1]['error']<2e-6 and abs(rows[-1]['ledger']-1)<2e-6
-          print('RESULT_JSON '+json.dumps(dict(solver=q.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)))
           PY
   electromagnetic:
     runs-on: ubuntu-24.04
@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           apt-get update -qq
-          apt-get install -y --no-install-recommends python3-meep python3-numpy
+          apt-get install -y --no-install-recommends python3-meep python3-numpy python3-matplotlib python3-scipy python3-h5py
           dpkg-query -W python3-meep python3-numpy
           /usr/bin/python3 - <<'PY'
           import meep as mp, numpy as np, json, os
