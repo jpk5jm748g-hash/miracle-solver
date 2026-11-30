@@ -1,0 +1,40 @@
+name: QuTiP passive boson reference benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/qutip-passive-boson-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned open-source solvers
+        run: python -m pip install numpy==2.2.6 scipy==1.15.3 qutip==5.2.2
+      - name: Independent Fock-space and single-particle comparison
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, qutip as qt, sys
+          from scipy.linalg import expm
+          print(sys.version, np.__version__, scipy.__version__, qt.__version__)
+          # Standard textbook three-mode number-conserving Hamiltonian;
+          # one initial quantum, so a two-state local Fock cutoff is exact.
+          h=np.array([[1.,.2,.3],[.2,1.1,0],[.3,0,.9]])
+          a=[qt.tensor(*[qt.destroy(2) if j==i else qt.qeye(2) for j in range(3)]) for i in range(3)]
+          H=sum(h[i,j]*a[i].dag()*a[j] for i in range(3) for j in range(3))
+          psi=qt.tensor(qt.basis(2,1),qt.basis(2,0),qt.basis(2,0))
+          worst=0.
+          for t in np.linspace(0,8,101):
+              u=expm(-1j*h*t)
+              state=(-1j*H*t).expm()*psi
+              obs=np.array([qt.expect(x.dag()*x,state) for x in a])
+              worst=max(worst,float(np.max(abs(obs-abs(u[:,0])**2))))
+              assert abs(obs.sum()-1)<1e-12
+          print('max discrepancy',worst)
+          assert worst<1e-12
+          PY
