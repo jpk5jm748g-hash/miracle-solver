@@ -1,0 +1,95 @@
+name: Public molecular and interface solver smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: ['solver/liquid-interface-smoke-20261130']
+    paths: ['.github/workflows/liquid-interface-public-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  water:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install OpenMM
+        run: python -m pip install 'openmm==8.2.0' 'numpy==1.26.4'
+      - name: Public standard TIP3P water CPU smoke
+        env:
+          OPENMM_CPU_THREADS: '2'
+        run: |
+          python - <<'PY'
+          import openmm as mm
+          from openmm import app, unit as u
+          import numpy as np, json, platform
+          ff=app.ForceField('tip3p.xml')
+          m=app.Modeller(app.Topology(),[])
+          m.addSolvent(ff,boxSize=mm.Vec3(2,2,2)*u.nanometer)
+          system=ff.createSystem(m.topology,nonbondedMethod=app.PME,nonbondedCutoff=.8*u.nanometer,constraints=app.HBonds)
+          integ=mm.LangevinMiddleIntegrator(300*u.kelvin,1/u.picosecond,.002*u.picoseconds)
+          integ.setRandomNumberSeed(42)
+          s=app.Simulation(m.topology,system,integ,mm.Platform.getPlatformByName('CPU'))
+          s.context.setPositions(m.positions)
+          s.minimizeEnergy(maxIterations=100)
+          s.context.setVelocitiesToTemperature(300*u.kelvin,42)
+          s.step(100)
+          state=s.context.getState(getEnergy=True)
+          ep=state.getPotentialEnergy().value_in_unit(u.kilojoule_per_mole)
+          ek=state.getKineticEnergy().value_in_unit(u.kilojoule_per_mole)
+          assert np.isfinite(ep) and np.isfinite(ek)
+          print('OPENMM_SMOKE',json.dumps(dict(version=mm.__version__,platform='CPU',python=platform.python_version(),particles=system.getNumParticles(),steps=100,dt_ps=.002,potential_kJmol=ep,kinetic_kJmol=ek)))
+          PY
+  interface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install generic Basilisk compiler
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends make gcc gawk
+          curl -fL --retry 2 --max-time 180 https://basilisk.fr/basilisk/basilisk.tar.gz -o basilisk.tar.gz
+          sha256sum basilisk.tar.gz
+          tar xzf basilisk.tar.gz
+          cd basilisk/src
+          ln -sf config.gcc config
+          make -k || true
+          make qcc
+          test -x qcc
+          echo "BASILISK=$PWD" >> "$GITHUB_ENV"
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Standard two-phase static sphere VOF smoke
+        run: |
+          set -euxo pipefail
+          cat > sphere.c <<'EOF'
+          #include "grid/multigrid3D.h"
+          #include "navier-stokes/centered.h"
+          #include "two-phase.h"
+          #include "tension.h"
+          int main() {
+            size(1.);
+            origin(-.5,-.5,-.5);
+            N=32;
+            rho1=10.; rho2=1.;
+            mu1=.01; mu2=.01; f.sigma=1.;
+            TOLERANCE=1e-7;
+            run();
+          }
+          double v0;
+          event init(t=0) {
+            fraction(f,sq(.2)-sq(x)-sq(y)-sq(z));
+            v0=statsf(f).sum;
+          }
+          event report(t=0.01) {
+            double v=statsf(f).sum;
+            double err=fabs(v-v0)/v0;
+            fprintf(stdout,"BASILISK_SMOKE volume0=%.17g volume=%.17g relative_error=%.17g\n",v0,v,err);
+            fflush(stdout);
+            if (!isfinite(err)||err>1e-6) exit(2);
+            return 1;
+          }
+          EOF
+          qcc -O2 sphere.c -o sphere -lm
+          ./sphere
