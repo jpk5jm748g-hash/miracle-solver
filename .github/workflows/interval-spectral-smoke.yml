@@ -1,0 +1,39 @@
+name: Generic interval and spectral backend smoke
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/interval-spectral-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install mpmath==1.3.0 sympy==1.14.0
+      - name: Generic textbook arithmetic tests
+        run: |
+          python - <<'PY'
+          import sys, mpmath, sympy as s
+          from mpmath import iv
+          iv.dps = 40
+          x=iv.mpf(1)/3
+          assert (3*x).a <= 1 <= (3*x).b
+          for n in range(1,20):
+              t=iv.pi*n/19
+              z=iv.sin(t)**2+iv.cos(t)**2
+              assert z.a <= 1 <= z.b
+          z=iv.exp(iv.mpf(-1))*iv.exp(iv.mpf(1))
+          assert z.a <= 1 <= z.b
+          M=s.diag(*[s.Rational(1,2)+abs(k)*s.Rational(1,8) for k in range(-8,9)])
+          b=s.Matrix(range(17))
+          assert M*M.inv()*b==b
+          y=s.symbols('y')
+          assert s.expand(4*y*y-2*y+s.Rational(1,4)-(2*y-s.Rational(1,2))**2)==0
+          print(sys.version, mpmath.__version__, s.__version__)
+          print('PASS: generic interval enclosures, rational diagonal solve and polynomial square identity')
+          PY
