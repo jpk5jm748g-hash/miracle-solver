@@ -1,0 +1,73 @@
+name: Public carbon archive analysis
+on:
+  push:
+    branches: [public-carbon-archive-20261130]
+    paths: ['.github/workflows/public-carbon-analysis.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Published atomic snapshot distances with independent brute force
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip -q install numpy==2.2.6 scipy==1.15.3
+          curl -fsSL --retry 1 --connect-timeout 15 --max-time 60 'https://zenodo.org/records/5564144/files/Figures-files.zip?download=1' -o fig.zip
+          echo '0ea7bb36fc4916b242578371f0ff1fb5  fig.zip' | md5sum -c -
+          .venv/bin/python - <<'PY'
+          import numpy as np, scipy, zipfile, json
+          from scipy.spatial import cKDTree
+          print('numpy',np.__version__,'scipy',scipy.__version__)
+          with zipfile.ZipFile('fig.zip') as z:
+              for name in z.namelist():
+                  if not name.endswith('.xyz'): continue
+                  l=z.read(name).decode().splitlines(); n=int(l[0])
+                  p=[s.split() for s in l[2:2+n]]
+                  assert len(p)==n
+                  labels=np.array([s[0] for s in p]); x=np.array([list(map(float,s[1:4])) for s in p])
+                  for lab in ['C1','C2']:
+                      a=x[labels==lab]; b=x[~np.isin(labels,['C1','C2'])]
+                      d,_=cKDTree(b).query(a,k=1,eps=0)
+                      brute=np.concatenate([np.sqrt(((v[:,None,:]-b[None,:,:])**2).sum(axis=2).min(axis=1)) for v in np.array_split(a,64)])
+                      err=float(np.max(np.abs(d-brute))); assert err<1e-10
+                      print('SNAPSHOT',json.dumps(dict(file=name,label=lab,n=len(a),nearest_other_record_quantiles=np.quantile(d,[0,.25,.5,.75,1]).tolist(),fraction_within_5_coordinate_units=float(np.mean(d<=5)),max_crosscheck_error=err)))
+          PY
+  experimental:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download Cambridge CC-BY public data and inspect workbook metadata
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip -q install openpyxl==3.1.5 xlrd==2.0.1
+          curl -fsSL --retry 1 --connect-timeout 15 --max-time 120 --max-filesize 80000000 'https://api.repository.cam.ac.uk/server/api/core/bitstreams/84ad133a-5a19-4c7b-8564-11d98ed2d3ed/content' -o cam.zip
+          sha256sum cam.zip
+          .venv/bin/python - <<'PY'
+          import zipfile,io,openpyxl,xlrd,json,hashlib
+          with zipfile.ZipFile('cam.zip') as z:
+              assert z.testzip() is None
+              for m in z.infolist():
+                  if m.is_dir() or '__MACOSX' in m.filename: continue
+                  print('CAM_MEMBER',m.filename,m.file_size)
+                  if not m.filename.lower().endswith(('.xlsx','.xls')): continue
+                  raw=z.read(m)
+                  if m.filename.lower().endswith('.xlsx'):
+                      w=openpyxl.load_workbook(io.BytesIO(raw),read_only=True,data_only=True)
+                      for s in w:
+                          rows=list(s.iter_rows(min_row=1,max_row=min(s.max_row or 5,5),max_col=min(s.max_column or 20,20),values_only=True))
+                          print('CAM_SHEET',json.dumps(dict(file=m.filename,sheet=s.title,rows=s.max_row,cols=s.max_column,head=rows),default=str))
+                  else:
+                      w=xlrd.open_workbook(file_contents=raw)
+                      for s in w.sheets():
+                          print('CAM_SHEET',json.dumps(dict(file=m.filename,sheet=s.name,rows=s.nrows,cols=s.ncols,head=[s.row_values(i)[:20] for i in range(min(5,s.nrows))]),default=str))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-cam-116043
+          path: cam.zip
+          retention-days: 1
