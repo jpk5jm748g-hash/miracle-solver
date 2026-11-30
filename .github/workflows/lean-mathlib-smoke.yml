@@ -1,0 +1,35 @@
+name: Generic Lean Mathlib verification
+on:
+  push:
+    paths:
+      - '.github/workflows/lean-mathlib-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install pinned Lean and Mathlib
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          elan toolchain install leanprover/lean4:v4.19.0
+          git clone --depth 1 --branch v4.19.0 https://github.com/leanprover-community/mathlib4.git mathlib
+          cd mathlib
+          lean --version
+          git rev-parse HEAD
+          lake exe cache get Mathlib/Data/Real/Basic.lean Mathlib/Tactic.lean
+          cat > Generic.lean <<'EOF'
+          import Mathlib.Data.Real.Basic
+          import Mathlib.Tactic
+          theorem square_nonnegative (x : ℝ) : 0 ≤ x^2 := by positivity
+          theorem triangle_leaf (x y : ℝ) (h : x ≤ y) : x+1 ≤ y+1 := by linarith
+          #print axioms square_nonnegative
+          #print axioms triangle_leaf
+          EOF
+          lake env lean Generic.lean
+          echo "GENERIC_MATHLIB_PASS"
