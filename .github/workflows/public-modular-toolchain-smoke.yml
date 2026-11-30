@@ -1,0 +1,76 @@
+name: Public modular arithmetic toolchain smoke
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-modular-toolchain-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install standard free-runner packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 iverilog yosys rustc
+          z3 --version
+          iverilog -V | head -n 2
+          yosys -V
+          rustc --version
+      - name: Public modular arithmetic smoke tests
+        run: |
+          set -eu
+          cat > add.smt2 <<'EOF'
+          (set-logic QF_LIA)
+          (declare-const a Int)
+          (declare-const b Int)
+          (assert (and (<= 0 a) (< a 3329) (<= 0 b) (< b 3329)))
+          (define-fun s () Int (+ a b))
+          (define-fun r () Int (ite (>= s 3329) (- s 3329) s))
+          (assert (or (< r 0) (>= r 3329) (not (= r (mod s 3329)))))
+          (check-sat)
+          EOF
+          test "$(z3 add.smt2)" = unsat
+          echo 'Z3 modular addition: UNSAT'
+          cat > add.v <<'EOF'
+          module addmod(input [11:0] a,b, output [11:0] r);
+          wire [12:0] s={1'b0,a}+{1'b0,b};
+          assign r=s>=13'd3329?s-13'd3329:s;
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+          reg [11:0] a,b; wire [11:0] r;
+          addmod dut(a,b,r);
+          integer i,j;
+          initial begin
+          for(i=0;i<3329;i=i+1) begin
+            for(j=0;j<3329;j=j+1) begin
+              a=i; b=j; #1;
+              if(r!==((i+j)%3329)) $fatal(1,"mismatch");
+            end
+          end
+          $display("HDL exhaustive canonical addition: 11082241 cases PASS");
+          $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o sim add.v tb.v
+          vvp sim
+          yosys -p 'read_verilog add.v; synth -top addmod; check; stat'
+          cat > add.rs <<'EOF'
+          fn main() {
+              for a in 0u32..3329 {
+                  for b in 0u32..3329 {
+                      let s=a+b;
+                      let r=if s>=3329 {s-3329} else {s};
+                      assert_eq!(r,s%3329);
+                  }
+              }
+              println!("Rust public modular addition PASS");
+          }
+          EOF
+          rustc -O add.rs -o addtest
+          ./addtest
