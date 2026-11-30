@@ -1,0 +1,38 @@
+name: CP-SAT scheduling smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cp-sat-scheduling.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned free solver
+        run: python -m pip install ortools==9.14.6206
+      - name: Generic interval and objective test
+        run: |
+          python - <<'PY'
+          import ortools, platform
+          from ortools.sat.python import cp_model
+          m=cp_model.CpModel()
+          s=[m.new_int_var(0,6,f"s{i}") for i in range(3)]
+          p=[2,3,1]
+          intervals=[m.new_fixed_size_interval_var(s[i],p[i],f"i{i}") for i in range(3)]
+          m.add_no_overlap(intervals)
+          m.add(s[1]>=s[0]+2)
+          t=m.new_int_var(0,9,"T")
+          for i in range(3): m.add(t>=s[i]+p[i])
+          m.minimize(t)
+          solver=cp_model.CpSolver()
+          solver.parameters.num_search_workers=1
+          status=solver.solve(m)
+          print(platform.platform(),ortools.__version__,solver.status_name(status),solver.response_stats())
+          assert status==cp_model.OPTIMAL and solver.value(t)==6
+          PY
