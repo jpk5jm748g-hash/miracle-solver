@@ -1,0 +1,49 @@
+name: LoKI-B and rigorous numerics bootstrap
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/loki-arb-bootstrap.yml'
+permissions:
+  contents: read
+jobs:
+  interval-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and verify interval solver
+        run: |
+          python -m pip install python-flint==0.8.0 scipy==1.15.3
+          python - <<'PY'
+          import flint, scipy
+          from flint import arb, ctx
+          ctx.prec = 160
+          x = arb(2).sqrt()
+          assert x*x == arb(2) or (x*x).contains(arb(2))
+          assert arb(1).exp() > arb(2)
+          print("Arb and SciPy smoke PASS", flint.__version__, scipy.__version__)
+          PY
+  loki-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Dependencies and official upstream checkout
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libeigen3-dev nlohmann-json3-dev
+          git clone --depth=1 https://github.com/LoKI-Suite/LoKI-B-cpp.git loki
+          git -C loki rev-parse HEAD
+          cat loki/VERSION.txt
+      - name: Build official executable
+        run: |
+          cmake -S loki -B loki-build -DCMAKE_BUILD_TYPE=Release -Dwith-tests=OFF
+          cmake --build loki-build --target loki --parallel 2
+          test -x loki-build/app/loki
+          sha256sum loki-build/app/loki
+      - name: Catalogue public example inputs
+        run: |
+          find loki/input -maxdepth 3 -type f | sort | head -80
+          echo "Build only; no experimental or unpublished research data used."
