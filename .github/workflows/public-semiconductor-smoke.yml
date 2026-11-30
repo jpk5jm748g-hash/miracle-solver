@@ -1,0 +1,69 @@
+name: Public semiconductor solver smoke test
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-semiconductor-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install standard Debian packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso quantum-espresso-data ngspice
+          dpkg-query -W quantum-espresso quantum-espresso-data ngspice
+      - name: Public silicon and passive RC references
+        shell: bash
+        run: |
+          set -euo pipefail
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          mkdir -p reference-results tmp
+          p=$(find /usr/share -name 'Si.pz-vbc.UPF' -print -quit)
+          test -n "$p"
+          sha256sum "$p" | tee reference-results/pseudo.sha256
+          for k in 4 6 8; do
+            for e in 20 30; do
+              cat > reference-results/si-${k}-${e}.in <<EOF
+          &control
+           calculation='scf', prefix='si', outdir='./tmp', pseudo_dir='$(dirname "$p")'
+          /
+          &system
+           ibrav=2, celldm(1)=10.26, nat=2, ntyp=1,
+           ecutwfc=$e, ecutrho=$((4*e)), occupations='fixed', nbnd=8
+          /
+          &electrons
+           conv_thr=1.0d-9
+          /
+          ATOMIC_SPECIES
+          Si 28.0855 Si.pz-vbc.UPF
+          ATOMIC_POSITIONS crystal
+          Si 0 0 0
+          Si 0.25 0.25 0.25
+          K_POINTS automatic
+          $k $k $k 0 0 0
+          EOF
+              pw.x -in reference-results/si-${k}-${e}.in > reference-results/si-${k}-${e}.out
+              grep -E 'Program PWSCF|convergence has been achieved|! +total energy|highest occupied, lowest unoccupied|JOB DONE' reference-results/si-${k}-${e}.out
+              grep -q 'JOB DONE' reference-results/si-${k}-${e}.out
+            done
+          done
+          cat > reference-results/rc.cir <<'EOF'
+          Passive RC reference
+          V1 in 0 PULSE(0 1 0 1p 1p 10n 20n)
+          R1 in out 1000
+          C1 out 0 1p
+          .tran 1p 5n
+          .measure tran t50 WHEN v(out)=0.5 RISE=1
+          .end
+          EOF
+          ngspice -b reference-results/rc.cir | tee reference-results/rc.out
+          grep -q t50 reference-results/rc.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-semiconductor-reference
+          path: reference-results/
+          retention-days: 1
