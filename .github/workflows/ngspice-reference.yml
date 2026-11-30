@@ -1,0 +1,51 @@
+name: Standard ngspice AC reference check
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/ngspice-reference.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install standard circuit solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice
+          ngspice --version
+          python3 --version
+      - name: Verify generic series RC reference
+        shell: bash
+        run: |
+          cat > ref.cir <<'EOF'
+          Generic series RC transfer benchmark
+          V1 in 0 AC 1
+          R1 in out 1000
+          C1 out 0 1n
+          .control
+          ac lin 1 100000 100000
+          set wr_singlescale
+          set wr_vecnames
+          wrdata reference.dat v(out)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b ref.cir
+          cat reference.dat
+          python3 - <<'PY'
+          import cmath, math
+          with open("reference.dat") as f:
+              rows = [line.split() for line in f if line.strip()][1:]
+          assert len(rows) == 1, rows
+          for row in rows:
+              freq, re, im = map(float, row)
+              expected = 1/(1+1j*2*math.pi*freq*1e-6)
+              err = abs(complex(re,im)-expected)
+              print(freq, expected, err)
+              assert err < 1e-7
+          print("GENERIC_SOLVER_REFERENCE_PASS")
+          PY
