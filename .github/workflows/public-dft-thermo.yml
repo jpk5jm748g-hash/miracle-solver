@@ -1,0 +1,84 @@
+name: Public DFT and thermodynamic data smoke test
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-dft-thermo.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install Quantum ESPRESSO
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+          python3 -m venv /tmp/qe-venv
+          /tmp/qe-venv/bin/pip install ase==3.26.0
+      - name: Retrieve and authenticate public SSSP files
+        run: |
+          mkdir -p output pseudo
+          base='https://archive.materialscloud.org/records/rcyfm-68h65/files'
+          curl --fail --location --max-time 90 "$base/SSSP_1.3.0_PBE_precision.json?download=1" -o metadata.json
+          curl --fail --location --max-time 90 "$base/SSSP_1.3.0_PBE_precision.tar.gz?download=1" -o pseudos.tar.gz
+          echo '1692c5c9ce89e1c7c783f8f0eee0cbfa  metadata.json' | md5sum -c -
+          echo 'fde94756886f32ada7bf597547557eb5  pseudos.tar.gz' | md5sum -c -
+          /tmp/qe-venv/bin/python - <<'PY'
+          from ase.build import bulk,make_supercell
+          from ase.io import write
+          import json,tarfile,pathlib,hashlib,numpy as np
+          names=['Co','Cr','Fe','Mn','Ni']; data=json.load(open('metadata.json')); d=pathlib.Path('pseudo')
+          with tarfile.open('pseudos.tar.gz') as t:
+              for k in names:
+                  fn=data[k]['filename']; ms=[m for m in t.getmembers() if pathlib.PurePosixPath(m.name).name==fn and m.isfile()]; assert len(ms)==1
+                  raw=t.extractfile(ms[0]).read(); assert hashlib.md5(raw).hexdigest()==data[k]['md5']; (d/fn).write_bytes(raw)
+          a=make_supercell(bulk('Ni','fcc',a=3.59),[[1,1,1],[-1,1,0],[0,-1,2]])
+          assert len(a)==5;a.set_chemical_symbols(names);a.set_initial_magnetic_moments([.4,-.3,.5,-.4,.2])
+          for kmesh,label in [((1,1,1),'gamma'),((2,2,2),'k2')]:
+              write('output/'+label+'.in',a,format='espresso-in',pseudopotentials={k:data[k]['filename'] for k in names},input_data={'control':{'calculation':'scf','prefix':label,'pseudo_dir':'./pseudo','outdir':'./scratch','tprnfor':True},'system':{'ecutwfc':max(data[k]['cutoff_wfc'] for k in names),'ecutrho':max(data[k]['cutoff_rho'] for k in names),'nspin':2,'occupations':'smearing','smearing':'mv','degauss':0.02},'electrons':{'conv_thr':1e-8,'mixing_beta':0.2,'electron_maxstep':100}},kpts=kmesh)
+          PY
+          sha256sum metadata.json pseudos.tar.gz pseudo/* > output/assets.txt
+      - name: Run spin-polarized finite-cell DFT smoke test
+        run: |
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          mkdir -p scratch
+          for label in gamma k2; do
+            set +e
+            timeout 180 mpirun -np 2 pw.x -in "output/$label.in" > "output/$label.log" 2>&1
+            echo "$label return_code=$?" | tee -a output/status.txt
+            set -e
+            grep -E 'Program PWSCF|! +total energy|convergence has been achieved|JOB DONE|Error in routine|convergence NOT achieved' "output/$label.log" || true
+          done
+      - name: Save DFT diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-qe-smoke
+          path: output/
+  data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check publisher supplementary asset (public access only)
+        run: |
+          mkdir -p output
+          python3 - <<'PY' | tee output/access.txt
+          import urllib.request,zipfile,io,hashlib
+          root='https://ars.els-cdn.com/content/image/1-s2.0-S0364591623001165-'
+          for suffix in ['mmc1.zip','mmc2.zip','mmc1.tdb','mmc2.tdb']:
+              url=root+suffix
+              try:
+                  b=urllib.request.urlopen(url,timeout=20).read(20000000);print(url,len(b),hashlib.sha256(b).hexdigest())
+                  if zipfile.is_zipfile(io.BytesIO(b)):
+                      with zipfile.ZipFile(io.BytesIO(b)) as z: print('archive entries',z.namelist()[:100])
+                  else: print('prefix',b[:120])
+              except Exception as e:print(url,type(e).__name__,str(e))
+          PY
+      - name: Save data access report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-tdb-access
+          path: output/
