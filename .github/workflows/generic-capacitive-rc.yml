@@ -1,0 +1,43 @@
+name: Generic capacitive RC transient
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-capacitive-rc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Verify textbook first-order capacitor settling
+        run: |
+          cat > generic.cir <<'EOF'
+          Textbook RC step benchmark
+          V1 a 0 DC 1
+          R1 a b 1k
+          C1 b 0 1n IC=0
+          .options reltol=1e-8 abstol=1e-14
+          .tran 1n 12u UIC
+          .meas tran v1 FIND v(b) AT=1u
+          .meas tran v10 FIND v(b) AT=10u
+          .end
+          EOF
+          ngspice -b generic.cir | tee rc.log
+          python3 - <<'PY'
+          import re, math
+          s=open('rc.log').read()
+          for name,t in [('v1',1),('v10',10)]:
+              m=re.search(r'^'+name+r'\s*=\s*([+\-\d.eE]+)',s,re.M)
+              assert m,s
+              v=float(m.group(1))
+              exact=1-math.exp(-t)
+              print(name,'simulated',v,'analytic',exact,'absolute_error',abs(v-exact))
+              assert abs(v-exact)<2e-5
+          PY
