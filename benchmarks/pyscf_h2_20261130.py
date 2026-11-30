@@ -85,3 +85,22 @@ try:
             rows=[r for r in numeric_rows(p) if len(r)>=3 and all(np.isfinite(r[:3])) and r[1]>0]
             print("IC_ANALYSIS",json.dumps({"rows":len(rows),"max_relative_enhancement":max((r[2]-r[1])/r[1] for r in rows),"last_T_K":rows[-1][0],"last_relative_enhancement":(rows[-1][2]-rows[-1][1])/rows[-1][1]}))
 except Exception as ex: print("RAW_ARCHIVE_ERROR",repr(ex))
+
+# Standard bulk silicon primitive-cell electronic structure reference.
+# Not a cavity or superconductivity calculation; report sampled KS gaps only.
+try:
+    from pyscf.pbc import gto as pgto, dft
+    for mesh,kmesh in [(24,[1,1,1]),(32,[1,1,1]),(24,[2,2,2])]:
+        a=5.431
+        cell=pgto.Cell()
+        cell.a=np.array([[0,a/2,a/2],[a/2,0,a/2],[a/2,a/2,0]])
+        cell.atom=[("Si",(0,0,0)),("Si",(a/4,a/4,a/4))]
+        cell.unit="Angstrom";cell.basis="gth-szv";cell.pseudo="gth-pade"
+        cell.mesh=[mesh]*3;cell.verbose=0;cell.build()
+        kpts=cell.make_kpts(kmesh)
+        mf=dft.KRKS(cell,kpts=kpts);mf.xc="lda,vwn";mf.conv_tol=1e-8;mf.max_cycle=50
+        E=mf.kernel()
+        occ=np.array(mf.mo_occ);bands=np.array(mf.mo_energy)
+        v=bands[occ>0.5].max(); cb=bands[occ<0.5].min()
+        print("SI_KS",json.dumps({"mesh":mesh,"kmesh":kmesh,"a_A":a,"basis":"gth-szv","pseudo":"gth-pade","xc":"lda,vwn","converged":bool(mf.converged),"energy_Eh_per_primitive_cell":float(E),"sampled_KS_gap_eV":float((cb-v)*27.211386245988),"gamma_direct_gap_eV":float((bands[0][occ[0]<.5].min()-bands[0][occ[0]>.5].max())*27.211386245988)}))
+except Exception as ex: print("SI_BENCHMARK_ERROR",repr(ex))
