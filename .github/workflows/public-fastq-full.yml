@@ -1,0 +1,82 @@
+name: Public full paired-end archival reference audit
+on:
+  push:
+    branches: [public-fastq-align-20261201]
+    paths: ['.github/workflows/public-fastq-full.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-reference-qc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install alignment solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bwa
+          bwa 2>&1 | head -10 || true
+      - name: Verify archived bytes and reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --max-time 100 'https://raw.githubusercontent.com/fml-ethz/dt4dds-benchmark_notebooks/c45b36098bb3ded2d0c75d6b0e7468056841b7cb/07_PoolExperiments/exp_data/bestcase/design_files.fasta' -o reference.fa
+          curl -fsSL --retry 2 --max-time 180 'https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR151/035/ERR15127735/ERR15127735_1.fastq.gz' -o r1.fq.gz
+          curl -fsSL --retry 2 --max-time 180 'https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR151/035/ERR15127735/ERR15127735_2.fastq.gz' -o r2.fq.gz
+          printf '%s\n' 'd028e941cdc772e8644f25f3bbecc5d0  r1.fq.gz' 'b60fa5be41b7e03ca77fcee8a965e11e  r2.fq.gz' | md5sum -c
+          sha256sum reference.fa r1.fq.gz r2.fq.gz
+          python - <<'PY'
+          import hashlib,platform
+          raw=open('reference.fa','rb').read()
+          assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()=='cedb67538d90a6a4fbb320ddfdfc34ee1571c6a7'
+          print('ENV',platform.platform(),platform.python_version())
+          PY
+      - name: Align complete run and aggregate CIGAR and reference coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          bwa index reference.fa
+          bwa mem -t 4 reference.fa r1.fq.gz r2.fq.gz > aligned.sam
+          python - <<'PY'
+          import json,re,collections,gzip
+          counts=collections.Counter(); levels={str(q):collections.Counter() for q in (0,20,30)}
+          seen={q:set() for q in levels}
+          refs=set()
+          for line in open('reference.fa'):
+              if line.startswith('>'): refs.add(line[1:].strip().split()[0])
+          for line in open('aligned.sam'):
+              if line.startswith('@'): continue
+              p=line.rstrip('\n').split('\t'); flag=int(p[1])
+              if flag&0x900: continue
+              counts['primary']+=1
+              if flag&64: counts['first']+=1
+              if flag&128: counts['second']+=1
+              if flag&4: counts['unmapped']+=1; continue
+              counts['mapped']+=1
+              ops=collections.Counter()
+              for length,op in re.findall(r'(\d+)([MIDNSHP=X])',p[5]): ops[op]+=int(length)
+              nm=int(next(x[5:] for x in p[11:] if x.startswith('NM:i:')))
+              sub=nm-ops['I']-ops['D']
+              assert sub>=0 and ops['M']+ops['=']+ops['X']+ops['I']+ops['S']==len(p[9])
+              assert p[2] in refs
+              for q,c in levels.items():
+                  if int(p[4])>=int(q):
+                      c['reads']+=1
+                      c['aligned_query']+=ops['M']+ops['=']+ops['X']+ops['I']
+                      c['aligned_reference']+=ops['M']+ops['=']+ops['X']+ops['D']
+                      c['paired_columns']+=ops['M']+ops['=']+ops['X']
+                      c['substitutions']+=sub
+                      c['insertions']+=ops['I']
+                      c['deletions']+=ops['D']
+                      c['softclipped']+=ops['S']
+                      c['edit_distance']+=nm
+                      seen[q].add(p[2])
+          n=[]
+          for fname in ('r1.fq.gz','r2.fq.gz'):
+              with gzip.open(fname,'rb') as f:
+                  lines=sum(1 for _ in f)
+              assert lines%4==0
+              n.append(lines//4)
+          assert n[0]==n[1] and counts['primary']==sum(n) and counts['first']==counts['second']==n[0]
+          print('FULL_ALIGN_QC',json.dumps(dict(counts=counts,reads_per_file=n,reference_names=len(refs),mapq=levels,reference_names_seen={q:len(v) for q,v in seen.items()}),sort_keys=True))
+          PY
