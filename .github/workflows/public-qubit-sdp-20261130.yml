@@ -1,0 +1,43 @@
+name: Public qubit SDP smoke test
+on:
+  push:
+    branches: [public-sdp-benchmark-20261130]
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-qubit-sdp-20261130.yml']
+permissions:
+  contents: read
+jobs:
+  sdp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install open-source solver
+        run: python -m pip install cvxpy==1.6.5 scs==3.2.7 numpy==2.2.6 scipy==1.15.3
+      - name: Standard public channel examples
+        run: |
+          python - <<'PY'
+          import numpy as np, cvxpy as cp, scs, scipy, json, platform
+          I=np.eye(2)
+          def choi(K):
+              return sum(np.outer(k.reshape(-1),k.reshape(-1).conj()) for k in K)
+          def pt(X):
+              return X[:2,:2]+X[2:,2:]
+          for name,J in [('identity-depolarizing',choi([I])-np.eye(4)/2),('identity-amplitude-damping',choi([I])-choi([np.diag([1.,.8]),np.array([[0.,.6],[0.,0.]])]))]:
+              tau=cp.Variable((2,2),hermitian=True)
+              W=cp.Variable((4,4),hermitian=True)
+              Z=cp.Variable((4,4),hermitian=True)
+              t=cp.Variable()
+              R=cp.kron(I,tau)
+              p=cp.Problem(cp.Maximize(cp.real(cp.trace(J@W))),[tau>>0,cp.trace(tau)==1,R-W>>0,R+W>>0])
+              d=cp.Problem(cp.Minimize(t),[Z-J>>0,Z+J>>0,t*I-pt(Z)>>0])
+              p.solve(solver='SCS',eps=1e-8,max_iters=100000)
+              d.solve(solver='SCS',eps=1e-8,max_iters=100000)
+              assert p.status.startswith('optimal') and d.status.startswith('optimal')
+              assert abs(p.value-d.value)<1e-5
+              print(json.dumps(dict(case=name,primal=p.value,dual=d.value,primal_status=p.status,dual_status=d.status,min_primal_eig=min(float(np.linalg.eigvalsh(M).min()) for M in [tau.value,np.kron(I,tau.value)-W.value,np.kron(I,tau.value)+W.value]),min_dual_eig=min(float(np.linalg.eigvalsh(M).min()) for M in [Z.value-J,Z.value+J,t.value*I-pt(Z.value)]),trace_residual=float(abs(np.trace(tau.value)-1)))))
+          print(json.dumps(dict(python=platform.python_version(),cvxpy=cp.__version__,scs=scs.__version__,numpy=np.__version__,scipy=scipy.__version__)))
+          PY
