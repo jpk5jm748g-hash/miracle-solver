@@ -22,13 +22,21 @@ jobs:
       STRUCT: ${{ matrix.structure }}
       SETTING: ${{ matrix.setting }}
     steps:
-      - name: Install Quantum ESPRESSO
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            qe=7.6=mpi_mpich_he3edec4_4
+            python=3.11
+          init-shell: bash
+          cache-environment: false
+      - name: Record solver version
+        shell: bash -el {0}
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y quantum-espresso
           mkdir -p evidence/pseudo evidence/scratch
-          dpkg-query -W quantum-espresso | tee evidence/version.txt
+          micromamba list | tee evidence/version.txt
+          which pw.x
       - name: Public PBE structure and pseudopotentials
         run: |
           set -euo pipefail
@@ -79,10 +87,11 @@ jobs:
           open("gst.in","w").write(body)
           PY
       - name: Run periodic SCF and extract electronic spectrum
+        shell: bash -el {0}
         run: |
           set -euo pipefail
           cd evidence
-          mpirun --oversubscribe -np 2 pw.x -in gst.in > gst.out
+          mpiexec -n 2 pw.x -in gst.in > gst.out 2> gst.stderr
           grep -q 'convergence has been achieved' gst.out
           grep -q 'JOB DONE' gst.out
           cp scratch/gst.save/data-file-schema.xml gst.xml
@@ -112,6 +121,7 @@ jobs:
             evidence/pseudo.sha256
             evidence/gst.in
             evidence/gst.out
+            evidence/gst.stderr
             evidence/gst.xml
             evidence/result.json
           retention-days: 3
