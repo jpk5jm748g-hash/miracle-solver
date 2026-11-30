@@ -1,0 +1,48 @@
+name: Published recoil quadrature Arb benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/published-recoil-arb.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check python-flint==0.8.0
+      - name: Ball arithmetic integration of public formulas
+        run: |
+          python - <<'PY'
+          import flint, platform, os
+          from flint import acb, arb, ctx
+          ctx.prec=192
+          # Public benchmark: arXiv:2501.17916v2, Eqs. (37)-(43).
+          mn, M, m, mpi = map(acb,["939.56542052","938.27208816","0.51099895069","139.57039"])
+          D=mn-M
+          l=acb("-1.2764"); f2=acb("3.7059")
+          alpha=1/acb("137.035999177"); pi=acb(arb.pi())
+          A=1+3*l*l; B=1-l*l
+          def fn(u, analytic, i):
+              E=m+(D-m)*u*u
+              p=u*((D-m)*(2*m+(D-m)*u*u)).sqrt(analytic=analytic)
+              b=D-E
+              pp=p*p
+              T=(-(A*E*(pp*b+2*b**3)+B*pp*b*b)+b*b*((D*E-m*m)*(1+l*l)+2*(D*E-2*E*E+m*m)*l*(1+f2)))/M
+              P=2*l*l*m*m*b**3/(mpi*mpi)
+              vals=[p*E*b*b*A,p*T,p*P,pi*alpha*E*T,pi*alpha*E*P,-pi*alpha*m*m/M*(A*E*b*b+B*b**3/3)]
+              return vals[i]*2*(D-m)*u
+          print("ENV",platform.python_version(),flint.__version__,os.environ["GITHUB_SHA"])
+          vals=[acb.integral(lambda u, analytic:fn(u,analytic,i),0,1,rel_tol=arb("1e-38"),abs_tol=arb("1e-40")) for i in range(6)]
+          for i, val in enumerate(vals):
+              assert val.imag.contains(0) and val.real.rad()<arb("1e-32")
+              result=val if i==0 else val/vals[0]
+              assert result.real.rad()<arb("1e-32")
+              print("BALL",i,result.real)
+          print("MIXED_BALL",((vals[3]+vals[4]+vals[5])/vals[0]).real)
+          print("PASS: smooth threshold-transformed published kernels")
+          PY
