@@ -49,7 +49,7 @@ jobs:
           ci=pick(["observationstatus"])
           print("COLUMNS",keys[si],keys[di],keys[ci] if ci is not None else None)
           print("SPECIES",collections.Counter(str(r[si]) for r in rr).most_common(25))
-          gray=[r for r in rr if re.search(r"gr[ae]y whale|eschrichtius",str(r[si]),re.I)]
+          gray=[r for r in rr if str(r[si]).strip().lower()=="whale, gray"]; assert len(gray)>0
           print("GRAY",len(gray),"CONDITION",collections.Counter(str(r[ci]) for r in gray) if ci is not None else None)
           for key in ["findings of human interaction","boat collision","fishery interaction","observation date act/est","restrand","necropsied flag"]:
             j=keys.index(norm(key));print("LABEL",key,json.dumps(dict(collections.Counter(str(r[j]) for r in gray))))
@@ -69,7 +69,7 @@ jobs:
             a=s.split()
             try:
               t=dt.date(*map(int,a[:3])); vals=list(map(float,a[7:15]))
-              if len(vals)==8 and all(0<=v<=9 for v in vals):k[t]=max(vals)
+              if len(vals)==8 and all(0<=v<=9 for v in vals) and a[-1] in ("1","2"):k[t]=max(vals)
             except (ValueError,IndexError):continue
           assert k
           good=[t for t in dates if t in k]
