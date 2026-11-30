@@ -9,7 +9,7 @@ permissions:
 jobs:
   scf-dfpt:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -21,13 +21,13 @@ jobs:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
-      - name: Install standard distro QE
+      - name: Install pinned conda-forge QE 7.6
         run: |
           set -eux
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends quantum-espresso
-          dpkg-query -W quantum-espresso
-          sha256sum "$(command -v pw.x)" "$(command -v ph.x)"
+          /usr/share/miniconda/bin/conda create --yes --prefix "$RUNNER_TEMP/qe76" --override-channels -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          /usr/share/miniconda/bin/conda list --prefix "$RUNNER_TEMP/qe76" --explicit
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+          sha256sum "$RUNNER_TEMP/qe76/bin/pw.x" "$RUNNER_TEMP/qe76/bin/ph.x"
       - name: Fetch public consistent PBE PAW library files
         run: |
           set -eux
@@ -54,6 +54,8 @@ jobs:
         run: |
           set -eux
           mkdir -p scratch
+          for e in Ba Ti O; do cp pseudo/$e.pbe-*.UPF pseudo/$e.UPF; done
+          sha256sum pseudo/Ba.UPF pseudo/Ti.UPF pseudo/O.UPF
           cat > scf.in <<'EOF'
           &control
             calculation='scf', prefix='bto_public', pseudo_dir='./pseudo', outdir='./scratch',
@@ -68,9 +70,9 @@ jobs:
             conv_thr=1d-10, mixing_beta=0.3, electron_maxstep=120
           /
           ATOMIC_SPECIES
-          Ba 137.327 Ba.pbe-spn-kjpaw_psl.1.0.0.UPF
-          Ti 47.867 Ti.pbe-spn-kjpaw_psl.1.0.0.UPF
-          O 15.999 O.pbe-n-kjpaw_psl.1.0.0.UPF
+          Ba 137.327 Ba.UPF
+          Ti 47.867 Ti.UPF
+          O 15.999 O.UPF
           ATOMIC_POSITIONS crystal
           Ba 0 0 0
           Ti 0.5 0.5 0.5
