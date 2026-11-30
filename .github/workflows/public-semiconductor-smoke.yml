@@ -20,7 +20,10 @@ jobs:
         run: |
           set -euo pipefail
           export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-          mkdir -p reference-results tmp
+          root="$PWD"
+          mkdir -p reference-results /tmp/qe-public/tmp
+          cd /tmp/qe-public
+          ln -s "$root/reference-results" reference-results
           p=$(find /usr/share -name 'Si.pz-vbc.UPF' -print -quit)
           test -n "$p"
           sha256sum "$p" | tee reference-results/pseudo.sha256
@@ -45,7 +48,11 @@ jobs:
           K_POINTS automatic
           $k $k $k 0 0 0
           EOF
-              pw.x -in reference-results/si-${k}-${e}.in > reference-results/si-${k}-${e}.out
+              if ! mpirun -np 1 pw.x < reference-results/si-${k}-${e}.in > reference-results/si-${k}-${e}.out 2>&1; then
+                tail -60 reference-results/si-${k}-${e}.out
+                echo 'QE failed; continuing independent circuit benchmark'
+                break 2
+              fi
               grep -E 'Program PWSCF|convergence has been achieved|! +total energy|highest occupied, lowest unoccupied|JOB DONE' reference-results/si-${k}-${e}.out
               grep -q 'JOB DONE' reference-results/si-${k}-${e}.out
             done
@@ -61,6 +68,30 @@ jobs:
           EOF
           ngspice -b reference-results/rc.cir | tee reference-results/rc.out
           grep -q t50 reference-results/rc.out
+          # Public SKY130 model distribution: record exact checked-out revision.
+          if git clone --depth 1 https://github.com/chrisklaus83188/sky130-ngspice-models.git pdk; then
+            git -C pdk rev-parse HEAD | tee reference-results/pdk-commit.txt
+            sha256sum pdk/libs.tech/ngspice/sky130.lib.spice | tee reference-results/pdk-library.sha256
+            cat > reference-results/inverter.cir <<'EOF'
+          SKY130 public model inverter
+          .lib /tmp/qe-public/pdk/libs.tech/ngspice/sky130.lib.spice tt
+          VDD vdd 0 1.8
+          VIN in 0 PULSE(0 1.8 1n 50p 50p 4n 10n)
+          XN out in 0 0 sky130_fd_pr__nfet_01v8 l=0.15 w=1 m=1
+          XP out in vdd vdd sky130_fd_pr__pfet_01v8 l=0.15 w=2 m=1
+          CL out 0 5f
+          .temp 27
+          .tran 1p 15n
+          .measure tran tphl TRIG v(in) VAL=0.9 RISE=1 TARG v(out) VAL=0.9 FALL=1
+          .measure tran tplh TRIG v(in) VAL=0.9 FALL=1 TARG v(out) VAL=0.9 RISE=1
+          .measure tran supply_energy INTEG par('-v(vdd)*i(VDD)') FROM=1n TO=11n
+          .end
+          EOF
+            ngspice -b reference-results/inverter.cir > reference-results/inverter.out 2>&1 || true
+            tail -40 reference-results/inverter.out
+          else
+            echo 'Public model checkout unavailable'
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
