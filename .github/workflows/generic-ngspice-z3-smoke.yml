@@ -1,0 +1,51 @@
+name: Generic open solver smoke test
+on:
+  pull_request:
+    paths: ['.github/workflows/generic-ngspice-z3-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install open-source solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ngspice z3
+          ngspice --version
+          z3 --version
+      - name: Independent generic RC and SMT checks
+        shell: bash
+        run: |
+          cat > /tmp/rc.cir <<'EOF'
+          Generic RC transient (public solver smoke test)
+          V1 in 0 PULSE(0 1 0 1n 1n 20m 40m)
+          R1 in out 1k
+          C1 out 0 1u
+          .tran 1u 6m
+          .meas tran v5 FIND v(out) AT=5m
+          .end
+          EOF
+          ngspice -b /tmp/rc.cir | tee /tmp/rc.log
+          python3 - <<'PY'
+          import math,re
+          s=open('/tmp/rc.log').read()
+          v=float(re.search(r'v5\s*=\s*([0-9.eE+-]+)',s).group(1))
+          assert abs(v-(1-math.exp(-5)))<2e-5
+          print('GENERIC_RC_PASS',v)
+          PY
+          cat > /tmp/check.smt2 <<'EOF'
+          (set-logic QF_NRA)
+          (declare-const a Real)
+          (declare-const b Real)
+          (declare-const x Real)
+          (assert (> a 0))
+          (assert (> b 0))
+          (assert (>= x 0))
+          (assert (not (>= (+ (* a x x) (* b x)) 0)))
+          (check-sat)
+          EOF
+          z3 /tmp/check.smt2 | tee /tmp/z3.log
+          grep -qx unsat /tmp/z3.log
