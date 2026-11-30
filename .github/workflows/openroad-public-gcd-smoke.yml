@@ -1,0 +1,19 @@
+name: Public OpenROAD and Yosys toolchain smoke
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/openroad-public-gcd-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  public-gcd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Public upstream image and tool versions
+        run: |
+          set -euo pipefail
+          docker pull openroad/orfs:latest
+          docker image inspect openroad/orfs:latest --format '{{json .RepoDigests}}'
+          docker run --rm --entrypoint bash openroad/orfs:latest -lc 'cd /OpenROAD-flow-scripts && source env.sh && yosys -V && openroad -version && cd flow && make DESIGN_CONFIG=designs/nangate45/gcd/config.mk NUM_CORES=2'
