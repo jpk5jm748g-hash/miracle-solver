@@ -46,4 +46,42 @@ try:
                     info["sheets"]=[{"path":n,"xml_head":zz.read(n).decode(errors="replace")[:1400]} for n in zz.namelist() if re.fullmatch(r"xl/worksheets/sheet[0-9]+.xml",n)]
                     if "xl/sharedStrings.xml" in zz.namelist():info["strings_head"]=zz.read("xl/sharedStrings.xml").decode(errors="replace")[:1000]
             print("RAW_SCHEMA",json.dumps(info,ensure_ascii=False))
+
+        def numeric_rows(p):
+            ans=[]
+            for line in p.read_text(errors="replace").splitlines():
+                a=[]
+                for x in line.split("\t"):
+                    try:a.append(float(x.strip()))
+                    except ValueError:a.append(float("nan"))
+                if len(a)>=2 and np.isfinite(a[0]):ans.append(a)
+            return ans
+        def curve(rows,tcol,rcol):
+            z=np.array([(r[tcol],r[rcol]) for r in rows if len(r)>max(tcol,rcol) and np.isfinite(r[tcol]) and np.isfinite(r[rcol])])
+            return z[np.argsort(z[:,0])]
+        def crossing(z,y):
+            out=[]
+            for (t1,r1),(t2,r2) in zip(z,z[1:]):
+                if r1<y<=r2 and t2>t1:
+                    out.append([float(t1+(y-r1)*(t2-t1)/(r2-r1)),float(t1),float(t2)])
+            return out
+        for p in sorted(out.rglob("*R-T.dat")):
+            rows=numeric_rows(p); separate=max(map(len,rows))>=4
+            z1=curve(rows,0,1);z2=curve(rows,2 if separate else 0,3 if separate else 2)
+            result={"file":p.name,"n":[len(z1),len(z2)],"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"crossings":{}}
+            for y in [.1,.5,.9]:
+                c1,c2=crossing(z1,y),crossing(z2,y)
+                entry={"off":c1,"on":c2}
+                if len(c1)==len(c2)==1:
+                    entry["delta_K"]=c2[0][0]-c1[0][0]
+                    entry["sampling_bracket_K"]=[c2[0][1]-c1[0][2],c2[0][2]-c1[0][1]]
+                result["crossings"][str(y)]=entry
+            print("RT_ANALYSIS",json.dumps(result))
+        for p in out.rglob("*deltaT-fcav.dat"):
+            rows=[r for r in numeric_rows(p) if len(r)>=5 and all(np.isfinite(r[:5]))]
+            print("FREQ_ANALYSIS",json.dumps({"rows":len(rows),"frequency_THz":[r[0] for r in rows],"delta_K":[r[2]-r[1] for r in rows],"delta_column_max_abs_error":max(abs(r[2]-r[1]-r[3]) for r in rows),"percent_column_max_abs_error":max(abs(100*(r[2]-r[1])/r[1]-r[4]) for r in rows)}))
+        for p in out.rglob("*Ic-T.dat"):
+            if "enhancement" in p.name:continue
+            rows=[r for r in numeric_rows(p) if len(r)>=3 and all(np.isfinite(r[:3])) and r[1]>0]
+            print("IC_ANALYSIS",json.dumps({"rows":len(rows),"max_relative_enhancement":max((r[2]-r[1])/r[1] for r in rows),"last_T_K":rows[-1][0],"last_relative_enhancement":(rows[-1][2]-rows[-1][1])/rows[-1][1]}))
 except Exception as ex: print("RAW_ARCHIVE_ERROR",repr(ex))
