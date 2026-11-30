@@ -1,0 +1,118 @@
+name: Public GST crystalline DFT benchmark
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-qe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        structure: [S1, S2]
+        setting: [scalar_coarse, scalar_fine, soc_fine]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      STRUCT: ${{ matrix.structure }}
+      SETTING: ${{ matrix.setting }}
+    steps:
+      - name: Install Quantum ESPRESSO
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y quantum-espresso
+          mkdir -p evidence/pseudo evidence/scratch
+          dpkg-query -W quantum-espresso | tee evidence/version.txt
+      - name: Public PBE structure and pseudopotentials
+        run: |
+          set -euo pipefail
+          cd evidence
+          # Published Materials 16, 5015 (2023), Table 1 PBE coordinates.
+          # Ordered P-3m1 models; no unpublished structure.
+          for e in Ge Sb Te; do
+            if [ "$SETTING" = soc_fine ]; then p="$e.rel-pbe-n-rrkjus_psl.1.0.0.UPF"; else p="$e.pbe-n-rrkjus_psl.1.0.0.UPF"; fi
+            curl -fsSL --retry 2 --max-time 60 "https://pseudopotentials.quantum-espresso.org/upf_files/$p" -o "pseudo/$p"
+            grep -qi 'UPF' "pseudo/$p"
+          done
+          sha256sum pseudo/* | tee pseudo.sha256
+          python3 - <<'PY'
+          import os, math
+          structure=os.environ["STRUCT"]; mode=os.environ["SETTING"]
+          a,c,z1,z2,z3,z4=(4.30,17.51,.0988,.1953,.3113,.4091) if structure=="S1" else (4.27,18.01,.1124,.2094,.3329,.4116)
+          m1,m3=("Ge","Sb") if structure=="S1" else ("Sb","Ge")
+          atoms=[("Te",0,0,0)]
+          for el,x,y,z in [(m1,2/3,1/3,z1),("Te",1/3,2/3,z2),(m3,0,0,z3),("Te",2/3,1/3,z4)]:
+              atoms.extend([(el,x,y,z),(el,(-x)%1,(-y)%1,1-z)])
+          soc=mode=="soc_fine"
+          tag="rel-pbe" if soc else "pbe"
+          ecut,rho,nk=(40,320,2) if mode=="scalar_coarse" else (60,480,4)
+          spin="noncolin=.true., lspinorb=.true.," if soc else ""
+          body=f"""&CONTROL
+           calculation='scf', prefix='gst', pseudo_dir='./pseudo', outdir='./scratch',
+           tprnfor=.true., tstress=.true., verbosity='high',
+          /
+          &SYSTEM
+           ibrav=0, nat=9, ntyp=3, ecutwfc={ecut}, ecutrho={rho},
+           occupations='smearing', smearing='mv', degauss=0.005, {spin}
+          /
+          &ELECTRONS
+           conv_thr=1.0d-9, electron_maxstep=150, mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          Ge 72.63 Ge.{tag}-n-rrkjus_psl.1.0.0.UPF
+          Sb 121.76 Sb.{tag}-n-rrkjus_psl.1.0.0.UPF
+          Te 127.60 Te.{tag}-n-rrkjus_psl.1.0.0.UPF
+          CELL_PARAMETERS angstrom
+          {a} 0 0
+          {-a/2} {a*math.sqrt(3)/2} 0
+          0 0 {c}
+          ATOMIC_POSITIONS crystal
+          """
+          body+="\n".join(f"{el} {x:.12f} {y:.12f} {z:.12f}" for el,x,y,z in atoms)
+          body+=f"\nK_POINTS automatic\n{nk} {nk} 2 0 0 0\n"
+          open("gst.in","w").write(body)
+          PY
+      - name: Run periodic SCF and extract electronic spectrum
+        run: |
+          set -euo pipefail
+          cd evidence
+          mpirun --oversubscribe -np 2 pw.x -in gst.in > gst.out
+          grep -q 'convergence has been achieved' gst.out
+          grep -q 'JOB DONE' gst.out
+          cp scratch/gst.save/data-file-schema.xml gst.xml
+          python3 - <<'PY' | tee result.json
+          import json, re, math, xml.etree.ElementTree as ET, os
+          r=ET.parse('gst.xml').getroot()
+          o=r.find('output')
+          assert o is not None
+          bs=o.find('band_structure')
+          rows=[]
+          for k in bs.findall('ks_energies'):
+              e=list(map(float,k.findtext('eigenvalues').split()))
+              occ=list(map(float,k.findtext('occupations').split()))
+              rows.append({'k':list(map(float,k.findtext('k_point').split())),'eigenvalues_Ha':e,'occupations':occ})
+          t=open('gst.out').read()
+          energy=float(re.findall(r'!\s+total energy\s+=\s+([-+0-9.Ee]+)\s+Ry',t)[-1])
+          # Smearing occupations do not prove an insulating gap.
+          out={'structure':os.environ['STRUCT'],'setting':os.environ['SETTING'],'total_Ry':energy,'kpoints':len(rows),'bands':len(rows[0]['eigenvalues_Ha']),'electron_count':float(bs.findtext('nelec')),'fermi_Ha':bs.findtext('fermi_energy'),'spectrum':rows}
+          print(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-qe-${{ matrix.structure }}-${{ matrix.setting }}
+          path: |
+            evidence/version.txt
+            evidence/pseudo.sha256
+            evidence/gst.in
+            evidence/gst.out
+            evidence/gst.xml
+            evidence/result.json
+          retention-days: 3
+          if-no-files-found: warn
