@@ -1,0 +1,51 @@
+name: Public small-molecule electronic-energy reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pyscf-methane-oh-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check 'pyscf==2.8.0' 'numpy==1.26.4' 'scipy==1.13.1'
+      - name: Fixed-geometry methane and hydroxyl reference
+        run: |
+          python -u - <<'PY'
+          import pyscf, numpy as np, json, os, math
+          from pyscf import gto, scf
+          a=1.09/math.sqrt(3)
+          geoms={'CH4':([('C',(0,0,0))]+[('H',(a*x,a*y,a*z)) for x,y,z in [(1,1,1),(1,-1,-1),(-1,1,-1),(-1,-1,1)]],0),
+                 'OH':([('O',(0,0,0)),('H',(0,0,.97))],1),
+                 'CH3':([('C',(0,0,0))]+[('H',(1.08*math.cos(t),1.08*math.sin(t),0)) for t in [0,2*math.pi/3,4*math.pi/3]],1),
+                 'H2O':([('O',(0,0,0)),('H',(.9572,0,0)),('H',(.9572*math.cos(math.radians(104.52)),.9572*math.sin(math.radians(104.52)),0))],0)}
+          out={'pyscf':pyscf.__version__,'sha':os.environ['GITHUB_SHA'],'geometry_angstrom':geoms,'basis_results':[]}
+          for basis in ('6-31g','cc-pvdz'):
+              rows={}
+              for name,(geom,spin) in geoms.items():
+                  mol=gto.M(atom=geom,unit='Angstrom',basis=basis,spin=spin,charge=0,verbose=0)
+                  mf=scf.UHF(mol) if spin else scf.RHF(mol)
+                  mf.conv_tol=1e-10
+                  E=float(mf.kernel())
+                  assert mf.converged
+                  rows[name]={'energy_Ha':E,'spin_squared':float(mf.spin_square()[0])}
+              de=rows['CH3']['energy_Ha']+rows['H2O']['energy_Ha']-rows['CH4']['energy_Ha']-rows['OH']['energy_Ha']
+              out['basis_results'].append({'basis':basis,'molecules':rows,'reaction_electronic_energy_Ha':de,'reaction_electronic_energy_kJmol':de*2625.499639})
+          print(json.dumps(out),flush=True)
+          with open('pyscf-methane-oh.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pyscf-methane-oh
+          path: pyscf-methane-oh.json
+          retention-days: 3
