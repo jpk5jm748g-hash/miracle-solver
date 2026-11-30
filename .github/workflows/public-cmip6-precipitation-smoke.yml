@@ -1,0 +1,61 @@
+name: Public CMIP6 paired precipitation archive qualification
+on:
+  push:
+    branches: [solver-bootstrap-hydrology-20261201]
+    paths: ['.github/workflows/public-cmip6-precipitation-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pandas==2.2.3 xarray==2025.3.1 'zarr<3' gcsfs cftime
+      - name: Read paired model members at a public reference point
+        shell: bash
+        run: |
+          python -u - <<'PY'
+          import pandas as pd,numpy as np,xarray as xr,gcsfs,json,sys,hashlib,platform,importlib.metadata as md
+          print("ENV",sys.version,platform.platform(),{x:md.version(x) for x in ["numpy","pandas","xarray","zarr","gcsfs","cftime"]})
+          cat=pd.read_csv("https://storage.googleapis.com/cmip6/pangeo-cmip6.csv",low_memory=False)
+          c=cat[(cat.variable_id=="pr")&(cat.table_id=="Amon")&cat.experiment_id.isin(["hist-nat","historical"])]
+          c=c.sort_values("version").drop_duplicates(["source_id","member_id","grid_label","experiment_id"],keep="last")
+          pairs=c[c.experiment_id=="hist-nat"].merge(c[c.experiment_id=="historical"],on=["source_id","member_id","grid_label"],suffixes=("_nat","_all"))
+          print("CATALOG_PAIRS",len(pairs),pairs.groupby("source_id").size().to_dict())
+          assert len(pairs)
+          fs=gcsfs.GCSFileSystem(token="anon",access="read_only")
+          # Prefer named reference model when present; then alphabetical. Max 3 pairs in one model.
+          pairs=pairs.assign(priority=(pairs.source_id!="MIROC6").astype(int)).sort_values(["priority","source_id","grid_label","member_id"])
+          for model,g in pairs.groupby("source_id",sort=False):
+              results=[]
+              for _,row in g.head(3).iterrows():
+                  try:
+                      rs=[]
+                      for kind,exp in [("nat","hist-nat"),("all","historical")]:
+                          store=row["zstore_"+kind]
+                          ds=xr.open_zarr(fs.get_mapper(store),consolidated=True,decode_times=True)
+                          v=ds.pr.sel(time=slice("1980-01-01","2014-12-31"))
+                          if "lat" not in v.coords or "lon" not in v.coords or v.lat.ndim!=1 or v.lon.ndim!=1: raise ValueError("nonrectilinear coordinates")
+                          lon=358.738 if float(v.lon.max())>180 else -1.262
+                          v=v.sel(lat=51.761,lon=lon,method="nearest")
+                          unit=v.attrs.get("units","")
+                          assert unit in ["kg m-2 s-1","kg m**-2 s**-1","kg m^-2 s^-1"],unit
+                          assert v.sizes["time"]==420
+                          mm=(v*v.time.dt.days_in_month*86400).load()
+                          x=np.asarray(mm.values,float);assert np.isfinite(x).all() and (x>=0).all()
+                          idx=[str(a)[:7] for a in mm.time.values]
+                          assert idx[0]=="1980-01" and idx[-1]=="2014-12"
+                          r={"model":model,"member":row.member_id,"experiment":exp,"grid":row.grid_label,"zstore":store,"units":unit,"latitude":float(v.lat),"longitude":float(v.lon),"months":420,"calendar":str(v.time.encoding.get("calendar","standard")),"annual_mean_mm":float(x.reshape(-1,12).sum(1).mean()),"min_12month_mm":float(np.convolve(x,np.ones(12),"valid").min()),"precip_mm_rounded_3dp":np.round(x,3).tolist()}
+                          rs.append(r)
+                      results+=rs
+                      for r in rs: print("CLIMATE_MEMBER",json.dumps(r,separators=(",",":")))
+                  except Exception as e: print("MEMBER_ERROR",model,row.member_id,type(e).__name__,str(e)[:500])
+              if results:
+                  print("COMPLETE_PAIRS",len(results)//2)
+                  break
+          else: raise RuntimeError("No complete paired model series downloaded")
+          PY
