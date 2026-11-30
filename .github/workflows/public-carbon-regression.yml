@@ -1,0 +1,60 @@
+name: Public capacitance data regression
+on:
+  push:
+    branches: [public-carbon-archive-20261130]
+    paths: ['.github/workflows/public-carbon-regression.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Independent label-matched regression and public material summaries
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip -q install numpy==2.2.6 scipy==1.15.3 openpyxl==3.1.5
+          curl -fsSL --retry 1 --connect-timeout 15 --max-time 120 --max-filesize 80000000 'https://api.repository.cam.ac.uk/server/api/core/bitstreams/84ad133a-5a19-4c7b-8564-11d98ed2d3ed/content' -o cam.zip
+          echo '78a6080f376eb2b2762ddf31fff798fb449a2ffe2e843d470f1657e99258b779  cam.zip' | sha256sum -c -
+          .venv/bin/python - <<'PY'
+          import zipfile,io,openpyxl,numpy as np, scipy, json
+          from scipy.linalg import lstsq
+          print('versions',np.__version__,scipy.__version__,openpyxl.__version__)
+          z=zipfile.ZipFile('cam.zip')
+          def rows(suffix,sheet):
+              name=next(n for n in z.namelist() if n.endswith(suffix) and '__MACOSX' not in n)
+              w=openpyxl.load_workbook(io.BytesIO(z.read(name)),read_only=True,data_only=True)
+              return list(w[sheet].values)
+          def num(x): return isinstance(x,(float,int)) and not isinstance(x,bool)
+          q={}; d={}
+          for r in rows('/Main text/Fig 4.xlsx','4a'):
+              if num(r[2]) and num(r[4]) and isinstance(r[6],str):
+                  assert r[6] not in q
+                  q[r[6]]=(r[2],r[4])
+              if num(r[8]) and num(r[10]) and isinstance(r[12],str):
+                  assert r[12] not in d
+                  d[r[12]]=(r[8],r[10])
+          keys=sorted(q.keys()&d.keys()); X=np.array([[1,d[k][0],q[k][0]] for k in keys]);y=np.array([q[k][1] for k in keys])
+          diff=max(abs(q[k][1]-d[k][1]) for k in keys); assert diff<.001
+          b,_,rank,_=lstsq(X,y,lapack_driver='gelsd');bn=np.linalg.lstsq(X,y,rcond=None)[0];assert rank==3 and np.max(abs(b-bn))<1e-8
+          pred=X@b; loo=[]
+          for i in range(len(y)):
+              keep=np.arange(len(y))!=i
+              loo.append(X[i]@np.linalg.lstsq(X[keep],y[keep],rcond=None)[0])
+          srcpred={}
+          for r in rows('/Main text/Fig 4.xlsx','4b'):
+              if num(r[1]) and num(r[2]) and isinstance(r[3],str):srcpred[r[3]]=(r[1],r[2])
+          known=[i for i,k in enumerate(keys) if k in srcpred]
+          original=X@np.array([88.62,5.13,60.70])
+          print('FIT',json.dumps(dict(n=len(y),coeff=b.tolist(),rmse=float(np.sqrt(np.mean((pred-y)**2))),loo_rmse=float(np.sqrt(np.mean((np.array(loo)-y)**2))),loo_max_abs=float(np.max(abs(np.array(loo)-y))),r2=float(1-np.sum((pred-y)**2)/np.sum((y-y.mean())**2)),max_label_cap_difference=diff,source_prediction_matches=len(known),max_published_formula_to_source=float(max(abs(original[i]-srcpred[keys[i]][1]) for i in known)),q_only=sorted(q.keys()-d.keys()),d_only=sorted(d.keys()-q.keys()))))
+          for i,k in enumerate(keys):print('FIT_ROW',json.dumps(dict(label=k,q=float(X[i,2]),delta=float(X[i,1]),C=float(y[i]),fit=float(pred[i]),loo=float(loo[i]),published=float(original[i]))))
+          for r in rows('/Main text/Fig 1.xlsx','1a'):
+              if isinstance(r[0],str) and num(r[1]) and num(r[3]):
+                  print('MATERIAL',json.dumps(dict(label=r[0],cap_F_g=r[1],sd_F_g=r[2],vol_F_cm3=r[3],vol_sd=r[4],ratio_g_cm3=r[3]/r[1])))
+          for sheet in ('2c','2d'):
+              a=rows('/Supporting Information/Figure S2.xlsx',sheet)
+              for r in a:print('FLOAT_TABLE',sheet,json.dumps(r,default=str))
+          for r in rows('/Supporting Information/Figure S2.xlsx','2a'):print('RATE_TABLE',json.dumps(r,default=str))
+          PY
