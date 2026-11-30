@@ -1,0 +1,45 @@
+name: Generic passive RC solver smoke test
+on:
+  push:
+    branches: [solver-ngspice-passive-rc-20261130]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'solver-ngspice-passive-rc-20261130' || github.ref == 'refs/heads/solver-ngspice-passive-rc-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install standard free open-source simulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Solve generic RC transient
+        run: |
+          cat > rc.cir <<'EOF'
+          * Generic RC with series ESR and parallel leakage
+          V1 in 0 5
+          R1 in x 1000
+          Rser x y 10
+          C1 y 0 0.001 IC=0
+          Rleak y 0 10000
+          .tran 0.0001 3 uic
+          .measure tran v1 FIND v(y) AT=1
+          .measure tran v2 FIND v(y) AT=2
+          .end
+          EOF
+          ngspice -b rc.cir | tee result.log
+          python3 - <<'PY'
+          import math,re
+          s=open('result.log').read()
+          vinf=5*10000/(1010+10000)
+          tau=.001/(1/1010+1/10000)
+          for t in (1,2):
+              v=float(re.search(r'(?m)^v'+str(t)+r'\s*=\s*([\d.eE+-]+)',s).group(1))
+              expected=vinf*(-math.expm1(-t/tau))
+              print(t,v,expected,abs(v-expected))
+              assert abs(v-expected)<2e-4
+          PY
