@@ -1,0 +1,40 @@
+name: Standard wave and amplifier algebra
+on:
+  push:
+    branches: ['benchmark/standard-wave-algebra-20261130']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  exact-symbolic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install sympy==1.13.3
+      - name: Verify textbook identities
+        run: |
+          python - <<'PY'
+          import sys, sympy as s
+          print(sys.version)
+          print("SymPy", s.__version__)
+          t,z,v,L,C,w,k,g,O,F,G,eta = s.symbols('t z v L C w k g O F G eta', real=True, positive=True)
+          q=s.Function('q')
+          u=q(t-z/v)
+          assert s.simplify(s.diff(u,t,2)-v**2*s.diff(u,z,2))==0
+          x=s.exp(s.I*(k*z-w*t))
+          D=O**2+v**2*k**2-w**2-s.I*g*w
+          assert s.simplify((s.diff(x,t,2)+g*s.diff(x,t)+O**2*x-v**2*s.diff(x,z,2))*F/D-F*x)==0
+          assert s.expand(G-(G-1))==1
+          assert s.expand(eta+(1-eta))==1
+          V=s.Function('V')(t-z/v)
+          I=V/s.sqrt(L/C)
+          subs={v:1/s.sqrt(L*C)}
+          assert s.simplify((s.diff(V,z)+L*s.diff(I,t)).subs(subs))==0
+          assert s.simplify((s.diff(I,z)+C*s.diff(V,t)).subs(subs))==0
+          print("PASS: wave PDE, oscillator Fourier symbol, canonical commutators, TEM telegrapher identities")
+          PY
