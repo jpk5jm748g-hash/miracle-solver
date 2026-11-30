@@ -1,4 +1,4 @@
-name: Public monthly field subset archive
+name: Public monthly field direct archive
 on:
   pull_request:
     branches: [main]
@@ -10,32 +10,59 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - name: Retrieve public NOAA monthly NetCDF subsets
+      - name: Install standard NetCDF reader
+        run: |
+          python -m venv /tmp/data-audit
+          /tmp/data-audit/bin/pip -q install numpy netCDF4
+      - name: Download and sample NOAA public monthly files
         shell: bash
         run: |
           mkdir -p public_subsets
-          python - <<'PY'
-          import urllib.request, urllib.parse, hashlib, json, sys
+          /tmp/data-audit/bin/python - <<'PY'
+          import urllib.request, hashlib, json, sys, os
           from pathlib import Path
           from concurrent.futures import ThreadPoolExecutor
-          base='https://psl.noaa.gov/thredds/ncss/grid/Datasets/'
+          import numpy as np, netCDF4 as nc
           tasks=[('godas/ucur.2024.nc','ucur',6,True),('godas/vcur.2024.nc','vcur',6,True),('godas/thflx.2024.nc','thflx',6,False),('ncep.reanalysis.derived/surface/air.mon.mean.nc','air',2,False)]
-          def one(t):
-              file,var,stride,vertical=t
-              args={'var':var,'horizStride':stride,'time_start':'2024-01-01T00:00:00Z','time_end':'2024-12-01T00:00:00Z','accept':'netcdf'}
-              if vertical: args['vertStride']=4
-              url=base+file+'?'+urllib.parse.urlencode(args)
+          bases=['https://downloads.psl.noaa.gov/Datasets/','https://psl.noaa.gov/thredds/fileServer/Datasets/']
+          def retrieve(t):
+              file,var,stride,vertical=t; errors=[]
+              target=Path('/tmp',var+'.nc')
+              for base in bases:
+                  url=base+file
+                  try:
+                      h=hashlib.sha256(); n=0
+                      with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Public-scientific-data-audit/1.0'}),timeout=60) as r, target.open('wb') as f:
+                          while True:
+                              b=r.read(1024*1024)
+                              if not b: break
+                              n+=len(b); assert n<=200_000_000
+                              h.update(b);f.write(b)
+                      with target.open('rb') as f: magic=f.read(4)
+                      assert magic[:3]==b'CDF' or magic==b'\x89HDF',magic
+                      return {'variable':var,'url':url,'bytes':n,'source_sha256':h.hexdigest(),'path':str(target),'stride':stride,'vertical':vertical}
+                  except Exception as e: errors.append({'url':url,'error':repr(e)})
+              return {'variable':var,'errors':errors}
+          with ThreadPoolExecutor(max_workers=3) as pool: results=list(pool.map(retrieve,tasks))
+          for a in results:
+              if 'path' not in a:continue
               try:
-                  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Public-scientific-data-audit/1.0'}),timeout=70) as r:
-                      data=r.read(30_000_001)
-                  assert len(data)<=30_000_000 and (data[:3]==b'CDF' or data[:4]==b'\x89HDF'),(len(data),data[:80])
-                  Path('public_subsets',var+'.nc').write_bytes(data)
-                  return {'variable':var,'url':url,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}
-              except Exception as e: return {'variable':var,'url':url,'error':repr(e)}
-          with ThreadPoolExecutor(max_workers=4) as p: result=list(p.map(one,tasks))
-          Path('public_subsets','manifest.json').write_text(json.dumps(result,indent=2))
-          print(json.dumps(result,indent=2))
-          assert all('sha256' in v for v in result), 'At least one public subset unavailable'
+                  var=a['variable']; stride=a['stride']; vert=a['vertical']
+                  with nc.Dataset(a['path']) as ds:
+                      time=ds['time']; dates=nc.num2date(time[:],time.units,calendar=getattr(time,'calendar','standard'))
+                      ids=[i for i,d in enumerate(dates) if d.year==2024]; assert len(ids)==12 and [dates[i].month for i in ids]==list(range(1,13))
+                      vv=ds[var]; assert vv.dimensions==(('time','level','lat','lon') if vert else ('time','lat','lon')),vv.dimensions
+                      vals=vv[ids,::4,::stride,::stride] if vert else vv[ids,::stride,::stride]
+                      vals=np.ma.asarray(vals,dtype='float64').filled(np.nan)
+                      vals[abs(vals)>1e10]=np.nan
+                      d={'values':vals,'lat':np.array(ds['lat'][::stride]),'lon':np.array(ds['lon'][::stride]),'month':np.arange(1,13)}
+                      if vert:d['level']=np.array(ds['level'][::4])
+                      dest=Path('public_subsets',var+'.npz');np.savez_compressed(dest,**d)
+                      a.update(shape=list(vals.shape),valid=int(np.isfinite(vals).sum()),units=getattr(vv,'units',''),subset_sha256=hashlib.sha256(dest.read_bytes()).hexdigest())
+              except Exception as e:a['parse_error']=repr(e)
+          Path('public_subsets','manifest.json').write_text(json.dumps(results,indent=2))
+          print(json.dumps({'python':sys.version,'numpy':np.__version__,'netCDF4':nc.__version__,'results':results},indent=2))
+          assert all('subset_sha256' in a for a in results), 'Not all public files were available and valid'
           PY
       - name: Archive public source subsets and manifest
         if: always()
