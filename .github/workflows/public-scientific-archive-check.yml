@@ -1,0 +1,41 @@
+name: Public processed scientific archive integrity check
+on:
+  push:
+    branches: [public-phosphate-benchmark-20261130]
+    paths: ['.github/workflows/public-scientific-archive-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch public Zenodo data and verify archive
+        run: |
+          curl --fail --location --retry 1 --connect-timeout 15 --max-time 150 'https://zenodo.org/records/13891380/files/fidelity_zenodo.zip?download=1' -o source.zip
+          echo '80e57bd2dc2b5eed17f11abb6bb4c71a  source.zip' | md5sum -c -
+          python - <<'PY'
+          import zipfile,json,hashlib,pathlib
+          p=pathlib.Path('source.zip')
+          with zipfile.ZipFile(p) as z:
+              bad=z.testzip()
+              assert bad is None,bad
+              entries=[{'name':x.filename,'bytes':x.file_size,'crc32':format(x.CRC,'08x')} for x in z.infolist()]
+              report={'source':'https://doi.org/10.5281/zenodo.13891380','bytes':p.stat().st_size,
+                      'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'entries':entries,
+                      'scope':'public archive byte integrity and inventory only; no biological inference'}
+              pathlib.Path('public-archive-inventory.json').write_text(json.dumps(report,indent=2))
+              print(json.dumps({k:v for k,v in report.items() if k!='entries'}))
+              print('ENTRIES',len(entries))
+              for x in entries[:120]: print(json.dumps(x))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-source-inventory
+          path: public-archive-inventory.json
+          retention-days: 3
