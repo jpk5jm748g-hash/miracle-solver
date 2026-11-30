@@ -1,0 +1,85 @@
+name: Public lattice and FHE solver qualification
+on:
+  push:
+    paths:
+      - '.github/workflows/public-fhe-solvers.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+    steps:
+      - name: Native OpenFHE and BLS12-381 public tests
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3.12 -m venv /tmp/fhe-env
+          source /tmp/fhe-env/bin/activate
+          python -m pip install openfhe==1.5.1.0.24.4 py-ecc==8.0.0
+          python - <<'PY' | tee evidence/native.log
+          import importlib.metadata as im, sys, time, statistics, platform
+          from openfhe import BinFHEContext, STD128, NAND, NOT
+          from py_ecc.optimized_bls12_381 import G1,G2,multiply,pairing,curve_order
+          print(sys.version,platform.platform(),im.version('openfhe'),im.version('py-ecc'))
+          cc=BinFHEContext();cc.GenerateBinFHEContext(STD128)
+          t=time.perf_counter();sk=cc.KeyGen();cc.BTKeyGen(sk);print('key_seconds',time.perf_counter()-t)
+          ts=[]
+          for a in (0,1):
+              for b in (0,1):
+                  for _ in range(3):
+                      x,y=cc.Encrypt(sk,a),cc.Encrypt(sk,b)
+                      t=time.perf_counter();z=cc.EvalBinGate(NAND,x,y);ts.append(time.perf_counter()-t)
+                      assert cc.Decrypt(sk,z)==1-a*b
+          print('NAND_PASS',len(ts),'median_seconds',statistics.median(ts))
+          z=cc.Encrypt(sk,0);m=0
+          for j in range(16):
+              b=j%2;y=cc.Encrypt(sk,b)
+              z=cc.EvalBinGate(NAND,z,y);m=1-m*b
+              assert cc.Decrypt(sk,z)==m
+          print('CHAIN_PASS',16)
+          assert pairing(multiply(G2,7),multiply(G1,11))==pairing(G2,multiply(G1,77))
+          print('BLS12_381_BILINEARITY_PASS',curve_order)
+          PY
+          rustc --version | tee evidence/rust.log
+          cargo --version | tee -a evidence/rust.log
+          printf 'fn main(){assert_eq!((u64::MAX as u128+1)%%17,1);println!("RUST_EXACT_ARITHMETIC_PASS");}\n' > /tmp/smoke.rs
+          rustc -O /tmp/smoke.rs -o /tmp/smoke
+          /tmp/smoke | tee -a evidence/rust.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-native-fhe
+          path: evidence/
+          retention-days: 3
+  lattice:
+    runs-on: ubuntu-24.04
+    container: sagemath/sagemath:10.6
+    timeout-minutes: 20
+    steps:
+      - name: Install lattice estimator and evaluate a published standard example
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sage --version | tee evidence/lattice.log
+          git clone --depth 1 https://github.com/malb/lattice-estimator.git /tmp/lattice-estimator
+          git -C /tmp/lattice-estimator rev-parse HEAD | tee -a evidence/lattice.log
+          cd /tmp/lattice-estimator
+          sage -python - <<'PY' | tee -a "$GITHUB_WORKSPACE/evidence/lattice.log"
+          from estimator import LWE, schemes
+          p=schemes.Frodo640
+          print(p)
+          r=LWE.estimate.rough(p, jobs=1, catch_exceptions=False)
+          assert r
+          print('PUBLIC_FRODO640_ROUGH_ESTIMATES',r)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-lattice-estimator
+          path: evidence/
+          retention-days: 3
