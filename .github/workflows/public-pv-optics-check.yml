@@ -1,0 +1,73 @@
+name: Public PV optics smoke checks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-pv-optics-check.yml'
+permissions:
+  contents: read
+jobs:
+  reference-spectrum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pvlib==0.11.2
+      - name: Verify public ASTM G173-03 spectrum
+        run: |
+          python - <<'PY'
+          import pvlib, numpy as np, hashlib
+          from pathlib import Path
+          p=Path(pvlib.__file__).parent/'data'/'ASTMG173.csv'
+          d=pvlib.spectrum.get_reference_spectra()
+          power=float(np.trapz(d['global'],d.index))
+          print('pvlib',pvlib.__version__,'numpy',np.__version__)
+          print('CSV SHA256',hashlib.sha256(p.read_bytes()).hexdigest())
+          print('rows',len(d),'range',float(d.index.min()),float(d.index.max()),'W/m2',power)
+          assert len(d)==2002 and 1000 < power < 1001
+          PY
+  meep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: public-optics
+          create-args: >-
+            -c conda-forge
+            --strict-channel-priority
+            python=3.11
+            pymeep
+          init-shell: bash
+          cache-environment: false
+      - name: Compare lossless planar slab to exact Maxwell reflectance
+        shell: bash -el {0}
+        run: |
+          python - <<'PY'
+          import meep as mp
+          import math
+          print('Meep',mp.__version__)
+          def simulate(res, slab, incident=None):
+              src=[mp.Source(mp.GaussianSource(1,fwidth=0.2),component=mp.Ex,center=mp.Vector3(z=-2.5))]
+              geom=[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,mp.inf,0.17),material=mp.Medium(index=2))] if slab else []
+              s=mp.Simulation(cell_size=mp.Vector3(z=8),dimensions=1,boundary_layers=[mp.PML(1)],sources=src,geometry=geom,resolution=res)
+              refl=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=-1.6)))
+              tran=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=2)))
+              if incident is not None: s.load_minus_flux_data(refl,incident)
+              s.run(until_after_sources=150)
+              r,t=mp.get_fluxes(refl)[0],mp.get_fluxes(tran)[0]
+              data=s.get_flux_data(refl)
+              s.reset_meep()
+              return r,t,data
+          R0=((2-1)/(2+1))**2
+          d=math.sin(2*math.pi*2*0.17)**2
+          exact=4*R0*d/((1-R0)**2+4*R0*d)
+          for res in [40,80]:
+              _,inc,data=simulate(res,False)
+              rr,tt,_=simulate(res,True,data)
+              R,T=-rr/inc,tt/inc
+              print('resolution',res,'R',R,'T',T,'exact R',exact,'error',abs(R-exact),'balance',abs(1-R-T))
+          assert abs(R-exact)<0.04 and abs(1-R-T)<0.03
+          PY
