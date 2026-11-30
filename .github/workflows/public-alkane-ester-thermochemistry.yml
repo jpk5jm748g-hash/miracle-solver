@@ -1,0 +1,75 @@
+name: Public alkane and ester thermochemistry reference
+on:
+  push:
+    branches: ['solver/pyscf-public-relaxed-bde-20261130']
+    paths: ['.github/workflows/public-alkane-ester-thermochemistry.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public dependencies
+        run: |
+          python -m pip install pyscf==2.15.1 geometric==1.1 rdkit
+          python -m pip freeze
+      - name: Public small-molecule homolysis benchmark
+        run: |
+          python - <<'PY'
+          import json, platform, importlib.metadata as md
+          import numpy as np
+          from rdkit import Chem
+          from rdkit.Chem import AllChem
+          from pyscf import gto,dft,lib
+          from pyscf.geomopt.geometric_solver import kernel
+          from pyscf.hessian import thermo
+          lib.num_threads(2)
+          species=[('ethane','CC',0),('methyl','[CH3]',1),('methyl_acetate','CC(=O)OC',0),('acetyl','C[C]=O',1),('methoxy','C[O]',1)]
+          out={}
+          for name,smiles,spin in species:
+              m=Chem.AddHs(Chem.MolFromSmiles(smiles))
+              assert sum(a.GetNumRadicalElectrons() for a in m.GetAtoms())==spin
+              assert AllChem.EmbedMolecule(m,randomSeed=314159)==0
+              if AllChem.UFFHasAllMoleculeParams(m): AllChem.UFFOptimizeMolecule(m,maxIters=200)
+              atoms=[(a.GetSymbol(),m.GetConformer().GetAtomPosition(i)) for i,a in enumerate(m.GetAtoms())]
+              mol=gto.M(atom=[(s,(p.x,p.y,p.z)) for s,p in atoms],basis='def2-svp',unit='Angstrom',spin=spin,verbose=0)
+              def make(m):
+                  mf=dft.UKS(m) if spin else dft.RKS(m)
+                  mf.xc='B3LYP'; mf.grids.level=3; mf.conv_tol=1e-10;mf.max_cycle=120
+                  return mf
+              initial=make(mol);ei=float(initial.kernel());assert initial.converged
+              ok,mol=kernel(initial,maxsteps=80);assert ok
+              mf=make(mol);e=float(mf.kernel());assert mf.converged
+              grad=float(np.max(np.abs(mf.nuc_grad_method().kernel())))
+              assert grad<1e-3 and e<=ei+1e-7
+              vib=thermo.harmonic_analysis(mol,mf.Hessian().kernel(),exclude_trans=True,exclude_rot=True)
+              f=np.asarray(vib['freq_wavenumber']); imag=float(np.max(np.abs(f.imag)))
+              zpe=float(sum(f.real[f.real>0])/(2*219474.6313632))
+              out[name]=dict(smiles=smiles,E_initial_Ha=ei,E_relaxed_Ha=e,ZPE_positive_modes_Ha=zpe,max_gradient_Ha_bohr=grad,imaginary_max_cm=imag,frequencies_real_cm=f.real.tolist(),frequencies_imag_cm=f.imag.tolist(),spin2=float(mf.spin_square()[0]) if spin else 0.0,geometry_bohr=mol.atom_coords().tolist(),atoms=[mol.atom_symbol(i) for i in range(mol.natm)])
+              print('MOLECULE',name,json.dumps(out[name]),flush=True)
+          reactions={}
+          for name,parent,products in [('ethane_CC','ethane',['methyl','methyl']),('methyl_acetate_acyl_O','methyl_acetate',['acetyl','methoxy'])]:
+              a=out[parent];b=[out[x] for x in products]
+              de=(sum(x['E_relaxed_Ha'] for x in b)-a['E_relaxed_Ha'])*2625.499639
+              all_minima=all(x['imaginary_max_cm']<1e-6 and min(x['frequencies_real_cm'])>0 for x in [a]+b)
+              d0=(sum(x['E_relaxed_Ha']+x['ZPE_positive_modes_Ha'] for x in b)-a['E_relaxed_Ha']-a['ZPE_positive_modes_Ha'])*2625.499639 if all_minima else None
+              reactions[name]=dict(De_kJ_mol=de,D0_kJ_mol=d0,local_minima=all_minima)
+          result=dict(python=platform.python_version(),pyscf=md.version('pyscf'),geometric=md.version('geometric'),rdkit=md.version('rdkit'),basis='def2-svp',molecules=out,reactions=reactions)
+          print('ALKANE_ESTER_JSON',json.dumps(result),flush=True)
+          with open('alkane-ester.json','w') as f:json.dump(result,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-alkane-ester-thermochemistry
+          path: alkane-ester.json
+          retention-days: 3
