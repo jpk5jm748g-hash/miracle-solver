@@ -1,0 +1,90 @@
+name: Generic passive network and finite-field solver smoke
+on:
+  push:
+    branches: [solver-passive-network-20261130]
+    paths: ['.github/workflows/passive-network-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install standard packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice iverilog
+          ngspice --version
+          iverilog -V 2>&1 | head -n 4 || true
+      - name: Standard passive constant-resistance lattice
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > bench.cir <<'EOF'
+          Generic 100-ohm matched passive lattice
+          Vp vp 0 AC 1
+          Vn vn 0 AC 1 180
+          Rsp vp ip 50
+          Rsn vn im 50
+          Ra0 ip a 50
+          Ra1 a op 50
+          La a op 37.5n
+          Ra2 im b 50
+          Ra3 b om 50
+          Lb b om 37.5n
+          Rb0 ip c 100
+          Rb1 c om 100
+          Cb c om 15p
+          Rb2 im d 100
+          Rb3 d op 100
+          Cd d op 15p
+          Rload op om 100
+          Rref om 0 1e15
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          ac dec 100 1Meg 10Gig
+          let h = v(op)-v(om)
+          let refl = v(ip)-v(im)-1
+          wrdata response.txt h refl
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b bench.cir
+          python3 - <<'PY'
+          import math
+          rows=[list(map(float,l.split())) for l in open('response.txt').read().splitlines()[1:] if l.strip()]
+          err=max(abs(complex(x[1],x[2])-(1/3)/(1+2j*math.pi*x[0]/1e9)) for x in rows)
+          refl=max(abs(complex(x[3],x[4])) for x in rows)
+          print('LATTICE',len(rows),'error',err,'reflection',refl)
+          assert len(rows)>300 and err<2e-7 and refl<2e-7
+          PY
+      - name: Generic GF(1024) polynomial arithmetic
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > gf.sv <<'EOF'
+          module gf(input logic [9:0] a,b, output logic [9:0] p);
+          integer i; logic [10:0] t;
+          always @* begin
+          t={1'b0,a}; p=0;
+          for(i=0;i<10;i=i+1) begin
+          if(b[i])p=p^t[9:0]; t=t<<1; if(t[10])t=t^11'h409;
+          end end endmodule
+          module tb;
+          logic [9:0] a,b,p; gf dut(a,b,p);
+          integer i,j,k,m,q;
+          initial begin
+          for(i=0;i<1024;i=i+1)for(j=0;j<1024;j=j+1) begin
+          a=i;b=j;#1;m=0;
+          for(k=0;k<10;k=k+1)if((j>>k)&1)m=m^(i<<k);
+          for(k=18;k>=10;k=k-1)if((m>>k)&1)m=m^(1033<<(k-10));
+          if(p!==m[9:0])$fatal(1,"GF mismatch");
+          end
+          $display("PASS 1048576 GF products");$finish;
+          end endmodule
+          EOF
+          iverilog -g2012 -s tb -o gf.vvp gf.sv
+          vvp gf.vvp
