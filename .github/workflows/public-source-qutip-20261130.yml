@@ -1,0 +1,38 @@
+name: Public source-data and QuTiP smoke test
+on:
+  push:
+    branches: ["solver/public-zenodo-qutip-20261130"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'qutip==5.2.2' 'openpyxl==3.1.5'
+      - name: Public workbook and standard beam splitter test
+        shell: bash
+        run: |
+          python - <<'PY'
+          import io, urllib.request, hashlib, platform
+          import numpy as np, qutip as qt, openpyxl
+          print(platform.platform(), platform.python_version(), qt.__version__, np.__version__)
+          a=qt.tensor(qt.destroy(3),qt.qeye(3))
+          b=qt.tensor(qt.qeye(3),qt.destroy(3))
+          psi=qt.tensor(qt.basis(3,1),qt.basis(3,0))
+          H=a.dag()*b+b.dag()*a
+          out=(-1j*np.pi/2*H).expm()*psi
+          err=abs(qt.expect(b.dag()*b,out)-1)
+          print("Beam splitter swap error",err)
+          assert err<1e-12
+          for name,md5 in [("fig_3_data.xlsx","484b573d6d794629b67af636de95f06a"),("supp_fig_3.xlsx","23a7ee446bf156a1a3faa426766053c6")]:
+              req=urllib.request.Request("https://zenodo.org/records/14743912/files/"+name+"?download=1",headers={"User-Agent":"Research source audit"})
+              with urllib.request.urlopen(req,timeout=30) as r: raw=r.read()
+              assert hashlib.md5(raw).hexdigest()==md5
+              wb=openpyxl.load_workbook(io.BytesIO(raw),read_only=True,data_only=True)
+              print(name, len(raw), hashlib.sha256(raw).hexdigest(), [(s.title,s.max_row,s.max_column) for s in wb.worksheets])
+          PY
