@@ -1,0 +1,69 @@
+name: Public GPS and geomagnetic context audit
+on:
+  push:
+    branches: [public-navigation-data-audit-20261130]
+    paths: ['.github/workflows/public-gps-geomag-context.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install independent IGRF evaluator
+        run: python3 -m pip install --user --break-system-packages ppigrf==2.0.0
+      - name: Retrieve public sample and definitive planetary Kp
+        run: |
+          python3 - <<'PY'
+          import csv, io, urllib.request, urllib.parse, hashlib, json, math, statistics, datetime as dt, sys, platform, zlib, base64, importlib.metadata as md
+          import numpy as np, pandas as pd, ppigrf
+          print("ENV",sys.version,platform.platform(),[(p,md.version(p)) for p in ["ppigrf","numpy","pandas"]])
+          url="https://raw.githubusercontent.com/MagGeo/MagGeo/07aba588924ea0ca1c0738da8dafa0511ad5e205/data/sample_data/BirdGPSTrajectory.csv"
+          raw=urllib.request.urlopen(url,timeout=30).read()
+          assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()=="1ba4579dad8be7b9b28e2aca5a26b30e9aafcc8b"
+          d=pd.read_csv(io.BytesIO(raw)); d["t"]=pd.to_datetime(d.timestamp,format="%d/%m/%Y %H:%M")
+          print("SOURCE",json.dumps(dict(bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),rows=len(d),ids=d.individual_id.nunique(),start=str(d.t.min()),end=str(d.t.max()))))
+          R=6371.0088
+          def p(row):return tuple(map(math.radians,[row["location-lat"],row["location-long"]]))
+          def dist(a,b):
+            x,y=a;z,w=b; h=math.sin((z-x)/2)**2+math.cos(x)*math.cos(z)*math.sin((w-y)/2)**2
+            return 2*math.asin(min(1,math.sqrt(max(0,h))))
+          def bearing(a,b):
+            x,y=a;z,w=b;return math.atan2(math.sin(w-y)*math.cos(z),math.cos(x)*math.sin(z)-math.sin(x)*math.cos(z)*math.cos(w-y))
+          def step(a,b,d):
+            x,y=a;z=math.asin(math.sin(x)*math.cos(d)+math.cos(x)*math.sin(d)*math.cos(b));w=y+math.atan2(math.sin(b)*math.sin(d)*math.cos(x),math.cos(d)-math.sin(x)*math.sin(z));return z,w
+          def field(a,t):
+            lat,lon=map(math.degrees,a); e,n,u=ppigrf.igrf(lon,lat,0,t.to_pydatetime())
+            e,n,u=map(lambda v:float(np.asarray(v).item()),[e,n,u]); return n,e,-u
+          k={}
+          try:
+            q=urllib.parse.urlencode({"start":d.t.min().strftime("%Y-%m-%dT00:00:00Z"),"end":d.t.max().strftime("%Y-%m-%dT23:59:59Z"),"index":"Kp","status":"def"})
+            url="https://kp.gfz.de/app/json/?"+q
+            kb=urllib.request.urlopen(url,timeout=30).read(); kj=json.loads(kb)
+            vals=kj.get("Kp",kj.get("index")); dates=kj["datetime"]; assert len(vals)==len(dates)
+            for t,v in zip(dates,vals):
+              v=float(v)
+              if 0<=v<=9:k[pd.Timestamp(t).tz_localize(None)]=v
+            print("KP_SOURCE",json.dumps(dict(url=url,bytes=len(kb),sha256=hashlib.sha256(kb).hexdigest(),bins=len(k),min=min(k.values()),max=max(k.values()))))
+            print("KP_BYTES_ZLIB_B64",base64.b64encode(zlib.compress(kb,9)).decode())
+          except Exception as e:print("KP_ERROR",repr(e))
+          results=[]
+          for g,track in d.groupby("individual_id"):
+            track=track.sort_values("t"); assert not track.t.duplicated().any()
+            rec=track.to_dict("records")
+            for a,b,c in zip(rec,rec[1:],rec[2:]):
+              d1=(b["t"]-a["t"]).total_seconds()/60; d2=(c["t"]-b["t"]).total_seconds()/60
+              if not (15<=d1<=17 and d2==16):continue
+              x,y,z=p(a),p(b),p(c); heading=bearing(y,x)+math.pi; length=dist(x,y)*16/d1
+              vel=step(y,heading,length); mid=step(y,heading,length/2)
+              n,e,down=field(y,b["t"]); nm,em,dm=field(mid,b["t"])
+              delta=math.atan2(em,nm)-math.atan2(e,n)
+              mag=step(y,heading+delta,length)
+              bins=b["t"].floor("3h"); kp=k.get(bins,None)
+              results.append(dict(id=int(g),t=str(b["t"]),kp=kp,lat=b["location-lat"],lon=b["location-long"],n=n,e=e,d=down,delta_deg=math.degrees(delta),persist=R*dist(y,z),velocity=R*dist(vel,z),declination=R*dist(mag,z)))
+          def summarize(rr):
+            return dict(n=len(rr),rmse={j:math.sqrt(statistics.mean([r[j]**2 for r in rr])) for j in ("persist","velocity","declination")} if rr else None)
+          print("SCORES",json.dumps(dict(all=summarize(results),by_id={str(g):summarize([r for r in results if r["id"]==g]) for g in sorted(set(r["id"] for r in results))},quiet=summarize([r for r in results if r["kp"] is not None and r["kp"]<5]),storm=summarize([r for r in results if r["kp"] is not None and r["kp"]>=5]),missing_kp=sum(r["kp"] is None for r in results),max_abs_delta_deg=max(abs(r["delta_deg"]) for r in results))))
+          print("PREDICTIONS_ZLIB_B64",base64.b64encode(zlib.compress(json.dumps(results,separators=(",",":")).encode(),9)).decode())
+          PY
