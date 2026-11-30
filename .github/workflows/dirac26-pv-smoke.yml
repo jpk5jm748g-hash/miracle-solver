@@ -1,0 +1,55 @@
+name: DIRAC 26 public solver smoke test
+on:
+  push:
+    branches: ["solver/dirac26-pv-smoke"]
+    paths: [".github/workflows/dirac26-pv-smoke.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - name: Install compiler and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran gcc g++ cmake libopenblas-dev liblapack-dev libhdf5-dev git python3 python3-numpy python3-h5py
+      - name: Fetch pinned release and record source
+        run: |
+          git clone --depth 1 --recursive --branch v26.0 https://gitlab.com/dirac/dirac.git dirac
+          git -C dirac rev-parse HEAD | tee source-sha.txt
+          git -C dirac submodule status --recursive > submodules.txt
+          gfortran --version > compiler.txt
+      - name: Build sequential DIRAC
+        run: |
+          set -o pipefail
+          cd dirac
+          ./setup --fc=gfortran --cc=gcc --cxx=g++ 2>&1 | tee ../configure.log
+          cmake --build build --parallel 2 2>&1 | tee ../build.log
+      - name: Run upstream parity-related regression tests
+        run: |
+          set -o pipefail
+          export DIRAC_TMPDIR="$RUNNER_TEMP/dirac-scratch"
+          mkdir -p "$DIRAC_TMPDIR"
+          cd dirac/build
+          ctest -N -R '[Pp][Vv]|[Pp]arity' | tee ../../tests-listed.log
+          ctest --no-tests=error --output-on-failure -R '[Pp][Vv]|[Pp]arity' 2>&1 | tee ../../tests.log
+      - name: Upload build and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dirac26-public-smoke-logs
+          path: |
+            source-sha.txt
+            submodules.txt
+            compiler.txt
+            configure.log
+            build.log
+            tests-listed.log
+            tests.log
+            dirac/build/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
