@@ -1,0 +1,67 @@
+name: NGSolve and Gmsh Maxwell smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ngsolve-gmsh-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  maxwell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned solver dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libglu1-mesa
+          python -m pip install ngsolve==6.2.2608 gmsh==4.15.2 scikit-fem==12.0.2
+          python -m pip freeze
+      - name: Manufactured three-dimensional PEC Maxwell solution
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          python - <<'PY'
+          import numpy as np, gmsh, ngsolve, skfem, json
+          from netgen.csg import CSGeometry, OrthoBrick, Pnt
+          from ngsolve import *
+          SetNumThreads(2)
+          gmsh.initialize()
+          gmsh.model.add("unit_box")
+          gmsh.model.occ.addBox(0,0,0,1,1,1)
+          gmsh.model.occ.synchronize()
+          gmsh.option.setNumber("Mesh.MeshSizeMax",0.4)
+          gmsh.model.mesh.generate(3)
+          print("Gmsh nodes",len(gmsh.model.mesh.getNodes()[0]))
+          gmsh.finalize()
+          errors=[]
+          for h in (0.4,0.2):
+              geo=CSGeometry()
+              geo.Add(OrthoBrick(Pnt(0,0,0),Pnt(1,1,1)).bc("pec"))
+              mesh=Mesh(geo.GenerateMesh(maxh=h))
+              fes=HCurl(mesh,order=2,complex=True,dirichlet="pec")
+              u,v=fes.TnT()
+              E=CoefficientFunction((sin(np.pi*y)*sin(np.pi*z),0,0))
+              k2=4+0.1j
+              a=BilinearForm(fes)
+              a+=(InnerProduct(curl(u),curl(v))-k2*InnerProduct(u,v))*dx
+              f=LinearForm(fes)
+              f+=(2*np.pi**2-k2)*InnerProduct(E,v)*dx(bonus_intorder=8)
+              a.Assemble();f.Assemble()
+              g=GridFunction(fes)
+              g.vec.data=a.mat.Inverse(fes.FreeDofs(),inverse="umfpack")*f.vec
+              d=g-E
+              err=float(np.sqrt(Integrate(InnerProduct(d.real,d.real)+InnerProduct(d.imag,d.imag),mesh,order=10)/Integrate(InnerProduct(E,E),mesh,order=10)))
+              r=f.vec.CreateVector();r.data=f.vec-a.mat*g.vec
+              free=np.array(list(fes.FreeDofs()),dtype=bool)
+              rel=float(np.linalg.norm(r.FV().NumPy()[free])/np.linalg.norm(f.vec.FV().NumPy()[free]))
+              errors.append(err)
+              print(json.dumps({"h":h,"dofs":fes.ndof,"relative_L2_error":err,"free_dof_residual":rel}))
+              assert rel < 1e-7
+          assert errors[1]<errors[0] and errors[1]<0.1
+          print("GENERIC_MAXWELL_SMOKE_PASS",ngsolve.__version__,gmsh.__version__,skfem.__version__)
+          PY
