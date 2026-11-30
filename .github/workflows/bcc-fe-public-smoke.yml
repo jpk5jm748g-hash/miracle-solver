@@ -1,0 +1,60 @@
+name: Public bcc Fe PBE solver smoke
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/bcc-fe-public-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyscf==2.8.0
+      - name: Generic textbook Robin Laplacian and periodic Fe test
+        run: |
+          python -u - <<'PY'
+          import json, sys, platform, math
+          import numpy as np, scipy, pyscf
+          from scipy.optimize import brentq
+          from scipy.linalg import eigvalsh
+          from pyscf import lib
+          from pyscf.pbc import gto, dft
+          print(json.dumps(dict(python=sys.version,platform=platform.platform(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__)))
+          for beta in [0.5, 2., 10.]:
+              z=brentq(lambda z:z*np.tan(z)-beta,1e-12,math.pi/2-1e-12)
+              n=96; h=1/n
+              D=np.diag(np.full(n+1,2.))-np.diag(np.ones(n),1)-np.diag(np.ones(n),-1)
+              D[0,0]=D[-1,-1]=1.
+              D/=h
+              D[0,0]+=2*beta; D[-1,-1]+=2*beta
+              w=np.full(n+1,h); w[[0,-1]]=h/2
+              lam=eigvalsh(D/np.sqrt(w[:,None]*w[None,:]),subset_by_index=[0,0])[0]
+              print(json.dumps(dict(beta=beta,exact=4*z*z,discrete=lam,error=abs(lam-4*z*z))))
+          lib.num_threads(2)
+          a=2.866
+          for spin in [0,2,4]:
+              cell=gto.Cell()
+              cell.atom='Fe 0 0 0'
+              cell.a=a/2*np.array([[-1,1,1],[1,-1,1],[1,1,-1]])
+              cell.unit='Angstrom'; cell.spin=spin
+              cell.basis='gth-szv-molopt-sr'; cell.pseudo='gth-pbe'
+              cell.precision=1e-6; cell.mesh=[25,25,25]; cell.verbose=0
+              try:
+                  cell.build()
+                  mf=dft.UKS(cell); mf.xc='PBE'; mf.conv_tol=1e-7; mf.max_cycle=100
+                  e=mf.kernel()
+                  dm=mf.make_rdm1(); s=mf.get_ovlp()
+                  moments=[float(np.trace(dm[i]@s).real) for i in range(2)]
+                  print(json.dumps(dict(kind='bcc_Fe_gamma_fixed_spin',a_A=a,spin=spin,energy_Ha=float(e),converged=bool(mf.converged),Nalpha=moments[0],Nbeta=moments[1],basis=cell.basis,pseudo=cell.pseudo,mesh=cell.mesh.tolist())))
+              except Exception as ex:
+                  print(json.dumps(dict(kind='bcc_Fe_gamma_fixed_spin',spin=spin,error=repr(ex))))
+                  raise
+          PY
