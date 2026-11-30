@@ -1,0 +1,78 @@
+name: Public circuit solver smoke test
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/circuit-solver-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install free distribution solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice iverilog yosys
+          dpkg-query -W ngspice iverilog yosys
+      - name: Standard CMOS and Boolean solver benchmarks
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          cd "$work"
+          cat > latch.cir <<'EOF'
+          Symmetric textbook cross-coupled CMOS latch (illustrative level 1)
+          Vdd vdd 0 0.8
+          M1 q qb 0 0 n W=1u L=0.18u
+          M2 q qb vdd vdd p W=1u L=0.18u
+          M3 qb q 0 0 n W=1u L=0.18u
+          M4 qb q vdd vdd p W=1u L=0.18u
+          C1 q 0 10f
+          C2 qb 0 10f
+          .model n nmos level=1 vto=0.25 kp=100u lambda=0.02
+          .model p pmos level=1 vto=-0.25 kp=100u lambda=0.02
+          .ic v(q)=0.401 v(qb)=0.399
+          .tran 1p 5n uic
+          .measure tran qfinal find v(q) at=5n
+          .measure tran qbfinal find v(qb) at=5n
+          .end
+          EOF
+          ngspice -b -o spice.log latch.cir
+          cat spice.log
+          python3 - <<'PY'
+          import re
+          s=open('spice.log').read()
+          q=float(re.search(r'(?im)^qfinal\s*=\s*([-+0-9.eE]+)',s)[1])
+          qb=float(re.search(r'(?im)^qbfinal\s*=\s*([-+0-9.eE]+)',s)[1])
+          assert q>0.7 and qb<0.1, (q,qb)
+          print('SPICE_SMOKE_PASS', q, qb)
+          PY
+          cat > parity.v <<'EOF'
+          module parity(input [7:0] data, input [7:0] mask, output ok);
+            assign ok = (mask==0 || ((mask & (mask-1))!=0)) ||
+                        ((^data) != (^(data^mask)));
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+            reg [7:0] data,mask;
+            wire ok;
+            parity dut(data,mask,ok);
+            integer i,j;
+            initial begin
+              for(i=0;i<256;i=i+1) begin
+                for(j=0;j<8;j=j+1) begin
+                  data=i; mask=8'b1<<j; #1;
+                  if(ok!==1'b1) $fatal(1,"parity");
+                end
+              end
+              $display("IVERILOG_SMOKE_PASS 2048");
+            end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o parity_sim parity.v tb.v
+          vvp parity_sim
+          yosys -Q -p 'read_verilog parity.v; prep -top parity; sat -verify -prove ok 1 -show-inputs'
+          echo YOSYS_SMOKE_PASS
