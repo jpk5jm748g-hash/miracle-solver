@@ -9,7 +9,7 @@ permissions:
 jobs:
   bulk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -24,6 +24,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends quantum-espresso quantum-espresso-data-sssp
           dpkg-query -W quantum-espresso quantum-espresso-data-sssp
+      - name: Install alternative Quantum ESPRESSO 7.6 build
+        run: |
+          set -euo pipefail
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/qe76" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          ./bin/micromamba list -p "$RUNNER_TEMP/qe76"
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
       - name: Fixed-cell metallic SCF reference
         shell: bash
         run: |
@@ -65,7 +72,7 @@ jobs:
               pathlib.Path(f'evidence/{tag}.in').write_text(s)
           PY
           for tag in coarse fine; do
-            timeout 240s pw.x -in "evidence/$tag.in" > "evidence/$tag.out"
+            timeout 240s pw.x -in "evidence/$tag.in" > "evidence/$tag.out" 2>&1 || { tail -80 "evidence/$tag.out"; exit 1; }
             grep -E 'Program PWSCF|convergence has been achieved|! *total energy|total magnetization|Total force|JOB DONE' "evidence/$tag.out"
             grep -q 'convergence has been achieved' "evidence/$tag.out"
             grep -q 'JOB DONE' "evidence/$tag.out"
