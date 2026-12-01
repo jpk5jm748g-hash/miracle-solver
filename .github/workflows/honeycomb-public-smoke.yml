@@ -30,6 +30,22 @@ jobs:
           make -j2 test
           test -s lib/libtw3ev.a
           sha256sum lib/libtw3ev.a
+      - name: Run reduced-step public model evolution tests
+        run: |
+          set -euo pipefail
+          cd honeycomb
+          # Keep upstream input models and grid; reduce only time steps and threads for CI.
+          sed -i -E 's/^nstep[[:space:]]+.*/nstep 100/; s/^n_thread[[:space:]]+.*/n_thread 2/' tests/config_*.in
+          cat tests/config_1.in
+          cd tests/bin
+          timeout 180 ./generic_tests.out 2>&1 | tee public_model_test.log
+          grep -F 'end fifth test' public_model_test.log
+      - name: Retain public test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-honeycomb-test-log
+          path: honeycomb/tests/bin/public_model_test.log
   lhapdf-public:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -64,7 +80,7 @@ jobs:
           assert len(pdfs) == 101, len(pdfs)
           def moment(pdf, q, lower, order):
               assert pdf.xMin <= lower and pdf.xMax >= 1.0
-              assert pdf.qMin <= q <= pdf.qMax
+              assert pdf.q2Min <= q*q <= pdf.q2Max
               z, w = np.polynomial.legendre.leggauss(order)
               edges = np.linspace(np.log(lower), 0., 64)
               values = np.zeros(3)
