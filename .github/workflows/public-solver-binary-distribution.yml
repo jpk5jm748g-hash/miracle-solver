@@ -1,0 +1,31 @@
+name: Public free solver distribution smoke
+on:
+  push:
+    paths: ['.github/workflows/public-solver-binary-distribution.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Download signed-repository Ubuntu solver packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ngspice iverilog
+          ngspice --version
+          iverilog -V
+          mkdir -p public-tools
+          cd public-tools
+          apt-get download ngspice iverilog
+          sha256sum *.deb | tee SHA256SUMS
+          dpkg-query -W ngspice iverilog | tee versions.txt
+      - name: Archive public tool packages only
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-solver-debs
+          path: public-tools/
+          retention-days: 1
+          if-no-files-found: error
