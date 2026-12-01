@@ -1,0 +1,53 @@
+name: Generic passive RC port verification
+on:
+  push:
+    paths:
+      - '.github/workflows/passive-rc-port.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Verify generic RC driving-point impedance
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > rc-port.cir <<'EOF'
+          Generic passive parallel RC network
+          I1 0 p AC 1
+          R1 p 0 2
+          R2 p q 3
+          C1 q 0 10u
+          R3 q 0 100
+          .control
+          ac dec 10 10 100000
+          let zr=real(v(p))
+          let zi=imag(v(p))
+          set wr_singlescale
+          wrdata rc-port.dat zr zi
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b rc-port.cir
+          python3 - <<'PY'
+          import math
+          rows=[list(map(float,x.split())) for x in open('rc-port.dat') if x.strip()]
+          assert len(rows)==41, len(rows)
+          err=0.
+          for f,r,i in rows:
+              zc=1/(.01+2j*math.pi*f*1e-5)
+              z=2*(3+zc)/(5+zc)
+              err=max(err,abs(complex(r,i)-z))
+          print('frequency points:',len(rows))
+          print('maximum impedance error ohm:',err)
+          assert err<1e-6
+          PY
