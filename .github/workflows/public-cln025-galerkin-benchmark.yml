@@ -1,0 +1,99 @@
+name: Public CLN025 Galerkin benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/public-cln025-galerkin-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install numerical eigensolver
+        run: python -m pip install numpy==1.26.4 scipy==1.14.1
+      - name: Retrieve public precomputed MD features and solve generalized eigenproblem
+        run: |
+          mkdir -p output
+          python - <<'PY'
+          import json, hashlib, urllib.request, zipfile, io, pathlib, sys, platform
+          import numpy as np
+          import scipy
+          from scipy.linalg import eigh
+          from scipy.spatial.distance import cdist
+          p=pathlib.Path('chignolin.zip')
+          url='https://zenodo.org/records/22080161/files/Chignolin.zip?download=1'
+          md5=hashlib.md5(); sha=hashlib.sha256(); size=0
+          with urllib.request.urlopen(url,timeout=90) as r,p.open('wb') as f:
+              while True:
+                  b=r.read(2**20)
+                  if not b: break
+                  size+=len(b)
+                  if size>400_000_000: raise ValueError('Archive exceeds bounded download')
+                  f.write(b); md5.update(b); sha.update(b)
+          assert md5.hexdigest()=='3f1e7b6f8c6b251a5ee30e8878eb5745'
+          z=zipfile.ZipFile(p)
+          inventory=[{'name':x.filename,'size':x.file_size} for x in z.infolist()]
+          out={'doi':'10.5281/zenodo.22080161','url':url,'archive_size':size,'md5':md5.hexdigest(),'sha256':sha.hexdigest(),'inventory':inventory,'python':sys.version,'numpy':np.__version__,'scipy':scipy.__version__,'platform':platform.platform()}
+          pathlib.Path('output/inventory.json').write_text(json.dumps(out,indent=2))
+          print('INVENTORY',json.dumps(inventory)[:20000])
+          def array(name):
+              n=[x for x in z.namelist() if x.split('/')[-1]==name]
+              assert len(n)==1,(name,n)
+              assert z.getinfo(n[0]).file_size<1_500_000_000
+              with z.open(n[0]) as src, open(name,'wb') as dst:
+                  import shutil
+                  shutil.copyfileobj(src,dst)
+              return np.load(name,mmap_mode='r',allow_pickle=False)
+          X=array('cln_tica.npy'); D=array('cln_diff.npy')
+          assert X.ndim==2 and D.shape==(X.shape[0],X.shape[0],X.shape[1])
+          assert X.shape[0]>=10
+          rng=np.random.default_rng(20261201)
+          n=min(20000,X.shape[1]); assert n>=200
+          idx=rng.choice(X.shape[1],size=n,replace=False)
+          XX=np.asarray(X[:,idx].T,dtype=np.float64); DD=np.asarray(D[:,:,idx].transpose(2,0,1),dtype=np.float64)
+          assert np.isfinite(XX).all() and np.isfinite(DD).all()
+          DD=(DD+DD.transpose(0,2,1))/2
+          rows=[]
+          for dim in (3,6,10):
+              ntrain=n//2
+              x=XX[:,:dim]; a=DD[:,:dim,:dim]
+              mean=x[:ntrain].mean(0); scale=x[:ntrain].std(0)
+              assert np.min(scale)>0
+              x=(x-mean)/scale; a=a/scale[None,:,None]/scale[None,None,:]
+              psdmin=float(np.linalg.eigvalsh(a).min())
+              centers=x[rng.choice(ntrain,24,replace=False)]
+              sigma=float(np.sqrt(np.median(cdist(centers,centers,'sqeuclidean')[np.triu_indices(24,1)])))
+              assert sigma>0
+              def matrices(x,a):
+                  delta=x[:,None,:]-centers[None,:,:]
+                  b=np.exp(-np.sum(delta**2,axis=2)/(2*sigma**2))
+                  grad=-b[:,:,None]*delta/sigma**2
+                  # Include a constant; other features Gaussian.
+                  b=np.column_stack((np.ones(len(x)),b))
+                  grad=np.concatenate([np.zeros((len(x),1,dim)),grad],axis=1)
+                  return b.T@b/len(x),np.einsum('nki,nij,nlj->kl',grad,a,grad,optimize=True)/(2*len(x))
+              G,K=matrices(x[:ntrain],a[:ntrain]); H,L=matrices(x[ntrain:],a[ntrain:])
+              sg,U=eigh(G); keep=sg>max(sg)*1e-10; W=U[:,keep]/np.sqrt(sg[keep])
+              R=W.T@K@W; R=(R+R.T)/2
+              lam,V=eigh(R); C=W@V
+              test=[]
+              for j in range(min(6,len(lam))):
+                  c=C[:,j]; test.append(float((c@L@c)/(c@H@c)))
+              rows.append({'dim':dim,'sigma':sigma,'rank':int(keep.sum()),'min_diffusion_eigenvalue':psdmin,'train_eigenvalues':lam[:6].tolist(),'other_sample_rayleigh':test,'train_reduced_residual_max':float(np.max(np.abs(R@V-V*lam))), 'mass_eigenvalues':sg.tolist()})
+          out.update({'shape_X':list(X.shape),'shape_D':list(D.shape),'sample_count':n,'scope':'random disjoint sample numerical Galerkin benchmark on globally precomputed TICA/diffusion; not independent trajectories, no folding state labels or physical time inference','rows':rows})
+          pathlib.Path('output/result.json').write_text(json.dumps(out,indent=2))
+          print('SUMMARY',json.dumps(rows))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cln025-galerkin-benchmark
+          path: output/
