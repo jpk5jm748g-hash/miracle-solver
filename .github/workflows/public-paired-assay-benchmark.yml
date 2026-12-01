@@ -1,0 +1,101 @@
+name: Public paired microbiome metabolome baseline
+on:
+  push:
+    branches: ['solver/public-paired-assay-benchmark-20261201']
+    paths: ['.github/workflows/public-paired-assay-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3 scikit-learn==1.6.1
+      - name: Standard public cohort baseline, no personal records printed
+        run: |
+          python - <<'PY'
+          import io, hashlib, json, urllib.request, zipfile, platform
+          import numpy as np, pandas as pd, scipy, sklearn
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.impute import SimpleImputer
+          from sklearn.linear_model import LogisticRegression
+          from sklearn.pipeline import make_pipeline
+          from sklearn.metrics import roc_auc_score, balanced_accuracy_score
+          from sklearn.model_selection import StratifiedGroupKFold
+          base='https://raw.githubusercontent.com/borenstein-lab/microbiome-metabolome-curated-data/89a519d8c832008fbc6e650453e83e2f04858d02/data/processed_data/'
+          print('VERSIONS',platform.python_version(),np.__version__,pd.__version__,scipy.__version__,sklearn.__version__)
+          def fetch(cohort,name):
+              with urllib.request.urlopen(base+cohort+'/'+name,timeout=90) as f: raw=f.read(80_000_001)
+              assert len(raw)<=80_000_000
+              print('SOURCE',cohort,name,len(raw),hashlib.sha256(raw).hexdigest(),flush=True)
+              if name.endswith('.zip'):
+                  with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                      names=[n for n in z.namelist() if n.endswith('.tsv') and not n.startswith('__MACOSX')]
+                      assert len(names)==1 and z.getinfo(names[0]).file_size<500_000_000
+                      with z.open(names[0]) as f: return pd.read_csv(f,sep='\t',index_col=0,low_memory=False)
+              return pd.read_csv(io.BytesIO(raw),sep='\t',index_col=None if name=='metadata.tsv' else 0,low_memory=False)
+          def orient(df,ids):
+              df.index=df.index.astype(str); df.columns=df.columns.astype(str)
+              r=len(set(df.index)&ids); c=len(set(df.columns)&ids)
+              assert max(r,c)>0 and r!=c,(df.shape,r,c)
+              if c>r: df=df.T
+              assert df.index.is_unique
+              df=df.loc[df.index.intersection(list(ids))].apply(pd.to_numeric,errors='coerce')
+              # No cross-cohort or outcome-based feature selection.
+              return df
+          def predict(X,y,g,splits,kind):
+              pr=np.full(len(y),np.nan)
+              for tr,te in splits:
+                  assert not set(g[tr])&set(g[te])
+                  train=X[tr]; test=X[te]
+                  keep=np.isfinite(train).mean(0)>=.8
+                  train=train[:,keep];test=test[:,keep]
+                  if kind=='genus':
+                      # Relative composition with fixed zero replacement.
+                      train=np.log(np.maximum(train,0)+1e-6); test=np.log(np.maximum(test,0)+1e-6)
+                      train-=np.nanmean(train,axis=1,keepdims=True);test-=np.nanmean(test,axis=1,keepdims=True)
+                  # Select 128 most variable features using training fold only, after median imputation.
+                  im=SimpleImputer(strategy='median')
+                  train=im.fit_transform(train);test=im.transform(test)
+                  v=np.var(train,axis=0);cols=np.argsort(v,kind='stable')[-min(128,len(v)):]
+                  w=1/pd.Series(g[tr]).map(pd.Series(g[tr]).value_counts()).to_numpy()
+                  w*=len(w)/w.sum()
+                  model=make_pipeline(StandardScaler(),LogisticRegression(C=.1,max_iter=2000,class_weight='balanced',random_state=1))
+                  model.fit(train[:,cols],y[tr],logisticregression__sample_weight=w)
+                  pr[te]=model.predict_proba(test[:,cols])[:,1]
+              return pr
+          def summary(y,g,pr):
+              ok=np.isfinite(pr)
+              q=pd.DataFrame(dict(g=g[ok],y=y[ok],p=pr[ok])).groupby('g').agg(y=('y','first'),p=('p','mean'))
+              assert q.y.nunique()==2
+              return dict(n=len(q),cases=int(q.y.sum()),auc=float(roc_auc_score(q.y,q.p)),balanced_accuracy=float(balanced_accuracy_score(q.y,q.p>=.5)))
+          for cohort,mtbfile in [('FRANZOSA_IBD_2019','mtb.tsv'),('iHMP_IBDMDB_2019','mtb.tsv.zip')]:
+              try:
+                  md=fetch(cohort,'metadata.tsv').set_index('Sample')
+                  md.index=md.index.astype(str); assert md.index.is_unique
+                  ids=set(md.index)
+                  A=orient(fetch(cohort,'genera.tsv'),ids)
+                  B=orient(fetch(cohort,mtbfile),ids)
+                  j=md.index.intersection(A.index).intersection(B.index)
+                  md=md.loc[j]; md=md[md['Study.Group'].isin(['CD','UC','Control','nonIBD']) & md.Subject.notna()]
+                  j=md.index; A=A.loc[j].to_numpy(float); B=B.loc[j].to_numpy(float)
+                  y=md['Study.Group'].isin(['CD','UC']).astype(int).to_numpy();g=md.Subject.astype(str).to_numpy()
+                  assert pd.DataFrame(dict(g=g,y=y)).groupby('g').y.nunique().max()==1
+                  if cohort.startswith('FRAN'):
+                      tr=np.flatnonzero(np.char.startswith(g.astype(str),'PRISM.'));te=np.flatnonzero(np.char.startswith(g.astype(str),'Validation.'))
+                      assert len(tr)+len(te)==len(y) and len(tr)>0 and len(te)>0
+                      splits=[(tr,te)]
+                  else:
+                      splits=list(StratifiedGroupKFold(n_splits=5,shuffle=True,random_state=41).split(A,y,g))
+                  pa=predict(A,y,g,splits,'genus');pb=predict(B,y,g,splits,'metabolome');pj=(pa+pb)/2
+                  print('RESULT',json.dumps(dict(cohort=cohort,samples=len(y),subjects=len(set(g)),genus_features=A.shape[1],metabolite_features=B.shape[1],genus=summary(y,g,pa),metabolome=summary(y,g,pb),fixed_average=summary(y,g,pj))),flush=True)
+              except Exception as e:
+                  print('BLOCKED',cohort,type(e).__name__,str(e)[:300],flush=True)
+          PY
