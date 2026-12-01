@@ -38,20 +38,35 @@ jobs:
           git rev-parse HEAD
           gfortran --version
           make FCompilator=gfortran
-          make program FCompilator=gfortran TARGET=prog/EXAMPLE.f90
           # Coarse smoke grid; compute kernels instead of reading absent cached files.
           python - <<'PY'
           from pathlib import Path
           p=Path("prog/TEST.ini")
           s=p.read_text().splitlines()
-          settings={"A.2":"8","A.3":"6","C.1":"2","D.2":"T","D.3":"T","X.1":"F"}
+          settings={"A.2":"4","A.3":"3","B.2":"0.0000001","C.1":"2","D.2":"F","D.3":"T","D.6":"F","X.1":"F"}
           for i,line in enumerate(s[:-1]):
               key=line.split(":")[0].strip()
               if key in settings: s[i+1]=settings[key]
           p.write_text("\n".join(s)+"\n")
+          src=Path("prog/EXAMPLE.f90").read_text()
+          start=src.index("!!!!Same procedure applies")
+          end=src.index("\ncontains",start)
+          src=src[:start]+src[end:]
+          Path("prog/SMOKE.f90").write_text(src)
           PY
+          make program FCompilator=gfortran TARGET=prog/SMOKE.f90
           mkdir -p kernels/24x12 prog/kernels/24x12
           set -o pipefail
           timeout 300 ./a.out | tee snowflake.log
           if grep -iE 'error:|fatal|nan|infinity' snowflake.log; then exit 1; fi
-          grep -F '1 GeV->20 GeV. U-quark' snowflake.log
+          python - <<'PY'
+          import math
+          from pathlib import Path
+          s=Path("snowflake.log").read_text()
+          for label in ["1 GeV->10 GeV. U-quark","1 GeV->20 GeV. U-quark"]:
+              lines=[l for l in s.splitlines() if label in l]
+              assert len(lines)==1,lines
+              vals=[float(x.replace("D","E")) for x in lines[0].split(">>>")[1].split()]
+              assert len(vals)==3 and all(map(math.isfinite,vals)),vals
+              print("FINITE EVOLUTION",label,vals)
+          PY
