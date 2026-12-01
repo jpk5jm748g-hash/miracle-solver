@@ -1,0 +1,43 @@
+name: Generic sloping-plate Laplace FEM
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-sloping-plate-fem.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install specialist finite element package
+        run: python -m pip install scikit-fem==11.0.0 numpy==2.2.6 scipy==1.15.3
+      - name: Laplace equation on a textbook trapezoid
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, skfem
+          from skfem import MeshTri, Basis, ElementTriP1, asm, condense, solve
+          from skfem.models.poisson import laplace
+          print("versions", skfem.__version__, np.__version__, scipy.__version__)
+          lower = np.log(1.2)/.2
+          upper = lower*(1+.2**2/3)
+          print("analytic_bounds", lower, upper)
+          for n in (8,16,32,64):
+              m0=MeshTri.init_tensor(np.linspace(0,1,n+1),np.linspace(0,1,n+1))
+              p=m0.p.copy()
+              top=np.flatnonzero(np.isclose(p[1],1))
+              bottom=np.flatnonzero(np.isclose(p[1],0))
+              p[1]*=1+.2*p[0]
+              m=MeshTri(p,m0.t)
+              basis=Basis(m,ElementTriP1())
+              A=asm(laplace,basis)
+              x=np.zeros(basis.N); x[top]=1
+              u=solve(*condense(A,np.zeros(basis.N),x=x,D=np.r_[top,bottom]))
+              energy=float(u@(A@u))
+              print("n",n,"dofs",basis.N,"energy",format(energy,'.12g'),"boundary_residual",np.max(np.abs(u[top]-1)))
+              assert lower-1e-9 <= energy <= upper+1e-9
+          PY
