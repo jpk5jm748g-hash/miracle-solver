@@ -1,0 +1,56 @@
+name: Public Cu plane-wave defect smoke test
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cu-qe-defect-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  qe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install QE and public pseudopotential
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+          dpkg-query -W quantum-espresso
+          mkdir -p /tmp/cu-qe
+          cd /tmp/cu-qe
+          curl -fL --retry 2 --max-time 45 https://pseudopotentials.quantum-espresso.org/upf_files/Cu.pbe-dn-rrkjus_psl.1.0.0.UPF -o Cu.UPF || curl -fL --max-time 45 https://www.quantum-espresso.org/upf_files/Cu.pbe-dn-rrkjus_psl.1.0.0.UPF -o Cu.UPF
+          sha256sum Cu.UPF
+          grep -m1 'PP_HEADER' Cu.UPF
+      - name: Public Cu bulk and frozen vacancy path
+        run: |
+          cd /tmp/cu-qe
+          python -u - <<'PY'
+          import itertools, subprocess, pathlib, re, json, os
+          from math import sqrt
+          a=3.615
+          prim=[(0,a/2,a/2),(a/2,0,a/2),(a/2,a/2,0)]
+          sites=[tuple(sum(v[i]*prim[i][j] for i in range(3)) for j in range(3)) for v in itertools.product(range(2),repeat=3)]
+          def calc(name,cell,positions,cut,kmesh):
+              p=pathlib.Path(name+'.in')
+              p.write_text("&CONTROL\n calculation='scf', prefix='"+name+"', pseudo_dir='/tmp/cu-qe', outdir='/tmp/cu-qe', disk_io='none'\n/\n&SYSTEM\n ibrav=0, nat="+str(len(positions))+", ntyp=1, ecutwfc="+str(cut)+", ecutrho="+str(8*cut)+", occupations='smearing', smearing='mv', degauss=0.02\n/\n&ELECTRONS\n conv_thr=1d-7, mixing_beta=0.3, electron_maxstep=100\n/\nATOMIC_SPECIES\nCu 63.546 Cu.UPF\nCELL_PARAMETERS angstrom\n"+"\n".join(" ".join(map(str,v)) for v in cell)+"\nATOMIC_POSITIONS angstrom\n"+"\n".join("Cu "+" ".join(map(str,v)) for v in positions)+"\nK_POINTS automatic\n"+f"{kmesh} {kmesh} {kmesh} 0 0 0\n")
+              with open(name+'.out','w') as f:
+                  r=subprocess.run(['pw.x','-in',str(p)],stdout=f,stderr=subprocess.STDOUT,timeout=180)
+              txt=pathlib.Path(name+'.out').read_text()
+              e=re.findall(r'!\s+total energy\s+=\s+([-\d.]+)\s+Ry',txt)
+              print(txt[-2500:])
+              assert r.returncode==0 and 'JOB DONE' in txt and e, name
+              E=float(e[-1])
+              print('RESULT '+json.dumps(dict(name=name,cut_Ry=cut,kmesh=kmesh,natoms=len(positions),energy_Ry=E)))
+              return E
+          for cut,k in [(35,4),(50,4),(50,6)]:
+              calc(f'bulk_{cut}_{k}',prim,[(0,0,0)],cut,k)
+          cell=[tuple(2*x for x in v) for v in prim]
+          start=sites[1:]; j=min(range(len(start)),key=lambda i:sum(x*x for x in start[i]))
+          for cut in [35,50]:
+              e0=calc(f'vac_{cut}_initial',cell,start,cut,1)
+              mid=start.copy(); mid[j]=tuple(x/2 for x in start[j])
+              e1=calc(f'vac_{cut}_midpoint',cell,mid,cut,1)
+              print('PATH '+json.dumps(dict(cut_Ry=cut,frozen_midpoint_delta_eV=(e1-e0)*13.605693122994,model='7-atom periodic frozen path; not relaxed NEB or certified migration barrier')))
+          PY
