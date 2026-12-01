@@ -1,0 +1,109 @@
+name: Public optical matched-view robust reference
+on:
+  push:
+    branches: [public-optical-ml-smoke-20261130]
+    paths: ['.github/workflows/public-optical-matched-robust-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install standard public ML and LP solvers
+        run: python -m pip install numpy==2.2.6 scipy==1.15.3 pandas==2.2.3 scikit-learn==1.6.1 pillow==11.2.1
+      - name: Public dataset acquisition
+        run: |
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 650 -o optical.zip https://causalchamber.s3.eu-central-1.amazonaws.com/downloadables/lt_crl_benchmark_v1.zip
+          echo '8ec492afffd0142abd70b1fa7082b104  optical.zip' | md5sum --check
+          sha256sum optical.zip
+      - name: Matched ExtraTrees views and source-only minimax ensemble
+        run: |
+          python - <<'PY'
+          # Public data: Gamella, Peters & Buehlmann (2025), doi:10.1038/s42256-024-00964-x;
+          # Gamella, Bing & Runge (2025), https://proceedings.mlr.press/v267/gamella25a.html.
+          # Standard matched reference regressors and a source validation loss-matrix LP.
+          import io,zipfile,json,pathlib,platform
+          import numpy as np,pandas as pd,scipy,sklearn,PIL
+          from PIL import Image
+          from sklearn.ensemble import ExtraTreesRegressor
+          from scipy.optimize import linprog
+          factors=["red","green","blue","pol_1","pol_2"]
+          sensors=["current","angle_1","angle_2","ir_1","vis_1","ir_2","vis_2","ir_3","vis_3"]
+          tags=["obs","red","green","blue","pol_1","pol_2"]
+          print("VERSIONS",platform.python_version(),np.__version__,pd.__version__,scipy.__version__,sklearn.__version__,PIL.__version__,flush=True)
+          Xs=[];Ss=[];Ys=[];Es=[]
+          with zipfile.ZipFile("optical.zip") as z:
+              names=set(z.namelist())
+              for e,tag in enumerate(tags):
+                  name="buchholz_1_"+tag; pre="lt_crl_benchmark_v1/"+name+"/"
+                  d=pd.read_csv(io.BytesIO(z.read(pre+name+".csv")))
+                  assert len(d)==10000 and d.image_file.is_unique
+                  F=[]
+                  for v in d.image_file:
+                      key=pre+"images_64/"+pathlib.PurePosixPath(str(v)).stem+".jpg"
+                      assert key in names
+                      with Image.open(io.BytesIO(z.read(key))) as im:
+                          a=np.asarray(im.convert("RGB"),dtype=np.float32)/255
+                      assert a.shape==(64,64,3)
+                      F.append(a.reshape(8,8,8,8,3).mean(axis=(1,3)).ravel())
+                  Xs.append(np.asarray(F));Ss.append(d[sensors].to_numpy(float));Ys.append(d[factors].to_numpy(float));Es.append(np.full(len(d),e))
+                  print("READ",name,len(d),flush=True)
+          X=np.concatenate(Xs); S=np.concatenate(Ss);Y=np.concatenate(Ys);E=np.concatenate(Es)
+          assert all(np.isfinite(a).all() for a in [X,S,Y])
+          obs=np.flatnonzero(E==0)
+          out={"rows":len(X),"sensors":sensors,"targets":factors,"scope":"exploratory known-label public reference; held-out environments are not used for fitting or ensemble selection; no independent physical replication","held_out":[]}
+          views=[("image",X),("sensor",S),("fusion",np.column_stack([X,S]))]
+          for e in range(1,6):
+              rng=np.random.default_rng(800+e)
+              baseline=rng.choice(obs,7500,replace=False)
+              source=[i for i in range(6) if i!=e]
+              multi=np.concatenate([rng.choice(np.flatnonzero(E==i),1500,replace=False) for i in source])
+              used=np.union1d(baseline,multi)
+              validation=[rng.choice(np.setdiff1d(np.flatnonzero(E==i),used),1000,replace=False) for i in source]
+              t=np.flatnonzero(E==e); scale=Y[baseline].std(0)
+              assert np.all(scale>0) and not np.any(E[used]==e)
+              assert all(not np.intersect1d(v,used).size and not np.any(E[v]==e) for v in validation)
+              y=Y/scale
+              models=[]; keys=[]; loss=[]; pred=[]
+              for name,V in views:
+                  for arm,ids in [("baseline",baseline),("multi",multi)]:
+                      model=ExtraTreesRegressor(n_estimators=64,min_samples_leaf=3,max_features=1.0,n_jobs=2,random_state=800+e)
+                      model.fit(V[ids],y[ids])
+                      models.append((model,V));keys.append(name+"_"+arm)
+                      loss.append([float(np.mean((model.predict(V[v])-y[v])**2)) for v in validation])
+              # Minimax randomized-predictor loss-matrix LP. Convex mean prediction is evaluated separately.
+              A=np.asarray(loss).T; J=len(keys)
+              c=np.r_[np.zeros(J),1.]
+              sol=linprog(c,A_ub=np.column_stack([A,-np.ones(len(source))]),b_ub=np.zeros(len(source)),A_eq=np.array([np.r_[np.ones(J),0.]]),b_eq=[1.],bounds=[(0,1)]*J+[(0,None)],method="highs")
+              assert sol.success, sol.message
+              w=np.maximum(sol.x[:J],0);w/=w.sum()
+              envelope=float(np.max(A@w));assert abs(envelope-sol.fun)<1e-7
+              dual=-np.asarray(sol.ineqlin.marginals)
+              assert np.all(dual>=-1e-8) and abs(dual.sum()-1)<1e-7
+              dual_lower=float(np.min(A.T@dual));gap=envelope-dual_lower
+              assert abs(gap)<1e-7
+              # The withheld test labels are first used below, after model and weight selection.
+              P=np.stack([m.predict(V[t]) for m,V in models])
+              err=P-y[t]; rms=np.sqrt(np.mean(err**2,axis=(1,2)))
+              chosen=np.tensordot(w,P,axes=1)
+              row={"environment":tags[e],"train_n_each":7500,"validation_n_each_source":1000,"test_n":len(t),"source_env":[tags[i] for i in source],"model_names":keys,"test_nrmse":dict(zip(keys,map(float,rms))),"validation_mse_matrix":A.tolist(),"weights":dict(zip(keys,map(float,w))),"validation_envelope_mse":envelope,"lp_dual_lower":dual_lower,"lp_numeric_gap":float(gap),"ensemble_test_nrmse":float(np.sqrt(np.mean((chosen-y[t])**2)))}
+              out["held_out"].append(row);print("HOLDOUT",json.dumps(row),flush=True)
+          out["means"]={k:float(np.mean([r["test_nrmse"][k] for r in out["held_out"]])) for k in out["held_out"][0]["model_names"]}
+          out["mean_ensemble"]=float(np.mean([r["ensemble_test_nrmse"] for r in out["held_out"]]))
+          print("RESULT",json.dumps(out),flush=True)
+          pathlib.Path("matched_results.json").write_text(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-optical-matched-results
+          path: matched_results.json
+          retention-days: 7
