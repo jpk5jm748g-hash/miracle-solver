@@ -1,0 +1,37 @@
+name: Arb Bessel moment smoke test
+on:
+  push:
+    branches: [solver-smoke-bessel-20261201]
+    paths: ['.github/workflows/arb-bessel-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  arb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install python-flint==0.8.0
+      - name: Ball arithmetic and monotone quadrature
+        run: |
+          python - <<'PY'
+          import sys, platform, flint
+          from flint import arb, ctx
+          ctx.prec=128
+          print(sys.version, platform.platform(), flint.__version__, "precision",ctx.prec)
+          for x in [arb(1)/4,arb(1)/2,arb(1),arb(2),arb(4),arb(8)]:
+              v=x*x*(x.bessel_k(1)**2-x.bessel_k(0)**2)/2
+              h=arb(1)/64; lo=arb(0); hi=arb(0)
+              prev=x.bessel_k(0)**2
+              for j in range(768):
+                  a=x+j*h; b=a+h; cur=b.bessel_k(0)**2
+                  w=(b*b-a*a)/2
+                  lo+=w*cur; hi+=w*prev; prev=cur
+              hi+=arb.pi()/4*(-2*(x+12)).exp()
+              assert lo<v and v<hi
+              assert 0<v and v<arb.pi()/4*(-2*x).exp()
+              print("x",x,"moment",v,"lower",lo,"upper",hi)
+          print("PASS: six positive ball enclosures, independent monotone quadrature and tail bounds")
+          PY
