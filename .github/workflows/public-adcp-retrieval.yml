@@ -1,0 +1,48 @@
+name: Public ADCP archive retrieval
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-adcp-retrieval.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve publicly catalogued ADCP files
+        run: |
+          mkdir -p public-data
+          curl --fail --location --retry 1 --max-time 90 'https://mhkdr.openei.org/files/648/14%20updated%20sites.zip' -o /tmp/updated-sites.zip
+          curl --fail --location --retry 1 --max-time 45 'https://mhkdr.openei.org/files/648/README_648.txt' -o public-data/README_648.txt
+          python - <<'PY'
+          import zipfile, pathlib, hashlib, json
+          p=pathlib.Path('/tmp/updated-sites.zip')
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              files=z.namelist()
+              print(files)
+              out={}
+              for n in files:
+                  b=pathlib.PurePosixPath(n).name
+                  if b.upper() in ('FWN.NC','FWS.NC'):
+                      data=z.read(n)
+                      pathlib.Path('public-data',b).write_bytes(data)
+                      out[b]={'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}
+              assert len(out)==2, files
+              metadata={'archive_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'files':out}
+              print(json.dumps(metadata))
+              pathlib.Path('public-data/metadata.json').write_text(json.dumps(metadata,indent=2))
+          PY
+      - name: Check public catalogue entry without bypassing access controls
+        if: always()
+        run: |
+          mkdir -p public-data
+          curl --location --max-time 45 --output public-data/ces119.html --write-out '%{http_code}\n' 'https://www.marinedataexchange.co.uk/details/CES-119/2013-eri-meygen-inner-sound-adcp-survey' | tee public-data/ces119-http-status.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-adcp-records
+          path: public-data/
+          retention-days: 3
