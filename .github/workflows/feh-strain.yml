@@ -1,0 +1,48 @@
+name: Public Fe-H strain-dependent binding diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/feh-strain.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  binding:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install standard LAMMPS and verify potential
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps
+          dpkg-query -W lammps
+          curl -fL --retry 2 --max-time 60 'https://www.ctcms.nist.gov/potentials/Download/2021--Wen-M--Fe-H/1/FeH_Wen.eam.fs' -o FeH_Wen.eam.fs
+          echo 'bafd5981d3d811431a9a8bef4ed65c2394bd73443c40da5bbd3e9d921379b1a3  FeH_Wen.eam.fs' | sha256sum -c -
+      - name: Fixed hydrostatic strain local relaxation and pressure derivative
+        run: |
+          python3 - <<'PY'
+          import itertools,subprocess,pathlib,re,json
+          for n in (4,6):
+              out=[]
+              for s in (-.01,-.005,0,.005,.01):
+                  a=2.8553*(1+s); c=n//2
+                  E={}; P={}; F={}
+                  for vac,hyd in itertools.product((False,True),repeat=2):
+                      cmd=["units metal","atom_style atomic","boundary p p p",f"lattice bcc {a}",f"region box block 0 {n} 0 {n} 0 {n} units lattice","create_box 2 box","create_atoms 1 box","mass 1 55.845","mass 2 1.008"]
+                      if vac: cmd += [f"region vacancy sphere {c*a} {c*a} {c*a} 0.1 units box","delete_atoms region vacancy"]
+                      if hyd: cmd += [f"create_atoms 2 single {(c+.5)*a} {(c+.25)*a} {c*a} units box"]
+                      cmd += ["pair_style eam/fs","pair_coeff * * FeH_Wen.eam.fs Fe H","min_style cg","minimize 0.0 1e-8 3000 30000","thermo_style custom step atoms pe press fnorm","run 0","variable e equal pe","variable p equal press","variable f equal fnorm",'print "STATE ${e} ${p} ${f}"']
+                      pathlib.Path("in.strain").write_text("\n".join(cmd)+"\n")
+                      r=subprocess.run(["lmp","-in","in.strain","-log","none"],text=True,capture_output=True,timeout=40)
+                      if r.returncode: raise RuntimeError(r.stderr+r.stdout[-2000:])
+                      e,p,f=map(float,re.findall(r"STATE\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)",r.stdout)[-1])
+                      assert f<1e-6,(n,s,vac,hyd,f)
+                      E[vac,hyd]=e;P[vac,hyd]=p;F[vac,hyd]=f
+                  comb=lambda x:x[False,True]-x[False,False]-x[True,True]+x[True,False]
+                  # dE/de = -3 p V/(1+e), pressure bar, V Angstrom^3.
+                  derivative=-3*comb(P)*(n*a)**3/(1+s)*1e-25/1.602176634e-19
+                  out.append(dict(strain=s,energy_eV={str(k):v for k,v in E.items()},pressure_bar={str(k):v for k,v in P.items()},max_force_norm=max(F.values()),binding_eV=comb(E),binding_derivative_eV_per_linear_strain=derivative))
+              print("STRAIN_JSON",json.dumps(dict(n=n,rows=out)),flush=True)
+          PY
