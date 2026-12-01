@@ -1,0 +1,145 @@
+name: Public silicon phonon benchmarks
+on:
+  push:
+    paths: ['.github/workflows/public-silicon-phonon-dec01.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  RAYON_NUM_THREADS: '1'
+jobs:
+  phono3py:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        mesh: [23, 27]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install --only-binary=:all: phono3py==4.11.0 phonopy==4.11.0 numpy==2.5.5 scipy==1.18.1
+          pip freeze
+      - env:
+          MESH: ${{ matrix.mesh }}
+        run: |
+          mkdir -p /tmp/si; cd /tmp/si
+          for f in phono3py_disp.yaml FORCES_FC3; do
+            curl -fsSL --retry 2 "https://raw.githubusercontent.com/phonopy/phono3py/4f67aec66cd275b96029ed2ede8131848f14e0e7/example/Si-PBEsol/$f" -o "$f"
+          done
+          sha256sum *
+          python - <<'PY'
+          import os,json,numpy as np,phono3py
+          m=int(os.environ['MESH'])
+          p=phono3py.load("phono3py_disp.yaml",log_level=0)
+          p.mesh_numbers=[m]*3
+          p.init_phph_interaction()
+          p.run_thermal_conductivity(temperatures=[300])
+          print("FINE",json.dumps(dict(mesh=m,kappa=np.asarray(p.thermal_conductivity.kappa).tolist())),flush=True)
+          if m==23:
+              # Standard public size benchmark: compare previously reported 0.1 and 1 um.
+              for L in [0.1,1.0]:
+                  p.run_thermal_conductivity(temperatures=[300],boundary_mfp=L)
+                  print("SIZE",json.dumps(dict(mesh=m,L_um=L,kappa=np.asarray(p.thermal_conductivity.kappa).tolist())),flush=True)
+          PY
+  fourphonon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gfortran libopenmpi-dev openmpi-bin liblapack-dev libblas-dev libsymspg-dev
+          git clone https://github.com/FourPhonon/FourPhonon.git /tmp/four
+          cd /tmp/four
+          git checkout 5b814b337e03e72907a15a2c953723171fba7102
+          git rev-parse HEAD
+          gfortran --version
+          cat > Src/arch.make <<'EOF'
+          CPU_COMPILER = mpif90
+          CPU_FFLAGS = -cpp -fopenmp -ffree-line-length-none -fallow-argument-mismatch -O2 -DCPU_VERSION
+          LDFLAGS = -lsymspg -latomic
+          LIBS = -llapack -lblas
+          EOF
+          make -C Src cpu
+      - run: |
+          set -euo pipefail
+          cd /tmp/four
+          for four in TRUE FALSE; do
+            mkdir -p /tmp/four-$four
+            cp Example-Si/input/* /tmp/four-$four/
+            cd /tmp/four-$four
+            sha256sum FORCE_CONSTANTS* espresso.ifc2
+            sed -i -E "s/ngrid\(:\)= *16 16 16/ngrid(:)= 4 4 4/;s/four_phonon=\.TRUE\./four_phonon=.$four./" CONTROL
+            cat CONTROL
+            mpirun -np 2 /tmp/four/ShengBTE_cpu > output.log 2>&1 || { tail -100 output.log; exit 1; }
+            tail -40 output.log
+            echo "FOUR_FLAG=$four"; cat BTE.KappaTensorVsT_RTA BTE.KappaTensorVsT_CONV
+            cd /tmp/four
+          done
+  qe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        cutoff: [35,50]
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+      - env:
+          CUT: ${{ matrix.cutoff }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/qesi; cd /tmp/qesi
+          curl -fsSL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Si.pbe-n-kjpaw_psl.1.0.0.UPF -o Si.UPF
+          sha256sum Si.UPF
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          cut=int(os.environ['CUT'])
+          for i,u in enumerate([-0.02,-0.01,0.01,0.02]):
+              Path(f"si{i}.in").write_text(f"""&CONTROL
+          calculation='scf', prefix='si{i}', pseudo_dir='./', outdir='./tmp', tprnfor=.true.
+          /
+          &SYSTEM
+          ibrav=0, nat=2, ntyp=1, ecutwfc={cut}, ecutrho={8*cut}, occupations='fixed', nosym=.true., noinv=.true.
+          /
+          &ELECTRONS
+          conv_thr=1.0d-10, mixing_beta=0.5
+          /
+          ATOMIC_SPECIES
+          Si 28.0855 Si.UPF
+          CELL_PARAMETERS angstrom
+          0 2.715 2.715
+          2.715 0 2.715
+          2.715 2.715 0
+          ATOMIC_POSITIONS angstrom
+          Si 0 0 0
+          Si {1.3575+u:.8f} 1.3575 1.3575
+          K_POINTS automatic
+          4 4 4 0 0 0
+          """)
+          PY
+          for i in 0 1 2 3; do
+            mpirun -np 2 pw.x -in si$i.in > si$i.out
+            grep -E "Program PWSCF|atom +[12] type|JOB DONE" si$i.out | tail -5
+            grep -q "JOB DONE" si$i.out
+          done
+          python - <<'PY'
+          import re,json,os
+          from pathlib import Path
+          f=[]
+          for i in range(4):
+              s=Path(f"si{i}.out").read_text()
+              matches=re.findall(r"atom\s+2\s+type\s+\d+\s+force\s*=\s*([-+0-9.Ee]+)\s+([-+0-9.Ee]+)\s+([-+0-9.Ee]+)",s)
+              assert matches
+              f.append(float(matches[-1][0])*13.605693122994/0.529177210903)
+          k1=-(f[2]-f[1])/.02; k2=-(f[3]-f[0])/.04
+          print("DFT",json.dumps(dict(cutoff_Ry=int(os.environ['CUT']),u_A=[-.02,-.01,.01,.02],force_eV_A=f,K_small_eV_A2=k1,K_large_eV_A2=k2,K_Richardson_eV_A2=(4*k1-k2)/3)),flush=True)
+          PY
