@@ -1,0 +1,152 @@
+name: Public standard ECC and DFF checks
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/standard-ecc-dff.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ecc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install native Boolean tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iverilog yosys
+          dpkg-query -W iverilog yosys
+      - name: Standard RM(1,3) extended Hamming error-erasure proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          cat > ecc.v <<'EOF'
+          module ecc(input [3:0] msg,input [7:0] flip,input [7:0] erase,input mode,
+                     output ok,output valid,output [3:0] out);
+            function [7:0] enc(input [3:0] d);
+              integer k;
+              begin
+                for(k=0;k<8;k=k+1)
+                  enc[k]=d[0] ^ (d[1]&k[0]) ^ (d[2]&k[1]) ^ (d[3]&k[2]);
+              end
+            endfunction
+            function [3:0] wt(input [7:0] x);
+              integer k;
+              begin wt=0; for(k=0;k<8;k=k+1) wt=wt+{3'b0,x[k]}; end
+            endfunction
+            wire [7:0] recv=enc(msg)^flip;
+            wire legal=(wt(erase)+ (mode?5'd2:5'd0)<5'd4)
+                       && (wt(flip&~erase)<=(mode?4'd1:4'd0));
+            reg [4:0] n;
+            reg [3:0] decoded;
+            integer j;
+            always @* begin
+              n=0; decoded=0;
+              for(j=0;j<16;j=j+1)
+                if ((wt(erase)+(mode?5'd2:5'd0)<5'd4)
+                    && wt((recv^enc(j[3:0]))&~erase)<=(mode?4'd1:4'd0)) begin
+                  n=n+1'b1; decoded=j[3:0];
+                end
+            end
+            assign valid=(n==1);
+            assign out=valid?decoded:4'b0;
+            assign ok=(!legal || (valid && out==msg)) &&
+                      (wt(erase)+(mode?5'd2:5'd0)<5'd4 || !valid);
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+          reg [3:0] msg; reg [7:0] flip,erase; reg mode;
+          wire ok,valid; wire [3:0] out;
+          ecc dut(msg,flip,erase,mode,ok,valid,out);
+          integer m,e,f,z,tests;
+          function integer count(input integer x);
+            integer k; begin count=0; for(k=0;k<8;k=k+1) count=count+((x>>k)&1);end
+          endfunction
+          initial begin
+            tests=0;
+            for(m=0;m<16;m=m+1)
+              for(z=0;z<2;z=z+1)
+                for(e=0;e<256;e=e+1)
+                  for(f=0;f<256;f=f+1)
+                    if(count(e)+2*z<4 && count(f&~e)<=z) begin
+                      msg=m;mode=z;erase=e;flip=f;#1;
+                      if(ok!==1'b1 || valid!==1'b1 || out!==msg) $fatal(1,"decode");
+                      tests=tests+1;
+                    end
+            $display("ECC_SIM_PASS %0d legal input combinations",tests);
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o sim ecc.v tb.v
+          vvp sim
+          yosys -Q -p 'read_verilog ecc.v; prep -top ecc; sat -verify -prove ok 1 -show-inputs'
+          echo ECC_NATIVE_SAT_PASS
+  dff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install native SPICE and pinned public models
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice python3-venv
+          dpkg-query -W ngspice
+          python3 -m venv "$RUNNER_TEMP/volare-env"
+          "$RUNNER_TEMP/volare-env/bin/pip" install volare==0.20.6
+          export PDK_ROOT="$RUNNER_TEMP/pdk"
+          "$RUNNER_TEMP/volare-env/bin/volare" enable --pdk sky130 c6d73a35f524070e85faff4a6a9eef49553ebc2b
+          lib="$PDK_ROOT/sky130A/libs.tech/ngspice/sky130.lib.spice"
+          test -r "$lib"
+          sha256sum "$lib"
+          echo "PDK_LIB=$lib" >> "$GITHUB_ENV"
+      - name: Textbook transmission-gate DFF stable capture and hold
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          python3 - <<'PY'
+          import os,pathlib,subprocess,re,hashlib,json
+          lib=os.environ['PDK_LIB']
+          h=f'''Textbook transmission gate DFF with ideal complementary clock
+          .lib "{lib}" tt
+          .temp 27
+          Vdd vdd 0 1.8
+          Vphi phi 0 PWL(0 1.8 5n 1.8 5.02n 0 10n 0)
+          Vphib phib 0 PWL(0 0 5n 0 5.02n 1.8 10n 1.8)
+          .subckt iv in out vp vn
+          Xn out in vn vn sky130_fd_pr__nfet_01v8 W=1 L=0.15
+          Xp out in vp vp sky130_fd_pr__pfet_01v8 W=2 L=0.15
+          .ends iv
+          .subckt tg a b p pb vp vn
+          Xn b p a vn sky130_fd_pr__nfet_01v8 W=1 L=0.15
+          Xp b pb a vp sky130_fd_pr__pfet_01v8 W=2 L=0.15
+          .ends tg
+          .subckt dl d q p pb vp vn
+          Xt d x p pb vp vn tg
+          Xi x y vp vn iv
+          Xj y q vp vn iv
+          Xf q x pb p vp vn tg
+          Cx x vn 2f
+          Cq q vn 2f
+          .ends dl
+          Xm d m phi phib vdd 0 dl
+          Xs m q phib phi vdd 0 dl
+          Cl q 0 5f
+          '''
+          for old in (0,1):
+              for arrival in (2,6):
+                  target=(1-old) if arrival==2 else old
+                  d=h+f'Vdata d 0 PWL(0 {1.8*old} {arrival}n {1.8*old} {arrival+.02}n {1.8*(1-old)} 10n {1.8*(1-old)})\n.tran 2p 9n\n.measure tran qfinal FIND v(q) AT=9n\n.end\n'
+                  pathlib.Path('dff.cir').write_text(d)
+                  subprocess.run(['ngspice','-b','-o','dff.log','dff.cir'],check=True)
+                  s=pathlib.Path('dff.log').read_text(errors='replace')
+                  assert 'simulation interrupted' not in s.lower(),s
+                  match=re.search(r'(?im)^qfinal\s*=\s*([-+0-9.eE]+)',s)
+                  assert match,s
+                  q=float(match[1]);assert q>1.44 if target else q<.36,(old,arrival,q,target)
+                  print('DFF_POINT',json.dumps({'old':old,'arrival_ns':arrival,'expected':target,'qfinal_V':q,'deck_sha256':hashlib.sha256(d.encode()).hexdigest()}),flush=True)
+          print('DFF_STABLE_CASES_PASS 4',flush=True)
+          PY
