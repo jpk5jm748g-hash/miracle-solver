@@ -1,0 +1,77 @@
+name: Generic trace simulation and well-founded progress
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/coq-generic-trace-rank.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install Coq and check general textbook lemmas
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends coq
+          coqc --version
+          cat > GenericTraceRank.v <<'COQ'
+          From Coq Require Import List Arith Lia.
+          Import ListNotations.
+          Section Trace.
+          Context {A B L : Type}.
+          Inductive path {X : Type} (step:X -> L -> X -> Prop) :
+           X -> list L -> X -> Prop :=
+          | pn : forall x, path step x [] x
+          | pc : forall x l y tr z, step x l y -> path step y tr z ->
+              path step x (l::tr) z.
+          Variable sa : A -> L -> A -> Prop.
+          Variable sb : B -> L -> B -> Prop.
+          Variable R : A -> B -> Prop.
+          Hypothesis sim : forall a b l a', R a b -> sa a l a' ->
+            exists b', sb b l b' /\ R a' b'.
+          Theorem finite_trace_simulation : forall a tr a',
+            path sa a tr a' -> forall b, R a b ->
+            exists b', path sb b tr b' /\ R a' b'.
+          Proof.
+           intros a tr a' H.
+           induction H as [x|x l y tr z E P IH]; intros b HR.
+           - exists b. split; [constructor|exact HR].
+           - destruct (sim x b l y HR E) as [b1 [E1 R1]].
+             destruct (IH b1 R1) as [b2 [P2 R2]].
+             exists b2. split; [econstructor; eauto|exact R2].
+          Qed.
+          End Trace.
+          Theorem decreasing_rank_bound (f:nat->nat) :
+           (forall n, f (S n) < f n) -> forall n, f n + n <= f 0.
+          Proof.
+           intros H n. induction n as [|n IH].
+           - lia.
+           - specialize (H n). lia.
+          Qed.
+          Theorem no_infinite_decreasing_rank (f:nat->nat) :
+           ~ (forall n, f (S n) < f n).
+          Proof.
+           intro H. pose proof (decreasing_rank_bound f H (S (f 0))). lia.
+          Qed.
+          Section Ordering.
+          Context {X:Type}.
+          Variable hb : X -> X -> Prop.
+          Hypothesis trans : forall x y z, hb x y -> hb y z -> hb x z.
+          Theorem handoff_order : forall a u l b,
+           hb a u -> hb u l -> hb l b -> hb a b.
+          Proof. intros a u l b H1 H2 H3. eapply trans; [exact H1|].
+           eapply trans; eassumption.
+          Qed.
+          End Ordering.
+          Print Assumptions finite_trace_simulation.
+          Print Assumptions decreasing_rank_bound.
+          Print Assumptions no_infinite_decreasing_rank.
+          Print Assumptions handoff_order.
+          COQ
+          sha256sum GenericTraceRank.v
+          coqc GenericTraceRank.v
+          coqchk GenericTraceRank
+          echo "KERNEL_REPLAY_PASS"
