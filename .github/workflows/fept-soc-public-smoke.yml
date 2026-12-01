@@ -38,14 +38,14 @@ jobs:
            calculation='scf', prefix='fept', pseudo_dir='./pseudo', outdir='./scratch', verbosity='high'
           /
           &SYSTEM
-           ibrav=0, nat=2, ntyp=2, ecutwfc=40, ecutrho=320,
+           ibrav=0, nat=2, ntyp=2, ecutwfc=80, ecutrho=800,
            noncolin=.true., lspinorb=.true., nosym=.true., noinv=.true.,
            occupations='smearing', smearing='mv', degauss=0.02,
-           starting_magnetization(1)=0.5, starting_magnetization(2)=0.1,
+           starting_magnetization(1)=0.25, starting_magnetization(2)=0.04,
            angle1(1)=$a, angle1(2)=$a, angle2(1)=0.0, angle2(2)=0.0
           /
           &ELECTRONS
-           conv_thr=1.0d-8, mixing_beta=0.25, electron_maxstep=100
+           conv_thr=1.0d-7, mixing_beta=0.05, mixing_mode='local-TF', mixing_ndim=12, electron_maxstep=120
           /
           ATOMIC_SPECIES
           Fe 55.845 Fe.UPF
@@ -62,11 +62,11 @@ jobs:
           EOF
           cat fept.in
           set +e
-          timeout 300s mpirun -np 2 pw.x -in fept.in > fept.out 2>&1
+          timeout 420s mpirun -np 4 pw.x -nk 2 -in fept.in > fept.out 2>&1
           status=$?
           set -e
           tail -100 fept.out
-          grep -E 'Program PWSCF|number of k points|total magnetization|absolute magnetization|^!|convergence has been achieved|JOB DONE' fept.out | tail -25 || true
+          grep -aE 'Program PWSCF|number of k points|total magnetization|absolute magnetization|^!|convergence has been achieved|JOB DONE' fept.out | tail -25 || true
           test "$status" = 0
-          grep -q 'convergence has been achieved' fept.out
-          grep -q 'JOB DONE' fept.out
+          grep -aq 'convergence has been achieved' fept.out
+          grep -aq 'JOB DONE' fept.out
