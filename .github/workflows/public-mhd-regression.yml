@@ -1,4 +1,4 @@
-name: Public spherical MHD regression
+name: Public GGFMB model evaluation
 on:
   pull_request:
     branches: [main]
@@ -7,47 +7,52 @@ on:
 permissions:
   contents: read
 jobs:
-  mag:
+  ggfmb:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - name: Run published MAG Case 1 at fixed source revision
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Evaluate published GFZ GGFMB model
         shell: bash
         run: |
           set -euxo pipefail
-          gfortran --version
-          git clone https://github.com/geodynamics/mag.git /tmp/mag
-          cd /tmp/mag
-          git checkout 30047d1c1b92ed2d2c089ee65a7cadba39ba1777
-          git rev-parse HEAD
-          cd src
-          ln -sf param32s4.f param.f
-          make F77="gfortran -std=legacy -fallow-argument-mismatch"
-          mkdir -p /tmp/case1
-          cp magx par.bnch1 /tmp/case1/
-          cd /tmp/case1
-          sed -i -e "s/init=0,/init=0404,/" -e "s/treset=.false.,/treset=.true.,/" -e "s/nstep=1000,/nstep=1000,/" par.bnch1
-          cat par.bnch1
-          set +e
-          timeout 420 ./magx < par.bnch1 > stdout.txt
-          rc=$?
-          set -e
-          tail -40 stdout.txt
-          tail -35 l.bench1rrrr
-          echo "MAG_EXIT=$rc"
-          exit "$rc"
-  public-data:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 4
-    steps:
-      - name: Inspect publicly available GFZ model repository
-        shell: bash
-        run: |
-          set -euxo pipefail
-          git clone --depth 1 https://git.gfz-potsdam.de/sec23/korte/pymagglobal.git /tmp/pymagglobal
+          git clone https://git.gfz-potsdam.de/sec23/korte/pymagglobal.git /tmp/pymagglobal
           cd /tmp/pymagglobal
+          git checkout e9b87bb3bf62e688579cd3c6b1663c50f179e12d
           git rev-parse HEAD
-          find . -iname '*ggfmb*' -print
-          find . -iname '*ggfmb*' -type f -exec sha256sum {} \;
-          find . -iname '*ggfmb*' -type f -exec head -c 1000 {} \;
-          ls
+          sha256sum pymagglobal/dat/GGFMB
+          python -m pip install .
+          python - <<'PY'
+          import numpy as np, scipy, pymagglobal as pm, json, sys
+          from scipy.optimize import brentq, minimize_scalar
+          m=pm.Model('GGFMB')
+          print("ENV",sys.version, np.__version__, scipy.__version__)
+          print("MODEL",m.t_min,m.t_max,m.l_max)
+          def c(t):
+              return np.asarray(m.splines(t)).reshape(-1)
+          t=np.arange(m.t_min,m.t_max+0.1,50.)
+          C=np.array([c(x) for x in t])
+          assert C.shape==(len(t),48),C.shape
+          ids=[int(m.valid_degrees_orders(1,j)[0]) for j in (0,1,-1)]
+          print("DEGREE1_INDICES",ids)
+          d=C[:,ids]; mag=np.linalg.norm(d,axis=1)
+          age=(1950-t)/1000
+          region=(age>=770)&(age<=799)
+          lo=np.flatnonzero(region)
+          j=lo[np.argmin(mag[lo])]
+          opt=minimize_scalar(lambda v:float(np.linalg.norm(c(v)[ids])),bounds=(t[j]-50,t[j]+50),method='bounded')
+          crossing=[]
+          for k in range(len(t)-1):
+              if d[k,0]*d[k+1,0]<0:
+                  root=brentq(lambda v:c(v)[ids[0]],t[k],t[k+1])
+                  crossing.append((1950-root)/1000)
+          moment=1e-9*(6371200.)**3/1e-7
+          north= -d[:,0]/np.maximum(mag,1e-99)
+          out=dict(sample_count=len(t),min_MB_age_ka=(1950-opt.x)/1000,min_MB_coefficient=float(opt.fun),min_MB_moment_A_m2=float(opt.fun*moment),axial_zero_ages_ka=crossing,coefficient_unit='nT (verify using model documentation and coefficient scale)',min_relative_to_2025_IGRF=float(opt.fun*moment/7.6897e22))
+          print("GGFMB_RESULT",json.dumps(out))
+          for a in range(770,800):
+              v=c(1950-a*1000)[ids]
+              print("GGFMB_ROW",a,*v.tolist())
+          PY
