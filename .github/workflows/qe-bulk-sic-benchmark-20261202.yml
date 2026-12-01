@@ -1,0 +1,92 @@
+name: Public bulk SiC QE benchmark
+on:
+  push:
+    branches: [qe-bulk-sic-benchmark-20261202]
+    paths: [.github/workflows/qe-bulk-sic-benchmark-20261202.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bulk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Install public distribution solver
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends quantum-espresso
+          mkdir -p evidence/pseudo
+          dpkg-query -W quantum-espresso > evidence/version.txt
+          uname -a >> evidence/version.txt
+          echo "$GITHUB_SHA" >> evidence/version.txt
+      - name: Download versioned PBE ultrasoft pseudopotentials
+        run: |
+          set -euo pipefail
+          cd evidence/pseudo
+          curl --fail --location --retry 3 -o Si.UPF https://pseudopotentials.quantum-espresso.org/upf_files/Si.pbe-n-rrkjus_psl.1.0.0.UPF
+          curl --fail --location --retry 3 -o C.UPF https://pseudopotentials.quantum-espresso.org/upf_files/C.pbe-n-rrkjus_psl.1.0.0.UPF
+          grep -q 'element="Si"' Si.UPF
+          grep -q 'element="C"' C.UPF
+          sha256sum *.UPF > ../pseudo-SHA256.txt
+      - name: Bulk fixed-lattice SCF and Gamma DFPT
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          set -euo pipefail
+          cd evidence
+          for setting in "60 480 6" "80 640 8"; do
+            read -r cut rho mesh <<< "$setting"
+            dir="cut-${cut}-k-${mesh}"
+            mkdir -p "$dir"
+            cd "$dir"
+            cat > scf.in <<EOF
+          &CONTROL
+            calculation='scf', prefix='sic', outdir='./tmp', pseudo_dir='../pseudo',
+            tprnfor=.true., tstress=.true.,
+          /
+          &SYSTEM
+            ibrav=0, nat=2, ntyp=2, ecutwfc=$cut, ecutrho=$rho, occupations='fixed',
+          /
+          &ELECTRONS
+            conv_thr=1.0d-10,
+          /
+          ATOMIC_SPECIES
+          Si 28.085 Si.UPF
+          C 12.011 C.UPF
+          CELL_PARAMETERS angstrom
+          0.0 2.1798 2.1798
+          2.1798 0.0 2.1798
+          2.1798 2.1798 0.0
+          ATOMIC_POSITIONS crystal
+          Si 0.0 0.0 0.0
+          C 0.25 0.25 0.25
+          K_POINTS automatic
+          $mesh $mesh $mesh 0 0 0
+          EOF
+            cat > ph.in <<EOF
+          &INPUTPH
+            prefix='sic', outdir='./tmp', tr2_ph=1.0d-13,
+            ldisp=.false., epsil=.true., fildyn='sic.dyn',
+          /
+          0.0 0.0 0.0
+          EOF
+            mpirun -np 2 pw.x -in scf.in > scf.out
+            grep 'JOB DONE' scf.out
+            mpirun -np 2 ph.x -in ph.in > ph.out
+            grep 'JOB DONE' ph.out
+            rm -rf tmp
+            cd ..
+          done
+      - name: Preserve inputs and solver logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-sic-qe-evidence
+          path: |
+            evidence/version.txt
+            evidence/pseudo-SHA256.txt
+            evidence/cut-*/*.in
+            evidence/cut-*/*.out
+            evidence/cut-*/sic.dyn
+          retention-days: 14
