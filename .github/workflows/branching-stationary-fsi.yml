@@ -86,10 +86,11 @@ jobs:
               gu=ufl.grad(U)*inv
               Pf=J*(-P*ufl.Identity(3)+gu+gu.T)*inv.T
               pi=PETSc.ScalarType(.02)
-              fluid=(ufl.inner(Pf,ufl.grad(v))+J*ufl.inner(gu*U,v)+J*q*ufl.tr(gu))*dx(1)+pi*ufl.dot(J*inv.T*normal,v)*ds(4)
+              zero=fem.Constant(m,PETSc.ScalarType(0))
+              fluid=(ufl.inner(Pf,ufl.grad(v))+J*ufl.inner(gu*U,v)+J*q*ufl.tr(gu))*dx(1)+pi*ufl.dot(J*inv.T*normal,v)*ds(4)+zero*(ufl.inner(U,v)+P*q)*dx(2)
               # P_f*n_f on the fluid side; solid traction is its negative.
               traction=chi("+")*ufl.dot(Pf("+"),normal("+"))+chi("-")*ufl.dot(Pf("-"),normal("-"))
-              solid=ufl.inner(Ps,ufl.grad(Z))*dx(2)+ufl.dot(traction,ufl.avg(Z))*dS(3)
+              solid=ufl.inner(Ps,ufl.grad(Z))*dx(2)+ufl.dot(traction,ufl.avg(Z))*dS(3)+zero*ufl.inner(S,Z)*dx(1)
               def newton(form,unk,bcs):
                   problem=NonlinearProblem(form,unk,bcs=bcs)
                   solver=NewtonSolver(m.comm,problem)
@@ -100,7 +101,7 @@ jobs:
                   return solver
               fs=newton(fluid,x,bcs)
               ss=newton(solid,S,[solidbc])
-              hp=LinearProblem(ufl.inner(ufl.grad(Y),ufl.grad(Z))*dx(1),ufl.dot(fem.Constant(m,np.zeros(3,dtype=PETSc.ScalarType)),Z)*dx(1),bcs=[meshbc],petsc_options={"ksp_type":"preonly","pc_type":"lu"})
+              hp=LinearProblem(ufl.inner(ufl.grad(Y),ufl.grad(Z))*dx(1)+zero*ufl.inner(Y,Z)*dx(2),ufl.dot(fem.Constant(m,np.zeros(3,dtype=PETSc.ScalarType)),Z)*dx(1),bcs=[meshbc],petsc_options={"ksp_type":"preonly","pc_type":"lu"})
               def integ(a): return float(fem.assemble_scalar(fem.form(a)))
               gap=1.
               for it in range(12):
