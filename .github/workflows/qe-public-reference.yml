@@ -1,0 +1,66 @@
+name: Quantum ESPRESSO public reference benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-public-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ag-bulk-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install distribution packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends quantum-espresso quantum-espresso-data-sssp
+          dpkg-query -W quantum-espresso quantum-espresso-data-sssp
+          command -v pw.x
+      - name: Run public fcc Ag SCF smoke and cutoff comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qe-benchmark
+          cd qe-benchmark
+          pp=Ag_ONCV_PBE-1.0.oncvpsp.upf
+          test -s /usr/share/espresso/pseudo/"$pp"
+          sha256sum /usr/share/espresso/pseudo/"$pp"
+          for cutoff in 35 45; do
+            mkdir -p scratch-$cutoff
+            cat > ag-$cutoff.in <<EOF
+          &CONTROL
+            calculation='scf', prefix='ag', pseudo_dir='/usr/share/espresso/pseudo',
+            outdir='./scratch-$cutoff',
+          /
+          &SYSTEM
+            ibrav=2, A=4.09, nat=1, ntyp=1, ecutwfc=$cutoff, ecutrho=$((4*cutoff)),
+            occupations='smearing', smearing='mv', degauss=0.02,
+          /
+          &ELECTRONS
+            conv_thr=1.0d-9, mixing_beta=0.3, electron_maxstep=150,
+          /
+          ATOMIC_SPECIES
+          Ag 107.8682 $pp
+          ATOMIC_POSITIONS crystal
+          Ag 0.0 0.0 0.0
+          K_POINTS automatic
+          4 4 4 1 1 1
+          EOF
+            timeout 240 pw.x -in ag-$cutoff.in | tee ag-$cutoff.out
+            grep -q 'convergence has been achieved' ag-$cutoff.out
+            grep -q 'JOB DONE' ag-$cutoff.out
+          done
+          grep -E '^!.*total energy' ag-*.out
+          python3 - <<'PY'
+          import re, pathlib
+          vals=[]
+          for cut in (35,45):
+              s=pathlib.Path(f'ag-{cut}.out').read_text()
+              vals.append(float(re.findall(r'!\s+total energy\s+=\s+([-0-9.]+)\s+Ry',s)[-1]))
+          print('cutoff_difference_Ry_per_atom=',abs(vals[1]-vals[0]))
+          print('SCF smoke only; no surface/solvent/barrier or rigorous cutoff error certification.')
+          PY
