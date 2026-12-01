@@ -1,0 +1,86 @@
+name: Public on-shell equal-mass sunrise Arb benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/published-sunrise-arb.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check python-flint==0.8.0 sympy==1.14.0
+      - name: Certified quadrature of a published scalar master
+        run: |
+          python - <<'PY'
+          import os, platform, math, flint, sympy as s
+          from flint import arb, ctx
+          ctx.prec=224
+          n=20
+          z=s.Symbol("z")
+          poly=s.Poly(s.legendre(n,z),z,domain=s.QQ)
+          roots=poly.intervals(eps=s.Rational(1,10**60))
+          assert len(roots)==n and all(m==1 and -1<a<b<1 and poly.eval(a)*poly.eval(b)<0 for (a,b),m in roots)
+          def A(x): return arb(str(x))
+          def polyval(cs,x):
+              v=arb(0)
+              for c in cs: v=v*x+A(c)
+              return v
+          nodes=[]
+          for (a,b),m in roots:
+              x=A(a).union(A(b)); w=2/((1-x*x)*polyval(poly.diff().all_coeffs(),x)**2)
+              assert w.lower()>0
+              nodes.append((x,w))
+          assert sum((w for x,w in nodes),arb(0)).contains(2)
+          def grid(N,h):
+              for k in range(N):
+                  for x,w in nodes: yield h*(k+(1+x)/2),h*w/2
+          # Sector-subtracted equal-mass on-shell sunrise, public master Eq. (51)
+          # arXiv:2611.34804v1. Standard positive Gauss quadrature on finite rectangles.
+          # Analytic Cauchy bound M=2e7, radii 1/2 (y), 1/4 (t);
+          # steps 1/4 and 1/8, hence rho=1/4.
+          Y=50
+          tg=[]
+          for t,wt in grid(8,arb(1)/8):
+              s0=1+t
+              tg.append((t,wt,s0,s0.log(),1/s0**2,t**3,t**4))
+          R=[arb(0) for _ in range(4)]
+          for y,wy in grid(200,arb(1)/4):
+              a=(-y).exp(); la=(1+a).log(); a2=a*a
+              for t,wt,s0,ls,g00,t3,t4 in tg:
+                  u=s0+a*t
+                  diff=(-a2*t3+a*t4+a*t+t4+t3+t+1)/(s0*s0*u**3)
+                  dl=3*(1+a*t/s0).log()-2*la-2*(1+a*t).log()
+                  l0=ls-y; l=l0+dl; v=dl/a*g00
+                  fac=wy*wt*a
+                  R[0]+=fac*diff
+                  R[1]+=fac*(diff*l+v)
+                  R[2]+=fac*(diff*l*l+v*(l+l0))/2
+                  R[3]+=fac*(diff*l**3+v*(l*l+l*l0+l0*l0))/6
+          qerr=4*Y*arb("2e7")*(arb(1)/4)**(2*n)/(1-arb(1)/4)
+          assert qerr.upper()<arb("5e-15")
+          for j in range(4):
+              sj=sum((arb(Y+7)**k/math.factorial(k) for k in range(j+1)),arb(0))
+              sm=sum((arb(Y+7)**k/math.factorial(k) for k in range(j)),arb(0))
+              tail=(-arb(Y)).exp()*(7*sj+6*sm)
+              assert tail.upper()<arb("1e-16")
+              R[j]+=arb("0 +/- 5.1e-15")
+              print("SUNRISE_R",j,R[j],flush=True)
+          log2=arb(2).log()
+          C=[1-sum((log2**k/math.factorial(k) for k in range(j+1)),arb(0))/2 for j in range(5)]
+          for j in range(4): C[j+1]+=R[j]
+          G=[arb(1),arb(0),2*arb(2).zeta(),-8*arb(3).zeta()/3,4*arb(4).zeta()+2*arb(2).zeta()**2]
+          coeff=[-3*sum((C[i]*G[j]*2**(k-i-j) for i in range(k+1) for j in range(k-i+1)),arb(0)) for k in range(5)]
+          pi=arb.pi(); ref=[-arb(3)/2,-arb(17)/4,-arb(59)/8-pi*pi/4,-arb(65)/16-49*pi*pi/24+arb(3).zeta(),arb(1117)/32-475*pi*pi/48-151*arb(3).zeta()/6+8*pi*pi*log2-7*pi**4/240]
+          print("ENV",platform.python_version(),flint.__version__,s.__version__,os.environ["GITHUB_SHA"],flush=True)
+          print("QUAD_ERROR",qerr,flush=True)
+          for i,(v,r) in enumerate(zip(coeff,ref)):
+              assert v.overlaps(r) and v.rad()<arb("2e-12")
+              print("SUNRISE_COEFF",i-2,v,flush=True)
+          print("PASS: interval roots/weights, analytic Cauchy and exponential tail budgets, five Laurent coefficient enclosures",flush=True)
+          PY
