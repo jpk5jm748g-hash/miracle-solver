@@ -1,0 +1,54 @@
+name: Generic switched boost solver smoke test
+on:
+  push:
+    branches: [solver-ngspice-boost-20261201]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'solver-ngspice-boost-20261201' || github.ref == 'refs/heads/solver-ngspice-boost-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install simulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Generic textbook switched boost
+        run: |
+          cat > boost.cir <<'EOF'
+          * Generic controlled-switch diode boost; independent gate driver
+          Vin in 0 DC 2
+          Rser in n 1
+          L1 n sw 1m IC=0
+          S1 sw 0 gate 0 sm
+          D1 sw out dmod
+          C1 out 0 100u IC=0
+          Rload out 0 100
+          Vgate gate 0 PULSE(0 5 0 10n 10n 49.98u 100u)
+          .model sm SW(Ron=.05 Roff=1e9 Vt=2.5 Vh=.1)
+          .model dmod D(Is=1e-12 N=1 Rs=.05 Cjo=5p)
+          .tran 0.2u 50m uic
+          .measure tran vavg AVG v(out) FROM=40m TO=50m
+          .measure tran vmin MIN v(out) FROM=40m TO=50m
+          .measure tran vmax MAX v(out) FROM=40m TO=50m
+          .measure tran pin AVG par('-v(in)*i(Vin)') FROM=40m TO=50m
+          .measure tran pout AVG par('v(out)*v(out)/100') FROM=40m TO=50m
+          .measure tran ipeak MAX i(L1) FROM=40m TO=50m
+          .end
+          EOF
+          ngspice -b boost.cir | tee boost.log
+          python3 - <<'PY'
+          import re
+          s=open('boost.log').read()
+          def val(k):return float(re.search(r'(?m)^'+k+r'\s*=\s*([\d.eE+-]+)',s).group(1))
+          r={k:val(k) for k in ('vavg','vmin','vmax','pin','pout','ipeak')}
+          print(r)
+          assert 2.5<r['vavg']<4.1
+          assert 0<r['pout']<r['pin']
+          assert r['vmin']<=r['vavg']<=r['vmax']
+          assert r['vmax']-r['vmin']<.2
+          PY
