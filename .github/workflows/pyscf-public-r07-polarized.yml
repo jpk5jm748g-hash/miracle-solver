@@ -1,0 +1,73 @@
+name: Public polarized radical geometry and Hessian check
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-public-r07-polarized.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy==2.4.6' 'scipy==1.17.1'
+      - name: Public polarized benchmark
+        run: |
+          python -u - <<'PY'
+          import json, platform, numpy as np, scipy, pyscf
+          from scipy.optimize import minimize
+          from scipy.linalg import null_space
+          from pyscf import gto, scf, lib, mp
+          lib.num_threads(2)
+          print("ENV",json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,platform=platform.platform())))
+          syms=['F','F','O','O','C','C','H']
+          x0=np.array([[-2.2690628345616806,0.7433625582025742,1.5531633966129528],[-2.0639619880137334,-2.5095359960422208,-1.1035850990375995],[2.6187748106346485,1.7633532110611432,1.0044163121640117],[3.067198761972681,-1.5493411985334253,-1.7121290989216114],[-0.9017895367641017,-0.5056748883152048,-0.1337040661490455],[1.7437704729854888,-0.21532015784652123,-0.35957972380940667],[4.411930791194242,2.0284369390591914,0.7710714307630105]]).ravel()
+          print("INPUT",json.dumps(dict(symbols=syms,bohr=x0.reshape(-1,3).tolist())))
+          def calc(x,basis,guess='minao'):
+              m=gto.M(atom=list(zip(syms,x.reshape(-1,3))),unit='Bohr',basis=basis,spin=1,verbose=0,max_memory=1800)
+              mf=scf.UHF(m);mf.conv_tol=1e-10;mf.max_cycle=100;mf.init_guess=guess;mf.kernel()
+              if not mf.converged:
+                  mf=mf.newton();mf.kernel()
+              assert mf.converged
+              return mf
+          basis='def2-svp'
+          count=0
+          def fg(x):
+              global count
+              mf=calc(x,basis);g=mf.nuc_grad_method().kernel().ravel();count+=1
+              if count==1 or count%10==0: print("PROGRESS",json.dumps(dict(evaluations=count,energy=float(mf.e_tot),maxgrad=float(np.max(abs(g))))))
+              return float(mf.e_tot),g
+          z=minimize(fg,x0,jac=True,method='BFGS',options={'gtol':2e-5,'maxiter':60})
+          x=z.x;mf=calc(x,basis);g=mf.nuc_grad_method().kernel()
+          print("STATIONARY",json.dumps(dict(basis=basis,success=bool(z.success),message=str(z.message),nit=int(z.nit),energy=float(mf.e_tot),maxgrad=float(np.max(abs(g))),S2=float(mf.spin_square()[0]),bohr=x.reshape(-1,3).tolist())))
+          for guess in ['1e','atom']:
+              try:
+                  a=calc(x,basis,guess)
+                  print("ROOT",json.dumps(dict(guess=guess,energy=float(a.e_tot),S2=float(a.spin_square()[0]))))
+              except Exception as e: print("ROOT_ERROR",guess,str(e))
+          try:
+              _,_,si,se=mf.stability(internal=True,external=True,return_status=True)
+              print("STABILITY",json.dumps(dict(internal=bool(si),external=bool(se))))
+          except Exception as e: print("STABILITY_ERROR",str(e))
+          try:
+              h=mf.Hessian().kernel().transpose(0,2,1,3).reshape(x.size,x.size)
+              r=x.reshape(-1,3);r=r-r.mean(axis=0)
+              rigid=np.column_stack([np.tile(v,len(syms)) for v in np.eye(3)]+[np.cross(np.tile(v,(len(syms),1)),r).ravel() for v in np.eye(3)])
+              q=null_space(rigid.T);eig=np.linalg.eigvalsh(q.T@((h+h.T)/2)@q)
+              print("HESSIAN",json.dumps(dict(units='Eh/bohr^2',rigid_rank=int(np.linalg.matrix_rank(rigid)),symmetry_error=float(np.max(abs(h-h.T))),projected_eigenvalues=eig.tolist())))
+          except Exception as e: print("HESSIAN_ERROR",str(e))
+          for b in ['def2-svp','aug-cc-pvdz']:
+              a=calc(x,b);ec=mp.MP2(a).kernel()[0]
+              print("ENERGY",json.dumps(dict(basis=b,HF=float(a.e_tot),MP2=float(a.e_tot+ec),S2=float(a.spin_square()[0]),nao=a.mol.nao_nr())))
+          print("REFERENCE FINISHED")
+          PY
