@@ -1,0 +1,107 @@
+name: Public vacancy NEB and pressure relaxation
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-vacancy-neb.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install MEAM and ASE
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lammps python3-lammps liblammps-dev python3-ase
+      - name: Reference vacancy and strain computations
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          base='https://www.ctcms.nist.gov/potentials/Download/2018--Choi-W-M-Jo-Y-H-Sohn-S-S-et-al--Co-Ni-Cr-Fe-Mn/1'
+          curl --fail --location --max-time 40 "$base/library.meam" -o library.meam
+          curl --fail --location --max-time 40 "$base/CoNiCrFeMn.meam" -o CoNiCrFeMn.meam
+          sha256sum library.meam CoNiCrFeMn.meam | tee output/assets.txt
+          lmp -h > output/lammps-version.txt
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          cat > run.py <<'PY'
+          import json, pathlib, os, random
+          import numpy as np
+          import ase
+          from ase.build import bulk
+          from ase.calculators.lammpslib import LAMMPSlib
+          from ase.optimize import FIRE, BFGS
+          from ase.constraints import ExpCellFilter
+          from ase.neb import NEB
+          from ase.geometry import find_mic
+          from ase.io import write
+          p=pathlib.Path('output')
+          order=['Co','Ni','Cr','Fe','Mn']
+          commands=['pair_style meam','pair_coeff * * '+os.path.abspath('library.meam')+' Co Ni Cr Fe Mn '+os.path.abspath('CoNiCrFeMn.meam')+' Co Ni Cr Fe Mn']
+          print('ASE',ase.__version__,flush=True)
+          calc=LAMMPSlib(lmpcmds=commands,atom_types={x:i+1 for i,x in enumerate(order)},keep_alive=True,log_file='output/lammpslib.log')
+          V=3.59**3/4
+          def make(phase,seed,n):
+              if phase=='fcc': a=bulk('Ni','fcc',a=(4*V)**(1/3),cubic=True).repeat((5,2,2 if n==80 else 4))
+              elif phase=='bcc': a=bulk('Fe','bcc',a=(2*V)**(1/3),cubic=True).repeat((5,2,4 if n==80 else 8))
+              else:
+                  aa=(V*4/(np.sqrt(3)*np.sqrt(8/3)))**(1/3)
+                  a=bulk('Co','hcp',a=aa,c=aa*np.sqrt(8/3),orthorhombic=True).repeat((5,2,2 if n==80 else 4))
+              assert len(a)==n
+              symbols=order*(n//5);random.Random(seed).shuffle(symbols);a.set_chemical_symbols(symbols)
+              return a
+          def attach(a):
+              a.calc=calc
+              return a
+          def metrics(a):
+              return {'E_eV':float(a.get_potential_energy()),'N':len(a),'fmax_eV_A':float(np.linalg.norm(a.get_forces(),axis=1).max()),'stress_GPa':(a.get_stress()*160.2176634).tolist(),'volume_A3':float(a.get_volume())}
+          out={'ASE':ase.__version__,'scope':'public reference MEAM; numerical local optimizations only','relaxed':{},'neb':{}}
+          def save():
+              (p/'summary.json').write_text(json.dumps(out,indent=2)+'\n')
+          # Hydrostatic strain DOF and all internal coordinates; no shape-stability claim.
+          for phase in ['fcc','bcc','hcp']:
+              a=attach(make(phase,31,80))
+              opt=BFGS(ExpCellFilter(a,hydrostatic_strain=True),logfile=str(p/(phase+'_volume.log')),maxstep=.08)
+              ok=opt.run(fmax=1e-4,steps=300)
+              out['relaxed'][phase]={'converged':bool(ok),**metrics(a)}
+              print(phase,out['relaxed'][phase],flush=True);save()
+          # Reproduce V6 reference Mn-vacancy move with unchanged fixed cell.
+          parent=make('fcc',31,160)
+          pos=parent.positions.copy()
+          j=int(np.argmin(parent.get_distances(0,list(range(1,len(parent))),mic=True)))+1
+          start=parent.copy(); del start[0]
+          end=start.copy(); end.positions[j-1]=pos[0]
+          out['vacancy_species']=[parent[0].symbol,parent[j].symbol]
+          for name,a in [('start',start),('end',end)]:
+              attach(a)
+              ok=BFGS(a,logfile=str(p/(name+'.log')),maxstep=.08).run(fmax=1e-5,steps=400)
+              out[name]={'converged':bool(ok),**metrics(a)}
+          save()
+          d,_=find_mic(end.positions-start.positions,start.cell,pbc=True)
+          for n in [7,11]:
+              images=[attach(start.copy())]
+              for k in range(1,n-1):
+                  a=start.copy();a.positions=start.positions+d*k/(n-1);images.append(attach(a))
+              images.append(attach(end.copy()))
+              neb=NEB(images,k=.2,climb=False,allow_shared_calculator=True)
+              opt=FIRE(neb,logfile=str(p/f'neb{n}_pre.log'),dt=.03,maxstep=.08)
+              ok=opt.run(fmax=.05,steps=400)
+              neb.climb=True
+              opt=FIRE(neb,logfile=str(p/f'neb{n}_climb.log'),dt=.025,maxstep=.05)
+              ok2=opt.run(fmax=.015,steps=800)
+              E=[float(a.get_potential_energy()) for a in images]
+              f=float(np.linalg.norm(neb.get_forces(),axis=1).max())
+              out['neb'][str(n)]={'preconverged':bool(ok),'converged':bool(ok2),'projected_fmax_eV_A':f,'energies_eV':E,'forward_eV':max(E)-E[0],'reverse_eV':max(E)-E[-1],'peak_index':int(np.argmax(E))}
+              write(str(p/f'neb{n}.extxyz'),images,write_results=False)
+              print('NEB',n,out['neb'][str(n)],flush=True);save()
+          PY
+          cp run.py output/run.py
+          timeout 390 /usr/bin/python3 run.py | tee output/stdout.txt
+      - name: Upload actual outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-vacancy-neb
+          path: output/
