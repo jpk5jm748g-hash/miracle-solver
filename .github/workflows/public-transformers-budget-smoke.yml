@@ -1,0 +1,135 @@
+name: Public budget-controlled CPU adapter smoke
+on:
+  push:
+    branches: ['solver/transformers-budget-smoke-20261201']
+    paths: ['.github/workflows/public-transformers-budget-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DOWNLOAD_TIMEOUT: '60'
+      TOKENIZERS_PARALLELISM: 'false'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU framework
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install transformers==4.48.3 huggingface-hub==0.30.2 safetensors==0.5.3 numpy==1.26.4 requests==2.32.3
+          python -m pip freeze > evidence/requirements.txt
+          lscpu > evidence/cpu.txt
+      - name: Equal slot and gradient-token budget benchmark
+        run: |
+          set -euo pipefail
+          cat > evidence/benchmark.py <<'PY'
+          import os, pathlib, hashlib, json, time, resource, sys, gc
+          import torch, requests, transformers, huggingface_hub
+          from transformers import AutoTokenizer, AutoModelForCausalLM
+          from huggingface_hub import snapshot_download
+          torch.set_num_threads(2); torch.use_deterministic_algorithms(True)
+          root=pathlib.Path("evidence")
+          def emit(**d):
+              line=json.dumps(d,sort_keys=True); print("BENCH",line,flush=True)
+              with (root/"metrics.jsonl").open("a") as f: f.write(line+"\n")
+          emit(kind="environment",python=sys.version,torch=torch.__version__,transformers=transformers.__version__,hub=huggingface_hub.__version__,run=os.environ.get("GITHUB_RUN_ID"),commit=os.environ.get("GITHUB_SHA"),powercap=[str(x) for x in pathlib.Path("/sys/class/powercap").glob("**/energy_uj")],cuda=torch.cuda.is_available())
+          docs=[]
+          for name,url,expected in [
+              ("alice","https://raw.githubusercontent.com/GITenberg/Alice-s-Adventures-in-Wonderland_11/master/11.txt","0f9ea0b148d553177962a25edd2f56d36342c22576a3253a127b4fbeffa5687d"),
+              ("python","https://raw.githubusercontent.com/python/cpython/v3.12.0/Doc/library/stdtypes.rst","9d0fb33cb0c2a9c1f0ff473811bfa3d3159f48513c8ead6498719a18c235c319"),
+              ("shakespeare","https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt","86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed")]:
+              rr=requests.get(url,timeout=30);rr.raise_for_status()
+              sha=hashlib.sha256(rr.content).hexdigest();assert sha==expected,(name,sha)
+              text=rr.content.decode("utf-8-sig");start=text.find("*** START OF");end=text.find("*** END OF")
+              if start>=0: text=text[text.find("\n",start)+1:end if end>=0 else None]
+              docs.append(text);emit(kind="corpus",name=name,url=url,sha256=sha,bytes=len(rr.content))
+          class Slots(torch.nn.Module):
+              def __init__(self,d,v):
+                  super().__init__();self.a=torch.nn.ParameterList([torch.nn.Parameter(torch.randn(d,2)/d**.5) for _ in range(3)]);self.b=torch.nn.ParameterList([torch.nn.Parameter(torch.zeros(2,v)) for _ in range(3)])
+              def forward(self,h,mask):
+                  # identical padded matmul dimensions in every arm
+                  A=torch.cat(list(self.a),dim=1);B=torch.cat(list(self.b),dim=0)
+                  return ((h@A)*mask)@B
+              def active(self,t):
+                  for j in range(3):
+                      self.a[j].requires_grad_(j==t);self.b[j].requires_grad_(j==t)
+                  return [self.a[t],self.b[t]]
+          for repo,rev,expected in [
+              ("HuggingFaceTB/SmolLM2-135M","93efa2f097d58c2a74874c7e644dbc9b0cee75a2","80521b40281d6ce74e35c9282c22539e75aa0ac8578892b2a59955ef78d55da1"),
+              ("HuggingFaceTB/SmolLM2-360M","f8027fd0eaeea54caa13c31d31b9fdc459c38b49","7aaff6661428bed033abba9522bec81938678642cca3181fe752b6ca9e1e540f")]:
+              path=pathlib.Path(snapshot_download(repo,revision=rev,allow_patterns=["config.json","tokenizer.json","tokenizer_config.json","special_tokens_map.json","vocab.json","merges.txt","model.safetensors","generation_config.json"],max_workers=2))
+              weight=path/"model.safetensors"
+              with weight.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+              assert digest==expected,(repo,digest)
+              tok=AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False)
+              model=AutoModelForCausalLM.from_pretrained(path,local_files_only=True,trust_remote_code=False,use_safetensors=True,torch_dtype=torch.float32).eval().requires_grad_(False)
+              base=sum(p.numel() for p in model.parameters());emit(kind="checkpoint",repo=repo,revision=rev,sha256=digest,bytes=weight.stat().st_size,parameters=base)
+              def tokens(doc,offset,n):
+                  ids=tok(doc[offset:offset+16000],add_special_tokens=False).input_ids
+                  assert len(ids)>=33*n
+                  return torch.tensor([ids[i*33:(i+1)*33] for i in range(n)])
+              def features(x):
+                  with torch.no_grad():
+                      o=model(x,output_hidden_states=True,use_cache=False)
+                  return o.hidden_states[-1][:,:-1].reshape(-1,o.hidden_states[-1].shape[-1]).contiguous(),o.logits[:,:-1].reshape(-1,o.logits.shape[-1]).contiguous(),x[:,1:].reshape(-1)
+              train=[features(tokens(doc,0,4)) for doc in docs]
+              testx=[tokens(doc,24000,2) for doc in docs];test=[features(x) for x in testx]
+              d=train[0][0].shape[-1];v=train[0][1].shape[-1]
+              for seed in [11,12,13]:
+                  for method in ["shared","replay","separate"]:
+                      torch.manual_seed(seed);slots=Slots(d,v);old={};buf=[]
+                      def mask(task):
+                          m=torch.ones(6)
+                          if method=="separate": m.zero_();m[task*2:task*2+2]=1
+                          return m
+                      def logits(data,task):
+                          h,z,y=data
+                          return z+slots(h,mask(task))
+                      def assess(data,task):
+                          with torch.no_grad():
+                              p=logits(data,task);y=data[2]
+                              return float(torch.nn.functional.cross_entropy(p,y)),float((p.argmax(-1)==y).float().mean()),p.clone()
+                      for t in range(3):
+                          params=slots.active(t);opt=torch.optim.AdamW(params,lr=.003,weight_decay=0)
+                          before=assess(train[t],t)[0];start=time.perf_counter()
+                          for step in range(10):
+                              g=torch.Generator().manual_seed(seed*10000+t*100+step)
+                              h,z,y=train[t];ix=torch.randperm(len(y),generator=g)[:32]
+                              if method=="replay" and t:
+                                  hh,zz,yy=buf[step%t];ii=torch.randperm(len(yy),generator=g)[:16]
+                                  h=torch.cat([h[ix[:16]],hh[ii]]);z=torch.cat([z[ix[:16]],zz[ii]]);y=torch.cat([y[ix[:16]],yy[ii]])
+                              else: h,z,y=h[ix],z[ix],y[ix]
+                              loss=torch.nn.functional.cross_entropy(z+slots(h,mask(t)),y)
+                              opt.zero_grad();loss.backward();opt.step()
+                          elapsed=time.perf_counter()-start
+                          buf.append(tuple(q[:32].clone() for q in train[t]))
+                          after=assess(train[t],t)[0]
+                          emit(kind="train",repo=repo,seed=seed,method=method,stage=t,before=before,after=after,seconds=elapsed,gradient_tokens=320,active_parameters=sum(p.numel() for p in params),allocated_parameters=sum(p.numel() for p in slots.parameters()),buffer_bytes=sum(q.numel()*q.element_size() for batch in buf for q in batch),maxrss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+                          for j in range(t+1):
+                              # identical test tensors; fresh base inference at final stage
+                              data=features(testx[j]) if t==2 else test[j]
+                              nll,acc,p=assess(data,j)
+                              if j==t: old[j]=p
+                              drift=float((p-old[j]).abs().max())
+                              emit(kind="eval",repo=repo,seed=seed,method=method,stage=t,task=j,nll=nll,accuracy=acc,tokens=len(data[2]),max_drift=drift,fresh_base=(t==2))
+                              if method=="separate": assert drift==0,(repo,seed,t,j,drift)
+                      del slots,old,buf,opt
+              del model,train,test;gc.collect()
+          emit(kind="complete")
+          PY
+          python -u evidence/benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-transformers-budget-evidence
+          path: evidence/
+          retention-days: 3
