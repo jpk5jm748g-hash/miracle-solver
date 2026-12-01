@@ -1,0 +1,72 @@
+name: Public bulk fcc gold DFT benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-au-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install Quantum ESPRESSO
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y quantum-espresso
+          dpkg-query -W quantum-espresso
+          command -v pw.x
+      - name: Download public pseudopotential and record hash
+        run: |
+          mkdir -p pseudo
+          curl -fL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Au.pbe-n-rrkjus_psl.1.0.0.UPF -o pseudo/Au.UPF
+          sha256sum pseudo/Au.UPF
+          head -n 14 pseudo/Au.UPF
+      - name: SCF resolution test on a public bulk reference
+        run: |
+          set -eu
+          for spec in '45 400 6' '50 450 8' '60 540 10'; do
+            read -r ec er nk <<< "$spec"
+            mkdir -p "tmp-${nk}"
+            cat > "au-${nk}.in" <<EOF
+          &CONTROL
+            calculation='scf', prefix='au', pseudo_dir='./pseudo', outdir='./tmp-${nk}', verbosity='low'
+          /
+          &SYSTEM
+            ibrav=2, celldm(1)=7.706, nat=1, ntyp=1,
+            ecutwfc=${ec}, ecutrho=${er}, nbnd=12,
+            occupations='smearing', smearing='mv', degauss=0.02
+          /
+          &ELECTRONS
+            conv_thr=1.0d-9, mixing_beta=0.5
+          /
+          ATOMIC_SPECIES
+          Au 196.96657 Au.UPF
+          ATOMIC_POSITIONS crystal
+          Au 0 0 0
+          K_POINTS automatic
+          ${nk} ${nk} ${nk} 0 0 0
+          EOF
+            echo "SCF cutoff=${ec}/${er} kmesh=${nk}"
+            pw.x -in "au-${nk}.in" > "au-${nk}.out"
+            grep -E 'Program PWSCF|number of k points|convergence has been achieved|!.*total energy|the Fermi energy|estimated scf accuracy|JOB DONE' "au-${nk}.out" | tail -n 9
+            grep -q 'convergence has been achieved' "au-${nk}.out"
+            grep -q 'JOB DONE' "au-${nk}.out"
+          done
+          sed -e "s/calculation='scf'/calculation='bands'/" -e '/K_POINTS automatic/,$d' au-10.in > bands.in
+          cat >> bands.in <<'EOF'
+          K_POINTS crystal
+          4
+          0 0 0 1
+          0.5 0 0 1
+          0.5 0.5 0.5 1
+          0.25 0.25 0.25 1
+          EOF
+          pw.x -in bands.in > bands.out
+          grep -A 4 'bands (ev)' bands.out || true
+          grep -q 'JOB DONE' bands.out
+          echo 'PASS: reference bulk DFT only; no GW, scattering rates, or interface.'
