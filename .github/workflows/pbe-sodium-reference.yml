@@ -1,8 +1,5 @@
 name: Public sodium PBE fixed volume phase reference
 on:
-  push:
-    paths:
-      - '.github/workflows/pbe-sodium-reference.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,7 +39,8 @@ jobs:
                   r=dict(phase=phase,volume_A3=v,energy_Ha=e,free_energy_Ha=float(mf.e_free),entropy=float(mf.entropy),nelectron=cell.nelectron,converged=bool(mf.converged))
                   print('RESULT '+json.dumps(r),flush=True)
                   rows.append(r)
-          result=dict(pyscf=pyscf.__version__,python=platform.python_version__,sigma_Ha=.01,rows=rows)
+                  with open('sodium_reference.json','w') as f: json.dump(dict(pyscf=pyscf.__version__,python=platform.python_version(),rows=rows),f,indent=2)
+          result=dict(pyscf=pyscf.__version__,python=platform.python_version(),sigma_Ha=.01,rows=rows)
           with open('sodium_reference.json','w') as f:json.dump(result,f,indent=2)
           print('SUMMARY '+json.dumps(result),flush=True)
           assert all(r['converged'] for r in rows)
