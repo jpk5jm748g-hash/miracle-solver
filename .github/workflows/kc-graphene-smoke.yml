@@ -14,6 +14,27 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends lammps lammps-data
           dpkg-query -W lammps lammps-data
+          sudo apt-get install -y --no-install-recommends libmpich-dev python3-venv
+          python3 -m venv "$HOME/kc-venv"
+          "$HOME/kc-venv/bin/pip" install --only-binary=:all: lammps
+          "$HOME/kc-venv/bin/pip" freeze
+          mkdir -p "$HOME/kc-bin"
+          cat > "$HOME/kc-bin/lmp" <<'EOF'
+          #!/usr/bin/env bash
+          exec "$HOME/kc-venv/bin/python" -c 'import sys; from lammps import lammps; m=lammps(cmdargs=sys.argv[1:]); m.close()' "$@"
+          EOF
+          chmod +x "$HOME/kc-bin/lmp"
+          echo "$HOME/kc-bin" >> "$GITHUB_PATH"
+          # The Python API runner below uses file() explicitly.
+          cat > "$HOME/kc-bin/lmp" <<'EOF'
+          #!/usr/bin/env bash
+          exec "$HOME/kc-venv/bin/python" -c 'import sys; from lammps import lammps; m=lammps(cmdargs=["-log","none"]); assert m.has_style("pair","kolmogorov/crespi/z"), "INTERLAYER missing"; m.file(sys.argv[2]); m.close()' "$@"
+          EOF
+          # Some distributions name the MPICH ABI library libmpich.so.12.
+          mkdir -p "$HOME/kc-lib"
+          MP=$(find /usr/lib -name libmpich.so.12 -print -quit)
+          if [ -n "$MP" ]; then ln -sf "$MP" "$HOME/kc-lib/libmpi.so.12"; fi
+          echo "LD_LIBRARY_PATH=$HOME/kc-lib" >> "$GITHUB_ENV"
       - name: Scan published graphite potential
         shell: bash
         run: |
