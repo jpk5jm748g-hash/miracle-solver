@@ -84,5 +84,25 @@ jobs:
       - name: Install and load JuliaQCD solver
         run: |
           julia --project=. -e 'using Pkg; Pkg.add(PackageSpec(name="LatticeQCD",version="1.3.7")); Pkg.status(;mode=Pkg.PKGMODE_MANIFEST); using LatticeQCD, InteractiveUtils; println("JuliaQCD import OK"); versioninfo()'
-      - name: Run upstream lattice Dirac operator tests
-        run: julia --project=. -e 'using Pkg; Pkg.test("LatticeDiracOperators")'
+      - name: Repair test-only Enzyme declaration and run upstream tests
+        run: |
+          julia --project=. -e '
+            using Pkg, TOML
+            Pkg.add(PackageSpec(name="LatticeDiracOperators",version="0.6.4"))
+            Pkg.add(PackageSpec(name="Enzyme",version="0.13"))
+            using LatticeDiracOperators
+            source=dirname(dirname(pathof(LatticeDiracOperators)))
+            dest=joinpath(pwd(),"ldo-test-copy")
+            cp(source,dest;force=true)
+            p=joinpath(dest,"Project.toml")
+            t=TOML.parsefile(p)
+            @assert t["version"]=="0.6.4"
+            extras=get!(t,"extras",Dict{String,Any}())
+            extras["Enzyme"]="7da242da-08ed-463a-9acd-ee780be4f1d9"
+            targets=get!(t,"targets",Dict{String,Any}())
+            targets["test"]=unique(vcat(get(targets,"test",String[]),["Enzyme"]))
+            open(io->TOML.print(io,t),p,"w")
+            Pkg.develop(path=dest)
+            Pkg.status(;mode=Pkg.PKGMODE_MANIFEST)
+            Pkg.test("LatticeDiracOperators";allow_reresolve=false)
+          '
