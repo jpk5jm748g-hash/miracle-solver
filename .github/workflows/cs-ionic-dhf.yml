@@ -1,0 +1,33 @@
+name: Public Cs ionic Dirac response
+on:
+  push:
+    branches: [public-benchmark/cs-apv-table-2021]
+    paths:
+      - 'benchmarks/cs_ionic_dhf_response.py'
+      - '.github/workflows/cs-ionic-dhf.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  atomic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==2.4.6 scipy==1.17.1
+      - run: python benchmarks/cs_ionic_dhf_response.py | tee cs-dhf.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs-ionic-dhf
+          path: |
+            cs-dhf.json
+            cs-dhf.log
