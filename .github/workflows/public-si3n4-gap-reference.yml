@@ -1,0 +1,63 @@
+name: Public Si3N4 GAP reference smoke
+on:
+  push:
+    paths:
+      - '.github/workflows/public-si3n4-gap-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install published-model evaluator
+        run: |
+          python -m pip install 'numpy<2' ase quippy-ase
+          python -m pip freeze
+      - name: Fetch fixed upstream public reference
+        run: |
+          git clone --depth 1 https://github.com/dmilardovich/GAP_Si3N4.git reference
+          cd reference
+          git checkout cf2c8415e913c9218fbf40869a373ff078073305
+          git rev-parse HEAD
+          sha256sum GAP_Si3N4.xml* training_dataset.xyz
+      - name: Evaluate public structure and compare force derivative
+        working-directory: reference
+        run: |
+          python - <<'PY'
+          import json, math, numpy as np
+          from ase.io import iread
+          from quippy.potential import Potential
+          for i, a in enumerate(iread('training_dataset.xyz', index=':')):
+              z=a.get_atomic_numbers()
+              ns=int(np.sum(z==14)); nn=int(np.sum(z==7))
+              if ns+nn==len(a) and 4*ns==3*nn and len(a)<=224 and len(a)>=7 and all(a.pbc) and a.get_volume()>0:
+                  break
+          else:
+              raise RuntimeError('No qualifying reference configuration')
+          ref=a.calc.results.copy() if a.calc is not None else {}
+          a.calc=Potential(param_filename='GAP_Si3N4.xml')
+          e=float(a.get_potential_energy())
+          f=a.get_forces()
+          assert np.isfinite(e) and np.isfinite(f).all()
+          j,axis=np.unravel_index(np.argmax(np.abs(f)),f.shape)
+          x=a.positions.copy(); h=1e-4
+          a.positions[j,axis]+=h
+          ep=float(a.get_potential_energy())
+          a.positions[:]=x
+          a.positions[j,axis]-=h
+          em=float(a.get_potential_energy())
+          fd=-(ep-em)/(2*h)
+          err=abs(fd-f[j,axis])
+          out={'scope':'public neutral GAP training structure smoke test only; not independent DFT or charge transitions','frame_index':i,'atoms':len(a),'Si':ns,'N':nn,'volume_A3':a.get_volume(),'GAP_energy_eV':e,'max_force_eV_A':float(np.max(np.abs(f))),'force_fd_eV_A':fd,'force_analytic_eV_A':float(f[j,axis]),'force_fd_error_eV_A':err,'training_energy_eV':float(ref['energy']) if 'energy' in ref else None}
+          if 'forces' in ref: out['training_force_RMSE_eV_A']=float(np.sqrt(np.mean((f-ref['forces'])**2)))
+          print(json.dumps(out,sort_keys=True))
+          assert err<0.02
+          PY
