@@ -1,0 +1,154 @@
+name: Public metallic transport and vacancy path references
+on:
+  push:
+    branches: [bench/metal-transport-neb-20261201]
+    paths: ['.github/workflows/public-metal-transport-neb.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install Kwant from conda-forge
+        run: |
+          set -euo pipefail
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/kw" -c conda-forge python=3.12 kwant=1.5.0 numpy scipy
+          ./bin/micromamba list -p "$RUNNER_TEMP/kw"
+          echo "$RUNNER_TEMP/kw/bin" >> "$GITHUB_PATH"
+      - name: Scattering and density matrix cross-check
+        run: |
+          mkdir -p evidence
+          cat > evidence/transport.py <<'PY'
+          import kwant, numpy as np, scipy, json
+          from numpy.polynomial.legendre import leggauss
+          lat=kwant.lattice.chain(norbs=1)
+          b=kwant.Builder()
+          b[lat(0)]=.3; b[lat(1)]=-.2; b[lat(0),lat(1)]=-.7
+          l=kwant.Builder(kwant.TranslationalSymmetry((-1,)))
+          l[lat(0)]=0.; l[lat(0),lat(-1)]=-1.
+          b.attach_lead(l); b.attach_lead(l.reversed())
+          s=b.finalized()
+          assert [int(x.tag[0]) for x in s.sites]==[0,1]
+          H=np.array([[.3,-.7],[-.7,-.2]])
+          D=np.array([[1.,.2],[.2,-.5]])
+          rows=[]
+          for n in (24,48):
+              z,w=leggauss(n)
+              f=0.; current=0.; err=0.; unit=0.; curl=0.
+              for E,W in zip(.25*z,.25*w):
+                  g=(E-1j*np.sqrt(4-E*E))/2
+                  G=np.linalg.inv(E*np.eye(2)-H-g*np.eye(2))
+                  gam=-2*g.imag
+                  P=[np.diag([1.,0.]),np.diag([0.,1.])]
+                  A=[G@(gam*p)@G.conj().T for p in P]
+                  wf=kwant.wave_function(s,E)
+                  B=[wf(i).T@wf(i).conj() for i in (0,1)]
+                  sm=kwant.smatrix(s,E)
+                  T=sm.transmission(1,0)
+                  err=max(err, max(np.max(abs(a-b)) for a,b in zip(A,B)),abs(T-gam**2*abs(G[1,0])**2))
+                  unit=max(unit,np.max(abs(sm.data.conj().T@sm.data-np.eye(2))))
+                  f+=W*np.trace(D@(B[0]-B[1])).real/(4*np.pi)
+                  current+=W*T/(2*np.pi)
+                  dA=[]
+                  for p in P:
+                      dG=G@p@G
+                      dA.append(dG@(gam*(P[0]-P[1]))@G.conj().T+G@(gam*(P[0]-P[1]))@dG.conj().T)
+                  # Force_i = -rho_ii, odd component under reversal.
+                  curl+=W*(-dA[0][1,1].real+dA[1][0,0].real)/(4*np.pi)
+              rows.append(dict(n=n,odd_force=f,particle_current=current,curl_odd=curl,pointwise_error=err,unitarity_error=unit))
+          assert max(r['pointwise_error'] for r in rows)<1e-10
+          assert max(r['unitarity_error'] for r in rows)<1e-10
+          assert abs(rows[1]['odd_force']-rows[0]['odd_force'])<1e-10
+          assert abs(rows[1]['curl_odd'])>1e-5
+          d=dict(kwant=kwant.__version__,numpy=np.__version__,scipy=scipy.__version__,rows=rows,model='generic spinless two-site conductor; dimensionless')
+          print(json.dumps(d,indent=2))
+          open('evidence/transport.json','w').write(json.dumps(d,indent=2))
+          PY
+          python evidence/transport.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-kwant-transport
+          path: evidence/
+          retention-days: 3
+  vacancy-path:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'self,sm,tcp'
+      UCX_NET_DEVICES: 'lo'
+    steps:
+      - name: Install QE 7.6 and public pseudopotential
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/qe76" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          ./bin/micromamba list -p "$RUNNER_TEMP/qe76"
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+      - name: Coarse five-image periodic copper NEB
+        run: |
+          set -euo pipefail
+          mkdir -p evidence scratch
+          python3 - <<'PY'
+          import pathlib,itertools,hashlib
+          p=pathlib.Path('/usr/share/espresso/pseudo/Cu.paw.z_11.ld1.psl.v1.0.0-low.upf')
+          print('Pseudopotential:',p,hashlib.sha256(p.read_bytes()).hexdigest())
+          pos=list(itertools.product((0.,.5),repeat=3))
+          pos.remove((0.,0.,0.))
+          pos.remove((0.,0.,.5))
+          s="""BEGIN
+          BEGIN_PATH_INPUT
+          &PATH
+           restart_mode='from_scratch', string_method='neb', nstep_path=8,
+           num_of_images=5, opt_scheme='broyden', CI_scheme='auto',
+           first_last_opt=.true., path_thr=0.12, ds=0.5,
+          /
+          END_PATH_INPUT
+          BEGIN_ENGINE_INPUT
+          &CONTROL
+           prefix='cu', pseudo_dir='"""+str(p.parent)+"""', outdir='./scratch',
+           tprnfor=.true.,
+          /
+          &SYSTEM
+           ibrav=2, celldm(1)=13.66, nat=7, ntyp=1,
+           ecutwfc=35, ecutrho=280, occupations='smearing', smearing='mv',
+           degauss=0.03, nosym=.true.,
+          /
+          &ELECTRONS
+           conv_thr=1.d-8, electron_maxstep=100, mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          Cu 63.546 """+p.name+"""
+          BEGIN_POSITIONS
+          """
+          for tag,z in [('FIRST_IMAGE',.5),('LAST_IMAGE',0.)]:
+              s+=tag+'\nATOMIC_POSITIONS crystal\n'
+              s+=''.join('Cu %g %g %g\n'%x for x in pos+[(0.,0.,z)])
+          s+="END_POSITIONS\nK_POINTS automatic\n2 2 2 0 0 0\nEND_ENGINE_INPUT\nEND\n"
+          pathlib.Path('evidence/cu_neb.in').write_text(s)
+          PY
+          set +e
+          timeout 480s mpiexec -n 2 neb.x -inp evidence/cu_neb.in > evidence/cu_neb.out 2>&1
+          status=$?
+          set -e
+          echo "$status" > evidence/exit_code.txt
+          tail -120 evidence/cu_neb.out
+          for f in cu.dat cu.int cu.path cu.xyz cu.axsf; do
+            if [ -f "$f" ]; then cp "$f" evidence/; fi
+          done
+          find scratch -name PW.out -exec sh -c 'for f do cp "$f" "evidence/$(basename "$(dirname "$f")")_PW.out"; done' sh {} +
+          test "$status" -eq 0
+          grep -q 'JOB DONE' evidence/cu_neb.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu-neb-coarse
+          path: evidence/
+          retention-days: 3
