@@ -1,0 +1,90 @@
+name: Public Cu Co Ru plane-wave frozen-path refinement
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cu-qe-defect-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  qe:
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [Cu7, Cu31, Co7, Ru7]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      CASE: ${{ matrix.case }}
+    steps:
+      - name: Install QE and public pseudopotential
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+          dpkg-query -W quantum-espresso
+          mkdir -p /tmp/qe-metal
+          cd /tmp/qe-metal
+          case "$CASE" in
+            Cu*) pseudo=Cu.pbe-dn-rrkjus_psl.1.0.0.UPF;;
+            Co*) pseudo=Co.pbe-spn-rrkjus_psl.0.3.1.UPF;;
+            Ru*) pseudo=Ru.pbe-spn-rrkjus_psl.1.0.0.UPF;;
+          esac
+          curl -fL --retry 2 --max-time 45 "https://pseudopotentials.quantum-espresso.org/upf_files/$pseudo" -o metal.UPF || curl -fL --max-time 45 "https://www.quantum-espresso.org/upf_files/$pseudo" -o metal.UPF
+          sha256sum metal.UPF
+          grep -m1 'PP_HEADER' metal.UPF
+      - name: Fixed-cell public benchmark
+        run: |
+          cd /tmp/qe-metal
+          python -u - <<'PY'
+          import itertools, subprocess, pathlib, re, json, os, math
+          case=os.environ['CASE']; el=case[:2]
+          if el=='Cu':
+              a=3.615; mass=63.546
+              if case=='Cu31':
+                  prim=[(a,0,0),(0,a,0),(0,0,a)]; basis=[(0,0,0),(0,.5,.5),(.5,0,.5),(.5,.5,0)]
+                  sizes=(2,2,2); tests=[(50,1),(50,2)]
+              else:
+                  prim=[(0,a/2,a/2),(a/2,0,a/2),(a/2,a/2,0)]; basis=[(0,0,0)]
+                  sizes=(2,2,2); tests=[(50,2),(65,2),(65,3)]
+          else:
+              a,c,mass=(2.507,4.069,58.933) if el=='Co' else (2.706,4.282,101.07)
+              prim=[(a,0,0),(-a/2,a*math.sqrt(3)/2,0),(0,0,c)]
+              basis=[(0,0,0),(2/3,1/3,1/2)]
+              sizes=(2,2,1); tests=[(60,2),(75,2)]
+          cell=[tuple(sizes[i]*v for v in prim[i]) for i in range(3)]
+          frac=[tuple(v[i]+b[i] for i in range(3)) for v in itertools.product(*(range(s) for s in sizes)) for b in basis]
+          def xyz(v): return tuple(sum(v[i]*prim[i][j] for i in range(3)) for j in range(3))
+          # Nearest image relative to vacancy, including periodic translations.
+          positions=[xyz(v) for v in frac[1:]]
+          candidates=[]
+          for j,v in enumerate(frac[1:]):
+              for shift in itertools.product([-1,0,1],repeat=3):
+                  x=xyz([v[i]+sizes[i]*shift[i] for i in range(3)])
+                  candidates.append((sum(z*z for z in x),j,x))
+          dist,j,x=min(candidates)
+          initial=positions.copy(); initial[j]=x
+          mid=initial.copy(); mid[j]=tuple(v/2 for v in x)
+          print('GEOMETRY '+json.dumps(dict(case=case,cell=cell,natoms=len(initial),jump=x,dist_A=math.sqrt(dist),tests=tests)))
+          def calc(name,positions,cut,k):
+              spin=", nspin=2, starting_magnetization(1)=0.5" if el=='Co' else ""
+              p=pathlib.Path(name+'.in')
+              p.write_text("&CONTROL\n calculation='scf', prefix='"+name+"', pseudo_dir='/tmp/qe-metal', outdir='/tmp/qe-metal', disk_io='none', tprnfor=.true.\n/\n&SYSTEM\n ibrav=0, nat="+str(len(positions))+", ntyp=1, ecutwfc="+str(cut)+", ecutrho="+str(8*cut)+", occupations='smearing', smearing='mv', degauss=0.02"+spin+"\n/\n&ELECTRONS\n conv_thr=1d-7, mixing_beta=0.3, electron_maxstep=100\n/\nATOMIC_SPECIES\n"+el+" "+str(mass)+" metal.UPF\nCELL_PARAMETERS angstrom\n"+"\n".join(" ".join(map(str,v)) for v in cell)+"\nATOMIC_POSITIONS angstrom\n"+"\n".join(el+" "+" ".join(map(str,v)) for v in positions)+"\nK_POINTS automatic\n"+f"{k} {k} {k} 0 0 0\n")
+              with open(name+'.out','w') as f:
+                  try: r=subprocess.run(['pw.x','-in',str(p)],stdout=f,stderr=subprocess.STDOUT,timeout=180)
+                  except subprocess.TimeoutExpired:
+                      print('TIMEOUT '+name); raise
+              txt=pathlib.Path(name+'.out').read_text()
+              energy=re.findall(r'!\s+total energy\s+=\s+([-\d.]+)\s+Ry',txt)
+              print(txt[-1400:])
+              assert r.returncode==0 and 'JOB DONE' in txt and energy and 'convergence has been achieved' in txt, name
+              e=float(energy[-1])
+              forces=re.findall(r'force\s+=\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)',txt)
+              fm=max((math.sqrt(sum(float(t)**2 for t in v))*13.605693122994/0.529177210903 for v in forces),default=None)
+              print('RESULT '+json.dumps(dict(case=case,name=name,cut_Ry=cut,kmesh=k,energy_Ry=e,max_force_eV_A=fm)))
+              return e
+          for cut,k in tests:
+              e0=calc(f'initial_{cut}_{k}',initial,cut,k)
+              e1=calc(f'midpoint_{cut}_{k}',mid,cut,k)
+              print('PATH '+json.dumps(dict(case=case,cut_Ry=cut,kmesh=k,frozen_midpoint_delta_eV=(e1-e0)*13.605693122994)))
+          PY
