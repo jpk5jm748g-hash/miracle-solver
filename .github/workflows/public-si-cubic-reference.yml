@@ -1,0 +1,63 @@
+name: Public silicon cubic strain reference
+on:
+  push:
+    paths:
+      - '.github/workflows/public-si-cubic-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [volume, orthorhombic]
+        kmesh: [2, 3]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      MODE: ${{ matrix.mode }}
+      KMESH: ${{ matrix.kmesh }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install solver
+        run: |
+          python -m pip install 'pyscf==2.8.0'
+          python -m pip freeze
+      - name: Standard cubic silicon reference at two k meshes
+        run: |
+          python -u - <<'PY'
+          import numpy as np, json, os, pyscf, platform
+          from pyscf import lib
+          from pyscf.pbc import gto,dft
+          lib.num_threads(2)
+          a0=5.431
+          cell0=a0/2*np.array([[0.,1,1],[1,0,1],[1,1,0]])
+          pos0=np.array([[0.,0,0],[a0/4]*3])
+          k=int(os.environ['KMESH']); mode=os.environ['MODE']; rows=[]
+          for s in [-.01,0.,.01]:
+              F=np.eye(3)*(1+s)**(1/3) if mode=='volume' else np.diag([1+s,1-s,1/(1-s*s)])
+              cell=gto.M(atom=[('Si',r.tolist()) for r in pos0@F.T],
+                  a=cell0@F.T,unit='Angstrom',basis='gth-dzvp',pseudo='gth-pade',
+                  mesh=[31]*3,precision=1e-8,verbose=0,max_memory=2400)
+              mf=dft.KRKS(cell,kpts=cell.make_kpts([k]*3))
+              mf.xc='lda,vwn';mf.conv_tol=1e-9;mf.max_cycle=60
+              e=float(mf.kernel())
+              row=dict(strain=s,E_Ha=e,converged=bool(mf.converged))
+              print('CUBIC_ROW '+json.dumps(row),flush=True)
+              assert mf.converged and np.isfinite(e)
+              rows.append(row)
+          factor=4.3597447222060e-18/((a0**3/4)*1e-30)/1e9
+          report=dict(pyscf=pyscf.__version__,python=platform.python_version(),basis='gth-dzvp',fft_mesh=31,kmesh=k,mode=mode,curvature_GPa=factor*(rows[2]['E_Ha']+rows[0]['E_Ha']-2*rows[1]['E_Ha'])/.01**2,pressure_GPa=(-factor*(rows[2]['E_Ha']-rows[0]['E_Ha'])/.02 if mode=='volume' else None),rows=rows)
+          print('CUBIC_RESULT '+json.dumps(report),flush=True)
+          with open('cubic_reference.json','w') as f:json.dump(report,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: si-cubic-${{ matrix.mode }}-${{ matrix.kmesh }}
+          path: cubic_reference.json
+          retention-days: 3
