@@ -77,24 +77,34 @@ jobs:
           for name in sorted(names):
               ts,rows=parse(name[:-len('diffpseudoepsilon2.txt')]+'diffpseudoepsilon1.txt')
               rows.sort(key=lambda row:row[0])
-              lo=max((r for r in rows if r[0]<=2),key=lambda r:r[0])
-              hi=min((r for r in rows if r[0]>=2),key=lambda r:r[0])
-              q=0 if hi[0]==lo[0] else (2-lo[0])/(hi[0]-lo[0])
-              values=[(1-q)*a+q*b for a,b in zip(lo[1:],hi[1:])]
-              assert len(ts)==len(values) and all(math.isfinite(v) for v in values)
-              seq=sorted(zip(ts,values))
-              assert len({t for t,v in seq})==len(seq)
+              allseq=[]; missing=[]; brackets=[]
+              assert len(set(ts))==len(ts)
+              for j,t in enumerate(ts):
+                  valid=[r for r in rows if math.isfinite(r[j+1])]
+                  low=[r for r in valid if r[0]<=2]; high=[r for r in valid if r[0]>=2]
+                  if not low or not high:
+                      missing.append(t); allseq.append((t,None)); continue
+                  lo=max(low,key=lambda r:r[0]); hi=min(high,key=lambda r:r[0])
+                  if hi[0]-lo[0]>.05:
+                      missing.append(t); allseq.append((t,None)); continue
+                  q=0 if hi[0]==lo[0] else (2-lo[0])/(hi[0]-lo[0])
+                  value=(1-q)*lo[j+1]+q*hi[j+1]
+                  allseq.append((t,value)); brackets.append((lo[0],hi[0]))
+              allseq.sort()
+              seq=[(t,v) for t,v in allseq if v is not None]
+              assert len(seq)>0
               post=[(t,v) for t,v in seq if t>=0]
               neg=[(t,v) for t,v in seq if t<0]
               def events(th):
                   crossings=[]
-                  for (t0,v0),(t1,v1) in zip(seq,seq[1:]):
+                  for (t0,v0),(t1,v1) in zip(allseq,allseq[1:]):
+                      if v0 is None or v1 is None: continue
                       b0=v0<th; b1=v1<th
                       if b0!=b1:
                           crossings.append([t0,t1,'enter' if b1 else 'exit', t0+(th-v0)*(t1-t0)/(v1-v0)])
                   m=[(t,v) for t,v in post if v<th]
-                  return {'threshold':th,'pre_pump_below_count':sum(v<th for t,v in neg),'post_pump_below_count':len(m),'first_below_ps':m[0][0] if m else None,'last_below_ps':m[-1][0] if m else None,'last_sample_below':seq[-1][1]<th,'crossings':crossings}
-              rec={'folder':name.rsplit('/',1)[0],'energy_bracket_eV':[lo[0],hi[0]],'pre_pump_minmax':[min(v for t,v in neg),max(v for t,v in neg)],'post_pump_min':list(min(post,key=lambda a:a[1])),'last_sample':list(seq[-1]),'nominal':events(-1.95),'sensitivity':[events(-2.05),events(-1.85)],'selected':[[t,v] for t,v in seq if t in [-0.1,0,0.1,0.2,0.5,1,10,100,1000,2000,3000,4000,5000]]}
+                  return {'threshold':th,'pre_pump_below_count':sum(v<th for t,v in neg),'post_pump_below_count':len(m),'first_below_ps':m[0][0] if m else None,'last_below_ps':m[-1][0] if m else None,'last_sample_below':None if allseq[-1][1] is None else allseq[-1][1]<th,'crossings':crossings}
+              rec={'folder':name.rsplit('/',1)[0],'energy_bracket_eV':[min(a for a,b in brackets),max(b for a,b in brackets)],'missing_delays_ps':missing,'pre_pump_minmax':[min((v for t,v in neg),default=None),max((v for t,v in neg),default=None)],'post_pump_min':list(min(post,key=lambda a:a[1])),'last_sample':list(allseq[-1]),'nominal':events(-1.95),'sensitivity':[events(-2.05),events(-1.85)],'selected':[[t,v] for t,v in seq if t in [-0.1,0,0.1,0.2,0.5,1,10,100,1000,2000,3000,4000,5000]]}
               records.append(rec)
           assert len(records)==10
           print('R12_PUBLIC_THRESHOLDS='+json.dumps(records,separators=(',',':')),flush=True)
