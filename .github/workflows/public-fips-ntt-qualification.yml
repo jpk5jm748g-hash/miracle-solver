@@ -1,0 +1,104 @@
+name: Public FIPS modular arithmetic and NTT qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-fips-ntt-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install public toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 iverilog yosys
+          z3 --version
+          iverilog -V 2>/dev/null | head -n 2
+          yosys -V
+          rustc --version
+      - name: Arithmetic proof and synthesis
+        run: |
+          set -eu
+          cat > proof.smt2 <<'EOF'
+          (set-logic QF_LIA)
+          (declare-const x Int)
+          (assert (and (<= 0 x) (<= x 11075584)))
+          (define-fun t () Int (div (* 5039 x) 16777216))
+          (define-fun r () Int (- x (* 3329 t)))
+          (define-fun z () Int (ite (>= r 3329) (- r 3329) r))
+          (assert (or (< r 0) (>= r 6658) (< z 0) (>= z 3329) (not (= z (mod x 3329)))))
+          (check-sat)
+          EOF
+          test "$(z3 proof.smt2)" = unsat
+          echo 'Barrett integer certificate UNSAT'
+          cat > modmul.v <<'EOF'
+          module reference(input [11:0] a,b,output [11:0] y);
+          wire [23:0] x=a*b;
+          assign y=x%24'd3329;
+          endmodule
+          module barrett(input [11:0] a,b,output [11:0] y);
+          wire [23:0] x=a*b;
+          wire [36:0] p=x*13'd5039;
+          wire [12:0] t=p[36:24];
+          wire [23:0] r=x-t*24'd3329;
+          assign y=(r >= 24'd3329) ? (r-24'd3329) : r;
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+          reg [11:0] a,b;
+          wire [11:0] y;
+          barrett dut(a,b,y);
+          integer i,j;
+          initial begin
+            for(i=0;i<3329;i=i+1) begin
+              for(j=0;j<3329;j=j+1) begin
+                a=i; b=j; #1;
+                if(y!==((i*j)%3329)) $fatal(1,"mismatch");
+              end
+            end
+            $display("Barrett HDL canonical product: 11082241 cases PASS");
+            $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o sim modmul.v tb.v
+          vvp sim
+          for top in reference barrett; do
+            yosys -Q -p "read_verilog modmul.v; synth -top $top; check; stat" > "$top.log"
+            echo "SYNTHESIS $top"
+            tail -n 30 "$top.log"
+          done
+      - name: Public FIPS 203 NTT reference in Rust
+        run: |
+          cat > ntt.rs <<'EOF'
+          const Q:i64=3329;
+          fn m(x:i64)->i64{x.rem_euclid(Q)}
+          fn pow(mut a:i64,mut e:u32)->i64{let mut b=1;while e>0{if e&1!=0{b=m(b*a)}a=m(a*a);e>>=1;}b}
+          fn br(i:usize)->u32{(i as u32).reverse_bits()>>25}
+          fn ntt(a:&mut [i64;256]){
+            let(mut h,mut i)=(128,1);
+            while h>=2{for s in (0..256).step_by(2*h){let z=pow(17,br(i));i+=1;for j in s..s+h{let t=m(z*a[j+h]);let u=a[j];a[j]=m(u+t);a[j+h]=m(u-t)}}h/=2}
+          }
+          fn inv(a:&mut [i64;256]){
+            let(mut h,mut i)=(2,127);
+            while h<=128{for s in (0..256).step_by(2*h){let z=pow(17,br(i));i-=1;for j in s..s+h{let u=a[j];let v=a[j+h];a[j]=m(u+v);a[j+h]=m(z*(v-u));}}h*=2}
+            for x in a.iter_mut(){*x=m(*x*3303)}
+          }
+          fn main(){
+            for j in 0..256{
+              let mut a=[0;256];a[j]=1;let orig=a;ntt(&mut a);
+              for i in 0..128{
+                assert_eq!(a[2*i+j%2],pow(pow(17,2*br(i)+1),(j/2) as u32));
+                assert_eq!(a[2*i+1-j%2],0);
+              }
+              inv(&mut a);assert_eq!(a,orig);
+            }
+            println!("Public FIPS 203 forward/ inverse NTT: 256 basis vectors PASS");
+          }
+          EOF
+          rustc -O ntt.rs -o ntttest
+          ./ntttest
