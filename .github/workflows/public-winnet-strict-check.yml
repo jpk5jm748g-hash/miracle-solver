@@ -1,0 +1,115 @@
+name: WinNet public strict regression checks
+on:
+  push:
+    branches: [public-ame2020-check-20261129]
+    paths: ['.github/workflows/public-winnet-strict-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  strict:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Compile and compare public regression outputs
+        shell: bash
+        run: |
+          set -eu
+          image=ghcr.io/nuc-astro/winnet@sha256:7bdb91095943fccaaabb27d83a7496b3e00760730ac96c9bb7a5fd83b9571042
+          docker pull "$image"
+          docker run -i --rm --network none --entrypoint bash "$image" -s <<'BASH'
+          set -eo pipefail
+          cd /home/winnet/WinNet
+          git rev-parse HEAD
+          python --version
+          if ! command -v ifx >/dev/null 2>&1; then source /opt/intel/oneapi/setvars.sh --force; fi
+          ifx --version
+          export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 WinNet_path="$PWD/"
+          make -j2 > /tmp/build.log 2>&1 || { tail -40 /tmp/build.log; exit 1; }
+          test -x bin/winnet
+          ulimit -s unlimited
+          python - <<'PY'
+          import os, re, sys, math, subprocess
+          from pathlib import Path
+          root=Path.cwd()
+          sys.path.insert(0,str(root/"bin"))
+          from testcase_class import testcase
+          parser=(root/"src/parameter_class.f90").read_text()
+          keys=set(re.findall(r'":([A-Za-z0-9_]+)"',parser))
+          assert "trajectory_file" in keys and "nunucleo_rates_file" in keys
+          mapping={"traj_file":"trajectory_file","nunuclei_rates_file":"nunucleo_rates_file"}
+          def rows(p):
+              return [s.split() for line in p.read_text().splitlines() if (s:=line.strip()) and not s.startswith("#")]
+          def strict_default(ref,out,tol,lower):
+              a,b=rows(ref),rows(out)
+              if len(a)!=len(b) or not a:
+                  return False, f"row count reference={len(a)} output={len(b)}"
+              errors=0
+              for aa,bb in zip(a,b):
+                  if len(aa)!=len(bb):
+                      errors+=1; continue
+                  for x,y in zip(aa,bb):
+                      try:
+                          f,g=float(x),float(y)
+                      except ValueError:
+                          if x!=y: errors+=1; break
+                          continue
+                      if not (math.isfinite(f) and math.isfinite(g)):
+                          errors+=1; break
+                      if abs(f)<=lower and abs(g)<=lower: continue
+                      if abs(g-f)/(abs(g)+1e-20)>tol:
+                          errors+=1; break
+              return errors==0,f"rows={len(a)} differing={errors}"
+          names=["gamma_eq","detailed_balance","nse","read_trajectory","rprocess-noheating"]
+          result={}
+          for name in names:
+              os.chdir(root)
+              t=testcase(name,str(root))
+              t.whichtest=name
+              t.len_spaces=20
+              try:
+                  ns={"t":t}
+                  exec(compile((root/"test"/(name+".py")).read_text(),name+".py","exec"),ns)
+                  assert t.deploy()==0
+                  if hasattr(t,"prepare_function"): t.prepare_function()
+                  work=Path(t.testdir)/"testrun"
+                  par=work/t.parfile_name
+                  if name=="rprocess-noheating":
+                      src=par.read_text()
+                      for old,new in mapping.items():
+                          src,n=re.subn(r"(?m)^([ \t]*)"+old+r"([ \t]*=)",r"\g<1>"+new+r"\g<2>",src)
+                          print("Documented rename",old,new,"count",n,flush=True)
+                          assert n==1
+                      par.write_text(src)
+                      present=set(re.findall(r"(?m)^[ \t]*([A-Za-z][A-Za-z0-9_]*)[ \t]*=",src))
+                      unknown=sorted(present-keys)
+                      print("Preflight unrecognized keys:",unknown,flush=True)
+                      if unknown: raise ValueError("Additional keys require upstream review")
+                  with (work/"OUT").open("w") as out,(work/"ERR").open("w") as err:
+                      completed=subprocess.run([t.program,t.parfile_name],cwd=work,stdout=out,stderr=err,timeout=80)
+                  print("CASE",name,"exit",completed.returncode,flush=True)
+                  tail=(work/"OUT").read_text(errors="replace")
+                  ended="Final time reached." in tail
+                  print("CASE",name,"final_time_reached",ended,flush=True)
+                  for line in (work/"ERR").read_text(errors="replace").splitlines()[-20:]: print(line)
+                  assert completed.returncode==0 and ended
+                  strict=True
+                  for file,cfg in t.checklist.items():
+                      if cfg["method"]=="default":
+                          ok,msg=strict_default(Path(t.testdir)/file,work/file,cfg["tolerance"],cfg.get("lowerlimit",0.0))
+                          print("STRICT",name,file,ok,msg,flush=True)
+                          strict &=ok
+                      else:
+                          print("Non-default comparison delegated to upstream",name,file,cfg["method"],flush=True)
+                  # Keep original comparator for upstream criteria, never weaken tolerances.
+                  orig=t.analyze()
+                  print("UPSTREAM",name,"errorcode",orig,flush=True)
+                  if Path(t.logfile).exists(): print(Path(t.logfile).read_text())
+                  result[name]=bool(strict and orig==0)
+              except Exception as e:
+                  print("CASE ERROR",name,repr(e),flush=True)
+                  result[name]=False
+          print("STRICT SUMMARY",result,flush=True)
+          sys.exit(0 if all(result.values()) else 1)
+          PY
+          BASH
