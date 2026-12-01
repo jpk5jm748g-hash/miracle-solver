@@ -1,0 +1,70 @@
+name: Generic axisymmetric capillary breakup
+on:
+  push:
+    branches: ['solver/liquid-transport-breakup-public-20261201']
+    paths: ['.github/workflows/capillary-axisymmetric-public.yml']
+permissions:
+  contents: read
+jobs:
+  axi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install CPU Basilisk
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc make gawk
+          curl -fL --retry 2 --max-time 180 https://basilisk.fr/basilisk/basilisk.tar.gz -o basilisk.tar.gz
+          sha256sum basilisk.tar.gz
+          tar xzf basilisk.tar.gz
+          cd basilisk/src
+          ln -sf config.gcc config
+          make -k > /tmp/build-basilisk.log 2>&1 || tail -10 /tmp/build-basilisk.log
+          make qcc
+          test -x qcc
+          echo "BASILISK=$PWD" >> "$GITHUB_ENV"
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Axisymmetric two-wave capillary benchmark
+        run: |
+          set -euxo pipefail
+          cat > jetaxi.c <<'EOF'
+          #include "grid/quadtree.h"
+          #include "axi.h"
+          #include "navier-stokes/centered.h"
+          #include "two-phase.h"
+          #include "tension.h"
+          #include <stdlib.h>
+          int lev=8;
+          double v0;
+          int main(int argc,char **argv) {
+            lev=argc>1?atoi(argv[1]):8;
+            size(1.); origin(0.,0.); periodic(right);
+            init_grid(32);
+            rho1=1.; rho2=.1; mu1=.001; mu2=.001; f.sigma=1.;
+            TOLERANCE=1e-6;
+            run();
+          }
+          event init(t=0) {
+            refine(fabs(y-.05*(1.+.2*cos(4.*pi*x)))<2.*Delta && level<lev);
+            fraction(f,.05*(1.+.2*cos(4.*pi*x))-y);
+            v0=statsf(f).sum;
+          }
+          event adapt(i++) {adapt_wavelet((scalar *){f,u},(double[]){.005,.03,.03},lev,5);}
+          event report(t=0;t<=.10;t+=.01) {
+            double a=0,b=0,v=0,c=0,d=0;
+            foreach(reduction(+:a) reduction(+:b) reduction(+:v) reduction(+:c) reduction(+:d)) {
+              double w=f[]*dv();v+=w;
+              if(fabs(x-.25)<.015)a+=w;
+              if(fabs(x-.75)<.015)b+=w;
+              if(fabs(x-.125)<.015)c+=w;
+              if(fabs(x-.625)<.015)d+=w;
+            }
+            fprintf(stdout,"AXI level=%d t=%.8g volume=%.12g relative=%.8g neck1=%.12g neck2=%.12g lobe1=%.12g lobe2=%.12g\n",lev,t,2*pi*v,fabs(v-v0)/v0,2*pi*a,2*pi*b,2*pi*c,2*pi*d);
+            fflush(stdout);
+          }
+          event end(t=.10){return 1;}
+          EOF
+          qcc -disable-dimensions -O2 jetaxi.c -o jetaxi -lm
+          ./jetaxi 8
+          ./jetaxi 9
