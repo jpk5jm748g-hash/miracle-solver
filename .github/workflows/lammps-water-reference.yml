@@ -1,0 +1,110 @@
+name: LAMMPS SPC-E reference
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/lammps-water-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  water:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install reference molecular dynamics engine
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps
+          dpkg-query -W lammps
+          lmp -help | head -15
+      - name: Run finite periodic SPC-E water box
+        shell: bash
+        run: |
+          export OMP_NUM_THREADS=1
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import math,random
+          n=6; N=n**3; rho=0.98316; mass=18.0154
+          L=(N*mass/6.02214076e23/rho*1e24)**(1/3)
+          rng=random.Random(77817)
+          f=open("water.data","w")
+          f.write(f"SPC/E reference water\n\n{3*N} atoms\n{2*N} bonds\n{N} angles\n\n2 atom types\n1 bond types\n1 angle types\n\n")
+          for ax in "xyz":f.write(f"0 {L:.14g} {ax}lo {ax}hi\n")
+          f.write("\nMasses\n\n1 15.9994\n2 1.008\n\nAtoms # full\n\n")
+          def quat_rotate(v,q):
+              x,y,z,w=q; a,b,c=v
+              return ((1-2*y*y-2*z*z)*a+(2*x*y-2*z*w)*b+(2*x*z+2*y*w)*c,(2*x*y+2*z*w)*a+(1-2*x*x-2*z*z)*b+(2*y*z-2*x*w)*c,(2*x*z-2*y*w)*a+(2*y*z+2*x*w)*b+(1-2*x*x-2*y*y)*c)
+          for m in range(N):
+              i,j,k=m//(n*n),(m//n)%n,m%n
+              O=[(u+.5)*L/n for u in [i,j,k]]
+              u,v,w=[rng.random() for _ in range(3)]
+              q=(math.sqrt(1-u)*math.sin(2*math.pi*v),math.sqrt(1-u)*math.cos(2*math.pi*v),math.sqrt(u)*math.sin(2*math.pi*w),math.sqrt(u)*math.cos(2*math.pi*w))
+              ang=math.radians(109.47/2)
+              for a,vec in enumerate([(0,0,0),(math.sin(ang),math.cos(ang),0),(-math.sin(ang),math.cos(ang),0)]):
+                  d=quat_rotate(vec,q); pos=[O[k]+d[k] for k in range(3)]
+                  f.write(f"{3*m+a+1} {m+1} {1 if a==0 else 2} {-.8476 if a==0 else .4238} "+" ".join(f"{x:.12g}" for x in pos)+"\n")
+          f.write("\nBonds\n\n")
+          for m in range(N):
+              f.write(f"{2*m+1} 1 {3*m+1} {3*m+2}\n{2*m+2} 1 {3*m+1} {3*m+3}\n")
+          f.write("\nAngles\n\n")
+          for m in range(N):f.write(f"{m+1} 1 {3*m+2} {3*m+1} {3*m+3}\n")
+          f.close()
+          print("Reference box Angstrom",L)
+          PY
+          cat > in.water <<'EOF'
+          units real
+          atom_style full
+          boundary p p p
+          read_data water.data
+          pair_style lj/cut/coul/long 9.0
+          pair_coeff 1 1 0.1553 3.166
+          pair_coeff 1 2 0.0 1.0
+          pair_coeff 2 2 0.0 1.0
+          kspace_style pppm 1.0e-5
+          bond_style harmonic
+          bond_coeff 1 1000.0 1.0
+          angle_style harmonic
+          angle_coeff 1 100.0 109.47
+          special_bonds lj/coul 0.0 0.0 0.5
+          neighbor 2.0 bin
+          neigh_modify every 1 delay 0 check yes
+          thermo 1000
+          minimize 1e-6 1e-6 500 5000
+          fix rigid all shake 1.0e-6 100 0 b 1 a 1
+          timestep 1.0
+          velocity all create 333.15 5463576 mom yes rot yes dist gaussian
+          fix bath all nvt temp 333.15 333.15 100.0
+          run 10000
+          unfix bath
+          reset_timestep 0
+          group oxy type 1
+          compute disp oxy msd com yes
+          fix evolve all nve
+          thermo_style custom step temp press etotal density c_disp[4] pxy pxz pyz
+          thermo 10
+          run 20000
+          EOF
+          timeout 300 lmp -in in.water -log water.log > water.stdout 2>&1 || { tail -100 water.stdout; exit 1; }
+          python3 - <<'PY'
+          import math, statistics as st, json
+          lines=open("water.log").read().splitlines()
+          rows=[]; active=False
+          for line in lines:
+              if line.strip().startswith("Step Temp Press TotEng Density c_disp[4]"): active=True; continue
+              if active:
+                  if line.startswith("Loop time"): break
+                  try:
+                      x=list(map(float,line.split()))
+                      if len(x)==9: rows.append(x)
+                  except ValueError: pass
+          assert rows and rows[-1][0]==20000 and all(math.isfinite(v) for r in rows for v in r)
+          def slope(a,b):
+              p=[r for r in rows if a<=r[0]<=b]; x=[r[0] for r in p]; y=[r[5] for r in p]
+              xm=st.mean(x);ym=st.mean(y)
+              return sum((a-xm)*(b-ym) for a,b in zip(x,y))/sum((a-xm)**2 for a in x)/6*1e-5
+          # A^2/fs = 1e-5 m^2/s. Finite-window oxygen MSD, not a converged coefficient.
+          E=[r[3] for r in rows]; T=[r[1] for r in rows]
+          out=dict(atoms=648,molecules=216,temperature_K=st.mean(T),temperature_sd_K=st.stdev(T),pressure_atm_mean=st.mean(r[2] for r in rows),density_g_cm3=rows[0][4],nve_ps=20.0,nvt_ps=10.0,dt_fs=1.0,msd_final_A2=rows[-1][5],energy_relative_span=(max(E)-min(E))/abs(st.mean(E)),energy_drift_per_molecule_kcal_mol=(E[-1]-E[0])/216,D_5_10_ps_m2_s=slope(5000,10000),D_10_20_ps_m2_s=slope(10000,20000),D_5_20_ps_m2_s=slope(5000,20000))
+          print("WATER_MD_JSON "+json.dumps(out,sort_keys=True))
+          print("WATER_MD_TRACE_JSON "+json.dumps([r[:6] for r in rows[::100]]))
+          PY
