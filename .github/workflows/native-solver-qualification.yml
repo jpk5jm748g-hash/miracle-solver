@@ -1,0 +1,74 @@
+name: Public SPICE and HDL solver qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/native-solver-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install open source solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice iverilog
+          ngspice --version
+          iverilog -V
+      - name: RC response and exhaustive standard GF(1024) arithmetic
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > rc.cir <<'EOF'
+          RC benchmark, public elementary circuit
+          V1 in 0 AC 1
+          R1 in out 1000
+          C1 out 0 1p
+          .ac dec 10 1Meg 100Gig
+          .print ac vr(out) vi(out)
+          .end
+          EOF
+          ngspice -b rc.cir > spice.log
+          python3 - <<'PY'
+          import re, cmath
+          rows=[]
+          for line in open('spice.log'):
+              s=line.split()
+              if len(s)==4 and s[0].isdigit():
+                  try: f,r,i=map(float,s[1:])
+                  except ValueError: continue
+                  rows.append(abs(complex(r,i)-1/(1+2j*3.141592653589793*f*1e-9)))
+          assert len(rows)==51, len(rows)
+          print('RC sample count',len(rows),'max printed precision error',max(rows))
+          assert max(rows)<1e-5
+          PY
+          cat > gf.sv <<'EOF'
+          module mul10(input wire [9:0] a,b, output reg [9:0] p);
+          integer i; reg [10:0] t;
+          always @* begin
+            p=0;t={1'b0,a};
+            for(i=0;i<10;i=i+1)begin
+              if(b[i])p=p^t[9:0];
+              t=t<<1;if(t[10])t=t^11'h409;
+            end
+          end
+          endmodule
+          module tb;
+          reg [9:0] a,b; wire [9:0] p;
+          mul10 dut(a,b,p);
+          integer i,j,k,z;
+          initial begin
+            for(i=0;i<1024;i=i+1)for(j=0;j<1024;j=j+1)begin
+              a=i;b=j;#1;z=0;
+              for(k=0;k<10;k=k+1)if((j>>k)&1)z=z^(i<<k);
+              for(k=18;k>=10;k=k-1)if((z>>k)&1)z=z^(1033<<(k-10));
+              if(p!==z[9:0])$fatal(1,"Mismatch");
+            end
+            $display("PASS 1048576 GF arithmetic pairs");$finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -o gf gf.sv
+          vvp gf
