@@ -1,0 +1,78 @@
+name: QE diamond smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-diamond-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diamond:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install Quantum ESPRESSO
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso
+          dpkg-query -W quantum-espresso
+      - name: Download public PBE carbon PAW dataset
+        run: |
+          mkdir -p qe-results/pseudo qe-results/scratch
+          cd qe-results
+          curl --fail --location --retry 2 'https://pseudopotentials.quantum-espresso.org/upf_files/C.pbe-n-kjpaw_psl.1.0.0.UPF' -o pseudo/C.UPF
+          sha256sum pseudo/C.UPF | tee pseudo.sha256
+      - name: Diamond SCF and sampled Kohn-Sham gap
+        run: |
+          cd qe-results
+          cat > diamond.in <<'EOF'
+          &CONTROL
+            calculation='scf', prefix='diamond', outdir='./scratch', pseudo_dir='./pseudo',
+            verbosity='high'
+          /
+          &SYSTEM
+            ibrav=2, celldm(1)=6.741, nat=2, ntyp=1,
+            ecutwfc=50, ecutrho=400, nbnd=8, occupations='fixed'
+          /
+          &ELECTRONS
+            conv_thr=1.0d-9
+          /
+          ATOMIC_SPECIES
+          C 12.011 C.UPF
+          ATOMIC_POSITIONS crystal
+          C 0.0 0.0 0.0
+          C 0.25 0.25 0.25
+          K_POINTS automatic
+          6 6 6 0 0 0
+          EOF
+          pw.x -in diamond.in | tee diamond.out
+          grep -q 'JOB DONE' diamond.out
+          grep -E 'highest occupied|lowest unoccupied' diamond.out || true
+          grep -E 'convergence has been achieved|Program PWSCF' diamond.out
+      - name: Gamma phonon and electronic dielectric tensor
+        run: |
+          cd qe-results
+          cat > gamma.in <<'EOF'
+          Diamond Gamma phonon
+          &inputph
+            prefix='diamond', outdir='./scratch', tr2_ph=1.0d-12,
+            epsil=.true., fildyn='diamond.dyn'
+          /
+          0.0 0.0 0.0
+          EOF
+          ph.x -in gamma.in | tee gamma.out
+          grep -q 'JOB DONE' gamma.out
+          grep -A 4 'Dielectric constant in cartesian axis' gamma.out || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe-diamond-public-smoke
+          path: |
+            qe-results/*.in
+            qe-results/*.out
+            qe-results/*.dyn
+            qe-results/*.sha256
+          retention-days: 7
