@@ -1,0 +1,60 @@
+name: Public electromagnetic solver smoke
+on:
+  pull_request:
+    paths: ['.github/workflows/public-em-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install open-source solver packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice gmsh getdp
+          dpkg-query -W ngspice gmsh getdp
+          ngspice -v
+          gmsh -version
+          getdp -version
+      - name: Analytic series RL check
+        run: |
+          cat > /tmp/rl.cir <<'EOF'
+          Generic RL impedance smoke test
+          V1 in 0 AC 1
+          R1 in n 2
+          L1 n 0 0.01
+          .ac lin 1 100 100
+          .print ac vr(n) vi(n)
+          .end
+          EOF
+          ngspice -b /tmp/rl.cir | tee /tmp/rl.log
+          python3 - <<'PY'
+          import re, math
+          s=open('/tmp/rl.log').read()
+          m=re.search(r'^0\s+([\d.eE+-]+)\s+([\d.eE+-]+)\s+([\d.eE+-]+)',s,re.M)
+          assert m, s
+          z=complex(2,2*math.pi*100*.01)
+          actual=complex(float(m[2]),float(m[3]))
+          expected=1j*2*math.pi*100*.01/z
+          assert abs(actual-expected)<2e-6, (actual,expected)
+          print('Independent analytic RL check PASS',actual)
+          PY
+      - name: Generic volume mesh smoke
+        run: |
+          cat > /tmp/box.geo <<'EOF'
+          SetFactory("OpenCASCADE");
+          Box(1) = {0,0,0,1,1,1};
+          Mesh.MeshSizeMax=0.25;
+          Mesh.MshFileVersion=2.2;
+          EOF
+          gmsh /tmp/box.geo -3 -format msh2 -o /tmp/box.msh -v 3
+          python3 - <<'PY'
+          s=open('/tmp/box.msh').read().splitlines()
+          k=s.index('$Elements')
+          n=int(s[k+1]); assert n>0
+          tet=sum(line.split()[1]=='4' for line in s[k+2:k+2+n])
+          assert tet>0
+          print('Tetrahedral mesh PASS',tet)
+          PY
