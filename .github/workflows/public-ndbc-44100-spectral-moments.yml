@@ -1,0 +1,42 @@
+name: Public NDBC 44100 spectral resource archive
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-ndbc-44100-spectral-moments.yml'
+permissions:
+  contents: read
+jobs:
+  public-resource:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Retrieve public spectral density and aggregate duration weighted frequency bins
+        run: |
+          python - <<'PY'
+          import urllib.request,gzip,hashlib,json,datetime as dt,decimal
+          from decimal import Decimal as D
+          url='https://www.ndbc.noaa.gov/data/historical/swden/44100w2024.txt.gz'
+          raw=urllib.request.urlopen(url,timeout=40).read()
+          lines=gzip.decompress(raw).decode('ascii').splitlines()
+          hdr=lines[0].lstrip('#').split()
+          f=list(map(D,hdr[5:]))
+          assert len(f)>10 and all(0<x<1 for x in f) and all(a<b for a,b in zip(f,f[1:]))
+          end=dt.datetime(2025,1,1);start=dt.datetime(2024,1,1);rec={}
+          for line in lines[1:]:
+              if not line.strip() or line.startswith('#'):continue
+              a=line.split()
+              try:t=dt.datetime(*map(int,a[:5]))
+              except ValueError:continue
+              if not start<=t<end or t in rec:continue
+              try:v=list(map(D,a[5:]));rec[t]=v if len(v)==len(f) and all(0<=x<999 for x in v) else None
+              except decimal.InvalidOperation:rec[t]=None
+          ts=sorted(rec);s=[D(0)]*len(f);covered=0;valid=0
+          for i,t in enumerate(ts):
+              sec=max(0,min(1800,int(((ts[i+1] if i+1<len(ts) else end)-t).total_seconds())))
+              if rec[t] is None:continue
+              valid+=1;covered+=sec
+              for j,x in enumerate(rec[t]):s[j]+=x*sec
+          assert valid>1000 and covered>0
+          print('SPECTRAL_JSON='+json.dumps(dict(url=url,sha256=hashlib.sha256(raw).hexdigest(),records=len(rec),valid=valid,covered_seconds=covered,year_seconds=int((end-start).total_seconds()),frequency_Hz=list(map(str,f)),density_seconds=list(map(str,s)),rule='whole valid rows; forward hold capped at 1800 s; sums of density times seconds; no quadrature yet')))
+          PY
