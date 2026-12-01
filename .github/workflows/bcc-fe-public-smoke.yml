@@ -58,7 +58,7 @@ jobs:
                   print(json.dumps(dict(kind='bcc_Fe_gamma_fixed_spin',spin=spin,error=repr(ex))))
                   raise
           PY
-      - name: Public k-point and basis sensitivity for bcc Fe
+      - name: Fixed moment per primitive cell (public bcc Fe)
         run: |
           python -u - <<'PY'
           import json, numpy as np, pyscf
@@ -67,22 +67,19 @@ jobs:
           from pyscf import lib
           lib.num_threads(2)
           a=2.866
-          for nk,mesh,basis in [(2,25,'gth-szv-molopt-sr'),(2,35,'gth-dzvp-molopt-sr'),(3,35,'gth-dzvp-molopt-sr')]:
-              for spin in [0,2,4]:
-                  try:
-                      c=gto.Cell()
-                      c.atom='Fe 0 0 0'; c.a=a/2*np.array([[-1,1,1],[1,-1,1],[1,1,-1]])
-                      c.unit='Angstrom'; c.spin=spin; c.basis=basis; c.pseudo='gth-pbe'; c.mesh=[mesh]*3; c.precision=1e-7; c.verbose=0
-                      c.build()
-                      kp=c.make_kpts([nk]*3)
-                      mf=dft.KUKS(c,kpts=kp); mf.xc='PBE'; mf.conv_tol=1e-7; mf.max_cycle=80
-                      mf=addons.smearing_(mf,sigma=.01,method='fermi',fix_spin=True)
-                      e=mf.kernel()
-                      dm=mf.make_rdm1(); s=mf.get_ovlp()
-                      pop=[float(np.einsum('kij,kji->',dm[i],s).real/len(kp)) for i in range(2)]
-                      print(json.dumps(dict(kind='bcc_Fe_kmesh',nk=nk,mesh=mesh,basis=basis,spin_parameter=spin,energy_Ha=float(e),free_energy_Ha=float(mf.e_free),converged=bool(mf.converged),population=pop,sigma_Ha=.01)))
-                  except Exception as ex:
-                      print(json.dumps(dict(kind='bcc_Fe_kmesh',nk=nk,mesh=mesh,basis=basis,spin_parameter=spin,error=repr(ex))))
-                      import traceback; traceback.print_exc()
-                      raise
+          for nk,mesh,basis in [(2,25,'gth-szv-molopt-sr'),(2,31,'gth-dzvp-molopt-sr')]:
+              for moment in [0,2,4]:
+                  c=gto.Cell()
+                  c.atom='Fe 0 0 0'; c.a=a/2*np.array([[-1,1,1],[1,-1,1],[1,1,-1]])
+                  c.unit='Angstrom'; c.spin=0; c.basis=basis; c.pseudo='gth-pbe'; c.mesh=[mesh]*3; c.precision=1e-7; c.verbose=0
+                  c.build()
+                  kp=c.make_kpts([nk]*3); nkp=len(kp)
+                  mf=dft.KUKS(c,kpts=kp); mf.xc='PBE'; mf.conv_tol=1e-7; mf.max_cycle=100
+                  mf.nelec=(nkp*(16+moment)//2,nkp*(16-moment)//2)
+                  mf=addons.smearing_(mf,sigma=.01,method='fermi',fix_spin=True)
+                  e=mf.kernel(); dm=mf.make_rdm1(); s=mf.get_ovlp()
+                  pop=[float(np.einsum('kij,kji->',dm[i],s).real/nkp) for i in range(2)]
+                  err=abs(pop[0]-pop[1]-moment)
+                  print(json.dumps(dict(kind='bcc_Fe_fixed_moment',nk=nk,mesh=mesh,basis=basis,moment_target=moment,energy_Ha=float(e),free_energy_Ha=float(mf.e_free),converged=bool(mf.converged),population=pop,spin_error=err,sigma_Ha=.01)))
+                  assert err<1e-7 and mf.converged
           PY
