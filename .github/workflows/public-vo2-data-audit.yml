@@ -71,4 +71,31 @@ jobs:
               out.append(rec)
           assert len(out)==10, ('Expected 10 fluence conditions',len(out),z.namelist()[:10])
           print(json.dumps({'scope':'Public differential pseudo-dielectric data, not intrinsic conductivity or dc','records':out},indent=2),flush=True)
+          # Published optical classification: Gutierrez et al., ACS Photonics 2024, DOI 10.1021/acsphotonics.4c01414.
+          # Discrete optical classification only; no claim about dc or unique dielectric inversion.
+          records=[]
+          for name in sorted(names):
+              ts,rows=parse(name[:-len('diffpseudoepsilon2.txt')]+'diffpseudoepsilon1.txt')
+              rows.sort(key=lambda row:row[0])
+              lo=max((r for r in rows if r[0]<=2),key=lambda r:r[0])
+              hi=min((r for r in rows if r[0]>=2),key=lambda r:r[0])
+              q=0 if hi[0]==lo[0] else (2-lo[0])/(hi[0]-lo[0])
+              values=[(1-q)*a+q*b for a,b in zip(lo[1:],hi[1:])]
+              assert len(ts)==len(values) and all(math.isfinite(v) for v in values)
+              seq=sorted(zip(ts,values))
+              assert len({t for t,v in seq})==len(seq)
+              post=[(t,v) for t,v in seq if t>=0]
+              neg=[(t,v) for t,v in seq if t<0]
+              def events(th):
+                  crossings=[]
+                  for (t0,v0),(t1,v1) in zip(seq,seq[1:]):
+                      b0=v0<th; b1=v1<th
+                      if b0!=b1:
+                          crossings.append([t0,t1,'enter' if b1 else 'exit', t0+(th-v0)*(t1-t0)/(v1-v0)])
+                  m=[(t,v) for t,v in post if v<th]
+                  return {'threshold':th,'pre_pump_below_count':sum(v<th for t,v in neg),'post_pump_below_count':len(m),'first_below_ps':m[0][0] if m else None,'last_below_ps':m[-1][0] if m else None,'last_sample_below':seq[-1][1]<th,'crossings':crossings}
+              rec={'folder':name.rsplit('/',1)[0],'energy_bracket_eV':[lo[0],hi[0]],'pre_pump_minmax':[min(v for t,v in neg),max(v for t,v in neg)],'post_pump_min':list(min(post,key=lambda a:a[1])),'last_sample':list(seq[-1]),'nominal':events(-1.95),'sensitivity':[events(-2.05),events(-1.85)],'selected':[[t,v] for t,v in seq if t in [-0.1,0,0.1,0.2,0.5,1,10,100,1000,2000,3000,4000,5000]]}
+              records.append(rec)
+          assert len(records)==10
+          print('R12_PUBLIC_THRESHOLDS='+json.dumps(records,separators=(',',':')),flush=True)
           PY
