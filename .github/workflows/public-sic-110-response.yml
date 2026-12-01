@@ -1,0 +1,88 @@
+name: Public 3C-SiC (110) slab response benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-sic-110-response.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install and compute public unrelaxed slabs
+        run: |
+          python -m pip install --disable-pip-version-check pyscf==2.8.0
+          python -m pip freeze
+          python - <<'PY'
+          import numpy as np, json, os, platform, pyscf
+          from pyscf.pbc import gto, dft
+          from pyscf.lib import param
+          a=4.3581; L=a/np.sqrt(2); vac=12.
+          # Zinc-blende (110) neutral planes, bulk-truncated, gamma-only.
+          def slab(n,z0):
+              out=[]
+              for j in range(n):
+                  u,v,w=(0.,0.,.75) if j%2==0 else (.5,.5,.25)
+                  z=z0+j*L/2
+                  out += [('Si',(u*L,v*a,z)),('C',((.5-u)*L,w*a,z))]
+              return out
+          rows=[]
+          for n,gap,meshxy in [(2,None,25),(4,None,25),(2,2.5,25),(2,5.,25),(2,2.5,33)]:
+              atoms=slab(n,vac/2); thick=(n-1)*L/2
+              ctr=[vac/2,vac/2+thick]
+              if gap is not None:
+                  z2=vac/2+thick+gap
+                  atoms+=slab(n,z2)
+                  ctr=[vac/2+thick/2,z2+thick/2]
+              height=max(x[1][2] for x in atoms)+vac/2
+              mesh=[meshxy,meshxy+4,int(np.ceil(height/(L/meshxy)))]
+              cell=gto.M(atom=atoms,a=np.diag([L,a,height]),unit='Angstrom',
+                  basis='gth-szv',pseudo='gth-pbe',mesh=mesh,verbose=3)
+              mf=dft.RKS(cell); mf.xc='pbe'; mf.conv_tol=1e-9; mf.max_cycle=100
+              E=float(mf.kernel()); occ=np.asarray(mf.mo_occ); en=np.asarray(mf.mo_energy)
+              C=np.asarray(mf.mo_coeff); io=occ>1.99; iv=occ<1e-8
+              delta=en[iv][None,:]-en[io][:,None]
+              row=dict(nplanes_per_slab=n,gap_A=gap,mesh=mesh,atoms=len(atoms),height_A=height,
+                  E_Ha=E,converged=bool(mf.converged),KS_gap_Ha=float(delta.min()))
+              assert mf.converged and np.isfinite(E)
+              if delta.min()>1e-7:
+                  grid=cell.gen_uniform_grids(); ao=cell.pbc_eval_gto('GTOval_sph',grid,kpt=np.zeros(3))
+                  mo=ao@C; z=grid[:,2]*param.BOHR
+                  # Periodic smooth probes of the two facing regions; fixed external potentials.
+                  modes=[]
+                  for c0 in ctr:
+                      dz=z-c0
+                      f=sum(np.exp(-.5*((dz+j*height)/1.)**2) for j in [-1,0,1])
+                      V=mo[:,io].conj().T@(f[:,None]*mo[:,iv])*(cell.vol/len(grid))
+                      modes.append(V)
+                  V=np.array(modes).reshape(2,-1); d=delta.ravel()
+                  response=[]
+                  for xi in [0.,.01,.05,.2]:
+                      K=4*np.real((V*(d/(d*d+xi*xi))[None,:])@V.conj().T)
+                      assert np.linalg.eigvalsh(K).min()>-1e-10
+                      response.append(dict(xi_Ha=xi,minus_chi_per_Ha=K.tolist()))
+                  const=mo[:,io].conj().T@mo[:,iv]*(cell.vol/len(grid))
+                  row.update(response=response,constant_grid_cross_max=float(np.max(abs(const))))
+              else: row['response']='not evaluated: nonpositive or unresolved sampled KS gap'
+              rows.append(row); print('ROW '+json.dumps(row),flush=True)
+          out=dict(commit=os.environ['GITHUB_SHA'],python=platform.python_version(),pyscf=pyscf.__version__,
+                   basis='gth-szv',pseudo='gth-pbe',a_A=a,vacuum_A=vac,kmesh=[1,1,1],rows=rows)
+          with open('sic110_reference.json','w') as f:json.dump(out,f,indent=2)
+          print('FINAL '+json.dumps(out))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sic110-reference
+          path: sic110_reference.json
+          retention-days: 3
+          if-no-files-found: warn
