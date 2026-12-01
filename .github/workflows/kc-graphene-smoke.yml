@@ -1,0 +1,91 @@
+name: Public rigid graphene KC registry benchmark
+on:
+  push:
+    branches: [kc-graphene-public-20261201]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install LAMMPS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps lammps-data
+          dpkg-query -W lammps lammps-data
+      - name: Scan published graphite potential
+        shell: bash
+        run: |
+          set -euo pipefail
+          KC=$(find /usr/share -name CC.KC -print -quit)
+          test -n "$KC"
+          cp "$KC" CC.KC
+          sha256sum CC.KC
+          cat CC.KC
+          cat > scan.py <<'PY'
+          import math, subprocess, re, json
+          a=2.46
+          def layer(radius,theta,z):
+              out=[]
+              c,s=math.cos(theta),math.sin(theta)
+              M=math.ceil(radius/a*2)+3
+              for i in range(-M,M+1):
+                  for j in range(-M,M+1):
+                      for d in (0,1):
+                          x=a*(i+j/2+d/2); y=a*math.sqrt(3)*(j/2+d/6)
+                          if x*x+y*y <= radius*radius+1e-10:
+                              out.append((c*x-s*y,s*x+c*y,z))
+              return out
+          rows=[]
+          for R in (8,16,24):
+              bottom=layer(R+24,0,0)
+              for deg in (0,10,30):
+                  for z in (3.35,3.60):
+                      top=layer(R,math.radians(deg),z)
+                      atoms=bottom+top
+                      with open('bilayer.data','w') as f:
+                          f.write(f'rigid graphene layers\n\n{len(atoms)} atoms\n2 atom types\n\n-65 65 xlo xhi\n-65 65 ylo yhi\n-30 30 zlo zhi\n\nMasses\n\n1 12.011\n2 12.011\n\nAtoms # atomic\n\n')
+                          for i,(x,y,zz) in enumerate(atoms,1):
+                              f.write(f'{i} {1 if i<=len(bottom) else 2} {x:.12f} {y:.12f} {zz:.12f}\n')
+                      inp="""units metal
+          atom_style atomic
+          boundary f f f
+          read_data bilayer.data
+          pair_style hybrid/overlay kolmogorov/crespi/z 16.0
+          pair_coeff * * none
+          pair_coeff 1 2 kolmogorov/crespi/z CC.KC C C
+          group top type 2
+          compute sumf top reduce sum fx fy fz
+          thermo 1
+          thermo_style custom step pe c_sumf[1] c_sumf[2] c_sumf[3]
+          thermo_modify norm no format float %.15g
+          """
+                      # 25 grid points, no dynamics; 3 extra evaluations around s=a/4 for derivative.
+                      shifts=[a*i/24 for i in range(25)]+[a/4-.0001,a/4,a/4+.0001]
+                      prev=0
+                      for x in shifts:
+                          inp+=f'displace_atoms top move {x-prev:.15g} 0 0 units box\nrun 0 post no\n'
+                          prev=x
+                      open('in.kc','w').write(inp)
+                      p=subprocess.run(['lmp','-in','in.kc','-log','none'],capture_output=True,text=True)
+                      if p.returncode:
+                          print(p.stdout,p.stderr); raise SystemExit(p.returncode)
+                      vals=[]
+                      for line in p.stdout.splitlines():
+                          tok=line.split()
+                          if len(tok)==5 and tok[0]=='0':
+                              try: vals.append([float(t) for t in tok[1:]])
+                              except ValueError: pass
+                      assert len(vals)==28,(len(vals),p.stdout[-3000:])
+                      E=[r[0] for r in vals[:25]]
+                      force=max(abs(r[1]) for r in vals[:25])/len(top)
+                      res=abs((vals[-1][0]-vals[-3][0])/.0002+vals[-2][1])/len(top)
+                      row=dict(R=R,theta=deg,z=z,n=len(top),corr_meV_atom=1000*(max(E)-min(E))/len(top),peak_F_eV_A_atom=force,fd_residual_eV_A_atom=res,normal_F_eV_A_atom=vals[0][3]/len(top),endpoint_delta_eV_atom=abs(E[-1]-E[0])/len(top))
+                      assert all(math.isfinite(v) for v in row.values())
+                      assert res<1e-5
+                      rows.append(row); print('KC_ROW',json.dumps(row),flush=True)
+          assert len(rows)==18
+          print('KC_COMPLETE',len(rows))
+          PY
+          python3 scan.py
