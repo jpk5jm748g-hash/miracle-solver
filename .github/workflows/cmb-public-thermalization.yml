@@ -1,0 +1,63 @@
+name: Public cosmological thermalization benchmarks
+on:
+  push:
+    branches: [cmb-public-thermalization-20261201]
+    paths: ['.github/workflows/cmb-public-thermalization.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cmb-public-thermalization.yml']
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Public thermalization inputs and official CLASS benchmark
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/cmb-public
+          cd /tmp/cmb-public
+          python -m pip install numpy scipy
+          git clone --depth 1 https://github.com/lesgourg/class_public.git /tmp/class-public
+          git -C /tmp/class-public rev-parse HEAD | tee class_commit.txt
+          cp /tmp/class-public/external/distortions/Greens_data.dat .
+          sha256sum Greens_data.dat
+          curl --retry 2 --connect-timeout 10 --max-time 50 -fLsS https://data.nublado.org/gauntff/gauntff.dat -o gauntff.dat || true
+          curl --retry 1 --connect-timeout 10 --max-time 50 -fLsS https://www.cita.utoronto.ca/~jchluba/CosmoTherm/_Downloads_/Greens.v1.0.3.tar.gz -o Greens.v1.0.3.tar.gz || true
+          if test -s gauntff.dat; then sha256sum gauntff.dat; head -42 gauntff.dat | cut -c1-120; fi
+          if test -s Greens.v1.0.3.tar.gz; then sha256sum Greens.v1.0.3.tar.gz; tar -tzf Greens.v1.0.3.tar.gz | head -80 > greens_inventory.txt || true; cat greens_inventory.txt; fi
+          cd /tmp/class-public
+          make -j2 class > /tmp/cmb-public/class_build.log 2>&1 || { tail -70 /tmp/cmb-public/class_build.log; exit 1; }
+          mkdir -p output
+          cat > /tmp/class-public/benchmark.ini <<'EOF'
+          h = 0.6736
+          omega_b = 0.02237
+          omega_cdm = 0.1200
+          YHe = 0.2454
+          T_cmb = 2.7255
+          N_ur = 3.046
+          output = sd
+          sd_branching_approx = exact
+          sd_detector_name = PIXIE
+          sd_PCA_size = 2
+          sd_include_g_distortion = no
+          sd_only_exotic = no
+          root = output/public_
+          EOF
+          cp benchmark.ini /tmp/cmb-public/
+          ./class benchmark.ini > /tmp/cmb-public/class_run.log 2>&1 || { tail -100 /tmp/cmb-public/class_run.log; exit 1; }
+          ls -lh output
+          cp output/public_* /tmp/cmb-public/
+          tail -50 /tmp/cmb-public/class_run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-thermalization-inputs
+          path: /tmp/cmb-public/
