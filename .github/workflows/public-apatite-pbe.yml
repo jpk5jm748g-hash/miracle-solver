@@ -1,0 +1,128 @@
+name: Public apatite and ligand reference PBE
+on:
+  push:
+    branches: [public-apatite-pbe-20261201]
+    paths: ['.github/workflows/public-apatite-pbe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  periodic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyscf==2.8.0 numpy==1.26.4 scipy==1.14.1
+      - name: Public diffraction idealized ordered hydroxyl reference
+        run: |
+          python - <<'PY'
+          import numpy as np, json, platform, time, pyscf, scipy
+          from collections import Counter
+          from pyscf.pbc import gto,dft
+          from pyscf import lib
+          lib.num_threads(2)
+          # Public raw powder coordinates: https://doi.org/10.18280/acsm.450106 Tables 1-2.
+          # Ideal ordered hydroxyl choice; not a refinement or optimized ground state.
+          a,c=9.4234,6.8869
+          lattice=np.array([[a,0,0],[-a/2,a*np.sqrt(3)/2,0],[0,0,c]])
+          def orbit(f):
+              f=np.array(f,dtype=float); out=set()
+              for _ in range(6):
+                  for v in (f,np.array([f[0],f[1],.5-f[2]])):
+                      out.add(tuple(np.round(v%1,9)%1))
+                  f=np.array([f[0]-f[1],f[0],f[2]+.5])
+              return sorted(out)
+          sites=[('Ca',(1/3,2/3,0)),('Ca',(.25,-.0055,.25)),('P',(.3984,.3695,.25)),('O',(.3285,.4885,.25)),('O',(.5851,.4600,.25)),('O',(.3432,.2570,.068))]
+          frac=[(s,v) for s,f in sites for v in orbit(f)]
+          for z in [.193,.693]:
+              frac.extend([('O',(0.,0.,z)),('H',(0.,0.,z+.97/c))])
+          counts=dict(Counter(s for s,v in frac)); assert counts=={'Ca':10,'P':6,'O':26,'H':2},counts
+          atoms=[(s,tuple(np.asarray(v)@lattice)) for s,v in frac]
+          # Small fixed Gamma-only meshes: screen, not an infinite-basis or k-point convergence claim.
+          r=dict(scope='Public stoichiometric ideal ordered hydroxyapatite bulk, fixed geometry, coarse Gamma-only PBE GTH screen',source='10.18280/acsm.450106',python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,cell_A=lattice.tolist(),fractional_sites=frac,counts=counts,calculations=[])
+          for mesh in [[21,21,17],[29,29,23]]:
+              row={'mesh':mesh,'basis':'gth-szv','pseudo':'gth-pbe','xc':'PBE','kpoint':[0,0,0]}
+              try:
+                  start=time.monotonic()
+                  cell=gto.M(a=lattice,atom=atoms,unit='Angstrom',basis='gth-szv',pseudo='gth-pbe',mesh=mesh,precision=1e-6,verbose=3)
+                  mf=dft.RKS(cell); mf.xc='PBE'; mf.conv_tol=1e-7; mf.max_cycle=75
+                  e=float(mf.kernel())
+                  occ=np.asarray(mf.mo_occ); eig=np.asarray(mf.mo_energy)
+                  row.update(converged=bool(mf.converged),energy_Eh=e if mf.converged else None,electron_count=int(cell.nelectron),nao=cell.nao_nr(),gap_Eh=float(eig[occ<1].min()-eig[occ>1].max()) if (occ<1).any() and (occ>1).any() else None,seconds=time.monotonic()-start)
+              except Exception as ex: row.update(converged=False,error=repr(ex))
+              r['calculations'].append(row); print('ROW_JSON='+json.dumps(row),flush=True)
+              with open('apatite.json','w') as f: json.dump(r,f,indent=2)
+          print('RESULT_JSON='+json.dumps(r),flush=True)
+          assert all(x['converged'] for x in r['calculations']),r['calculations']
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-apatite-screen
+          path: apatite.json
+          retention-days: 3
+  ligand:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyscf==2.8.0 numpy==1.26.4 scipy==1.14.1
+      - name: Neutral calcium phosphate fragment ligand exchange
+        run: |
+          python - <<'PY'
+          import json,platform,time,numpy as np,pyscf,scipy
+          from pyscf import gto,dft,lib
+          lib.num_threads(2)
+          # Generic hand-selected fragment geometries. No mineral surface, amino acid or protein model.
+          u=np.array([[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]])/np.sqrt(3)
+          phosphate=[('P',(0.,0.,0.))]+[('O',tuple(1.55*v)) for v in u]+[('H',tuple(2.52*u[3]))]
+          calcium=np.array([3.15,0.,0.])
+          frag=phosphate+[('Ca',tuple(calcium))]
+          # Acetic acid binds at its carbonyl O; same fragment geometry for both complexes.
+          water=[('O',(5.55,0.,0.)),('H',(5.55+.76,.59,0.)),('H',(5.55+.76,-.59,0.))]
+          acid=[('O',(5.55,0.,0.)),('C',(6.76,0.,0.)),('O',(7.43,1.16,0.)),('H',(8.39,1.13,0.)),('C',(7.49,-1.30,0.)),('H',(8.56,-1.17,0.)),('H',(7.12,-1.91,.86)),('H',(7.12,-1.91,-.86))]
+          systems={'fragment_water':frag+water,'acid':acid,'fragment_acid':frag+acid,'water':water}
+          def ledger(at):
+              from collections import Counter
+              return Counter(s for s,r in at)
+          assert ledger(systems['fragment_water'])+ledger(acid)==ledger(systems['fragment_acid'])+ledger(water)
+          report=dict(scope='Neutral fixed CaHPO4 fragment + water/acetic acid, unoptimized endpoint PBE ddCOSMO; electronic plus continuum reaction field energy, not Gibbs free energy',python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,geometry=systems,calculations=[],reaction=[])
+          for level in [1,2]:
+              energies={}
+              for name,atoms in systems.items():
+                  start=time.monotonic(); row=dict(name=name,grid=level,basis='6-31+g*',eps=78.3553)
+                  try:
+                      mol=gto.M(atom=atoms,basis='6-31+g*',unit='Angstrom',charge=0,spin=0,verbose=0)
+                      mf=dft.RKS(mol).ddCOSMO(); mf.xc='PBE'; mf.with_solvent.eps=78.3553
+                      mf.grids.level=level; mf.conv_tol=1e-8; mf.max_cycle=80
+                      e=float(mf.kernel())
+                      row.update(converged=bool(mf.converged),energy_Eh=e if mf.converged and np.isfinite(e) else None,nao=mol.nao_nr(),electrons=mol.nelectron)
+                      if row['energy_Eh'] is not None: energies[name]=e
+                  except Exception as ex: row.update(converged=False,error=repr(ex))
+                  row['seconds']=time.monotonic()-start
+                  report['calculations'].append(row); print('ROW_JSON='+json.dumps(row),flush=True)
+              if len(energies)==4:
+                  de=energies['fragment_acid']+energies['water']-energies['fragment_water']-energies['acid']
+                  report['reaction'].append(dict(grid=level,delta_Eh=de,delta_kJ_mol=de*2625.499639))
+              with open('ligand.json','w') as f: json.dump(report,f,indent=2)
+          print('RESULT_JSON='+json.dumps(report),flush=True)
+          assert len(report['reaction'])==2
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-ligand-screen
+          path: ligand.json
+          retention-days: 3
