@@ -1,0 +1,138 @@
+name: Generic water slab and capillary breakup benchmarks
+on:
+  push:
+    branches: ['solver/liquid-transport-breakup-public-20261201']
+    paths: ['.github/workflows/liquid-transport-breakup-public.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  water-slab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'openmm==8.2.0' 'numpy==1.26.4'
+      - name: Generic TIP3P slab test-area derivative
+        env:
+          OPENMM_CPU_THREADS: '2'
+        run: |
+          python - <<'PY'
+          import openmm as mm
+          from openmm import app, unit as u
+          import numpy as np, json, time
+          ff=app.ForceField('tip3p.xml')
+          for L,seed in [(2.4,123),(2.4,456),(3.,789)]:
+              model=app.Modeller(app.Topology(),[])
+              model.addSolvent(ff,boxSize=mm.Vec3(L,L,L)*u.nanometer)
+              xyz=np.array(model.positions.value_in_unit(u.nanometer))
+              box=np.array([L,L,3*L])
+              xyz[:,2]+=L
+              model.topology.setPeriodicBoxVectors(tuple(mm.Vec3(*(np.eye(3)[i]*box[i]))*u.nanometer for i in range(3)))
+              sys=ff.createSystem(model.topology,nonbondedMethod=app.PME,nonbondedCutoff=.9*u.nanometer,constraints=app.HBonds,ewaldErrorTolerance=1e-5)
+              # Independent sampling and perturbed-energy contexts; preserve each molecule's internal coordinates.
+              platform=mm.Platform.getPlatformByName('CPU')
+              integrator=mm.LangevinMiddleIntegrator(300*u.kelvin,1/u.picosecond,.002*u.picoseconds)
+              integrator.setRandomNumberSeed(seed)
+              sim=app.Simulation(model.topology,sys,integrator,platform,{'Threads':'2'})
+              sim.context.setPositions(xyz*u.nanometer)
+              sim.minimizeEnergy(maxIterations=100)
+              sim.context.setVelocitiesToTemperature(300*u.kelvin,seed)
+              sim.step(1000)
+              probe=mm.Context(sys,mm.VerletIntegrator(.002*u.picoseconds),platform,{'Threads':'2'})
+              mols=sim.context.getMolecules()
+              mass=np.array([sys.getParticleMass(i).value_in_unit(u.dalton) for i in range(sys.getNumParticles())])
+              assert all(len(m)==3 for m in mols)
+              groups=np.array(mols,dtype=int)
+              w=mass[groups]; w/=w.sum(axis=1)[:,None]
+              rows=[]
+              for j in range(20):
+                  sim.step(100)
+                  r=np.array(sim.context.getState(getPositions=True).getPositions(asNumpy=True).value_in_unit(u.nanometer))
+                  cent=(r[groups]*w[:,:,None]).sum(axis=1)
+                  vals=[]
+                  for delta in [.002,.001]:
+                      ener=[]
+                      for h in [-delta,delta]:
+                          # A(h)=A(0)*exp(h); volume conserved exactly in the mathematical deformation.
+                          scale=np.exp([h/2,h/2,-h])
+                          rp=r.copy(); rp[groups]=r[groups]+(cent*(scale-1))[:,None,:]
+                          b=box*scale
+                          probe.setPeriodicBoxVectors(*(mm.Vec3(*(np.eye(3)[i]*b[i]))*u.nanometer for i in range(3)))
+                          probe.setPositions(rp*u.nanometer)
+                          ener.append(probe.getState(getEnergy=True).getPotentialEnergy().value_in_unit(u.kilojoule_per_mole))
+                      # two interfaces; 1 kJ/mol/nm^2 = 1.660539067 mN/m
+                      vals.append((ener[1]-ener[0])/(2*delta*2*L*L)*1.660539067)
+                  rows.append(vals)
+              a=np.asarray(rows)
+              assert np.isfinite(a).all()
+              print('SLAB_SAMPLE',json.dumps(dict(L_nm=L,seed=seed,particles=sys.getNumParticles(),water_molecules=len(groups),equil_ps=2,production_ps=4,sample_ps=.2,version=mm.__version__,h=[.002,.001],mean_mNm=a.mean(axis=0).tolist(),std_mNm=a.std(axis=0,ddof=1).tolist(),half_window_mean_mNm=[a[:10].mean(axis=0).tolist(),a[10:].mean(axis=0).tolist()],samples=a.tolist())),flush=True)
+              del probe,sim,integrator
+          PY
+  capillary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install CPU Basilisk
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc make gawk
+          curl -fL --retry 2 --max-time 180 https://basilisk.fr/basilisk/basilisk.tar.gz -o basilisk.tar.gz
+          sha256sum basilisk.tar.gz
+          tar xzf basilisk.tar.gz
+          cd basilisk/src
+          ln -sf config.gcc config
+          make -k > /tmp/build-basilisk.log 2>&1 || tail -10 /tmp/build-basilisk.log
+          make qcc
+          test -x qcc
+          echo "BASILISK=$PWD" >> "$GITHUB_ENV"
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Generic periodic unstable cylinder at two resolutions
+        run: |
+          set -euxo pipefail
+          cat > breakup.c <<'EOF'
+          #include "grid/octree.h"
+          #include "navier-stokes/centered.h"
+          #include "two-phase.h"
+          #include "tension.h"
+          #include <stdlib.h>
+          int lev=7;
+          double v0;
+          int main(int argc,char **argv) {
+            lev=argc>1 ? atoi(argv[1]):7;
+            size(1.); origin(0.,-.5,-.5);
+            periodic(right); periodic(top); periodic(front);
+            init_grid(16);
+            rho1=1.; rho2=.1; mu1=.001; mu2=.001; f.sigma=1.;
+            TOLERANCE=1e-6;
+            run();
+          }
+          event init(t=0) {
+            refine(fabs(sqrt(sq(y)+sq(z))-.05*(1.+.2*cos(4.*pi*x))) < 2.*Delta && level < lev);
+            fraction(f,sq(.05*(1.+.2*cos(4.*pi*x)))-sq(y)-sq(z));
+            v0=statsf(f).sum;
+          }
+          event adapt(i++) {
+            adapt_wavelet((scalar *){f,u},(double[]){.005,.03,.03,.03},lev,4);
+          }
+          event report(t=0;t<=.12;t+=.01) {
+            double a=0,b=0,c=0,d=0,vol=0,mx=0;
+            foreach(reduction(+:a) reduction(+:b) reduction(+:c) reduction(+:d) reduction(+:vol) reduction(max:mx)) {
+              vol+=f[]*dv();
+              if (fabs(x-.25)<.02) a+=f[]*dv();
+              if (fabs(x-.75)<.02) b+=f[]*dv();
+              if (fabs(x-.125)<.02) c+=f[]*dv();
+              if (fabs(x-.625)<.02) d+=f[]*dv();
+              mx=max(mx,sqrt(sq(u.x[])+sq(u.y[])+sq(u.z[])));
+            }
+            fprintf(stdout,"BREAKUP level=%d t=%.8g volume=%.12g relative=%.8g neck1=%.12g neck2=%.12g lobe1=%.12g lobe2=%.12g umax=%.8g\n",lev,t,vol,fabs(vol-v0)/v0,a,b,c,d,mx);
+            fflush(stdout);
+          }
+          event end(t=.12) {return 1;}
+          EOF
+          qcc -disable-dimensions -O2 breakup.c -o breakup -lm
+          ./breakup 7
+          ./breakup 8
