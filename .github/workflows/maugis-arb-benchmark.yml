@@ -1,0 +1,51 @@
+name: Classical Maugis Arb benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/maugis-arb-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install python-flint==0.8.0
+      - name: Published Maugis-Dugdale equations at unit scaled radius
+        run: |
+          python - <<'PY'
+          import flint, sys
+          from flint import arb, ctx
+          ctx.prec=160
+          # Standard dimensionless equations, Maugis (1992), DOI
+          # 10.1016/0021-9797(92)90285-T. Public textbook parameters only.
+          S=2**50
+          def eval_f(k,L):
+              t=arb(k)/S
+              a=t.atan()
+              B=(t*t-1)*a+t
+              C=t*a-(1+t*t).sqrt()+1
+              return L*B/2+4*L*L*C/3-1
+          def load(k,L):
+              t=arb(k)/S
+              return 1-L*(t+(1+t*t)*t.atan())
+          for n,d in [(1,10),(1,1),(10,1),(100,1)]:
+              L=arb(n)/d
+              lo,hi=0,128*S
+              assert eval_f(lo,L)<0 and eval_f(hi,L)>0
+              while hi-lo>1:
+                  mid=(lo+hi)//2
+                  f=eval_f(mid,L)
+                  if f<0: lo=mid
+                  elif f>0: hi=mid
+                  else: raise ArithmeticError('Unresolved Arb sign')
+              assert eval_f(lo,L)<0 and eval_f(hi,L)>0
+              print('lambda',n,d,'root dyadic',lo,hi,'denominator',S,
+                    'load lower',load(hi,L),'load upper',load(lo,L))
+          print(sys.version,flint.__version__)
+          print('PASS: four classical equation root brackets using Arb')
+          PY
