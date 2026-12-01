@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install --disable-pip-version-check numpy==2.2.6 scipy==1.15.3 scikit-learn==1.6.1 pyedflib==0.1.42
+      - run: python -m pip install --disable-pip-version-check numpy==2.2.6 scipy==1.15.3 scikit-learn==1.6.1 pyedflib==0.1.42 mne==1.9.0
       - name: Public PhysioNet data smoke test
         shell: bash
         run: |
@@ -23,6 +23,9 @@ jobs:
           os.environ['OPENBLAS_NUM_THREADS']='2'
           import numpy as np, scipy, sklearn, pyedflib
           from sklearn.ensemble import HistGradientBoostingClassifier
+          import mne
+          mne.set_log_level('ERROR')
+          print('MNE',mne.__version__,flush=True)
           from sklearn.pipeline import make_pipeline
           from sklearn.preprocessing import StandardScaler
           from sklearn.linear_model import LogisticRegression
@@ -47,94 +50,62 @@ jobs:
           assert len(selected)==197 and len(set(x[0] for x in selected))==100,(len(selected),len(set(x[0] for x in selected)))
           print('SELECTED',len(selected),flush=True)
           mapping={'Sleep stage W':0,'Sleep stage 1':1,'Sleep stage 2':2,'Sleep stage 3':3,'Sleep stage 4':3,'Sleep stage R':4}
-          from datetime import datetime
-          def decode_edf(raw):
-              # EDF/EDF+ fixed-length header; don't interpret free text recording identifiers.
-              assert len(raw)>=256
-              def txt(a,b): return raw[a:b].decode('ascii').strip()
-              ns=int(txt(252,256)); h=int(txt(184,192)); nr=int(txt(236,244)); dur=float(txt(244,252))
-              assert ns>0 and h>=256+256*ns and dur>0
-              i=256; fields=[]
-              for w in (16,80,8,8,8,8,8,80,8,32):
-                  fields.append([txt(i+j*w,i+(j+1)*w) for j in range(ns)]); i+=w*ns
-              lab,_,unit,pmin,pmax,dmin,dmax,_,spr,_=fields
-              spr=np.array(spr,int); total=int(spr.sum())
-              assert total>0 and (len(raw)-h)%(2*total)==0,(len(raw),h,total)
-              actual=(len(raw)-h)//(2*total)
-              assert nr in (-1,actual),(nr,actual)
-              date=txt(168,176); clock=txt(176,184)
-              dd,mm,yy=map(int,date.split('.')); hh,mi,ss=map(int,clock.split('.'))
-              start=datetime(1900+yy if yy>=85 else 2000+yy,mm,dd,hh,mi,ss)
-              records=np.frombuffer(raw,dtype='<i2',offset=h).reshape(actual,total)
-              offsets=np.concatenate(([0],np.cumsum(spr)))
-              return lab,unit,pmin,pmax,dmin,dmax,spr,dur,start,records,offsets
-          def get_tal(raw):
-              lab,unit,pmin,pmax,dmin,dmax,spr,dur,start,records,off=decode_edf(raw)
-              tal=[]; nch=0
-              for i,l in enumerate(lab):
-                  if l.strip()!='EDF Annotations': continue
-                  nch+=1
-                  for row in records[:,off[i]:off[i+1]]:
-                      for z in row.astype('<i2',copy=False).tobytes().split(bytes([0])):
-                          if not z: continue
-                          p=z.split(bytes([20]))
-                          assert len(p)>=2
-                          times=p[0].split(bytes([21]))
-                          onset=float(times[0]); duration=float(times[1]) if len(times)>1 else -1
-                          for desc in p[1:]:
-                              if desc: tal.append((onset,duration,desc.decode('utf-8')))
-              assert nch>0 and tal
-              return start,tal
+          import traceback
           def read_one(item):
               sid,(a,p)=item
-              ar,pr=download(a),download(p)
-              assert hashlib.sha256(ar).hexdigest()==manifest[a] and hashlib.sha256(pr).hexdigest()==manifest[p]
-              ast,tal=get_tal(ar)
-              lab,units,pmin,pmax,dmin,dmax,spr,dur,pst,records,off=decode_edf(pr)
-              offset=(ast-pst).total_seconds()
-              channels=[next(i for i,l in enumerate(lab) if k.lower() in l.lower()) for k in ('Fpz-Cz','Pz-Oz','EOG')]
-              rate=[float(spr[i]/dur) for i in channels]
-              spans={}
-              for t,d,label in tal:
-                  if label not in mapping: continue
-                  assert d>0 and abs(d/30-round(d/30))<1e-6,(sid,d)
-                  k=round((offset+t)/30)
-                  assert abs(offset+t-30*k)<1e-5,(sid,offset,t)
-                  for j in range(k,k+round(d/30)):
-                      assert j not in spans,(sid,j)
-                      spans[j]=mapping[label]
-              sleeps=[j for j,v in spans.items() if v>0]; assert sleeps,sid
-              ep=np.arange(min((len(records)*int(spr[i]))//round(r*30) for i,r in zip(channels,rate)))
-              y=np.array([spans.get(int(j),-1) for j in ep]); keep=y>=0
-              window=(ep>=min(sleeps)-60)&(ep<=max(sleeps)+60)
-              feats=[]
-              for i,r in zip(channels,rate):
-                  n=round(r*30); assert abs(n-r*30)<1e-6
-                  lo,hi,dl,dh=map(float,(pmin[i],pmax[i],dmin[i],dmax[i]))
-                  assert dh>dl and hi>lo and units[i]=='uV',(sid,i,units[i])
-                  data=records[:,off[i]:off[i+1]].reshape(-1).astype(float)
-                  assert data.min()>=dl and data.max()<=dh,(sid,i)
-                  data=(data-dl)*(hi-lo)/(dh-dl)+lo
-                  blocks=data[:len(ep)*n].reshape(len(ep),n)
-                  assert np.isfinite(blocks).all()
-                  feats.extend([np.log1p(np.std(blocks,axis=1)),np.log1p(np.mean(np.abs(blocks),axis=1))])
-                  if r>=64:
+              with tempfile.TemporaryDirectory() as tmp:
+                  paths=[]
+                  for rel in (a,p):
+                      data=download(rel)
+                      assert hashlib.sha256(data).hexdigest()==manifest[rel],rel
+                      dest=pathlib.Path(tmp)/pathlib.Path(rel).name
+                      dest.write_bytes(data); paths.append(dest)
+                  ann=mne.read_annotations(str(paths[0]))
+                  # Use the standard EDF reader for exact raw-signal calibration.
+                  raw=mne.io.read_raw_edf(str(paths[1]),preload=False,verbose='ERROR')
+                  channels=[next(l for l in raw.ch_names if k.lower() in l.lower()) for k in ('Fpz-Cz','Pz-Oz','EOG')]
+                  rate=float(raw.info['sfreq'])
+                  assert abs(rate-100)<1e-6,(sid,rate)
+                  raw.pick(channels); raw.load_data(verbose='ERROR')
+                  signal=raw.get_data()*1e6
+                  assert signal.shape==(3,raw.n_times) and np.isfinite(signal).all()
+                  # In these datasets header dates coincide or yield a measured offset.
+                  assert ann.orig_time is not None and raw.info['meas_date'] is not None,(sid,'missing timestamp')
+                  offset=(ann.orig_time-raw.info['meas_date']).total_seconds()
+                  spans={}
+                  for t,d,label in zip(ann.onset,ann.duration,ann.description):
+                      if label not in mapping: continue
+                      assert d>0 and abs(d/30-round(d/30))<1e-6,(sid,d)
+                      k=round((offset+t)/30)
+                      assert abs(offset+t-30*k)<1e-5,(sid,offset,t)
+                      for j in range(k,k+round(d/30)):
+                          assert j not in spans,(sid,j)
+                          spans[j]=mapping[label]
+                  sleeps=[j for j,v in spans.items() if v>0]; assert sleeps,(sid,'no sleep annotations')
+                  n=round(rate*30)
+                  ep=np.arange(signal.shape[1]//n)
+                  y=np.array([spans.get(int(j),-1) for j in ep]); keep=y>=0
+                  window=(ep>=min(sleeps)-60)&(ep<=max(sleeps)+60)
+                  feats=[]
+                  for data in signal:
+                      blocks=data[:len(ep)*n].reshape(len(ep),n)
+                      feats.extend([np.log1p(np.std(blocks,axis=1)),np.log1p(np.mean(np.abs(blocks),axis=1))])
                       z=(blocks-blocks.mean(1,keepdims=True))*np.hanning(n)
                       power=abs(np.fft.rfft(z,axis=1))**2
-                      freq=np.fft.rfftfreq(n,1/r)
+                      freq=np.fft.rfftfreq(n,1/rate)
                       denom=power[:,(freq>=.5)&(freq<30)].sum(1)+1e-20
                       for lo,hi in ((.5,4),(4,8),(8,12),(12,16),(16,30)):
                           feats.append(np.log((power[:,(freq>=lo)&(freq<hi)].sum(1)+1e-20)/denom))
-              X=np.column_stack(feats); assert keep.sum()>100 and np.isfinite(X).all()
-              XC=np.concatenate([X,X[np.maximum(ep-1,0)],X[np.minimum(ep+1,len(ep)-1)]],axis=1)
-              X,XC,y,ep,window=X[keep],XC[keep],y[keep],ep[keep],window[keep]
-              rec=dict(subject=sid,night=pathlib.Path(p).name[:6],annotation=a,psg=p,annotation_sha=manifest[a],psg_sha=manifest[p],n=len(y),counts=np.bincount(y,minlength=5).tolist(),rates=rate,units=[units[i] for i in channels],channels=[lab[i] for i in channels],offset=offset,window_n=int(window.sum()),outside_psg=sum(j<0 or j>=len(keep) for j in spans))
-              print('RECORD',json.dumps(rec),flush=True)
-              return X,XC,y,ep,window,rec
+                  X=np.column_stack(feats); assert keep.sum()>100 and np.isfinite(X).all(),(sid,'invalid epochs',int(keep.sum()))
+                  XC=np.concatenate([X,X[np.maximum(ep-1,0)],X[np.minimum(ep+1,len(ep)-1)]],axis=1)
+                  X,XC,y,ep,window=X[keep],XC[keep],y[keep],ep[keep],window[keep]
+                  rec=dict(subject=sid,night=pathlib.Path(p).name[:6],annotation=a,psg=p,annotation_sha=manifest[a],psg_sha=manifest[p],n=len(y),counts=np.bincount(y,minlength=5).tolist(),rates=[rate]*3,units=['uV']*3,channels=channels,offset=offset,window_n=int(window.sum()),outside_psg=sum(j<0 or j>=signal.shape[1]//n for j in spans))
+                  print('RECORD',json.dumps(rec),flush=True)
+                  return X,XC,y,ep,window,rec
           def safe_read(item):
               try: return read_one(item)
               except Exception as e:
-                  print('FAILURE',item[1][1],repr(e),flush=True); return None
+                  print('FAILURE',item[1][1],repr(e),flush=True); traceback.print_exc(); return None
           with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex: attempts=list(ex.map(safe_read,selected))
           data=[v for v in attempts if v is not None]
           sc=[v for v in data if v[-1]['subject'].startswith('SC')]
