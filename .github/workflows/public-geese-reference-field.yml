@@ -1,0 +1,99 @@
+name: Public geese GPS archive reference-field audit
+on:
+  push:
+    branches: [public-navigation-data-audit-20261130]
+    paths: ['.github/workflows/public-geese-reference-field.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - run: python3 -m pip install --user --break-system-packages numpy==2.2.6 pandas==2.2.3 ppigrf==2.0.0
+      - name: Verified GPS archive, independent IGRF and GFZ Kp, fixed-horizon retrospective baselines
+        run: |
+          python3 - <<'PY'
+          import urllib.request as ur, urllib.parse, json, hashlib, io, sys, platform, datetime as dt, math, importlib.metadata as md
+          import numpy as np,pandas as pd,ppigrf
+          print("ENV",sys.version,platform.platform(),[(p,md.version(p)) for p in ("numpy","pandas","ppigrf")],flush=True)
+          url="https://zenodo.org/api/records/15458188/files/"+urllib.parse.quote("Tracks of greater white-fronted geese annotated with geomagnetic and environmental information.csv")+"/content"
+          with ur.urlopen(url,timeout=100) as r:raw=r.read(120000001)
+          sha=hashlib.sha256(raw).hexdigest()
+          assert sha=="9f0afd375e5e3188bb8d3760cf1604c6f4c573ce6b4914458d81506bf5b9b57a"
+          d=pd.read_csv(io.BytesIO(raw),low_memory=False);del raw
+          print("SOURCE",json.dumps(dict(sha256=sha,rows=len(d),columns=list(d.columns))),flush=True)
+          ID="individual-local-identifier";T="timestamp";LAT="location-lat";LON="location-long";STUDY="study-name"
+          q=d[[ID,T,LAT,LON,STUDY]].copy();del d
+          q[T]=pd.to_datetime(q[T],utc=True,errors="coerce",format="mixed")
+          for k in [LAT,LON]:q[k]=pd.to_numeric(q[k],errors="coerce")
+          q=q.dropna(subset=[ID,T,LAT,LON,STUDY]);q=q[q[LAT].between(-90,90)&q[LON].between(-180,180)]
+          q["id"]=q[STUDY].astype(str)+"|"+q[ID].astype(str)
+          duplicate=int(q.duplicated(["id",T],keep=False).sum())
+          q=q[~q.duplicated(["id",T],keep=False)].sort_values(["id",T]).reset_index(drop=True)
+          print("COHORT",json.dumps(dict(rows=len(q),ids=q.id.nunique(),labels=q[ID].nunique(),studies=q[STUDY].nunique(),start=str(q[T].min()),end=str(q[T].max()),duplicate_rows=duplicate)),flush=True)
+          R=6371.0088
+          def dist(x,y,z,w):
+            h=np.sin((z-x)/2)**2+np.cos(x)*np.cos(z)*np.sin((w-y)/2)**2
+            return 2*np.arcsin(np.sqrt(np.clip(h,0,1)))
+          def bearing(x,y,z,w):return np.arctan2(np.sin(w-y)*np.cos(z),np.cos(x)*np.sin(z)-np.sin(x)*np.cos(z)*np.cos(w-y))
+          def step(x,y,b,l):
+            z=np.arcsin(np.clip(np.sin(x)*np.cos(l)+np.cos(x)*np.sin(l)*np.cos(b),-1,1))
+            w=y+np.arctan2(np.sin(b)*np.sin(l)*np.cos(x),np.cos(l)-np.sin(x)*np.sin(z))
+            return z,w
+          g=q.groupby("id",sort=False);prev=g.shift(1);nxt=g.shift(-1)
+          t1=(q[T]-prev[T]).dt.total_seconds().to_numpy();t2=(nxt[T]-q[T]).dt.total_seconds().to_numpy()
+          x,y,z,w,a,b=[np.deg2rad(s.to_numpy(float)) for s in (prev[LAT],prev[LON],q[LAT],q[LON],nxt[LAT],nxt[LON])]
+          l=dist(x,y,z,w);h0=bearing(x,y,z,w);h=bearing(z,w,x,y)+np.pi
+          speed=l*R*1000/np.maximum(t1,1)
+          ok0=(t1>=240)&(t1<=3600)&(speed<=45)&np.isfinite(h)&np.isfinite(a)&np.isfinite(b)
+          # Exact scheduled horizon in seconds, not actual future interval in prediction.
+          ok=ok0&np.isin(t2,[300,900,1800,3600]);inds=np.flatnonzero(ok)
+          assert len(inds)>0
+          needed=np.unique(np.r_[inds,inds-1]);decl=np.full(len(q),np.nan);fields=np.full(len(q),np.nan)
+          years=q[T].dt.year.to_numpy()
+          for year in np.unique(years[needed]):
+            ix=needed[years[needed]==year]
+            # Frozen annual historical reference at Jan 1, sea-level ellipsoid altitude.
+            for j in range(0,len(ix),2048):
+              ii=ix[j:j+2048]
+              E,N,U=ppigrf.igrf(q[LON].to_numpy()[ii],q[LAT].to_numpy()[ii],0,dt.datetime(int(year),1,1))
+              E,N,U=[np.asarray(s).reshape(-1) for s in [E,N,U]]
+              decl[ii]=np.arctan2(E,N);fields[ii]=np.hypot(E,N)
+          print("FIELD",json.dumps(dict(positions=len(needed),finite=int(np.isfinite(decl[needed]).sum()),min_H_nT=float(np.nanmin(fields[needed])),max_H_nT=float(np.nanmax(fields[needed])))),flush=True)
+          assert np.isfinite(decl[needed]).all()
+          # Definitive 3-hour Kp at observed origin only, descriptive strata, not forecast input.
+          kb=ur.urlopen("https://kp.gfz.de/fileadmin/files_for_gfz_cms/Kp_ap_Ap_SN_F107_since_1932.txt",timeout=60).read()
+          print("GFZ_SHA",hashlib.sha256(kb).hexdigest(),flush=True)
+          k={}
+          for s in kb.decode().splitlines():
+            if not s or s.startswith("#"):continue
+            v=s.split()
+            try:
+              day=dt.datetime(*map(int,v[:3]),tzinfo=dt.timezone.utc);vv=list(map(float,v[7:15]))
+              if v[-1] in ("1","2") and len(vv)==8 and all(0<=f<=9 for f in vv):
+                for i,f in enumerate(vv):k[pd.Timestamp(day+dt.timedelta(hours=3*i))]=f
+            except ValueError:continue
+          kp=q[T].dt.floor("3h").map(k).to_numpy()
+          delta=np.full(len(q),np.nan);delta[inds]=decl[inds]-decl[inds-1]
+          results=[]
+          for minutes in [5,15,30,60]:
+            dtsec=minutes*60;ok=ok0&(t2==dtsec)&np.isfinite(delta)&(fields>=1000);ix=np.flatnonzero(ok)
+            if not len(ix):continue
+            length=speed[ix]*dtsec/(R*1000)
+            def err(hh):
+              xx,yy=step(z[ix],w[ix],hh,length)
+              return R*dist(xx,yy,a[ix],b[ix])
+            losses={"persist":R*dist(z[ix],w[ix],a[ix],b[ix]),"geo":err(h[ix]),"geographic_initial":err(h0[ix]),"mag":err(h0[ix]+delta[ix])}
+            tab=pd.DataFrame(losses);tab["id"]=q.id.to_numpy()[ix];tab["year"]=years[ix];tab["kp"]=kp[ix]
+            # Per label risk, equal weight regardless of recording intensity.
+            def summary(t):
+              if len(t)==0:return {"n":0}
+              models=list(losses);means=t[models].pow(2).groupby(t.id).mean();diff=means["geographic_initial"]-means["mag"]
+              return dict(n=len(t),ids=int(t.id.nunique()),rmse={k:float(np.sqrt(np.mean(t[k]**2))) for k in models},animal_balanced_rmse={k:float(np.sqrt(means[k].mean())) for k in models},paired_mse_benefit=dict(mean=float(diff.mean()),positive=int((diff>0).sum()),negative=int((diff<0).sum()),zero=int((diff==0).sum())))
+            s=dict(minutes=minutes,all=summary(tab),by_year={str(y):summary(t) for y,t in tab.groupby("year")},quiet=summary(tab[tab.kp<5]),storm=summary(tab[tab.kp>=5]),missing_kp=int(tab.kp.isna().sum()))
+            results.append(s)
+          print("SCORES",json.dumps(results),flush=True)
+          assert results
+          PY
