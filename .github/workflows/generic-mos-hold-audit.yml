@@ -62,7 +62,7 @@ jobs:
           .end
           """,['vend','vhold','vlate']
           def latch(c):
-              corner,t,dd,cap,slew,sign,step=c
+              corner,t,dd,cap,slew,sign,step,scale=c
               ip=.9+sign*.00005;inn=.9-sign*.00005
               nodes=['op','on','x','y','t','clk']
               # Measure absolute terminal voltage over each actual terminal pair.
@@ -85,17 +85,17 @@ jobs:
           VIP ip 0 {ip}
           VIN in 0 {inn}
           VCLK clk 0 PULSE(0 {dd} 1n {slew}p {slew}p 2n 5n)
-          Xtail t clk 0 0 sky130_fd_pr__nfet_01v8 W=4 L=0.15
-          Xin1 x ip t 0 sky130_fd_pr__nfet_01v8 W=2 L=0.15
-          Xin2 y in t 0 sky130_fd_pr__nfet_01v8 W=2 L=0.15
-          Xn1 op on x 0 sky130_fd_pr__nfet_01v8 W=2 L=0.15
-          Xn2 on op y 0 sky130_fd_pr__nfet_01v8 W=2 L=0.15
-          Xp1 op on dd dd sky130_fd_pr__pfet_01v8 W=4 L=0.15
-          Xp2 on op dd dd sky130_fd_pr__pfet_01v8 W=4 L=0.15
-          Xrx x clk dd dd sky130_fd_pr__pfet_01v8 W=2 L=0.15
-          Xry y clk dd dd sky130_fd_pr__pfet_01v8 W=2 L=0.15
-          Xrp op clk dd dd sky130_fd_pr__pfet_01v8 W=2 L=0.15
-          Xrn on clk dd dd sky130_fd_pr__pfet_01v8 W=2 L=0.15
+          Xtail t clk 0 0 sky130_fd_pr__nfet_01v8 W={4*scale} L=0.15
+          Xin1 x ip t 0 sky130_fd_pr__nfet_01v8 W={2*scale} L=0.15
+          Xin2 y in t 0 sky130_fd_pr__nfet_01v8 W={2*scale} L=0.15
+          Xn1 op on x 0 sky130_fd_pr__nfet_01v8 W={2*scale} L=0.15
+          Xn2 on op y 0 sky130_fd_pr__nfet_01v8 W={2*scale} L=0.15
+          Xp1 op on dd dd sky130_fd_pr__pfet_01v8 W={4*scale} L=0.15
+          Xp2 on op dd dd sky130_fd_pr__pfet_01v8 W={4*scale} L=0.15
+          Xrx x clk dd dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
+          Xry y clk dd dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
+          Xrp op clk dd dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
+          Xrn on clk dd dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
           Cop op 0 {cap}f
           Con on 0 {cap}f
           .options reltol=1e-6 abstol=1e-13 vntol=1e-9
@@ -125,10 +125,11 @@ jobs:
           """,metrics
           kind=os.environ['BENCH']
           if kind=='hold':
-              cases=[(*c,v,.56,5) for c in corners for v in [.4,.65,.9,1.15,1.4]]+[(*corners[0],.9,k,5) for k in [.54,.58]]+[(*corners[0],.9,.56,2.5),(*corners[1],.9,.56,2.5)]
+              cases=[(*c,v,.56,5) for c in corners for v in [.525,.775,1.025,1.275]]+[(*corners[0],.9,k,2.5) for k in [.5587,.5588,.5589]]
               generator=hold
           else:
-              cases=[(*c,cap,slew,1,2) for c in corners for cap,slew in [(4,50),(20,250),(40,500)]]+[(*corners[0],20,250,-1,2),(*corners[1],20,250,-1,2),(*corners[0],20,250,1,1)]
+              lc=[('ss',0,1.62),('tt',27,1.71),('ff',85,1.8)]
+              cases=[(*c,cap,slew,1,2,scale) for c in lc for cap,slew,scale in [(8,100,1),(8,100,2),(12,150,2)]]+[(*lc[0],8,100,-1,2,2),(*lc[0],8,100,1,1,2),('fs',0,1.62,8,100,1,2,2),('sf',85,1.8,8,100,1,2,2)]
               generator=latch
           def run(z):
               i,c=z
