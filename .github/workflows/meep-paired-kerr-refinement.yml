@@ -1,0 +1,55 @@
+name: Public Meep paired Kerr refinement
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/meep-paired-kerr-refinement.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-test
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+            numpy
+            -c conda-forge
+          cache-environment: true
+      - name: Paired linear and Kerr refinement on a generic open ring
+        run: |
+          python - <<'PY'
+          import json, platform
+          import meep as mp
+          import numpy as np
+          print("MEEP_VERSION",mp.__version__,platform.python_version(),flush=True)
+          # Generic public instantaneous-material test, NOT a research chip.
+          def solve(res,chi,after,pml):
+              R,w,h,gap=.9,.4,.4,.18
+              y=-R-w-gap
+              geo=[mp.Block(center=mp.Vector3(0,y),size=mp.Vector3(mp.inf,w,h),material=mp.Medium(index=2.)),
+                   mp.Cylinder(radius=R+w/2,height=h,material=mp.Medium(index=2.,chi3=chi)),
+                   mp.Cylinder(radius=R-w/2,height=h,material=mp.air)]
+              f0=1/1.55
+              ext=2*(pml-.5)
+              sim=mp.Simulation(cell_size=mp.Vector3(5.5+ext,5.5+ext,2.6+ext),geometry=geo,
+                   boundary_layers=[mp.PML(pml)],resolution=res,
+                   sources=[mp.Source(mp.GaussianSource(f0,fwidth=.28),component=mp.Ez,
+                            center=mp.Vector3(-1.9,y),size=mp.Vector3(0,w,h),amplitude=8.)])
+              mon=sim.add_flux(f0,.18,11,mp.FluxRegion(center=mp.Vector3(1.9,y),size=mp.Vector3(0,1.,1.)))
+              sim.run(until_after_sources=after)
+              f=np.array(mp.get_flux_freqs(mon));p=np.array(mp.get_fluxes(mon))
+              sim.reset_meep()
+              assert np.all(np.isfinite(p))
+              return f,p
+          for r,t,pml in [(14,30,.5),(18,30,.5),(22,30,.5),(18,50,.5),(18,30,.75)]:
+              f,p=solve(r,0.,t,pml);_,q=solve(r,.05,t,pml)
+              print("MEEP_PAIRED",json.dumps(dict(resolution=r,after=t,pml=pml,frequency=f.tolist(),linear=p.tolist(),kerr=q.tolist(),normalized_difference=((q-p)/np.max(np.abs(p))).tolist())),flush=True)
+          PY
