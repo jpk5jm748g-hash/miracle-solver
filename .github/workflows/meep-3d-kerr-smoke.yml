@@ -1,0 +1,58 @@
+name: Public Meep 3D Kerr dielectric smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/meep-3d-kerr-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-test
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+            numpy
+            -c conda-forge
+          cache-environment: true
+      - name: Generic nonlinear waveguide and ring reference
+        run: |
+          python - <<'PY'
+          import json, platform
+          import meep as mp
+          import numpy as np
+          print("MEEP_VERSION",mp.__version__,platform.python_version(),flush=True)
+          # Generic open 3D instantaneous Kerr benchmark, no research chip parameters.
+          # Real time-domain fields, pulsed excitation; not a stationary comb.
+          def solve(res,chi):
+              R,w,h,gap=0.9,.4,.4,.18
+              y=-R-w-gap
+              geo=[mp.Block(center=mp.Vector3(0,y),size=mp.Vector3(mp.inf,w,h),
+                            material=mp.Medium(index=2.))]
+              geo += [mp.Cylinder(radius=R+w/2,height=h,material=mp.Medium(index=2.,chi3=chi)),
+                      mp.Cylinder(radius=R-w/2,height=h,material=mp.air)]
+              f0=1/1.55
+              sim=mp.Simulation(cell_size=mp.Vector3(5.5,5.5,2.6),geometry=geo,
+                   boundary_layers=[mp.PML(.5)],resolution=res,
+                   sources=[mp.Source(mp.GaussianSource(f0,fwidth=.28),component=mp.Ez,
+                            center=mp.Vector3(-1.9,y),size=mp.Vector3(0,w,h),amplitude=2.)])
+              mon=sim.add_flux(f0,.18,11,mp.FluxRegion(center=mp.Vector3(1.9,y),size=mp.Vector3(0,1.,1.)))
+              sim.run(until_after_sources=24)
+              f=np.array(mp.get_flux_freqs(mon));p=np.array(mp.get_fluxes(mon))
+              sim.reset_meep()
+              assert np.all(np.isfinite(p))
+              return f,p
+          for res in (10,14):
+              f,p=solve(res,0.);_,q=solve(res,.05)
+              m=np.max(np.abs(p));assert m>0
+              print("MEEP_KERR_SMOKE",json.dumps(dict(resolution=res,frequency=f.tolist(),linear=p.tolist(),kerr=q.tolist(),relative_change=float(np.max(np.abs(q-p))/m))),flush=True)
+          PY
+          micromamba list
