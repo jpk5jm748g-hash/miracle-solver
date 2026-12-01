@@ -1,0 +1,88 @@
+name: Public SBML rational primal and dual audit
+on:
+  pull_request:
+    paths: ['.github/workflows/public-sbml-rational-primal-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public solvers
+        run: |
+          python -m pip install cobra==0.29.1 swiglpk==5.0.12 sympy==1.14.0
+          python -m pip freeze
+      - name: Rational certificates for public bounded LP
+        run: |
+          git clone https://github.com/SizheQiu/PigMNet2025.git public-model
+          git -C public-model checkout --detach 09bd072c43eacdb4d3aa693b58c22e7aac6a44d7
+          git -C public-model rev-parse HEAD
+          echo '663477fd785cef863328478b4dfafbcbceabb7e50db449198ebc9ba24d8744b5  public-model/data/gems/pig_core.xml' | sha256sum -c -
+          python - <<'PY'
+          import cobra, sympy as sp, swiglpk, platform, json, hashlib
+          from fractions import Fraction as F
+          from sympy.polys.matrices import DomainMatrix
+          from cobra.io import read_sbml_model
+          from cobra.util.solver import linear_reaction_coefficients
+          m=read_sbml_model("public-model/data/gems/pig_core.xml")
+          m.solver="glpk"
+          R=lambda x:sp.Rational(str(float(x)))
+          mets=list(m.metabolites)
+          rxns=list(m.reactions)
+          mi={x.id:i for i,x in enumerate(mets)}
+          S=[{mi[x.id]:R(v) for x,v in r.metabolites.items()} for r in rxns]
+          obj=linear_reaction_coefficients(m)
+          d=[R(obj.get(r,0)) for r in rxns]
+          print(json.dumps({"python":platform.python_version(),"cobra":cobra.__version__,"sympy":sp.__version__,"glpk":swiglpk.glp_version(),"scope":"decimal-interpreted imported LP; generic exchange caps"}))
+          for cap in (0,1,10,100,1000):
+              with m:
+                  m.reactions.EX_o2_e.lower_bound=-cap
+                  sol=m.optimize()
+                  if sol.status!="optimal":
+                      print(json.dumps({"cap":cap,"status":sol.status})); continue
+                  l=[R(r.lower_bound) for r in rxns]; u=[R(r.upper_bound) for r in rxns]
+                  vf=[float(sol.fluxes[r.id]) for r in rxns]
+                  fixed={}; free=[]
+                  for j,v in enumerate(vf):
+                      if abs(v-float(l[j]))<1e-8: fixed[j]=l[j]
+                      elif abs(v-float(u[j]))<1e-8: fixed[j]=u[j]
+                      else: free.append(j)
+                  rhs=[sp.S(0)]*len(mets)
+                  for j,v in fixed.items():
+                      for i,a in S[j].items(): rhs[i]-=a*v
+                  data={(i,k):a for k,j in enumerate(free) for i,a in S[j].items()}
+                  data.update({(i,len(free)):v for i,v in enumerate(rhs) if v})
+                  A=sp.MutableSparseMatrix(len(mets),len(free)+1,data)
+                  E,piv=DomainMatrix.from_Matrix(A).convert_to(sp.QQ).rref()
+                  if len(free) in piv:
+                      print(json.dumps({"cap":cap,"status":"exact reconstruction inconsistent","free":len(free)})); continue
+                  E=E.to_Matrix()
+                  z=[R(vf[j]).limit_denominator(10**9) for j in free]
+                  for i,k in reversed(list(enumerate(piv))):
+                      z[k]=E[i,len(free)]-sum(E[i,j]*z[j] for j in range(k+1,len(free)))
+                  v=[fixed.get(j,sp.S(0)) for j in range(len(rxns))]
+                  for k,j in enumerate(free):v[j]=z[k]
+                  balance=[sp.S(0)]*len(mets)
+                  for j,x in enumerate(v):
+                      for i,a in S[j].items(): balance[i]+=a*x
+                  if any(balance) or any(not (a<=x<=b) for a,x,b in zip(l,v,u)):
+                      print(json.dumps({"cap":cap,"status":"exact reconstructed primal infeasible","free":len(free)})); continue
+                  y=[R(sol.shadow_prices[t.id]) for t in mets]
+                  residual=[d[j]-sum(a*y[i] for i,a in S[j].items()) for j in range(len(rxns))]
+                  U=sum(max(r*a,r*b) for r,a,b in zip(residual,l,u))
+                  L=sum(c*x for c,x in zip(d,v))
+                  assert U>=L
+                  # Rational reconstruction of dual prices is optional; take tighter certified upper.
+                  yr=[x.limit_denominator(10**7) for x in y]
+                  rr=[d[j]-sum(a*yr[i] for i,a in S[j].items()) for j in range(len(rxns))]
+                  Ur=sum(max(r*a,r*b) for r,a,b in zip(rr,l,u))
+                  if Ur<U: U=Ur
+                  assert U>=L
+                  cert={"cap":cap,"status":"exact feasible primal and exact upper","free":len(free),"rank":len(piv),"L":str(L),"U":str(U),"gap":str(U-L),"gap_decimal":float(U-L),"objective_decimal":float(L),"flux_sha256":hashlib.sha256(json.dumps([str(x) for x in v],separators=(",",":")).encode()).hexdigest()}
+                  print(json.dumps(cert))
+          PY
