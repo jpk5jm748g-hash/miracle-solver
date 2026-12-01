@@ -1,0 +1,82 @@
+name: Public IEEE Touchstone cross-check
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-touchstone-crosscheck.yml'
+permissions:
+  contents: read
+jobs:
+  touchstone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install RF network library
+        run: |
+          python3 -m venv /tmp/rfenv
+          /tmp/rfenv/bin/pip install -q scikit-rf
+          /tmp/rfenv/bin/pip freeze
+      - name: Verify public dataset and sample matrices
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 1 --max-time 240 'https://www.ieee802.org/3/dj/public/tools/c2c/heck_3dj_02_2403.zip' -o /tmp/channels.zip
+          echo '85208524ab31c65135be57b7e5db5591eb600a61f4624d9b8768a55ebfa09e16  /tmp/channels.zip' | sha256sum -c -
+          /tmp/rfenv/bin/python - <<'PY'
+          import zipfile, tempfile, pathlib, hashlib, json, math, re
+          from fractions import Fraction as F
+          import numpy as np, skrf
+          archive=pathlib.Path('/tmp/channels.zip')
+          group={}
+          def witness(tokens,v):
+              a=[F(x) for x in tokens[1:]]
+              q=math.lcm(*(x.denominator for x in a))
+              aa=[int(x*q) for x in a]
+              vr=[int(round(x.real*1e7)) for x in v]
+              vi=[int(round(x.imag*1e7)) for x in v]
+              den=q*q*sum(r*r+i*i for r,i in zip(vr,vi))
+              num=0
+              for i in range(4):
+                  re0=im0=0
+                  for j in range(4):
+                      r,c=aa[2*(4*i+j):2*(4*i+j)+2]
+                      re0+=r*vr[j]-c*vi[j]
+                      im0+=c*vr[j]+r*vi[j]
+                  num+=re0*re0+im0*im0
+              return F(num-den,den),vr,vi
+          with tempfile.TemporaryDirectory() as d,zipfile.ZipFile(archive) as z:
+              names=sorted(n for n in z.namelist() if n.lower().endswith('.s4p'))
+              assert len(names)==104
+              rows=[]; maxw=None
+              for n in names:
+                  raw=z.read(n); p=pathlib.Path(d)/'sample.s4p';p.write_bytes(raw)
+                  net=skrf.Network(str(p))
+                  tokens=[]; headers=[]
+                  for line in raw.decode('ascii').splitlines():
+                      line=line.split('!',1)[0].strip()
+                      if not line:continue
+                      if line.startswith('#'):headers.append(line[1:].upper().split());continue
+                      assert not line.startswith('[')
+                      tokens.extend(line.split())
+                  assert len(headers)==1 and headers[0][1:]==['S','RI','R','50'] or (len(headers)==1 and headers[0][1:4]==['S','RI','R'] and float(headers[0][4])==50),headers
+                  v=np.array(tokens,dtype=float).reshape(-1,33)
+                  f=v[:,0]*{'HZ':1,'KHZ':1e3,'MHZ':1e6,'GHZ':1e9}[headers[0][0]]
+                  assert np.allclose(f,net.f,rtol=1e-14,atol=1e-6)
+                  assert np.all(np.diff(f)>0) and np.isfinite(v).all() and np.allclose(net.z0,50)
+                  S=(v[:,1::2]+1j*v[:,2::2]).reshape(-1,4,4)
+                  order=min(float(np.max(abs(net.s-S))),float(np.max(abs(net.s-S.transpose(0,2,1)))))
+                  assert order<1e-12,order
+                  sv=np.linalg.svd(S,compute_uv=False)[:,0]; k=int(np.argmax(sv))
+                  u,ss,vh=np.linalg.svd(S[k])
+                  gain,vr,vi=witness(tokens[k*33:(k+1)*33],vh[0].conj())
+                  g='thru' if 'thru' in n.lower() else ('FEXT' if 'fext' in n.lower() else 'NEXT')
+                  row={'file':n,'sha256':hashlib.sha256(raw).hexdigest(),'group':g,'points':len(f),'fmin':float(f[0]),'fmax':float(f[-1]),'max_sv':float(sv[k]),'f_at_max':float(f[k]),'over_1p001':int(np.sum(sv>1.001)),'reciprocity':float(np.max(abs(S-S.transpose(0,2,1)))),'parser_delta':order,'exact_witness_positive':gain>0,'exact_witness_gain2_excess':str(gain)}
+                  rows.append(row)
+                  if maxw is None or gain>maxw[0]: maxw=(gain,row,vr,vi,tokens[k*33:(k+1)*33])
+                  print('MEMBER',json.dumps(row,separators=(',',':')))
+              for g in ['thru','FEXT','NEXT']:
+                  rr=[r for r in rows if r['group']==g]
+                  group[g]={'files':len(rr),'points':sum(r['points'] for r in rr),'max_sv':max(r['max_sv'] for r in rr),'max_reciprocity':max(r['reciprocity'] for r in rr),'over_1p001':sum(r['over_1p001'] for r in rr),'exact_violation_files':sum(r['exact_witness_positive'] for r in rr)}
+              print('SUMMARY',json.dumps({'groups':group,'files':len(rows),'points':sum(r['points'] for r in rows),'max_parser_delta':max(r['parser_delta'] for r in rows),'archive_bytes':archive.stat().st_size,'numpy':np.__version__,'skrf':skrf.__version__},separators=(',',':')))
+              print('MAX_WITNESS',json.dumps({'gain':str(maxw[0]),'row':maxw[1],'v_real':maxw[2],'v_imag':maxw[3],'sample_tokens':maxw[4]},separators=(',',':')))
+          PY
