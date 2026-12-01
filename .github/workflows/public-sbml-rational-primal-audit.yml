@@ -83,6 +83,29 @@ jobs:
                   Ur=sum(max(r*a,r*b) for r,a,b in zip(rr,l,u))
                   if Ur<U: U=Ur
                   assert U>=L
+                  # Reconstruct an exact complementary dual, if possible.
+                  # The dual support bound is valid for every rational y.
+                  besty=yr if Ur<U else y
+                  for tol in (1e-8,1e-10,None):
+                      active=[]
+                      for j,x in enumerate(v):
+                          if l[j]==u[j]: continue
+                          if l[j]<x<u[j] or (tol is not None and abs(float(residual[j]))<tol): active.append(j)
+                      dd={(i,k):a for i,j in enumerate(active) for k,a in S[j].items()}
+                      dd.update({(i,len(mets)):d[j] for i,j in enumerate(active) if d[j]})
+                      M=sp.MutableSparseMatrix(len(active),len(mets)+1,dd)
+                      T,pp=DomainMatrix.from_Matrix(M).convert_to(sp.QQ).rref()
+                      if len(mets) in pp: continue
+                      T=T.to_Matrix()
+                      yy=[x.limit_denominator(10**7) for x in y]
+                      for i,k in reversed(list(enumerate(pp))):
+                          yy[k]=T[i,len(mets)]-sum(T[i,j]*yy[j] for j in range(k+1,len(mets)))
+                      rrr=[d[j]-sum(a*yy[i] for i,a in S[j].items()) for j in range(len(rxns))]
+                      UU=sum(max(r*a,r*b) for r,a,b in zip(rrr,l,u))
+                      assert UU>=L
+                      if UU<U: U=UU; besty=yy
+                      if U==L: break
+                  print(json.dumps({"cap":cap,"exact_zero_gap":bool(U==L)}))
                   cert={"cap":cap,"status":"exact feasible primal and exact upper","free":len(free),"rank":len(piv),"L":str(L),"U":str(U),"gap":str(U-L),"gap_decimal":float(U-L),"objective_decimal":float(L),"flux_sha256":hashlib.sha256(json.dumps([str(x) for x in v],separators=(",",":")).encode()).hexdigest()}
                   print(json.dumps(cert))
           PY
