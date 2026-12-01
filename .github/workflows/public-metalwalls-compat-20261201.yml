@@ -1,0 +1,52 @@
+name: Public MetalWalls compatible restart
+on:
+  push:
+    branches: [public-carbon-archive-20261130]
+    paths: ['.github/workflows/public-metalwalls-compat-20261201.yml']
+permissions:
+  contents: read
+jobs:
+  restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Locate compatible upstream release and run public two-step case
+        run: |
+          set -euxo pipefail
+          remote=https://gitlab.com/ampere2/metalwalls.git
+          git ls-remote --heads --tags "$remote" | tee refs.txt
+          ref=$(awk '$2 ~ /refs\/tags\/.*21[.]06[.]1$/ {print $2; exit}' refs.txt)
+          test -n "$ref" || { echo 'NO_21_06_1_PUBLIC_TAG'; exit 1; }
+          git clone --depth 1 --branch "${ref#refs/tags/}" "$remote" mw-src
+          cd mw-src
+          git rev-parse HEAD
+          ls -la
+          head -120 README.md
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gfortran libopenmpi-dev openmpi-bin liblapack-dev libblas-dev cmake libfftw3-dev
+          cat > config.mk <<'EOF'
+          F90 := mpif90
+          F90FLAGS := -O2 -g -fallow-argument-mismatch
+          FPPFLAGS := -cpp
+          LDFLAGS := -llapack -lblas
+          F2PY := f2py
+          F90WRAP := f90wrap
+          FCOMPILER := gnu95
+          J := -J
+          EOF
+          if [ -f Makefile ]; then timeout 180 make -j2; else cmake -S . -B build -DCMAKE_BUILD_TYPE=Release; cmake --build build -j2; fi
+          exe=$(find "$PWD" -type f -executable -name mw | head -1); test -n "$exe"
+          "$exe" --version
+          cd ..
+          curl -fsSL --max-time 60 'https://zenodo.org/records/5564144/files/Input-files-metalwalls.zip?download=1' -o inputs.zip
+          echo '03f576ed70332ed3a2d9c650c29e7fd9  inputs.zip' | md5sum -c -
+          unzip -q inputs.zip
+          mkdir md-test
+          cp Input-files-metalwalls/restart-Ord.dat md-test/data.inpt
+          sed -E 's/(num_steps:[[:space:]]*)[0-9]+/\12/' Input-files-metalwalls/runtime-Ord.inpt > md-test/runtime.inpt
+          cd md-test
+          grep num_steps runtime.inpt
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          timeout 150 mpirun -np 2 "$exe" > md.log 2>&1 || { tail -120 md.log; exit 1; }
+          tail -120 md.log
+          ls -l
