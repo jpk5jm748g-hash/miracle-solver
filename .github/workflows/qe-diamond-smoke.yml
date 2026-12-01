@@ -14,17 +14,22 @@ jobs:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
-      - name: Install Quantum ESPRESSO
+      - name: Install Quantum ESPRESSO 7.5 with preinstalled Conda
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends quantum-espresso
-          dpkg-query -W quantum-espresso
+          source /usr/share/miniconda/etc/profile.d/conda.sh
+          conda create -y -n qe --override-channels -c conda-forge 'qe=7.5=h19104ac_2'
+          conda activate qe
+          echo "$CONDA_PREFIX/bin" >> "$GITHUB_PATH"
+          mkdir -p qe-results
+          conda list --explicit > qe-results/conda-lock.txt
+          conda list qe
       - name: Download public PBE carbon PAW dataset
         run: |
           mkdir -p qe-results/pseudo qe-results/scratch
           cd qe-results
           curl --fail --location --retry 2 'https://pseudopotentials.quantum-espresso.org/upf_files/C.pbe-n-kjpaw_psl.1.0.0.UPF' -o pseudo/C.UPF
           sha256sum pseudo/C.UPF | tee pseudo.sha256
+          echo '8a25fbf64c4fa257c68c01dc9a96e5b23c6a5ac0b09f45f271e1c946a65ed657  pseudo/C.UPF' | sha256sum -c -
       - name: Diamond SCF and sampled Kohn-Sham gap
         run: |
           cd qe-results
@@ -75,4 +80,5 @@ jobs:
             qe-results/*.out
             qe-results/*.dyn
             qe-results/*.sha256
+            qe-results/conda-lock.txt
           retention-days: 7
