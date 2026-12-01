@@ -9,30 +9,45 @@ permissions:
 jobs:
   phase-change:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - name: Install CFD solver and public examples
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
           dpkg-query -W openfoam openfoam-examples
-      - name: Run short public condensation tutorial
+      - name: Fixed-final-time public condensation refinement
         shell: bash
         run: |
           export WM_PROJECT_DIR=/usr/share/openfoam
           export FOAM_ETC=/usr/share/openfoam/etc
-          source /usr/share/openfoam/etc/bashrc || true
           command -v interCondensatingEvaporatingFoam
-          interCondensatingEvaporatingFoam -help > "$RUNNER_TEMP/solver-help.txt" 2>&1
-          cp -r /usr/share/doc/openfoam-examples/examples/multiphase/interCondensatingEvaporatingFoam/condensatingVessel "$RUNNER_TEMP/condensatingVessel"
-          cd "$RUNNER_TEMP/condensatingVessel"
-          chmod -R u+w .
-          blockMesh > log.blockMesh 2>&1 || { tail -80 log.blockMesh; exit 1; }
-          foamDictionary system/controlDict -entry endTime -set 0.001
-          foamDictionary system/controlDict -entry deltaT -set 0.0001
-          foamDictionary system/controlDict -entry writeControl -set timeStep
-          foamDictionary system/controlDict -entry writeInterval -set 1
-          timeout 180 interCondensatingEvaporatingFoam > log.phaseChange 2>&1 || { tail -100 log.phaseChange; exit 1; }
-          tail -80 log.phaseChange
-          grep -q '^End' log.phaseChange
-          echo PUBLIC_TUTORIAL_PASS
+          # Debian-packaged binaries work without upstream shell initialization.
+          base=/usr/share/doc/openfoam-examples/examples/multiphase/interCondensatingEvaporatingFoam/condensatingVessel
+          for dt in 0.00005 0.000025 0.0000125; do
+            dest="$RUNNER_TEMP/condensation-$dt"
+            cp -r "$base" "$dest"
+            chmod -R u+w "$dest"
+            cd "$dest"
+            blockMesh > log.blockMesh 2>&1 || { tail -80 log.blockMesh; exit 1; }
+            foamDictionary system/controlDict -entry endTime -set 0.001
+            foamDictionary system/controlDict -entry deltaT -set "$dt"
+            foamDictionary system/controlDict -entry adjustTimeStep -set false
+            foamDictionary system/controlDict -entry writeControl -set timeStep
+            foamDictionary system/controlDict -entry writeInterval -set 1000
+            timeout 150 interCondensatingEvaporatingFoam > log.phaseChange 2>&1 || { tail -100 log.phaseChange; exit 1; }
+            python3 - "$dt" <<'PY'
+          import sys,re,json,math
+          s=open("log.phaseChange").read()
+          ts=re.findall(r"^Time\s*=\s*([0-9.eE+-]+)",s,re.M)
+          al=re.findall(r"Liquid phase volume fraction\s*=\s*([0-9.eE+-]+)\s+Min\(alpha.liquid\)\s*=\s*([0-9.eE+-]+)\s+Max\(alpha.liquid\)\s*=\s*([0-9.eE+-]+)",s)
+          temp=re.findall(r"min/max\(T\)\s*=\s*([0-9.eE+-]+),\s*([0-9.eE+-]+)",s)
+          p=re.findall(r"Solving for p_rgh, Initial residual = [^,]+, Final residual = ([0-9.eE+-]+), No Iterations (\d+)",s)
+          assert ts and al and temp and p and re.search(r"^End\s*$",s,re.M)
+          final=float(ts[-1]); alpha=list(map(float,al[-1])); T=list(map(float,temp[-1]))
+          data=dict(dt=float(sys.argv[1]),final_time=final,n_steps=len(ts),alpha=alpha,T=T,pressure_last=float(p[-1][0]),pressure_max_iterations=max(int(n) for _,n in p),pressure_300_or_more=sum(int(n)>=300 for _,n in p))
+          print("REFINEMENT_JSON "+json.dumps(data,sort_keys=True),flush=True)
+          assert abs(final-.001)<1e-8 and all(math.isfinite(x) for x in alpha+T)
+          assert -1e-6<=alpha[1]<=alpha[2]<=1+1e-6
+          PY
+          done
