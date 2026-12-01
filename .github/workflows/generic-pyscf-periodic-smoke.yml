@@ -1,0 +1,51 @@
+name: Generic PySCF carbon strain-step and mesh comparison
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-pyscf-periodic-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  periodic-carbon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - name: Generic public carbon convergence diagnostic
+        run: |
+          python - <<'PY'
+          import numpy as np, pyscf, json, platform
+          from pyscf.pbc import gto, dft
+          print('ENV',platform.platform(),pyscf.__version__,np.__version__,flush=True)
+          for nk,mesh in [(2,41),(3,31)]:
+              rows={}
+              for strain in [-.01,-.005,0.,.005,.01]:
+                  stretch=1+strain
+                  a=3.57/2*np.array([[0.,1.,1.],[1.,0.,1.],[1.,1.,0.]])
+                  p=np.array([.8925,.8925,.8925])
+                  a[:,0]*=stretch
+                  p[0]*=stretch
+                  cell=gto.Cell(atom=[('C',(0,0,0)),('C',tuple(p))],a=a,unit='Angstrom',basis='gth-dzvp',pseudo='gth-pade',mesh=[mesh]*3,precision=1e-8,verbose=0).build()
+                  mf=dft.KRKS(cell,kpts=cell.make_kpts([nk]*3))
+                  mf.xc='lda,vwn'
+                  mf.conv_tol=1e-10
+                  mf.max_cycle=100
+                  e=float(mf.kernel())
+                  assert mf.converged and np.isfinite(e)
+                  rows[strain]=e
+                  row=dict(nk=nk,mesh=mesh,basis='gth-dzvp',strain=strain,energy_Ha=e,volume_bohr3=float(cell.vol),converged=bool(mf.converged))
+                  if strain==0.:vol=float(cell.vol)
+                  print('RESULT',json.dumps(row),flush=True)
+              for h in [.01,.005]:
+                  curv=(rows[-h]+rows[h]-2*rows[0.])/h**2/vol
+                  stress=(rows[h]-rows[-h])/(2*h*vol)
+                  print('CURVATURE',json.dumps(dict(nk=nk,mesh=mesh,h=h,curvature_Ha_per_bohr3=curv,stress_Ha_per_bohr3=stress)),flush=True)
+          PY
