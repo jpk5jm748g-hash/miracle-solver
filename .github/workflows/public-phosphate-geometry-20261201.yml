@@ -1,0 +1,111 @@
+name: Public phosphate geometry and curvature benchmark
+on:
+  push:
+    branches: [public-phosphate-benchmark-20261130]
+    paths: ['.github/workflows/public-phosphate-geometry-20261201.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned public solvers
+        run: |
+          python -m pip install --only-binary=:all: --disable-pip-version-check xtb==22.1 ase==3.24.0 rdkit==2024.9.6 pyscf==2.8.0 numpy==1.26.4 scipy==1.14.1
+          python -m pip freeze
+      - name: Public inorganic endpoints and independent curvature screen
+        run: |
+          python - <<'PY'
+          import json, platform, time, os
+          import numpy as np
+          import ase, xtb, pyscf
+          from rdkit import Chem, rdBase
+          from rdkit.Chem import AllChem
+          from ase import Atoms
+          from ase.optimize import BFGS
+          from ase.units import mol,kJ
+          from xtb.ase.calculator import XTB
+          from pyscf import gto,dft,lib
+          lib.num_threads(2)
+          r={'scope':'generic inorganic endpoint relaxation and curvature screening; not reaction transition states or solution Gibbs energies','versions':{'python':platform.python_version(),'ase':ase.__version__,'xtb':xtb.__version__,'pyscf':pyscf.__version__,'rdkit':rdBase.rdkitVersion},'rows':[],'reaction':[]}
+          systems={'water':('O',0,{'H':2,'O':1,'P':0}),'dihydrogen_phosphate':('[O-]P(=O)(O)O',-1,{'H':2,'O':4,'P':1}),'trimetaphosphate':('[O-]P1(=O)OP(=O)([O-])OP(=O)([O-])O1',-3,{'H':0,'O':9,'P':3})}
+          geoms={}
+          for name,(sm,q,expected) in systems.items():
+              m=Chem.AddHs(Chem.MolFromSmiles(sm))
+              assert Chem.GetFormalCharge(m)==q
+              p=AllChem.ETKDGv3(); p.randomSeed=12345; p.numThreads=1
+              assert AllChem.EmbedMolecule(m,p)==0
+              assert AllChem.UFFOptimizeMolecule(m,maxIters=1000)==0
+              sym=[a.GetSymbol() for a in m.GetAtoms()]
+              pos=np.array(m.GetConformer().GetPositions())
+              assert {s:sym.count(s) for s in expected}==expected
+              geoms[name]=(sym,pos,q)
+          def calc(at,method):
+              at.calc=XTB(method=method,solvent='water',accuracy=0.2,max_iterations=250,cache_api=False)
+          def proj_hessian(at,method,h):
+              p=at.positions.copy(); n=p.size
+              H=np.zeros((n,n))
+              try:
+                  for i in range(n):
+                      pp=p.copy().reshape(-1); pp[i]+=h; at.positions=pp.reshape(-1,3)
+                      calc(at,method); f1=at.get_forces().reshape(-1)
+                      pp=p.copy().reshape(-1); pp[i]-=h; at.positions=pp.reshape(-1,3)
+                      calc(at,method); f0=at.get_forces().reshape(-1)
+                      H[:,i]=-(f1-f0)/(2*h)
+              finally:
+                  at.positions=p; calc(at,method)
+              com=p-p.mean(axis=0)
+              rigid=np.stack([np.tile(e,(len(at),1)).ravel() for e in np.eye(3)]+[np.cross(np.tile(e,(len(at),1)),com).ravel() for e in np.eye(3)],axis=1)
+              U,s,V=np.linalg.svd(rigid,full_matrices=True)
+              rank=int(sum(s>1e-8)); Q=U[:,rank:]
+              hs=(H+H.T)/2
+              ev=np.linalg.eigvalsh(Q.T@hs@Q)
+              return {'step_A':h,'rigid_rank':rank,'max_asym_eV_A2':float(np.max(abs(H-H.T))),'projected_eig_eV_A2':ev.tolist(),'negative_modes_below_minus_0p01':int(sum(ev<-.01))}
+          for method in ['GFN1-xTB','GFN2-xTB']:
+              es={}
+              for name,(sym,pos,q) in geoms.items():
+                  row={'species':name,'charge':q,'method':method,'solvent':'water GBSA','fmax_target_eV_A':0.01}
+                  try:
+                      at=Atoms(sym,positions=pos)
+                      charges=np.zeros(len(at)); charges[0]=q; at.set_initial_charges(charges)
+                      calc(at,method); row['initial_eV']=float(at.get_potential_energy())
+                      opt=BFGS(at,logfile=None); conv=bool(opt.run(fmax=.01,steps=180))
+                      row.update(converged=conv,steps=int(opt.nsteps),energy_eV=float(at.get_potential_energy()),max_force_eV_A=float(np.linalg.norm(at.get_forces(),axis=1).max()),positions_A=at.positions.tolist(),symbols=sym)
+                      if conv and row['max_force_eV_A']<=.01000001:
+                          row['curvature']=[proj_hessian(at,method,.005),proj_hessian(at,method,.0025)]
+                          es[name]=row['energy_eV']
+                          if method=='GFN2-xTB':
+                              # PBE single point at the relaxed xTB geometry only.
+                              mol=gto.M(atom=list(zip(sym,at.positions)),basis='6-31+g*',charge=q,spin=0,unit='Angstrom',verbose=0)
+                              mf=dft.RKS(mol).ddCOSMO(); mf.xc='PBE'; mf.grids.level=1; mf.with_solvent.eps=78.3553; mf.conv_tol=1e-8; mf.max_cycle=80
+                              E=mf.kernel()
+                              row['pbe_at_xtb_geometry']={'converged':bool(mf.converged),'energy_Eh':float(E) if mf.converged else None}
+                  except Exception as exc:
+                      row['error']=repr(exc)
+                  r['rows'].append(row); print(json.dumps(row),flush=True)
+                  open('geometry-report.json','w').write(json.dumps(r,indent=2))
+              if len(es)==3:
+                  d=(3*es['dihydrogen_phosphate']-es['trimetaphosphate']-3*es['water'])*96.48533212
+                  r['reaction'].append({'method':method,'quantity':'relaxed endpoint model energy','delta_kJ_mol':d})
+          pbe={x['species']:x['pbe_at_xtb_geometry']['energy_Eh'] for x in r['rows'] if x.get('pbe_at_xtb_geometry',{}).get('converged')}
+          if len(pbe)==3:
+              r['reaction'].append({'method':'PBE/ddCOSMO at GFN2/GBSA geometry','quantity':'single-point endpoint energy','delta_kJ_mol':(3*pbe['dihydrogen_phosphate']-pbe['trimetaphosphate']-3*pbe['water'])*2625.499639})
+          open('geometry-report.json','w').write(json.dumps(r,indent=2)); print('REACTION_SUMMARY',json.dumps(r['reaction']),flush=True)
+          assert len(r['reaction'])>=2,'Incomplete benchmark'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-phosphate-geometry
+          path: geometry-report.json
+          if-no-files-found: warn
+          retention-days: 3
