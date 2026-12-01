@@ -1,0 +1,47 @@
+name: Public SeisSol TPV13 training smoke
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/seissol-public-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  training:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Run pinned upstream training and preserve simulation outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='seissol/training@sha256:21e9418df5089585e56b2ef570f5bf7e052aa2b07404d986da9a77324f81a3d4'
+          docker pull "$image"
+          docker image inspect "$image" --format '{{json .RepoDigests}}' | tee image-digest.json
+          mkdir -p results
+          docker run --rm --entrypoint /bin/bash -v "$PWD/results:/export" -e OMP_NUM_THREADS=4 -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 "$image" -lc 'set -eu; cd /home/training/tpv13; solver=/home/tools/bin/seissol-elastic-o4-f64; sha256sum "$solver"; gmsh -3 -format msh2 tpv13_training.geo; pumgen -s msh2 tpv13_training.msh; mkdir -p output; mpirun -n 1 "$solver" parameters.par; echo "SOLVER_EXIT_SUCCESS"; find . -type f \( -iname "*fault*" -o -iname "*energy*.csv" -o -iname "*fault*.h5" -o -iname "*receiver*.dat" \) -printf "%p %s\n"; find . -type f \( -iname "*fault*" -o -iname "*energy*.csv" -o -iname "*fault*.h5" -o -iname "*receiver*.dat" \) -exec cp --parents {} /export/ \;' 2>&1 | tee seissol-training.log
+          grep -q 'Simulation done' seissol-training.log
+          grep -q 'SOLVER_EXIT_SUCCESS' seissol-training.log
+          find results -type f -printf '%P %s\n' | tee output-inventory.txt
+          test -s output-inventory.txt
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          x=next(Path('results').rglob('*fault*.xdmf'))
+          refs={e.text.strip() for e in ET.parse(x).iter('DataItem') if e.get('Format')=='Binary'}
+          missing=[p for p in refs if not (x.parent/p).is_file()]
+          assert refs and not missing, missing
+          for p in sorted(refs): print(p,(x.parent/p).stat().st_size)
+          print('ALL XDMF binary dependencies preserved',len(refs))
+          PY
+          find results -type f -print0 | sort -z | xargs -0 sha256sum > output-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seissol-public-training-outputs
+          path: |
+            image-digest.json
+            seissol-training.log
+            output-inventory.txt
+            output-sha256.txt
+            results/
+          retention-days: 7
