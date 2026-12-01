@@ -14,11 +14,18 @@ jobs:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
-      - name: Install Quantum ESPRESSO
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe-ref
+          create-args: >-
+            qe=7.4
+            -c conda-forge
+          init-shell: bash
+          cache-environment: false
+      - name: Record distribution
+        shell: bash -el {0}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y quantum-espresso
-          dpkg-query -W quantum-espresso
+          micromamba list
           command -v pw.x
       - name: Download public pseudopotential and record hash
         run: |
@@ -27,6 +34,7 @@ jobs:
           sha256sum pseudo/Au.UPF
           head -n 14 pseudo/Au.UPF
       - name: SCF resolution test on a public bulk reference
+        shell: bash -el {0}
         run: |
           set -eu
           for spec in '45 400 6' '50 450 8' '60 540 10'; do
@@ -52,7 +60,7 @@ jobs:
           ${nk} ${nk} ${nk} 0 0 0
           EOF
             echo "SCF cutoff=${ec}/${er} kmesh=${nk}"
-            pw.x -in "au-${nk}.in" > "au-${nk}.out"
+            pw.x -in "au-${nk}.in" > "au-${nk}.out" || { tail -n 100 "au-${nk}.out"; exit 1; }
             grep -E 'Program PWSCF|number of k points|convergence has been achieved|!.*total energy|the Fermi energy|estimated scf accuracy|JOB DONE' "au-${nk}.out" | tail -n 9
             grep -q 'convergence has been achieved' "au-${nk}.out"
             grep -q 'JOB DONE' "au-${nk}.out"
@@ -66,7 +74,7 @@ jobs:
           0.5 0.5 0.5 1
           0.25 0.25 0.25 1
           EOF
-          pw.x -in bands.in > bands.out
+          pw.x -in bands.in > bands.out || { tail -n 100 bands.out; exit 1; }
           grep -A 4 'bands (ev)' bands.out || true
           grep -q 'JOB DONE' bands.out
           echo 'PASS: reference bulk DFT only; no GW, scattering rates, or interface.'
