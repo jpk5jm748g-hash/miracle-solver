@@ -1,0 +1,108 @@
+name: Public GST anharmonic normal mode scan
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-mode-scan.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        model: [quench-slow, rocksalt-vacancies]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve public parent structure
+        uses: actions/download-artifact@v4
+        with:
+          name: gst-harmonic-${{ matrix.model }}
+          path: parent
+          run-id: ${{ matrix.model == 'quench-slow' && '46527092663' || '46527795451' }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch public solver and potential
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==2.2.6
+          mkdir -p evidence /tmp/lmpdist
+          curl -fsSL --retry 2 "https://github.com/lammps/lammps/releases/download/stable_30Sep2026/lammps-linux-x86_64-30Sep2026.tar.gz" -o /tmp/lmpdist.tar.gz
+          sha256sum /tmp/lmpdist.tar.gz > evidence/solver.sha256
+          tar -xf /tmp/lmpdist.tar.gz -C /tmp/lmpdist
+          echo "LMP_EXE=/tmp/lmpdist/lammps-static/bin/lmp" >> "$GITHUB_ENV"
+          cd evidence
+          curl -fsSL --retry 2 'https://zenodo.org/records/12173540/files/ACE-Indir2.yace?download=1' -o ACE-Indir2.yace
+          echo '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' | md5sum -c -
+          sha256sum ACE-Indir2.yace ../parent/relaxed.data ../parent/dyn1.dat.gz > inputs.sha256
+      - name: Sample public normal modes with original ACE energy
+        run: |
+          set -euo pipefail
+          cd evidence
+          python - <<'PY'
+          import numpy as np, gzip, json, subprocess, os,re
+          from pathlib import Path
+          t=open('../parent/relaxed.data').read()
+          header=t.split('Atoms # atomic',1)[0]
+          a=t.split('Atoms # atomic',1)[1].split('Velocities',1)[0]
+          a=np.array([list(map(float,l.split())) for l in a.splitlines() if len(l.split())==8])
+          a=a[np.argsort(a[:,0])]; N=len(a); assert N==504
+          mass=np.array([72.63,121.76,127.60])[a[:,1].astype(int)-1]
+          n=3*N
+          with gzip.open('../parent/dyn1.dat.gz','rt') as f:D=np.loadtxt(f).reshape(n,n)
+          S=(D+D.T)/2; Q=np.zeros((n,3))
+          for j in range(3): Q[j::3,j]=np.sqrt(mass/mass.sum())
+          P=np.eye(n)-Q@Q.T
+          A=P@S@P; shift=2*np.linalg.norm(S,np.inf)+1
+          e,V=np.linalg.eigh(A+shift*Q@Q.T)
+          assert e[0]>0
+          kb=8.617333262145e-5; T=358; out=[]
+          deck="""units metal
+          boundary p p p
+          atom_style atomic
+          read_data point.data
+          pair_style pace
+          pair_coeff * * ACE-Indir2.yace Ge Sb Te
+          thermo 1
+          thermo_style custom step pe
+          thermo_modify format float %.16g
+          run 0
+          variable u equal pe
+          print "SCAN_ENERGY_EV ${u}"
+          """
+          Path('point.in').write_text(deck)
+          for idx in (0,9,99):
+              w=V[:,idx]; w*=1 if w[np.argmax(abs(w))]>0 else -1
+              dr=w.reshape(N,3)/np.sqrt(mass[:,None])*np.sqrt(kb*T/e[idx])
+              for z in np.linspace(-3,3,13):
+                  xyz=a[:,2:5]+z*dr
+                  with open('point.data','w') as f:
+                      f.write(header+'Atoms # atomic\n\n')
+                      for row,x in zip(a,xyz):
+                          f.write(f'{int(row[0])} {int(row[1])} '+' '.join(f'{v:.16g}' for v in x)+' '+' '.join(str(int(v)) for v in row[5:8])+'\n')
+                  r=subprocess.run([os.environ['LMP_EXE'],'-in','point.in','-log','none'],capture_output=True,text=True,check=True)
+                  m=re.findall(r'SCAN_ENERGY_EV\s+([-+0-9.eE]+)',r.stdout)
+                  assert len(m)==1
+                  out.append({'mode':idx,'eigenvalue':float(e[idx]),'z':float(z),'energy_eV':float(m[0]),'harmonic_delta_eV':float(kb*T*z*z/2),'max_displacement_A':float(np.max(np.linalg.norm(z*dr,axis=1)))})
+          Path('scan.json').write_text(json.dumps(out,indent=2))
+          print('Completed',len(out),'single-point energy evaluations')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-mode-scan-${{ matrix.model }}
+          path: |
+            evidence/scan.json
+            evidence/point.in
+            evidence/*.sha256
+          retention-days: 3
+          if-no-files-found: warn
