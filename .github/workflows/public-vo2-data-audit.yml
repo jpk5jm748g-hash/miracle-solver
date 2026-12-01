@@ -108,4 +108,29 @@ jobs:
               records.append(rec)
           assert len(records)==10
           print('R12_PUBLIC_THRESHOLDS='+json.dumps(records,separators=(',',':')),flush=True)
+          # Four archived differential observables at 2 eV, selected delays.
+          # No fit or private research input on this public runner.
+          out4=[]
+          for name in sorted(names):
+              base=name.rsplit('/',1)[0]
+              if not ('fluence_2.793_' in base or 'fluence_7.646_' in base): continue
+              cols={}
+              for fname in ('diffpsi.txt','diffdelta.txt','diffpseudoepsilon1.txt','diffpseudoepsilon2.txt'):
+                  ts,rr=parse(base+'/'+fname)
+                  rr.sort(key=lambda row:row[0])
+                  pairs={}
+                  for t in [-5,-1,-0.1,0,0.1,0.2,0.5,1,10,100,1000,2000,3000]:
+                      if t not in ts: continue
+                      j=ts.index(t)+1
+                      low=[r for r in rr if r[0]<=2 and math.isfinite(r[j])]
+                      high=[r for r in rr if r[0]>=2 and math.isfinite(r[j])]
+                      if not low or not high: continue
+                      lo=low[-1];hi=high[0]
+                      if hi[0]-lo[0]>.05:continue
+                      q=0 if hi[0]==lo[0] else (2-lo[0])/(hi[0]-lo[0])
+                      pairs[t]=(1-q)*lo[j]+q*hi[j]
+                  cols[fname]=pairs
+              out4.append({'folder':base,'columns':cols})
+          assert len(out4)==2
+          print('R12_PAIRED_2EV='+json.dumps(out4,separators=(',',':')),flush=True)
           PY
