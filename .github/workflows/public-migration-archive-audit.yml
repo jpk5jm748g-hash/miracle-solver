@@ -1,0 +1,149 @@
+name: Public migration archive and report-date sensitivity audit
+on:
+  push:
+    branches: [public-navigation-data-audit-20261130]
+    paths: ['.github/workflows/public-migration-archive-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - run: python3 -m pip install --user --break-system-packages numpy==2.2.6 pandas==2.2.3 openpyxl==3.1.5
+      - name: Public GPS archive and fixed-course baselines
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import urllib.request as ur, json, hashlib, io, zipfile, gzip, sys, platform, os
+          import numpy as np, pandas as pd
+          print("ENV",sys.version,platform.platform(),np.__version__,pd.__version__,flush=True)
+          def read(url,cap):
+            with ur.urlopen(ur.Request(url,headers={"User-Agent":"Public scientific archive reproducibility audit"}),timeout=75) as r:
+              b=r.read(cap+1)
+            assert len(b)<=cap, "archive exceeds cap"
+            return b
+          meta=json.loads(read("https://zenodo.org/api/records/15458188",5000000))
+          files=meta["files"]
+          print("ARCHIVE_METADATA",json.dumps([{k:f.get(k) for k in ("key","size","checksum","links")} for f in files]),flush=True)
+          options=[f for f in files if f["key"].lower().endswith((".csv",".zip",".csv.gz"))]
+          assert options
+          selected=next((f for f in options if "springautumn" in f["key"].lower()),None)
+          if selected is None:
+            assert len(options)==1,"ambiguous archive file"
+            selected=options[0]
+          raw=read(selected["links"].get("content",selected["links"].get("self")),180000000)
+          print("ARCHIVE",json.dumps(dict(key=selected["key"],bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),md5=hashlib.md5(raw).hexdigest())),flush=True)
+          if selected.get("checksum","").startswith("md5:"): assert hashlib.md5(raw).hexdigest()==selected["checksum"][4:]
+          if selected["key"].endswith(".zip"):
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              names=[n for n in z.namelist() if n.lower().endswith(".csv") and not n.startswith("__MACOSX")]
+              print("ZIP_MEMBERS",names,flush=True)
+              n=next((n for n in names if "springautumn" in n.lower()),None)
+              if n is None: assert len(names)==1; n=names[0]
+              assert z.getinfo(n).file_size<600000000
+              raw=z.read(n)
+          elif selected["key"].endswith(".gz"):raw=gzip.decompress(raw)
+          print("CSV_SHA",hashlib.sha256(raw).hexdigest(),flush=True)
+          d=pd.read_csv(io.BytesIO(raw),low_memory=False)
+          print("SCHEMA",json.dumps(dict(rows=len(d),cols=list(d.columns))),flush=True)
+          def col(*names):
+            for n in names:
+              if n in d.columns:return n
+            raise KeyError(names)
+          ID=col("individual.local.identifier","individual-local-identifier","individual_id")
+          T=col("timestamp","timePosix");LAT=col("location.lat","location-lat");LON=col("location.long","location-long")
+          D=col("D");U=col("u100_interpolated");V=col("v100_interpolated")
+          kp=next((k for k in ("Kp","kp","Kp_index") if k in d),None)
+          cols=[ID,T,LAT,LON,D,U,V]+([kp] if kp else [])
+          q=d[cols].copy();q[T]=pd.to_datetime(q[T],utc=True,errors="coerce",format="mixed")
+          for k in cols[2:]:q[k]=pd.to_numeric(q[k],errors="coerce")
+          print("COHORT",json.dumps(dict(ids=int(q[ID].nunique()),start=str(q[T].min()),end=str(q[T].max()),duplicates=int(q.duplicated([ID,T],keep=False).sum()),kp_column=kp)),flush=True)
+          q=q.dropna(subset=[ID,T,LAT,LON,D,U,V]);q=q[~q.duplicated([ID,T],keep=False)].sort_values([ID,T]);q=q[q[LAT].between(-90,90)&q[LON].between(-180,180)]
+          R=6371.0088
+          def dist(x,y,z,w):
+            h=np.sin((z-x)/2)**2+np.cos(x)*np.cos(z)*np.sin((w-y)/2)**2
+            return 2*np.arcsin(np.sqrt(np.clip(h,0,1)))
+          def bearing(x,y,z,w):return np.arctan2(np.sin(w-y)*np.cos(z),np.cos(x)*np.sin(z)-np.sin(x)*np.cos(z)*np.cos(w-y))
+          def step(x,y,b,l):
+            z=np.arcsin(np.clip(np.sin(x)*np.cos(l)+np.cos(x)*np.sin(l)*np.cos(b),-1,1))
+            w=y+np.arctan2(np.sin(b)*np.sin(l)*np.cos(x),np.cos(l)-np.sin(x)*np.sin(z))
+            return z,w
+          g=q.groupby(ID,sort=False);prev=g.shift(1);nxt=g.shift(-1)
+          dt1=(q[T]-prev[T]).dt.total_seconds().to_numpy();dt2=(nxt[T]-q[T]).dt.total_seconds().to_numpy()
+          x,y,z,w,a,b=[np.deg2rad(s.to_numpy(float)) for s in (prev[LAT],prev[LON],q[LAT],q[LON],nxt[LAT],nxt[LON])]
+          l=dist(x,y,z,w);h0=bearing(x,y,z,w);h=bearing(z,w,x,y)+np.pi
+          ok0=(dt1>=240)&(dt1<=3600)&(l*R*1000/np.maximum(dt1,1)<=45)&np.isfinite(h)
+          results=[]
+          for minutes in [5,15,30,60]:
+            dt=minutes*60; ok=ok0&(np.abs(dt2-dt)<=1.0)&np.isfinite(a)&np.isfinite(b)
+            if not ok.any():continue
+            speed=l*R*1000/np.maximum(dt1,1);length=speed*dt/(R*1000)
+            delta=np.deg2rad(q[D].to_numpy()-prev[D].to_numpy())
+            e=speed*np.sin(h)+(q[U]-prev[U]).to_numpy();n=speed*np.cos(h)+(q[V]-prev[V]).to_numpy()
+            def err(hh,ll):
+              xx,yy=step(z,w,hh,ll)
+              return R*dist(xx,yy,a,b)
+            losses={"persist":R*dist(z,w,a,b),"geo":err(h,length),"geographic_initial":err(h0,length),"mag":err(h0+delta,length),"wind":err(np.arctan2(e,n),np.hypot(e,n)*dt/(R*1000))}
+            # Factorial comparison: wind compensation plus magnetic course correction.
+            me=speed*np.sin(h0+delta)+(q[U]-prev[U]).to_numpy();mn=speed*np.cos(h0+delta)+(q[V]-prev[V]).to_numpy()
+            ge=speed*np.sin(h0)+(q[U]-prev[U]).to_numpy();gn=speed*np.cos(h0)+(q[V]-prev[V]).to_numpy()
+            losses["wind_initial"]=err(np.arctan2(ge,gn),np.hypot(ge,gn)*dt/(R*1000))
+            losses["mag_wind"]=err(np.arctan2(me,mn),np.hypot(me,mn)*dt/(R*1000))
+            tab=pd.DataFrame({k:v[ok] for k,v in losses.items()});tab["id"]=q[ID].to_numpy()[ok];tab["year"]=q[T].dt.year.to_numpy()[ok]
+            if kp:tab["kp"]=q[kp].to_numpy()[ok]
+            def summary(t):
+              if len(t)==0:return {"n":0}
+              models=list(losses);means=t[models].pow(2).groupby(t.id).mean()
+              diff=means["geographic_initial"]-means["mag"]
+              dw=means["wind_initial"]-means["mag_wind"]
+              return dict(n=len(t),ids=int(t.id.nunique()),rmse={k:float(np.sqrt(np.mean(t[k]**2))) for k in models},animal_balanced_rmse={k:float(np.sqrt(means[k].mean())) for k in models},paired_mse_benefit=dict(mean=float(diff.mean()),positive=int((diff>0).sum()),negative=int((diff<0).sum()),wind_mean=float(dw.mean()),wind_positive=int((dw>0).sum()),wind_negative=int((dw<0).sum())))
+            s=dict(minutes=minutes,all=summary(tab),by_year={str(y):summary(t) for y,t in tab.groupby("year")})
+            if kp:s.update(quiet=summary(tab[tab.kp<5]),storm=summary(tab[tab.kp>=5]),missing_kp=int(tab.kp.isna().sum()))
+            results.append(s)
+          print("SCORES",json.dumps(results),flush=True)
+          assert results,"no eligible fixed horizons"
+          PY
+      - name: Public NOAA observation-date uncertainty audit
+        run: |
+          python3 - <<'PY'
+          import urllib.request as ur,io,datetime as dt,collections as C,hashlib,json,calendar,statistics,openpyxl
+          def fetch(url):
+            return ur.urlopen(url,timeout=60).read()
+          raw=fetch("https://www.fisheries.noaa.gov/s3/2023-06/LargeWhales-2005-2015.xlsx")
+          print("NOAA_SHA",hashlib.sha256(raw).hexdigest(),flush=True)
+          w=openpyxl.load_workbook(io.BytesIO(raw),read_only=True,data_only=True)["Dataset"]
+          it=iter(w.values); header=next(it); ix={str(k):i for i,k in enumerate(header)}
+          rr=[r for r in it if r[ix["Common Name"]]=="Whale, gray"]
+          kb=fetch("https://kp.gfz.de/fileadmin/files_for_gfz_cms/Kp_ap_Ap_SN_F107_since_1932.txt")
+          print("GFZ_SHA",hashlib.sha256(kb).hexdigest(),flush=True)
+          k={}
+          for s in kb.decode().splitlines():
+            if not s or s.startswith("#"):continue
+            a=s.split()
+            try:
+              day=dt.date(*map(int,a[:3]));v=list(map(float,a[7:15]))
+              if a[-1] in ("1","2") and len(v)==8 and all(0<=x<=9 for x in v):k[day]=int(max(v)>=5)
+            except ValueError:continue
+          def day(x):
+            if isinstance(x,dt.datetime):return x.date()
+            if isinstance(x,dt.date):return x
+            for f in ("%m/%d/%Y","%Y-%m-%d","%m/%d/%y"):
+              try:return dt.datetime.strptime(str(x),f).date()
+              except ValueError:pass
+          def reference(d):
+            v=[dt.date(d.year,d.month,j) for j in range(1,calendar.monthrange(d.year,d.month)[1]+1)]
+            v=[k[t] for t in v if t.weekday()==d.weekday() and t in k]
+            return sum(v)/len(v)
+          def calc(r):
+            ds=[day(x[ix["Observation Date"]]) for x in r];ds=[d for d in ds if d in k]
+            result={}
+            for lag in [0,1,3,7,14]:
+              windows=[[d-dt.timedelta(days=l) for l in range(lag+1)] for d in ds]
+              windows=[w for w in windows if all(t in k for t in w)]
+              kv=[[k[t] for t in w] for w in windows]; residual=[[k[t]-reference(t) for t in w] for w in windows]
+              result[lag]=dict(n=len(windows),storm_count=[sum(min(v) for v in kv),sum(max(v) for v in kv)],excess_count=[sum(min(v) for v in residual),sum(max(v) for v in residual)])
+            return result
+          print("SENSITIVITY",json.dumps(dict(n=len(rr),all=calc(rr),alive=calc([r for r in rr if r[ix["Observation Status"]]=="Alive"]),actual_date=calc([r for r in rr if r[ix["Observation Date Act/Est"]]=="Actual"]))),flush=True)
+          PY
