@@ -1,0 +1,98 @@
+name: Public planetary and terrestrial-mode benchmark
+on:
+  pull_request:
+    paths: ['.github/workflows/public-planetary-modes.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 rebound==4.4.11 jplephem==2.23 requests==2.32.3
+      - name: Public DE440 initial conditions and standard modal diagnostics
+        shell: bash
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, rebound, requests, hashlib, json, jplephem
+          from scipy.optimize import minimize_scalar
+          from jplephem.spk import SPK
+          from pathlib import Path
+          def get(url):
+              r=requests.get(url,timeout=45);r.raise_for_status()
+              print('SOURCE',url,hashlib.sha256(r.content).hexdigest(),len(r.content))
+              return r.content
+          def emit(k,x):print(k,json.dumps(x),flush=True)
+          print('VERSIONS',rebound.__version__,jplephem.__version__,scipy.__version__,np.__version__)
+          b=get('https://datacenter.iers.org/data/254/eopc04_20u24.1962-now.txt')
+          rows=[]
+          for line in b.decode('ascii',errors='replace').splitlines():
+              try:
+                  a=[float(x) for x in line.split()]
+                  if len(a)==21 and a[0]>=2000:rows.append(a)
+              except ValueError:pass
+          a=np.array(rows);assert len(a)>9000 and np.all(np.diff(a[:,4])==1)
+          # Complex FCN in celestial frame; Chandler in terrestrial pole convention.
+          # Windowed constant-amplitude harmonics are diagnostic, not a physical free-mode eigensolver.
+          for start,end in [(2000,2007),(2007,2014),(2014,2021),(2021,2027)]:
+              v=a[(a[:,0]>=start)&(a[:,0]<end)]
+              t=v[:,4]-v[0,4];x=(v[:,8]+1j*v[:,9])*1000
+              p=(v[:,5]-1j*v[:,6])*1000
+              def fit(P,y,sign,annual):
+                  u=t/365.25
+                  A=np.column_stack([np.ones(len(t)),u,np.exp(sign*2j*np.pi*t/P),np.exp(2j*np.pi*u),np.exp(-2j*np.pi*u)]) if annual else np.column_stack([np.ones(len(t)),u,np.exp(sign*2j*np.pi*t/P)])
+                  c=np.linalg.lstsq(A,y,rcond=None)[0]
+                  return float(np.mean(abs(y-A@c)**2)),float(abs(c[2]))
+              for mode,y,sign,annual,ref in [('FCN',x,-1,True,430.21),('Chandler',p,1,True,433.1)]:
+                  res=minimize_scalar(lambda P:fit(P,y,sign,annual)[0],bounds=(400.,470.),method='bounded',options={'xatol':1e-5})
+                  mse,amp=fit(res.x,y,sign,annual)
+                  emit('MODE',dict(mode=mode,start=start,end=end,n=len(t),period_days=float(res.x)*sign,amplitude_mas=amp,fit_rms_mas=np.sqrt(mse),reference_rms_mas=np.sqrt(fit(ref,y,sign,annual)[0])))
+          Path('de440s.bsp').write_bytes(get('https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp'))
+          k=SPK.open('de440s.bsp')
+          # Solar-system barycentric states in km and km/day. Point-mass planetary-system
+          # barycentres, no resolved Moon, no tides, GR, asteroid perturbations or spin backreaction.
+          au=149597870.7; day=86400.; yr=365.25
+          gm=np.array([1.32712440018e20,2.203186855e13,3.24858592e14,4.035032355e14,4.2828375816e13,1.267127641e17,3.794058484e16,5.7945564e15,6.8365271e15])
+          ids=[10,1,2,3,4,5,6,7,8]; jd=2451545.
+          eps=np.deg2rad(23.43928)
+          # Rotate ICRF equatorial coordinates to J2000 mean ecliptic.
+          R=np.array([[1,0,0],[0,np.cos(eps),np.sin(eps)],[0,-np.sin(eps),np.cos(eps)]])
+          initial=[]
+          for i in ids:
+              r,v=k[0,i].compute_and_differentiate(jd)
+              initial.append((R@r/au,R@v/au*yr))
+          alpha=50.400294/3600*np.pi/180/np.cos(eps)
+          def run(step):
+              s=rebound.Simulation()
+              s.G=gm[0]*(day*yr)**2/(au*1000)**3
+              for m,(r,v) in zip(gm/gm[0],initial):
+                  s.add(m=m,x=r[0],y=r[1],z=r[2],vx=v[0],vy=v[1],vz=v[2])
+              s.move_to_com();s.integrator='whfast';s.dt=step/yr
+              s.ri_whfast.corrector=11
+              e0=s.energy();l0=np.array(list(s.angular_momentum()))
+              u=np.array([0.,np.sin(eps),np.cos(eps)])
+              def orbit_normal():
+                  r=np.array(s.particles[3].xyz)-np.array(s.particles[0].xyz)
+                  v=np.array(s.particles[3].vxyz)-np.array(s.particles[0].vxyz)
+                  h=np.cross(r,v);return h/np.linalg.norm(h)
+              def rotation(u,n,dt):
+                  # Exact constant-normal secular precession, dot product invariant.
+                  z=u@n; ang=-alpha*z*dt
+                  return np.cos(ang)*u+np.sin(ang)*np.cross(n,u)+(1-np.cos(ang))*z*n
+              out=[];n=orbit_normal()
+              for j in range(1,2001):
+                  s.integrate(j*10.,exact_finish_time=1)
+                  n1=orbit_normal();mid=n+n1;mid/=np.linalg.norm(mid)
+                  u=rotation(u,mid,10.);n=n1
+                  out.append([j*10.,*n,*u,np.rad2deg(np.arccos(np.clip(u@n,-1,1)))])
+              a=np.array(out);l=np.array(list(s.angular_momentum()))
+              emit('PLANET',dict(step_days=step,years=20000,samples=len(a),obliquity_deg=[float(a[:,-1].min()),float(a[:,-1].max())],energy_rel=abs((s.energy()-e0)/e0),angular_momentum_rel=float(np.linalg.norm(l-l0)/np.linalg.norm(l0)),spin_norm_error=float(np.max(abs(np.linalg.norm(a[:,4:7],axis=1)-1)))))
+              return a
+          # Use 8 and 4 days to test orbital discretization at a common sampling cadence.
+          a=run(8.);b=run(4.)
+          emit('PLANET_DIFFERENCE',dict(max_normal_arcsec=float(np.max(np.linalg.norm(a[:,1:4]-b[:,1:4],axis=1))*206264.806247),max_obliquity_arcsec=float(np.max(abs(a[:,-1]-b[:,-1]))*3600)))
+          PY
