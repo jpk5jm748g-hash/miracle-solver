@@ -1,0 +1,81 @@
+name: Public Cu01 rigid generalized stacking fault
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cu01-gsf-20261201.yml']
+permissions:
+  contents: read
+jobs:
+  public-gsf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install LAMMPS and obtain public NIST model
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps
+          dpkg-query -W lammps
+          curl -fL --retry 2 'https://www.ctcms.nist.gov/potentials/Download/2001--Mishin-Y-Mehl-M-J-Papaconstantopoulos-D-A-et-al--Cu-1/2/Cu01.eam.alloy' -o Cu01.eam.alloy
+          sha256sum Cu01.eam.alloy
+      - name: Rigid (111) slip scan, free normal surfaces
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > make_slab.py <<'PY'
+          from fractions import Fraction as F
+          from itertools import product
+          import math
+          a=3.615; nx,ny,nz=4,4,8
+          basis=[]
+          for i,j,k in product(range(-5,6), repeat=3):
+              if (i+j+k)%2: continue
+              f=(F(i-j,2),F(i+j-2*k,6),F(i+j+k,6))
+              if all(0<=v<1 for v in f): basis.append(f)
+          assert len(basis)==6 and len(set(basis))==6
+          A=a/math.sqrt(2); B=a*math.sqrt(6)/2; C=a*math.sqrt(3)
+          atoms=[((ix+float(u))*A,(iy+float(v))*B,(iz+float(w))*C) for ix,iy,iz in product(range(nx),range(ny),range(nz)) for u,v,w in basis]
+          assert len(atoms)==768
+          with open('slab.data','w') as f:
+              f.write(f'FCC Cu (111) slab\n\n{len(atoms)} atoms\n1 atom types\n\n0 {nx*A:.16g} xlo xhi\n0 {ny*B:.16g} ylo yhi\n-10 {nz*C+10:.16g} zlo zhi\n\nMasses\n\n1 63.546\n\nAtoms # atomic\n\n')
+              for n,(x,y,z) in enumerate(atoms,1): f.write(f'{n} 1 {x:.16g} {y:.16g} {z:.16g}\n')
+          zcut=(nz*3/2-.5)*C/3
+          with open('in.gsf','w') as f:
+              f.write(f'''units metal
+          atom_style atomic
+          boundary p p f
+          read_data slab.data
+          pair_style eam/alloy
+          pair_coeff * * Cu01.eam.alloy Cu
+          region top block INF INF INF INF {zcut} INF units box
+          group upper region top
+          thermo_style custom step atoms pe
+          thermo_modify format float %.15g
+          run 0
+          variable e0 equal $(pe)
+          variable area equal lx*ly
+          print "SCAN 0 0"
+          ''')
+              for n in range(1,31):
+                  f.write(f'displace_atoms upper move 0 {B/30:.17g} 0 units box\nrun 0\nprint "SCAN {n} $((pe-v_e0)/v_area*16021.76634)"\n')
+          PY
+          python3 make_slab.py
+          lmp -in in.gsf > gsf.log
+          grep '^SCAN ' gsf.log
+          python3 - <<'PY'
+          import re,json
+          rows=[(int(n),float(v)) for n,v in re.findall(r'^SCAN (\d+) ([-+0-9.eE]+)$',open('gsf.log').read(),re.M)]
+          assert len(rows)==31 and [i for i,_ in rows]==list(range(31))
+          assert abs(rows[-1][1])<1e-4
+          result={'units':'mJ/m^2','atoms':768,'normal':'[111]','slip':'[11-2]','rigid':True,'samples':rows}
+          print('GSF_JSON',json.dumps(result))
+          open('gsf.json','w').write(json.dumps(result,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu01-gsf
+          path: |
+            make_slab.py
+            in.gsf
+            gsf.log
+            gsf.json
