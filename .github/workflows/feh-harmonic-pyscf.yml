@@ -1,0 +1,112 @@
+name: Public Fe-H harmonic saddle and periodic PBE diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/feh-harmonic-pyscf.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  harmonic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install LAMMPS and verify public potential
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps python3-numpy
+          dpkg-query -W lammps python3-numpy
+          curl -fL --retry 2 --max-time 60 'https://www.ctcms.nist.gov/potentials/Download/2021--Wen-M--Fe-H/1/FeH_Wen.eam.fs' -o FeH_Wen.eam.fs
+          echo 'bafd5981d3d811431a9a8bef4ed65c2394bd73443c40da5bbd3e9d921379b1a3  FeH_Wen.eam.fs' | sha256sum -c -
+      - name: Full mass-weighted spectra at minimum and symmetric saddle candidate
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import pathlib,subprocess,re,json,math
+          import numpy as np
+          a=2.8553
+          for n in (4,5):
+              c=n//2; out={}
+              for lab,xyz in (("minimum",(c+.5,c+.25,c)),("saddle",(c+.5,c+.125,c+.125))):
+                  cmd=["units metal","atom_style atomic","atom_modify map array sort 0 0.0","boundary p p p",f"lattice bcc {a}",f"region box block 0 {n} 0 {n} 0 {n} units lattice","create_box 2 box","create_atoms 1 box","mass 1 55.845","mass 2 1.008",f"create_atoms 2 single {xyz[0]*a} {xyz[1]*a} {xyz[2]*a} units box","pair_style eam/fs","pair_coeff * * FeH_Wen.eam.fs Fe H","group hydrogen type 2"]
+                  if lab=="saddle": cmd+=["fix pin hydrogen setforce 0 0 0"]
+                  cmd+=["min_style cg","minimize 0.0 1e-8 3000 30000"]
+                  if lab=="saddle": cmd+=["unfix pin"]
+                  cmd+=["thermo_style custom step pe fnorm fmax","thermo 1","run 0","variable E equal pe","variable F equal fnorm",'print "POINT ${E} ${F}"']
+                  for k,h in enumerate((1e-4,5e-5)):
+                      cmd+=[f"dynamical_matrix all eskm {h} file {lab}{k}.dat"]
+                  pathlib.Path("in.harm").write_text("\n".join(cmd)+"\n")
+                  r=subprocess.run(["lmp","-in","in.harm","-log","none"],text=True,capture_output=True,timeout=200)
+                  print(r.stdout[-10000:],flush=True)
+                  if r.returncode: raise RuntimeError(r.stderr)
+                  E,F=map(float,re.findall(r"POINT\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)",r.stdout)[-1])
+                  N=2*n**3+1
+                  mass=np.r_[np.full(N-1,55.845),1.008]
+                  T=np.kron(np.sqrt(mass)[:,None],np.eye(3))
+                  Q=np.linalg.qr(T,mode="complete")[0][:,3:]
+                  rr=[]
+                  for k in (0,1):
+                      D=np.loadtxt(f"{lab}{k}.dat").reshape(3*N,3*N)
+                      # LAMMPS ESKM: inverse fs squared. Translation is projected out.
+                      sym=(D+D.T)/2
+                      ev=np.linalg.eigvalsh(Q.T@sym@Q)
+                      pos=ev[ev>0]; neg=ev[ev<0]
+                      rr.append(dict(delta_A=(1e-4,5e-5)[k],asym_norm=float(np.linalg.norm(D-D.T,ord=2)),translation_residual=float(np.linalg.norm(sym@T/np.linalg.norm(T),ord=2)),negative_count=len(neg),min_eigenvalues=ev[:5].tolist(),max_eigenvalue=float(ev[-1]),log_positive_angular_fs_inv=float(.5*np.log(pos).sum()),sum_positive_frequency_THz=float(np.sqrt(pos).sum()*1000/(2*np.pi))))
+                  out[lab]=dict(energy_eV=E,unconstrained_force_norm_eV_A=F,spectra=rr)
+              for k in (0,1):
+                  m=out["minimum"]["spectra"][k];s=out["saddle"]["spectra"][k]
+                  if m["negative_count"]==0 and s["negative_count"]==1 and max(out[x]["unconstrained_force_norm_eV_A"] for x in out)<1e-5:
+                      pref=math.exp(m["log_positive_angular_fs_inv"]-s["log_positive_angular_fs_inv"])*1e15/(2*math.pi)
+                      barrier=out["saddle"]["energy_eV"]-out["minimum"]["energy_eV"]
+                      zpe=0.5*4.135667696e-3*(s["sum_positive_frequency_THz"]-m["sum_positive_frequency_THz"])
+                      print("HTST",json.dumps(dict(n=n,delta_A=m["delta_A"],prefactor_Hz=pref,barrier_eV=barrier,harmonic_ZPE_difference_eV=zpe,D300_m2_s=(a*1e-10)**2/12*pref*math.exp(-barrier/(8.617333262e-5*300)))),flush=True)
+                  else: print("HTST_NOT_ADMISSIBLE",n,k,flush=True)
+              print("SPECTRA",json.dumps(dict(n=n,points=out)),flush=True)
+          PY
+  pbe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [bulk, bulkH, vac, vacH]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - name: Install PySCF
+        run: |
+          python3 -m venv /tmp/feh-venv
+          /tmp/feh-venv/bin/pip install 'pyscf==2.11.0'
+      - name: Small periodic spin-PBE fixed-ion diagnostic
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          /tmp/feh-venv/bin/python -u - <<'PY'
+          import os,itertools,json,hashlib
+          import numpy as np
+          import pyscf
+          from pyscf.pbc import gto,dft,scf
+          from pyscf import lib
+          from pyscf.scf import addons
+          lib.num_threads(2)
+          case=os.environ["CASE"];vac=case.startswith("vac");hyd=case.endswith("H")
+          a=2.8553
+          fe=[tuple(a*(x+s) for x in c) for c in itertools.product(range(2),range(1),range(1)) for s in (0,.5)]
+          atoms=[("Fe",p) for p in (fe[1:] if vac else fe)]
+          if hyd: atoms.append(("H",(a*.5,a*.25,0)))
+          cell=gto.Cell()
+          cell.atom=atoms;cell.a=np.diag([2*a,a,a]);cell.unit="Angstrom"
+          cell.basis={"Fe":"gth-szv-molopt-sr","H":"gth-szv-molopt-sr"};cell.pseudo="gth-pbe"
+          cell.spin=2*(4-int(vac))+int(hyd)
+          cell.precision=1e-5;cell.mesh=[37,21,21];cell.verbose=4;cell.max_memory=5000;cell.build()
+          mf=dft.KUKS(cell,cell.make_kpts([1,1,1]))
+          mf.xc="PBE";mf.exxdiv=None;mf.conv_tol=1e-7;mf.max_cycle=100
+          mf=addons.smearing_(mf,sigma=0.03,method="fermi",fix_spin=True)
+          energy=mf.kernel()
+          print("PBE_CASE",json.dumps(dict(case=case,version=pyscf.__version__,converged=bool(mf.converged),energy_Ha=float(energy),free_energy_Ha=float(mf.e_free),spin=cell.spin,nelec=cell.nelec,mesh=cell.mesh.tolist(),basis=str(cell._basis),pseudo_hash=hashlib.sha256(repr(cell._pseudo).encode()).hexdigest())),flush=True)
+          assert mf.converged
+          PY
