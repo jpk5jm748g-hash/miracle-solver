@@ -1,0 +1,133 @@
+name: Public LN bulk dielectric and lossy waveguide benchmarks
+on:
+  push:
+    paths:
+      - '.github/workflows/public-ln-dielectric-waveguide.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bulk:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMPI_ALLOW_RUN_AS_ROOT: '1'
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: '1'
+    steps:
+      - name: Install and fetch public pseudopotentials
+        shell: bash
+        run: |
+          set -euxo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends quantum-espresso python3-ase curl ca-certificates
+          dpkg-query -W quantum-espresso python3-ase
+          mkdir -p evidence pseudo scratch
+          for p in Li.pbe-sl-rrkjus_psl.1.0.0.UPF Nb.pbe-spn-rrkjus_psl.1.0.0.UPF O.pbe-n-rrkjus_psl.1.0.0.UPF; do
+            curl -fL --retry 2 --max-time 35 "https://pseudopotentials.quantum-espresso.org/upf_files/$p" -o "pseudo/$p"
+            grep -q '<UPF' "pseudo/$p"
+          done
+          sha256sum pseudo/* | tee evidence/pseudo-sha256.txt
+      - name: Frozen public bulk R3c SCF and Gamma dielectric response
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from ase.spacegroup import crystal
+          from ase.io import write
+          # Rounded public room-temperature hexagonal lattice and asymmetric sites,
+          # COD 2101845 / Hsu et al., Acta Cryst. B 53, 420 (1997);
+          # https://lithium-niobate.com/crystal/lattice/
+          # Ideal ordered stoichiometric bulk surrogate; no relaxation or film.
+          a=crystal(['Li','Nb','O'],basis=[(0,0,.2806),(0,0,-.0010),(.04751,.34301,.0625)],
+            spacegroup=161,cellpar=[5.148,5.148,13.863,90,90,120],primitive_cell=True)
+          assert len(a)==10 and a.get_chemical_formula()=='Li2Nb2O6'
+          write('evidence/bulk.cif',a)
+          write('evidence/scf.in',a,format='espresso-in',pseudopotentials={
+             'Li':'Li.pbe-sl-rrkjus_psl.1.0.0.UPF','Nb':'Nb.pbe-spn-rrkjus_psl.1.0.0.UPF','O':'O.pbe-n-rrkjus_psl.1.0.0.UPF'},
+             input_data={'control':{'calculation':'scf','prefix':'ln','pseudo_dir':'./pseudo','outdir':'./scratch'},
+               'system':{'ecutwfc':55,'ecutrho':440,'occupations':'fixed','nbnd':52},
+               'electrons':{'conv_thr':1e-9,'mixing_beta':.3,'electron_maxstep':100}},kpts=(2,2,2))
+          PY
+          cat evidence/scf.in
+          mpirun -np 2 pw.x -in evidence/scf.in > evidence/scf.log
+          tail -45 evidence/scf.log
+          grep -q 'convergence has been achieved' evidence/scf.log
+          grep -q 'JOB DONE' evidence/scf.log
+          cat > evidence/ph.in <<'EOF'
+          Frozen public bulk Gamma electronic dielectric response
+          &inputph
+            prefix='ln', outdir='./scratch', fildyn='evidence/ln.dyn',
+            tr2_ph=1.0d-12, trans=.false., epsil=.true.
+          /
+          0.0 0.0 0.0
+          EOF
+          mpirun -np 2 ph.x -in evidence/ph.in > evidence/ph.log
+          tail -100 evidence/ph.log
+          grep -qi 'dielectric constant' evidence/ph.log
+          grep -q 'JOB DONE' evidence/ph.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-ln-bulk
+          path: evidence/
+          retention-days: 3
+  waveguide:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install Meep and record versions
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-meep python3-numpy python3-scipy python3-matplotlib python3-h5py
+          dpkg-query -W python3-meep
+      - name: Open lossy guided TE dispersion compared with FDTD
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 - <<'PY' | tee evidence/waveguide.log
+          import meep as mp, numpy as np, cmath, math, json, os
+          from scipy.optimize import root
+          f=1.; d=.35; er=4.; ei=.03; ec=1.44**2; k0=2*math.pi
+          def residual(z):
+            n=complex(*z); p=k0*cmath.sqrt(er+1j*ei-n*n); q=k0*cmath.sqrt(n*n-ec)
+            v=p*cmath.tan(p*d/2)-q
+            return [v.real,v.imag]
+          rr=root(residual,[1.8,.006],tol=1e-11)
+          assert rr.success and np.linalg.norm(residual(rr.x))<1e-9
+          ne=complex(*rr.x); assert ne.imag>0
+          rows=[]
+          for res in [24,48]:
+            core=mp.Medium(epsilon=er,D_conductivity=2*math.pi*f*ei/er)
+            geom=[mp.Block(size=mp.Vector3(mp.inf,d,mp.inf),material=core)]
+            sim=mp.Simulation(cell_size=mp.Vector3(18,6,0),geometry=geom,default_material=mp.Medium(epsilon=ec),
+              boundary_layers=[mp.PML(1.5)],resolution=res,
+              sources=[mp.EigenModeSource(src=mp.GaussianSource(f,fwidth=.2),center=mp.Vector3(-5.5,0),
+                 size=mp.Vector3(0,3),direction=mp.X,eig_band=1,eig_parity=mp.ODD_Z,
+                 eig_kpoint=mp.Vector3(ne.real,0))])
+            xs=np.arange(-1.,4.01,.2)
+            mons=[sim.add_dft_fields([mp.Ez],f,0,1,center=mp.Vector3(float(x),0),size=mp.Vector3()) for x in xs]
+            sim.run(until_after_sources=100)
+            a=np.array([complex(np.asarray(sim.get_dft_array(m,mp.Ez,0)).reshape(-1)[0]) for m in mons])
+            fit=np.polyfit(xs,np.unwrap(np.angle(a)),1)[0]/k0-1j*np.polyfit(xs,np.log(abs(a)),1)[0]/k0
+            rows.append(dict(resolution=res,neff_real=fit.real,neff_imag=fit.imag,abs_complex_error=abs(fit-ne),
+                             amplitude_fit_residual=float(np.max(abs(np.log(abs(a))-np.polyval(np.polyfit(xs,np.log(abs(a)),1),xs))))))
+            sim.reset_meep()
+          out=dict(commit=os.getenv('GITHUB_SHA'),meep=mp.__version__,exact=[ne.real,ne.imag],rows=rows)
+          print(json.dumps(out,indent=2))
+          with open('evidence/waveguide.json','w') as h: json.dump(out,h,indent=2)
+          assert rows[-1]['abs_complex_error']<.03 and rows[-1]['neff_imag']>0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-lossy-waveguide
+          path: evidence/
+          retention-days: 3
