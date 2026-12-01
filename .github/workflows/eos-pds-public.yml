@@ -1,0 +1,82 @@
+name: Public EOS table and Galileo PDS compatibility
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/eos-pds-public.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sample public EOS
+        run: |
+          python -m pip install "SeaFreeze==1.1.3"
+          python - <<'PY'
+          import numpy as np
+          from seafreeze import getProp,whichphase
+          import json
+          P=[0.1,25,50,100,150,200,300,400,500,600,800,1000,1200,1500]
+          for T in (250.,260.,270.,280.,290.):
+              for m in (.025,.1,.2):
+                  a=np.empty(len(P),dtype=object)
+                  for j,p in enumerate(P): a[j]=(p,T,m)
+                  s=getProp(a,"NaClaq")
+                  print("EOSROW",json.dumps([T,m,np.round(s.rho,6).tolist(),np.round(s.alpha/s.rho/s.Cp*T*1e6,8).tolist(),whichphase(a,solute="NaClaq").tolist()]))
+          print("PRESSURES",P)
+          PY
+      - name: Verify public PDS archives
+        run: |
+          python - <<'PY'
+          import numpy as np,urllib.request,hashlib,json,xml.etree.ElementTree as ET
+          from concurrent.futures import ThreadPoolExecutor
+          base="https://pds-ppi.igpp.ucla.edu/data/galileo-mag-jup-calibrated/data-highres-europa/"
+          def get(name):
+              for j in range(3):
+                  try:
+                      with urllib.request.urlopen(base+name,timeout=35) as f:return f.read()
+                  except Exception as e:
+                      if j==2:raise
+          def parse(k):
+              name=f"ORB{k:02d}_EUR_EPHIO"
+              try:
+                  label=get(name+".xml");raw=get(name+".TAB")
+                  root=ET.fromstring(label); ns={'p':'http://pds.nasa.gov/pds4/pds/v1'}
+                  fields=root.findall('.//p:Field_Character',ns)
+                  loc=[int(e.find('p:field_location',ns).text)-1 for e in fields]
+                  lens=[int(e.find('p:field_length',ns).text) for e in fields]
+                  names=[e.find('p:name',ns).text for e in fields]
+                  assert len(loc)==8 and names[1:4]==['BX','BY','BZ']
+                  lines=raw.decode('ascii').splitlines();a=[];ts=[]
+                  for l in lines:
+                      try:
+                          q=np.array([float(l[i:i+j]) for i,j in zip(loc[1:],lens[1:])])
+                          if np.all(np.isfinite(q)) and max(abs(q[:4]))<1e5 and max(abs(q[4:]))<100:
+                              a.append(q);ts.append(np.datetime64(l[loc[0]:loc[0]+lens[0]]))
+                      except (ValueError,IndexError):continue
+                  a=np.asarray(a);ts=np.asarray(ts);t=(ts-ts[0])/np.timedelta64(1,'s')
+                  r=np.linalg.norm(a[:,4:],axis=1)
+                  # Standard descriptive affine and centered dipole least squares; no ocean parameters.
+                  b=np.array([[t[t//30==i].mean(),*a[t//30==i].mean(axis=0)] for i in np.unique(t//30)])
+                  x=(b[:,0]-b[:,0].mean())/np.ptp(b[:,0]);Y=b[:,1:4];p=b[:,5:8];rr=np.linalg.norm(p,axis=1)
+                  D=3*p[:,:,None]*p[:,None,:]/rr[:,None,None]**5-np.eye(3)[None,:,:]/rr[:,None,None]**3
+                  A=np.concatenate([np.broadcast_to(np.eye(3),(len(x),3,3)),x[:,None,None]*np.eye(3)[None,:,:]],axis=2);C=np.concatenate([A,D],axis=2)
+                  def fit(M,idx):
+                      u,_,rank,sv=np.linalg.lstsq(M[idx].reshape(-1,M.shape[-1]),Y[idx].ravel(),rcond=None)
+                      return u,np.einsum("nij,j->ni",M,u),int(rank),float(sv[0]/sv[-1])
+                  allidx=np.ones(len(x),bool);u,y,rank,cond=fit(C,allidx);_,z,_,_=fit(A,allidx)
+                  cv=[]
+                  for ix in np.array_split(np.arange(len(x)),5):
+                      mask=allidx.copy();mask[ix]=False
+                      _,yp,_,_=fit(C,mask);_,zp,_,_=fit(A,mask)
+                      cv.append([float(np.sqrt(np.mean((zp[ix]-Y[ix])**2))),float(np.sqrt(np.mean((yp[ix]-Y[ix])**2)))])
+                  return dict(name=name,sha256=hashlib.sha256(raw).hexdigest(),label_sha256=hashlib.sha256(label).hexdigest(),bytes=len(raw),records=len(lines),valid=len(a),bins=len(x),min_r=float(r.min()),dipole=u[-3:].tolist(),rms=[float(np.sqrt(np.mean((z-Y)**2))),float(np.sqrt(np.mean((y-Y)**2)))],rank=rank,condition=cond,cv=cv)
+              except Exception as e:return dict(name=name,error=repr(e))
+          with ThreadPoolExecutor(max_workers=3) as pool:
+              for r in pool.map(parse,[4,12,26]):print("PDSROW",json.dumps(r))
+          PY
