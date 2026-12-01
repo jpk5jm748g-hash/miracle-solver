@@ -10,14 +10,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Install distribution Meep
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y python3-meep python3-numpy
-          dpkg-query -W python3-meep libmeep* || true
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-bench
+          create-args: >-
+            python=3.12
+            pymeep
+            numpy
+            -c conda-forge
+          init-shell: bash
+          cache-environment: false
       - name: Generic paired dielectric annuli in vacuum
+        shell: bash -el {0}
         run: |
-          OMP_NUM_THREADS=1 /usr/bin/python3 - <<'PY'
+          OMP_NUM_THREADS=1 python - <<'PY'
           import meep as mp
           import numpy as np, json, platform
           print("ENV", platform.python_version(), getattr(mp,"__version__","unknown"), np.__version__)
