@@ -1,0 +1,45 @@
+name: Public groundwater and daily flow screening
+on:
+  push:
+    branches: [solver-bootstrap-hydrology-20261201]
+    paths: ['.github/workflows/public-groundwater-daily-flow.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pandas==2.2.3
+      - run: |
+          python -u - <<'PY'
+          import pandas as pd,numpy as np,urllib.request as u,io,hashlib,json
+          root="https://catalogue.ceh.ac.uk/datastore/eidchub/9a46d428-958f-4ac1-86eb-94eee70c0955/"
+          def get(path):
+              with u.urlopen(root+path,timeout=60) as f:b=f.read()
+              print("SOURCE",root+path,len(b),hashlib.sha256(b).hexdigest())
+              return pd.read_csv(io.BytesIO(b))
+          w=get("Catchment_Attributes/camels_gb_v2_groundwaterwell_attributes.csv")
+          print("WELL_META",w[w.gw_well_id.str.lower().isin(["su76_46","su57_159"])].to_json(orient="records"))
+          for id,suffix in [("su76_46","20010101-20250203"),("su57_159","20010101-20250203")]:
+              a=get("Catchment_Timeseries/groundwater/daily/camels_gb_v2_groundwater_daily_timeseries_"+id+"_"+suffix+".csv")
+              print("WELL_HEADER",id,a.shape,a.head(3).to_json(orient="records"),a.isna().sum().to_dict())
+              a.index=pd.to_datetime(a.date)
+              z=a.select_dtypes("number").loc["2001":"2022-09-30"]
+              m=z.resample("MS").mean()
+              c=z.resample("MS").count()
+              print("HEAD_MONTHS",id,m.round(5).to_json(orient="split",date_format="iso"))
+              print("HEAD_COUNTS",id,c.to_json(orient="split",date_format="iso"))
+          a=get("Catchment_Timeseries/hydro-meteorological/daily/camels_gb_v2_hydromet_daily_timeseries_39001_19701001-20220930.csv")
+          a.index=pd.to_datetime(a.date);a=a.loc["2000":"2022-09-30"]
+          assert a.discharge_vol.notna().all() and (a.discharge_vol>=0).all()
+          print("DAILY_COUNT",len(a))
+          for q in [10,20,40]:
+              v=a.discharge_vol; monthly=v.resample("MS").mean();n=v.resample("MS").count()
+              out={"threshold_m3_s":q,"days_below":int((v<q).sum()),"false_safe_months":int(((monthly>=q)&(v.resample("MS").min()<q)).sum()),"daily_surplus_m3":float((v-q).clip(lower=0).sum()*86400),"monthly_surplus_m3":float(((monthly-q).clip(lower=0)*n).sum()*86400)}
+              print("DAILY_ECO",json.dumps(out))
+          PY
