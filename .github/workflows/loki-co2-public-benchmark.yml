@@ -32,37 +32,37 @@ jobs:
           s=p.read_text()
           old='''    const Vector D0Nodes = grid().getNodes().array() / (3. * totalCS).array();'''
           new='''    Vector D0Nodes = Vector::Zero(grid().getNodes().size());
-    const bool dcTemporal = growthModelType == GrowthModelType::temporal && m_workingConditions->reducedExcFreqSI()==0.0;
-    if (dcTemporal) {
-        std::cerr << "R16_ENDPOINT " << totalCS[0] << " " << totalCS[totalCS.size()-1] << std::endl;
-        for (Grid::Index j=1;j<grid().nCells();++j) {
-            if (!std::isfinite(totalCS[j]) || totalCS[j]<=0.)
-                throw std::runtime_error("Nonpositive or nonfinite interior collision denominator");
-            D0Nodes[j]=grid().getNode(j)/(3.*totalCS[j]);
-        }
-    } else {
-        D0Nodes = grid().getNodes().array() / (3. * totalCS).array();
-    }'''
+              const bool dcTemporal = growthModelType == GrowthModelType::temporal && m_workingConditions->reducedExcFreqSI()==0.0;
+              if (dcTemporal) {
+                  std::cerr << "R16_ENDPOINT " << totalCS[0] << " " << totalCS[totalCS.size()-1] << std::endl;
+                  for (Grid::Index j=1;j<grid().nCells();++j) {
+                      if (!std::isfinite(totalCS[j]) || totalCS[j]<=0.)
+                          throw std::runtime_error("Nonpositive or nonfinite interior collision denominator");
+                      D0Nodes[j]=grid().getNode(j)/(3.*totalCS[j]);
+                  }
+              } else {
+                  D0Nodes = grid().getNodes().array() / (3. * totalCS).array();
+              }'''
           assert s.count(old)==1
           s=s.replace(old,new)
           old='''    swarmParameters.redMobCoeff = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),D0Nodes,eedf);
     swarmParameters.redMobilityEnergy = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),grid().getNodes().cwiseProduct(D0Nodes),eedf);'''
           new='''    if (dcTemporal) {
-        double m0=0., m1=0.;
-        for (Grid::Index j=1;j<grid().nCells();++j) {
-            const double face=D0Nodes[j]*(eedf[j-1]-eedf[j]);
-            m0+=face;
-            m1+=grid().getNode(j)*face;
-        }
-        swarmParameters.redMobCoeff=SI::gamma*m0;
-        swarmParameters.redMobilityEnergy=SI::gamma*m1;
-        const double EN=m_workingConditions->reducedFieldSI();
-        const double predicted=swarmParameters.redMobCoeff*EN*EN;
-        std::cerr << "R16_FACE_POWER " << predicted << " " << power.field << std::endl;
-    } else {
-        swarmParameters.redMobCoeff = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),D0Nodes,eedf);
-        swarmParameters.redMobilityEnergy = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),grid().getNodes().cwiseProduct(D0Nodes),eedf);
-    }'''
+                  double m0=0., m1=0.;
+                  for (Grid::Index j=1;j<grid().nCells();++j) {
+                      const double face=D0Nodes[j]*(eedf[j-1]-eedf[j]);
+                      m0+=face;
+                      m1+=grid().getNode(j)*face;
+                  }
+                  swarmParameters.redMobCoeff=SI::gamma*m0;
+                  swarmParameters.redMobilityEnergy=SI::gamma*m1;
+                  const double EN=m_workingConditions->reducedFieldSI();
+                  const double predicted=swarmParameters.redMobCoeff*EN*EN;
+                  std::cerr << "R16_FACE_POWER " << predicted << " " << power.field << std::endl;
+              } else {
+                  swarmParameters.redMobCoeff = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),D0Nodes,eedf);
+                  swarmParameters.redMobilityEnergy = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),grid().getNodes().cwiseProduct(D0Nodes),eedf);
+              }'''
           assert s.count(old)==1
           s=s.replace(old,new)
           if '#include <iostream>' not in s: s=s.replace('#include <cmath>','#include <cmath>\n#include <iostream>')
@@ -98,7 +98,7 @@ jobs:
           for p in sorted(pathlib.Path('output').glob('CO2_public_*/*/swarmParameters.txt')):
               s=p.read_text(); t=p.with_name('powerBalance.txt').read_text()
               def val(text,label):
-                  return float(re.search(r'^\\s*'+re.escape(label)+r'\\s*=\\s*([^\\s]+)',text,re.M).group(1))
+                  return float(re.search(r'^\s*'+re.escape(label)+r'\s*=\s*([^\s]+)',text,re.M).group(1))
               E=val(s,'Reduced electric field'); mu=val(s,'Reduced mobility coefficient'); v=val(s,'Drift velocity'); mean=val(s,'Mean energy'); power=val(t,'Field'); rel=val(t,'Relative Power Balance')
               assert all(math.isfinite(a) for a in [mu,v,mean,power,rel]) and mu>0 and v>0 and mean>0 and power>0
               assert abs(v-mu*E*1e-21)/v<1e-10
