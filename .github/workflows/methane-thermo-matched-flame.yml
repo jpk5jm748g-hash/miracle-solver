@@ -1,0 +1,49 @@
+name: Public methane thermochemistry and matched flame reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/methane-thermo-matched-flame.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check 'cantera==3.1.0' 'numpy==1.26.4'
+      - name: Export public NASA7 thermochemistry and matched ambient flame
+        run: |
+          python -u - <<'PY'
+          import cantera as ct,numpy as np,json,os,platform
+          g=ct.Solution('gri30.yaml')
+          out={'cantera':ct.__version__,'numpy':np.__version__,'sha':os.environ['GITHUB_SHA'],'python':platform.python_version(),'gas_constant':ct.gas_constant,'species':[],'matched_flames':[]}
+          for sp in g.species():
+              th=sp.thermo
+              assert type(th).__name__=='NasaPoly2' and len(th.coeffs)==15
+              out['species'].append({'name':sp.name,'composition':sp.composition,'min_T':th.min_temp,'max_T':th.max_temp,'coeffs':th.coeffs.tolist()})
+          def save():
+              with open('thermo-matched-flame.json','w') as f:json.dump(out,f,indent=2)
+          save()
+          g.TP=298,100000.;g.set_equivalence_ratio(1,'CH4','O2:1,N2:3.76')
+          f=ct.FreeFlame(g,width=.04)
+          f.transport_model='mixture-averaged';f.set_refine_criteria(ratio=4,slope=.12,curve=.12);f.solve(loglevel=0,auto=True)
+          for slope in (.04,.02,.01):
+              f.transport_model='multicomponent';f.set_refine_criteria(ratio=3,slope=slope,curve=slope);f.solve(loglevel=0,auto=False)
+              flux=f.density*f.velocity
+              row={'T_in_K':298,'p_Pa':100000,'phi':1.,'slope':slope,'points':len(f.grid),'width_m':float(np.ptp(f.grid)),'speed_ms':float(f.velocity[0]),'Tmax_K':float(f.T.max()),'mass_flux_relative_spread':float(np.ptp(flux)/flux[0])}
+              assert 0.1<row['speed_ms']<1 and row['mass_flux_relative_spread']<1e-3
+              out['matched_flames'].append(row);save();print(json.dumps(row),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thermo-matched-flame
+          path: thermo-matched-flame.json
+          retention-days: 7
