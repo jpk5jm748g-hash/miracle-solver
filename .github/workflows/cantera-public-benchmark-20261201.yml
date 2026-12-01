@@ -1,0 +1,74 @@
+name: Cantera public methane-air benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cantera-public-benchmark-20261201.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cantera==3.2.0 numpy==2.2.6
+      - name: Public flame calculations
+        run: |
+          python -u - <<'PY'
+          import cantera as ct, numpy as np, json, platform, pathlib, hashlib
+          print("ENV",json.dumps(dict(cantera=ct.__version__,numpy=np.__version__,python=platform.python_version(),platform=platform.platform())),flush=True)
+          m=next(pathlib.Path(d)/'gri30.yaml' for d in ct.get_data_directories() if (pathlib.Path(d)/'gri30.yaml').is_file())
+          print("MECHANISM_SHA256",hashlib.sha256(m.read_bytes()).hexdigest(),flush=True)
+          def emit(tag,row):
+              print(tag,json.dumps(row),flush=True)
+          g=ct.Solution('gri30.yaml')
+          g.TP=300,ct.one_atm
+          g.set_equivalence_ratio(1,'CH4','O2:1,N2:3.76')
+          f=ct.FreeFlame(g,width=.03)
+          f.set_max_grid_points(f.flame,4000)
+          for i,s in enumerate([.10,.04,.02,.01,.005]):
+              f.set_refine_criteria(ratio=3,slope=s,curve=1.5*s)
+              f.solve(loglevel=0,auto=(i==0))
+              emit("FREE",dict(transport=f.transport_model,grid=len(f.grid),width=float(f.grid[-1]-f.grid[0]),speed=float(f.velocity[0]),Tmax=float(max(f.T))))
+          f.transport_model='multicomponent'
+          f.solve(loglevel=0,auto=False)
+          emit("FREE",dict(transport=f.transport_model,grid=len(f.grid),width=float(f.grid[-1]-f.grid[0]),speed=float(f.velocity[0]),Tmax=float(max(f.T))))
+          PY
+      - name: Public counterflow continuation diagnostic
+        run: |
+          python -u - <<'PY'
+          import cantera as ct,numpy as np,json
+          g=ct.Solution('gri30.yaml')
+          g.TP=300,ct.one_atm
+          c=ct.CounterflowDiffusionFlame(g,width=.02)
+          c.fuel_inlet.T=300;c.fuel_inlet.X='CH4:1'
+          c.oxidizer_inlet.T=300;c.oxidizer_inlet.X='O2:1,N2:3.76'
+          c.set_refine_criteria(ratio=4,slope=.12,curve=.15)
+          hot=None
+          def solve(a,auto=False):
+              c.fuel_inlet.mdot=.1*a;c.oxidizer_inlet.mdot=.2*a
+              try:
+                  c.solve(loglevel=0,auto=auto)
+                  T=float(max(c.T))
+                  row=dict(factor=a,Tmax=T,strain=float(c.strain_rate('max')),grid=len(c.grid),classification='hot' if T>1200 else 'cool_or_intermediate')
+              except Exception as e:
+                  row=dict(factor=a,classification='solver_failure',error=str(e)[:500])
+              print("COUNTERFLOW",json.dumps(row),flush=True)
+              return row['classification']
+          lo=None;hi=None
+          for a in [1.,2.,4.,6.,8.,10.,12.,15.,18.,19.,20.,21.,22.]:
+              if solve(a,auto=(a==1.))=='hot':
+                  lo=a; hot=c.to_array()
+              else:
+                  hi=a;break
+          if lo is not None and hi is not None:
+              for _ in range(6):
+                  a=(lo+hi)/2
+                  c.set_initial_guess(data=hot)
+                  if solve(a)=='hot':
+                      lo=a;hot=c.to_array()
+                  else: hi=a
+          print("NUMERICAL_TRANSITION_NOT_FOLD_CERTIFICATE",json.dumps(dict(last_hot=lo,first_other=hi)),flush=True)
+          PY
