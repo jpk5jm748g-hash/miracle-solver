@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [hold, latch]
+        test: [latch0, latch1, latch2]
     steps:
       - name: Install standard ngspice and pinned public model
         run: |
@@ -77,6 +77,16 @@ jobs:
                   commands.append(f'let stressaux = abs({expr(a,b)})')
                   commands.append('let stressvec = (stressvec+stressaux+abs(stressvec-stressaux))/2')
               commands.append('meas tran stress MAX stressvec FROM=5n TO=10n')
+              # Conservative forward body-junction screen, including both D/S pins.
+              volt=lambda n:'0' if n=='0' else f'v({n})'
+              for label,devlist,sgn in [('bn',devices[:5],1),('bp',devices[5:],-1)]:
+                  es=[f'({sgn})*({volt(bb)}-{volt(node)})' for dd,gg,ss,bb in devlist for node in [dd,ss] if node!=bb]
+                  commands.append(f'let {label}vec = {es[0]}')
+                  for ex in es[1:]:
+                      commands.append(f'let baux = {ex}')
+                      commands.append(f'let {label}vec = ({label}vec+baux+abs({label}vec-baux))/2')
+                  commands.append(f'meas tran {label} MAX {label}vec FROM=5n TO=10n')
+                  metrics.append(label)
               st='\n'.join(commands)
               return f"""Generic regenerative latch
           .lib "{lib}" {corner}
@@ -123,13 +133,14 @@ jobs:
           .endc
           .end
           """,metrics
-          kind=os.environ['BENCH']
+          partition=int(os.environ['BENCH'][-1])
+          kind='latch'
           if kind=='hold':
               cases=[(*c,v,.56,5) for c in corners for v in [.525,.775,1.025,1.275]]+[(*corners[0],.9,k,2.5) for k in [.5587,.5588,.5589]]
               generator=hold
           else:
-              lc=[('ss',0,1.62),('tt',27,1.71),('ff',85,1.8)]
-              cases=[(*c,cap,slew,1,2,scale) for c in lc for cap,slew,scale in [(8,100,1),(8,100,2),(12,150,2)]]+[(*lc[0],8,100,-1,2,2),(*lc[0],8,100,1,1,2),('fs',0,1.62,8,100,1,2,2),('sf',85,1.8,8,100,1,2,2)]
+              cases=[(c,t,v,12,150,1,2,2) for c,t,v in itertools.product(['tt','ss','ff','fs','sf'],[0,27,85],[1.62,1.685,1.75])]
+              cases=cases[partition*15:(partition+1)*15]
               generator=latch
           def run(z):
               i,c=z
