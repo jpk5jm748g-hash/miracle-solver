@@ -1,0 +1,102 @@
+name: Public beta gallium oxide bulk and neutral vacancy benchmarks
+on:
+  push:
+    branches: ['solver/qe-public-bulk-defect-20261201']
+permissions:
+  contents: read
+jobs:
+  qe:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [relax, mesh4, host20, vacancy19, oxygen]
+    env:
+      TASK: ${{ matrix.task }}
+      DEBIAN_FRONTEND: noninteractive
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMPI_ALLOW_RUN_AS_ROOT: '1'
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install and verify public PseudoDojo inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends quantum-espresso curl ca-certificates python3 openmpi-bin
+          mkdir -p evidence pseudo scratch
+          dpkg-query -W quantum-espresso > evidence/version.txt
+          for el in Ga O; do
+            curl --retry 1 --connect-timeout 15 --max-time 90 -fLsS "https://www.pseudo-dojo.org/pseudos/nc-sr-04_pbe_standard/${el}.upf.gz" -o "pseudo/${el}.upf.gz"
+            gzip -d "pseudo/${el}.upf.gz"
+          done
+          printf '%s\n' 'e890f0d10ab5554c3c6440f8a617507740e625ca5a28f266d6fec4260a9d0723  pseudo/Ga.upf' '2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11  pseudo/O.upf' | sha256sum -c -
+          sha256sum pseudo/* > evidence/pseudo_sha256.txt
+      - name: Prepare public reference inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, math
+          from pathlib import Path
+          t=os.environ['TASK']
+          # Public crystal parameters: Safieddine et al., JSSC 312 (2022) 123272.
+          a,b,c,be=12.299,3.039,5.800,math.radians(103.77)
+          sites=[('Ga',.341245,.685006),('Ga',.090744,.795470),('O',.173238,.562686),('O',.165834,.109864),('O',.496459,.256187)]
+          A=[(a/2,b/2,0),(-a/2,b/2,0),(c*math.cos(be),0,c*math.sin(be))]
+          pos=[(el,(s*x)%1,(-s*x)%1,(s*z)%1) for el,x,z in sites for s in (1,-1)]
+          mesh='2 2 2 0 0 0'; calc='scf'; spin=''; cut=50
+          if t=='relax': calc='relax'
+          if t=='mesh4': mesh='4 4 4 0 0 0'
+          if t in ('host20','vacancy19'):
+              A=[(a,0,0),(0,b,0),(c*math.cos(be),0,c*math.sin(be))]
+              pos=[(el,(s*x+d)%1,d,(s*z)%1) for el,x,z in sites for s in (1,-1) for d in (0,.5)]
+              if t=='vacancy19': del pos[16]
+              mesh='1 2 1 0 0 0'
+          if t=='oxygen':
+              A=[(10,0,0),(0,10,0),(0,0,10)]
+              pos=[('O',.5,.5,.4395),('O',.5,.5,.5605)]
+              mesh='1 1 1 0 0 0'; spin='nspin=2, tot_magnetization=2,'
+          species='O 15.999 O.upf\n' if t=='oxygen' else 'Ga 69.723 Ga.upf\nO 15.999 O.upf\n'
+          ntyp=1 if t=='oxygen' else 2
+          # Fixed-cell atomic relaxation only; defects are frozen-site finite-cell benchmarks.
+          text=f"""&CONTROL
+          calculation='{calc}', prefix='beta', pseudo_dir='./pseudo', outdir='./scratch',
+          tprnfor=.true., tstress=.true., verbosity='high', nstep=30,
+          etot_conv_thr=1.d-5, forc_conv_thr=5.d-4,
+          /
+          &SYSTEM
+          ibrav=0, nat={len(pos)}, ntyp={ntyp}, ecutwfc={cut}, ecutrho={4*cut}, occupations='fixed', {spin}
+          /
+          &ELECTRONS
+          conv_thr=1.d-8, electron_maxstep=150, mixing_beta=0.3,
+          /
+          &IONS
+          ion_dynamics='bfgs',
+          /
+          ATOMIC_SPECIES
+          """+species+'CELL_PARAMETERS angstrom\n'
+          text+=''.join(' '.join(f'{v:.12f}' for v in row)+'\n' for row in A)
+          text+='ATOMIC_POSITIONS crystal\n'+''.join(el+' '+' '.join(f'{v:.12f}' for v in (x,y,z))+'\n' for el,x,y,z in pos)
+          text+='K_POINTS automatic\n'+mesh+'\n'
+          Path('evidence/reference.in').write_text(text)
+          PY
+      - name: Execute reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mpirun --oversubscribe -np 4 pw.x -in evidence/reference.in | tee evidence/reference.out
+          grep -q 'JOB DONE' evidence/reference.out
+          grep -q 'convergence has been achieved' evidence/reference.out
+          cp scratch/beta.save/data-file-schema.xml evidence/reference.xml
+          if [[ "$TASK" == relax ]]; then grep -q 'End of BFGS Geometry Optimization' evidence/reference.out; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe-bulk-defect-${{ matrix.task }}
+          path: evidence/
+          retention-days: 3
