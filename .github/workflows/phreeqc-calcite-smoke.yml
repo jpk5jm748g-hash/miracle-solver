@@ -23,14 +23,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          curl --fail --location --retry 2 https://raw.githubusercontent.com/phreeqc-dev/iphreeqc/v3.8.6/database/phreeqc.dat -o evidence/phreeqc.dat
+          curl --fail --location --retry 2 https://raw.githubusercontent.com/phreeqc-dev/phreeqc/f62e3c2a2fc9422b7403083cfd47be27dd0a28fe/database/phreeqc.dat -o evidence/phreeqc.dat
           sha256sum evidence/phreeqc.dat | tee evidence/database.sha256
           python - <<'PY' | tee evidence/solver.log
           import importlib.metadata, platform, hashlib, json
           from phreeqpy.iphreeqc.phreeqc_dll import IPhreeqc
           from pathlib import Path
           p=IPhreeqc()
-          p.load_database('evidence/phreeqc.dat')
+          p.load_database(str(Path('evidence/phreeqc.dat').resolve()))
+          print('database load errors:', p.get_error_string())
+          assert not p.get_error_string().strip(), p.get_error_string()
           p.run_string("""TITLE Public USGS example 3A
           SOLUTION 1 Pure water
               pH 7.0
