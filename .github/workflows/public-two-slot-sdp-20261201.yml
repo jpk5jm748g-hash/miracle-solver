@@ -1,0 +1,52 @@
+name: Public two-slot causal tester SDP
+on:
+  push:
+    branches: [public-two-slot-sdp-20261201]
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-two-slot-sdp-20261201.yml']
+permissions:
+  contents: read
+jobs:
+  tester:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install open-source SDP backend
+        run: python -m pip install cvxpy==1.6.5 scs==3.2.7 numpy==2.2.6 scipy==1.15.3
+      - name: Full causal primal and dual, standard Pauli fixtures
+        run: |
+          python - <<'PY'
+          import numpy as np, cvxpy as cp, scs, scipy, json, platform
+          I=np.eye(2); G=np.diag([0.,1.]); X=np.array([[0.,1.],[1.,0.]]); Z=np.diag([1.,-1.])
+          def J(U):
+              v=U.reshape(-1); return np.outer(v,v)
+          A,B=J(I),J(X); M=(A+B)/2
+          fixtures=[('correlated-vs-independent-bit-flips',[.5*(np.kron(A,A)+np.kron(B,B)),np.kron(M,M)],[M,M],0.25),
+                    ('two-use-identity-vs-phase-flip',[np.kron(A,A),np.kron(J(Z),J(Z))],[A,J(Z)],0.125)]
+          for name,C,P,E in fixtures:
+              x=cp.Variable((2,2),symmetric=True); y=cp.Variable((8,8),symmetric=True)
+              T=[cp.Variable((16,16),symmetric=True) for h in range(2)]
+              L=[np.kron(G,p) for p in P]
+              energies=[cp.trace(G@x)+cp.trace(l@y) for l in L]
+              p=cp.Problem(cp.Maximize(sum(cp.trace(c@t)/2 for c,t in zip(C,T))),
+                    [x>>0,y>>0,*[t>>0 for t in T],cp.trace(x)==1,
+                     cp.partial_trace(y,[2,4],axis=0)==cp.kron(I,x),
+                     T[0]+T[1]==cp.kron(I,y),*[e<=E for e in energies]])
+              z=cp.Variable((16,16),symmetric=True); w=cp.Variable((4,4),symmetric=True); mu=cp.Variable(2,nonneg=True); t=cp.Variable()
+              d=cp.Problem(cp.Minimize(t+E*cp.sum(mu)),
+                  [*[z-c/2>>0 for c in C],
+                   cp.kron(I,w)+sum(mu[i]*L[i] for i in range(2))-cp.partial_trace(z,[2,8],axis=0)>>0,
+                   t*I+cp.sum(mu)*G-cp.partial_trace(w,[2,2],axis=0)>>0])
+              for prob in (p,d): prob.solve(solver='SCS',eps=1e-8,max_iters=100000)
+              assert p.status.startswith('optimal') and d.status.startswith('optimal')
+              assert abs(p.value-d.value)<2e-6
+              if name.startswith('correlated'): assert abs(p.value-.75)<2e-6
+              def pt(a,n): return a[:n,:n]+a[n:,n:]
+              mats=[z.value-c/2 for c in C]+[np.kron(I,w.value)+sum(mu.value[i]*L[i] for i in range(2))-pt(z.value,8),t.value*I+sum(mu.value)*G-pt(w.value,2)]
+              print(json.dumps(dict(case=name,primal=p.value,dual=d.value,primal_status=p.status,dual_status=d.status,energy=[e.value.item() for e in energies],min_primal_eig=min(np.linalg.eigvalsh(v).min().item() for v in [x.value,y.value,*[a.value for a in T]]),min_dual_eig=min(np.linalg.eigvalsh(v).min().item() for v in mats),normalization_residual=max(abs(np.trace(x.value)-1),np.max(abs(pt(y.value,4)-np.kron(I,x.value))),np.max(abs(T[0].value+T[1].value-np.kron(I,y.value)))),multipliers=mu.value.tolist())))
+          print(json.dumps(dict(python=platform.python_version(),cvxpy=cp.__version__,scs=scs.__version__,numpy=np.__version__,scipy=scipy.__version__)))
+          PY
