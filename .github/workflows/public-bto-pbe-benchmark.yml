@@ -9,17 +9,19 @@ permissions:
 jobs:
   scf-dfpt:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {k: 3, w: 45, r: 360}
-          - {k: 3, w: 60, r: 600}
-          - {k: 4, w: 60, r: 600}
+          - {k: 6, w: 60, r: 600}
+          - {k: 8, w: 60, r: 600}
+          - {k: 6, w: 80, r: 800}
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'tcp,self,sm'
+      UCX_NET_DEVICES: 'all'
     steps:
       - name: Install pinned conda-forge QE 7.6
         run: |
@@ -82,7 +84,7 @@ jobs:
           K_POINTS automatic
           ${{ matrix.k }} ${{ matrix.k }} ${{ matrix.k }} 0 0 0
           EOF
-          timeout 420 mpirun -np 2 pw.x -in scf.in > scf.out 2>&1 || { tail -100 scf.out; exit 1; }
+          timeout 600 mpirun -np 2 pw.x -in scf.in > scf.out 2>&1 || { tail -100 scf.out; exit 1; }
           grep -E 'convergence has been achieved|highest occupied|lowest unoccupied|! +total energy|estimated scf accuracy|total stress|JOB DONE' scf.out
           python3 - <<'PY'
           import re
@@ -100,7 +102,7 @@ jobs:
           /
           0.0 0.0 0.0
           EOF
-          timeout 650 mpirun -np 2 ph.x -in ph.in > ph.out 2>&1 || { tail -140 ph.out; exit 1; }
+          timeout 1350 mpirun -np 2 ph.x -in ph.in > ph.out 2>&1 || { tail -140 ph.out; exit 1; }
           grep -q 'JOB DONE' ph.out
           tail -220 ph.out
           cat bto.dynG
@@ -115,4 +117,5 @@ jobs:
             ph.in
             ph.out
             bto.dynG
+            pseudo/*.UPF
           retention-days: 7
