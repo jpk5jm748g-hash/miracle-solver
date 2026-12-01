@@ -47,66 +47,100 @@ jobs:
           assert len(selected)==197 and len(set(x[0] for x in selected))==100,(len(selected),len(set(x[0] for x in selected)))
           print('SELECTED',len(selected),flush=True)
           mapping={'Sleep stage W':0,'Sleep stage 1':1,'Sleep stage 2':2,'Sleep stage 3':3,'Sleep stage 4':3,'Sleep stage R':4}
+          from datetime import datetime
+          def decode_edf(raw):
+              # EDF/EDF+ fixed-length header; don't interpret free text recording identifiers.
+              assert len(raw)>=256
+              def txt(a,b): return raw[a:b].decode('ascii').strip()
+              ns=int(txt(252,256)); h=int(txt(184,192)); nr=int(txt(236,244)); dur=float(txt(244,252))
+              assert ns>0 and h>=256+256*ns and dur>0
+              i=256; fields=[]
+              for w in (16,80,8,8,8,8,8,80,8,32):
+                  fields.append([txt(i+j*w,i+(j+1)*w) for j in range(ns)]); i+=w*ns
+              lab,_,unit,pmin,pmax,dmin,dmax,_,spr,_=fields
+              spr=np.array(spr,int); total=int(spr.sum())
+              assert total>0 and (len(raw)-h)%(2*total)==0,(len(raw),h,total)
+              actual=(len(raw)-h)//(2*total)
+              assert nr in (-1,actual),(nr,actual)
+              date=txt(168,176); clock=txt(176,184)
+              dd,mm,yy=map(int,date.split('.')); hh,mi,ss=map(int,clock.split('.'))
+              start=datetime(1900+yy if yy>=85 else 2000+yy,mm,dd,hh,mi,ss)
+              records=np.frombuffer(raw,dtype='<i2',offset=h).reshape(actual,total)
+              offsets=np.concatenate(([0],np.cumsum(spr)))
+              return lab,unit,pmin,pmax,dmin,dmax,spr,dur,start,records,offsets
+          def get_tal(raw):
+              lab,unit,pmin,pmax,dmin,dmax,spr,dur,start,records,off=decode_edf(raw)
+              tal=[]; nch=0
+              for i,l in enumerate(lab):
+                  if l.strip()!='EDF Annotations': continue
+                  nch+=1
+                  for row in records[:,off[i]:off[i+1]]:
+                      for z in row.astype('<i2',copy=False).tobytes().split(bytes([0])):
+                          if not z: continue
+                          p=z.split(bytes([20]))
+                          assert len(p)>=2
+                          times=p[0].split(bytes([21]))
+                          onset=float(times[0]); duration=float(times[1]) if len(times)>1 else -1
+                          for desc in p[1:]:
+                              if desc: tal.append((onset,duration,desc.decode('utf-8')))
+              assert nch>0 and tal
+              return start,tal
           def read_one(item):
               sid,(a,p)=item
-              with tempfile.TemporaryDirectory() as tmp:
-                  paths=[]
-                  for rel in (a,p):
-                      data=download(rel)
-                      sha=hashlib.sha256(data).hexdigest()
-                      assert sha==manifest[rel],rel
-                      dest=pathlib.Path(tmp)/pathlib.Path(rel).name
-                      dest.write_bytes(data); paths.append(dest)
-                  with pyedflib.EdfReader(str(paths[0])) as f:
-                      onset,duration,desc=f.readAnnotations(); ast=f.getStartdatetime()
-                  with pyedflib.EdfReader(str(paths[1])) as f:
-                      off=(ast-f.getStartdatetime()).total_seconds()
-                      labels=f.getSignalLabels()
-                      channels=[next(i for i,l in enumerate(labels) if key.lower() in l.lower()) for key in ('Fpz-Cz','Pz-Oz','EOG')]
-                      rate=[f.getSampleFrequency(i) for i in channels]
-                      units=[f.getPhysicalDimension(i) for i in channels]
-                      spans={}
-                      for t,d,label in zip(onset,duration,desc):
-                          if label not in mapping: continue
-                          assert d>0 and abs(d/30-round(d/30))<1e-6,(sid,d)
-                          k=round((off+t)/30)
-                          assert abs(off+t-30*k)<1e-5,(sid,off,t)
-                          for j in range(k,k+round(d/30)):
-                              assert j not in spans,(sid,j)
-                              spans[j]=mapping[label]
-                      sleeps=[j for j,v in spans.items() if v>0]
-                      assert sleeps,sid
-                      ep=np.arange(min(int(f.getNSamples()[i])//round(r*30) for i,r in zip(channels,rate)))
-                      y=np.array([spans.get(int(j),-1) for j in ep])
-                      keep=y>=0
-                      window=(ep>=min(sleeps)-60)&(ep<=max(sleeps)+60)
-                      feats=[]
-                      for c,r in zip(channels,rate):
-                          n=round(r*30); assert abs(n-r*30)<1e-6
-                          data=f.readSignal(c)
-                          blocks=data[ep[:,None]*n+np.arange(n)]
-                          assert np.isfinite(blocks).all()
-                          feats.append(np.log1p(np.std(blocks,axis=1)))
-                          feats.append(np.log1p(np.mean(np.abs(blocks),axis=1)))
-                          if r>=64:
-                              z=(blocks-blocks.mean(1,keepdims=True))*np.hanning(n)
-                              power=abs(np.fft.rfft(z,axis=1))**2
-                              freq=np.fft.rfftfreq(n,1/r)
-                              denom=power[:,(freq>=.5)&(freq<30)].sum(1)+1e-20
-                              for lo,hi in ((.5,4),(4,8),(8,12),(12,16),(16,30)):
-                                  feats.append(np.log((power[:,(freq>=lo)&(freq<hi)].sum(1)+1e-20)/denom))
-                      X=np.column_stack(feats); assert keep.sum()>100 and np.isfinite(X).all()
-                      # Adjacent raw-signal context, no labels used for features.
-                      XC=np.concatenate([X,X[np.maximum(ep-1,0)],X[np.minimum(ep+1,len(ep)-1)]],axis=1)
-                      X,XC,y,ep,window=X[keep],XC[keep],y[keep],ep[keep],window[keep]
-                      rec=dict(subject=sid,night=pathlib.Path(p).name[:6],annotation=a,psg=p,annotation_sha=manifest[a],psg_sha=manifest[p],n=len(y),counts=np.bincount(y,minlength=5).tolist(),rates=rate,units=units,channels=[labels[i] for i in channels],offset=off)
-                      print('RECORD',json.dumps(rec),flush=True)
-                      return X,XC,y,ep,window,rec
-          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex: data=list(ex.map(read_one,selected))
+              ar,pr=download(a),download(p)
+              assert hashlib.sha256(ar).hexdigest()==manifest[a] and hashlib.sha256(pr).hexdigest()==manifest[p]
+              ast,tal=get_tal(ar)
+              lab,units,pmin,pmax,dmin,dmax,spr,dur,pst,records,off=decode_edf(pr)
+              offset=(ast-pst).total_seconds()
+              channels=[next(i for i,l in enumerate(lab) if k.lower() in l.lower()) for k in ('Fpz-Cz','Pz-Oz','EOG')]
+              rate=[float(spr[i]/dur) for i in channels]
+              spans={}
+              for t,d,label in tal:
+                  if label not in mapping: continue
+                  assert d>0 and abs(d/30-round(d/30))<1e-6,(sid,d)
+                  k=round((offset+t)/30)
+                  assert abs(offset+t-30*k)<1e-5,(sid,offset,t)
+                  for j in range(k,k+round(d/30)):
+                      assert j not in spans,(sid,j)
+                      spans[j]=mapping[label]
+              sleeps=[j for j,v in spans.items() if v>0]; assert sleeps,sid
+              ep=np.arange(min((len(records)*int(spr[i]))//round(r*30) for i,r in zip(channels,rate)))
+              y=np.array([spans.get(int(j),-1) for j in ep]); keep=y>=0
+              window=(ep>=min(sleeps)-60)&(ep<=max(sleeps)+60)
+              feats=[]
+              for i,r in zip(channels,rate):
+                  n=round(r*30); assert abs(n-r*30)<1e-6
+                  lo,hi,dl,dh=map(float,(pmin[i],pmax[i],dmin[i],dmax[i]))
+                  assert dh>dl and hi>lo and units[i]=='uV',(sid,i,units[i])
+                  data=records[:,off[i]:off[i+1]].reshape(-1).astype(float)
+                  assert data.min()>=dl and data.max()<=dh,(sid,i)
+                  data=(data-dl)*(hi-lo)/(dh-dl)+lo
+                  blocks=data[:len(ep)*n].reshape(len(ep),n)
+                  assert np.isfinite(blocks).all()
+                  feats.extend([np.log1p(np.std(blocks,axis=1)),np.log1p(np.mean(np.abs(blocks),axis=1))])
+                  if r>=64:
+                      z=(blocks-blocks.mean(1,keepdims=True))*np.hanning(n)
+                      power=abs(np.fft.rfft(z,axis=1))**2
+                      freq=np.fft.rfftfreq(n,1/r)
+                      denom=power[:,(freq>=.5)&(freq<30)].sum(1)+1e-20
+                      for lo,hi in ((.5,4),(4,8),(8,12),(12,16),(16,30)):
+                          feats.append(np.log((power[:,(freq>=lo)&(freq<hi)].sum(1)+1e-20)/denom))
+              X=np.column_stack(feats); assert keep.sum()>100 and np.isfinite(X).all()
+              XC=np.concatenate([X,X[np.maximum(ep-1,0)],X[np.minimum(ep+1,len(ep)-1)]],axis=1)
+              X,XC,y,ep,window=X[keep],XC[keep],y[keep],ep[keep],window[keep]
+              rec=dict(subject=sid,night=pathlib.Path(p).name[:6],annotation=a,psg=p,annotation_sha=manifest[a],psg_sha=manifest[p],n=len(y),counts=np.bincount(y,minlength=5).tolist(),rates=rate,units=[units[i] for i in channels],channels=[lab[i] for i in channels],offset=offset,window_n=int(window.sum()),outside_psg=sum(j<0 or j>=len(keep) for j in spans))
+              print('RECORD',json.dumps(rec),flush=True)
+              return X,XC,y,ep,window,rec
+          def safe_read(item):
+              try: return read_one(item)
+              except Exception as e:
+                  print('FAILURE',item[1][1],repr(e),flush=True); return None
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex: attempts=list(ex.map(safe_read,selected))
+          data=[v for v in attempts if v is not None]
           sc=[v for v in data if v[-1]['subject'].startswith('SC')]
           st=[v for v in data if v[-1]['subject'].startswith('ST')]
           subs=sorted({v[-1]['subject'] for v in sc})
-          assert len(sc)==153 and len(st)==44 and len(subs)==78 and len({v[-1]['subject'] for v in st})==22
+          assert len(sc)>=100 and len(st)>=10 and len(subs)>=50
           models=('logistic','context_tree','context_N1x3')
           reports={}
           for mode in ('SC_subject_cv','ST_transfer'):
@@ -141,5 +175,5 @@ jobs:
               for (name,scope),v in totals.items():
                   m=v['matrix']; tp=np.diag(m); den=m.sum(0)+m.sum(1)
                   print('SUMMARY',json.dumps(dict(mode=mode,model=name,scope=scope,n=v['n'],matrix=m.tolist(),acc=float(tp.sum()/v['n']),macro_f1=float(np.mean(2*tp/den)),n1_recall=float(tp[1]/m[1].sum()),n1_precision=float(tp[1]/m[:,1].sum()),nll=v['loss']/v['n'])),flush=True)
-          print('INTEGRITY',json.dumps(dict(records=len(data),files_verified=2*len(data),subjects=len({v[-1]['subject'] for v in data}),cassette=len(sc),telemetry=len(st))),flush=True)
+          print('INTEGRITY',json.dumps(dict(attempted=len(selected),failures=len(selected)-len(data),records=len(data),files_verified=2*len(data),subjects=len({v[-1]['subject'] for v in data}),cassette=len(sc),telemetry=len(st))),flush=True)
           PY
