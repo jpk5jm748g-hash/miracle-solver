@@ -1,0 +1,64 @@
+name: Public 3C-SiC rigid slab gap force benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-sic-110-gap-curvature.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fixed-cell PBE gap energy derivatives
+        run: |
+          python -m pip install --disable-pip-version-check pyscf==2.8.0
+          python -m pip freeze
+          python - <<'PY'
+          import numpy as np, json, os, platform, pyscf
+          from pyscf.pbc import gto,dft
+          a=4.3581; L=a/np.sqrt(2); thick=L/2
+          def slab(z0):
+              out=[]
+              for j in [0,1]:
+                  u,v,w=(0.,0.,.75) if j==0 else (.5,.5,.25)
+                  z=z0+j*thick
+                  out += [('Si',(u*L,v*a,z)),('C',((.5-u)*L,w*a,z))]
+              return out
+          # Fixed cell within each stencil, opposite translations to keep midpoint fixed.
+          rows=[]; stencils=[]
+          for gap,hs,meshxy in [(2.5,[.05,.1],25),(5.,[.1],25),(2.5,[.1],33)]:
+              height=12.+2*thick+gap
+              mesh=[meshxy,meshxy+4,int(np.ceil(height/(L/meshxy)))]
+              R={}
+              for dx in sorted(set([0.]+[v for h in hs for v in [-h,h]])):
+                  atoms=slab(6.-dx/2)+slab(6.+thick+gap+dx/2)
+                  cell=gto.M(atom=atoms,a=np.diag([L,a,height]),unit='Angstrom',
+                      basis='gth-szv',pseudo='gth-pbe',mesh=mesh,verbose=3)
+                  mf=dft.RKS(cell); mf.xc='pbe'; mf.conv_tol=1e-10; mf.max_cycle=100
+                  E=float(mf.kernel()); assert mf.converged and np.isfinite(E)
+                  R[dx]=E; row=dict(gap_A=gap,dx_A=dx,mesh=mesh,E_Ha=E,converged=bool(mf.converged))
+                  rows.append(row);print('ROW '+json.dumps(row),flush=True)
+              for h in hs:
+                  stencils.append(dict(gap_A=gap,mesh=mesh,h_A=h,
+                      gradient_Ha_per_A=(R[h]-R[-h])/(2*h),curvature_Ha_per_A2=(R[h]-2*R[0.]+R[-h])/(h*h)))
+          out=dict(commit=os.environ['GITHUB_SHA'],python=platform.python_version(),pyscf=pyscf.__version__,
+              basis='gth-szv',pseudo='gth-pbe',a_A=a,kmesh=[1,1,1],rows=rows,stencils=stencils)
+          print('FINAL '+json.dumps(out),flush=True)
+          with open('sic110_gap.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sic110-gap
+          path: sic110_gap.json
+          retention-days: 3
+          if-no-files-found: warn
