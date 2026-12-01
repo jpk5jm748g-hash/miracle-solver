@@ -115,27 +115,27 @@ jobs:
             grep -qi onoise_spectrum "n-$node.log"
             if grep -Eqi '(^error|fatal|simulation interrupted)' "n-$node.log"; then exit 1; fi
           done
-      - name: Public unit HBT PVT characterization
+      - name: Public constant-current HBT grid
         shell: bash
         run: |
-          cat > public_grid.py <<'PY'
-          import subprocess,re,math,itertools,json
+          cat > fixed_grid.py <<'PY'
+          import subprocess,re,math,itertools,json,csv
           from pathlib import Path
           def run(deck):
               Path('grid.cir').write_text(deck)
               p=subprocess.run(['ngspice','-b','grid.cir'],capture_output=True,text=True,timeout=20)
               out=p.stdout+'\n'+p.stderr
-              if p.returncode or re.search(r'(?im)^error|fatal error|simulation interrupted',out): raise RuntimeError(out[-1800:])
+              if p.returncode or re.search(r'(?im)^error|fatal error|simulation interrupted',out): raise RuntimeError(out[-1500:])
               return out
           def scalar(s,key):
               return float(re.search(re.escape(key)+r'\s*=\s*([-+0-9.eE]+)',s,re.I)[1])
-          def fixture(corner,T,V,cmd,ab=1,ac=0,extra=''):
-              return f'''Public unit SG13G2 grid
+          def fixture(corner,T,V,nx,cmd,ab=1,ac=0,extra=''):
+              return f'''Public unit SG13G2 constant collector current grid
           .lib cornerHBT.lib {corner}
           .temp {T}
           VC c 0 dc 1 ac {ac}
-          VB b 0 dc {V} ac {ab}
-          XQ c b 0 0 npn13G2 Nx=1
+          VB b 0 dc {V:.14g} ac {ab}
+          XQ c b 0 0 npn13G2 Nx={nx}
           {extra}
           .control
           set numdgt=12
@@ -151,35 +151,58 @@ jobs:
           C1 p 0 159.154943091895f
           B1 sum 0 V=v(nb)+v(nc)
           B2 quad 0 V=v(nb)+2*v(p)-v(nc)'''
-          count=0; skipped=0
-          for corner,T,V in itertools.product(['hbt_typ','hbt_bcs','hbt_wcs'],[-40,27,125],[.7,.8]):
+          header=['corner','temp_C','nx','target_per_finger_A','vbe_V','ic_A','ib_A','f_GHz','y11_re','y11_im','y21_re','y21_im','y12_re','y12_im','y22_re','y22_im','nb','nc','sum','quad']
+          rows=[]; skips=[]; errors=[]
+          for corner,T,nx,j in itertools.product(['hbt_typ','hbt_bcs','hbt_wcs'],[-40,27,125],[1,4],[.00025,.0005,.001]):
               try:
-                  op=run(fixture(corner,T,V,'op\nprint i(vc) i(vb)'))
-                  ic=-scalar(op,'i(vc)'); ib=-scalar(op,'i(vb)')
-                  if not 0<ic<.003 or ib<=0:
-                      print('SKIP '+json.dumps([corner,T,V,ic,ib]),flush=True);skipped+=1;continue
+                  def op(v):
+                      s=run(fixture(corner,T,v,nx,'op\nprint i(vc) i(vb)'))
+                      return -scalar(s,'i(vc)'),-scalar(s,'i(vb)')
+                  lo,hi=.65,.96; target=nx*j
+                  il,ih=op(lo)[0],op(hi)[0]
+                  if not il<=target<=ih:
+                      skips.append([corner,T,nx,j,il,ih]);print('BIAS_SKIP '+json.dumps(skips[-1]),flush=True);continue
+                  for _ in range(25):
+                      v=(lo+hi)/2
+                      if op(v)[0]<target:lo=v
+                      else:hi=v
+                  V=(lo+hi)/2;ic,ib=op(V)
+                  assert abs(ic/target-1)<1e-5 and ib>0 and ic<.003*nx
                   for f in range(1,7):
-                      hz=f*10**9
-                      vals=[]
+                      hz=f*10**9; vals=[]
                       for ab,ac in [(1,0),(0,1)]:
                           cmd=f'ac lin 2 {hz} {hz+1000000}\nprint frequency real(i(vb)) imag(i(vb)) real(i(vc)) imag(i(vc))'
-                          out=run(fixture(corner,T,V,cmd,ab,ac))
-                          freq=scalar(out,'frequency')
-                          if abs(freq-hz)>1: raise ValueError('frequency mismatch')
+                          out=run(fixture(corner,T,V,nx,cmd,ab,ac))
+                          assert abs(scalar(out,'frequency')-hz)<1
                           vals.extend([-scalar(out,k) for k in ['real(i(vb))','imag(i(vb))','real(i(vc))','imag(i(vc))']])
                       ns=[]
                       for node in ['nb','nc','sum','quad']:
                           cmd=f'noise v({node}) VB lin 2 {hz} {hz+1000000}\nsetplot noise1\nprint onoise_spectrum'
-                          out=run(fixture(corner,T,V,cmd,extra=mon))
+                          out=run(fixture(corner,T,V,nx,cmd,extra=mon))
                           line=re.search(r'(?m)^\s*0\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)',out)
-                          if not line or abs(float(line[1])-hz)>1: raise ValueError('noise frequency mismatch '+out[-500:])
+                          assert line and abs(float(line[1])-hz)<1
                           ns.append(float(line[2]))
-                      if not all(math.isfinite(z) for z in vals+ns): raise ValueError('nonfinite')
-                      print('GRID '+json.dumps([corner,T,V,ic,ib,f,*vals,*ns],separators=(',',':')),flush=True)
-                      count+=1
+                      assert all(math.isfinite(z) for z in vals+ns)
+                      row=[corner,T,nx,j,V,ic,ib,f,*vals,*ns];rows.append(row)
+                      print('FIXED_GRID '+json.dumps(row,separators=(',',':')),flush=True)
               except Exception as e:
-                  print('GRID_ERROR '+json.dumps([corner,T,V,str(e)]),flush=True)
-          print('GRID_TOTAL '+json.dumps({'rows':count,'skip_bias':skipped}),flush=True)
-          if count==0: raise SystemExit(1)
+                  errors.append([corner,T,nx,j,str(e)]);print('FIXED_ERROR '+json.dumps(errors[-1]),flush=True)
+          with open('fixed_current_grid.csv','w',newline='') as f:
+              w=csv.writer(f,lineterminator='\n');w.writerow(header);w.writerows(rows)
+          Path('fixed_current_status.json').write_text(json.dumps({'rows':len(rows),'skips':skips,'errors':errors},indent=2))
+          print('FIXED_TOTAL '+json.dumps({'rows':len(rows),'skips':len(skips),'errors':len(errors)}),flush=True)
+          assert len(rows)>0 and not errors
+          
           PY
-          python3 public_grid.py
+          python3 fixed_grid.py
+          sha256sum fixed_current_grid.csv fixed_current_status.json
+      - name: Archive public characterization
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-fixed-current-grid
+          path: |
+            fixed_grid.py
+            fixed_current_grid.csv
+            fixed_current_status.json
+          retention-days: 14
