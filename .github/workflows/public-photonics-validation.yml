@@ -1,0 +1,201 @@
+name: Public photonics validation reference problems
+on:
+  push:
+    paths:
+      - '.github/workflows/public-photonics-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  defect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Periodic unrestricted PBE for a small public hBN boron vacancy
+        run: |
+          pip install 'pyscf==2.8.0'
+          pip freeze
+          python - <<'PY'
+          import numpy as np, json, os, pyscf
+          from pyscf.pbc import gto,dft,scf
+          a=2.50; A=np.array([[2*a,0,0],[-a,a*np.sqrt(3),0],[0,0,15.]])
+          sy=[]; f=[]
+          for i in range(2):
+              for j in range(2):
+                  if (i,j)!=(0,0):
+                      sy.append('B'); f.append([i/2,j/2,.5])
+                  sy.append('N');f.append([(i+2/3)/2,(j+1/3)/2,.5])
+          rows=[]
+          for mesh in [[35,35,81],[45,45,101]]:
+              cell=gto.M(atom=[(s,x) for s,x in zip(sy,np.asarray(f)@A)],a=A,unit='Angstrom',pseudo='gth-pbe',basis='gth-szv',mesh=mesh,spin=1,verbose=0)
+              mf=dft.UKS(cell);mf.xc='pbe';mf.conv_tol=1e-8;mf.max_cycle=80
+              mf=scf.addons.smearing_(mf,sigma=.01,method='fermi',fix_spin=True)
+              E=float(mf.kernel())
+              occ=np.asarray(mf.mo_occ); D=np.asarray(mf.make_rdm1()); S=mf.get_ovlp()
+              counts=[float(np.trace(d@S).real) for d in D]
+              row=dict(mesh=mesh,energy_Ha=E,converged=bool(mf.converged),spin_counts=counts,expected=list(cell.nelec),occupation_sum=occ.sum(axis=-1).tolist())
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+          print('RESULT_JSON '+json.dumps(dict(solver=pyscf.__version__,commit=os.environ['GITHUB_SHA'],atoms=sy,rows=rows)),flush=True)
+          assert all(r['converged'] and np.max(abs(np.array(r['spin_counts'])-np.array(r['expected'])))<1e-5 for r in rows)
+          PY
+  phonon-quantum:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: QuTiP independent boson non-Markovian coherence
+        run: |
+          pip install 'qutip==5.2.1'
+          pip freeze
+          python - <<'PY'
+          import qutip as q, numpy as np, json, os
+          S=.7; omega=1.; nbar=.3; times=np.linspace(0,12,121)
+          rows=[]
+          for N in [12,24,40]:
+              a=q.tensor(q.qeye(2),q.destroy(N)); e=q.tensor(q.basis(2,1).proj(),q.qeye(N))
+              H=omega*a.dag()*a+omega*np.sqrt(S)*e*(a+a.dag())
+              initial=q.tensor((q.basis(2,0)+q.basis(2,1)).unit().proj(),q.thermal_dm(N,nbar))
+              lowering=q.tensor(q.destroy(2),q.qeye(N))
+              r=q.mesolve(H,initial,times,[],e_ops=[lowering],options={'atol':1e-11,'rtol':1e-10,'nsteps':10000})
+              exact=np.exp(-S*(2*nbar+1)*(1-np.cos(omega*times)))
+              error=float(np.max(abs(2*np.abs(r.expect[0])-exact)))
+              row=dict(cutoff=N,max_coherence_error=error,minimum_coherence=float(np.min(2*np.abs(r.expect[0]))))
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+          print('RESULT_JSON '+json.dumps(dict(solver=q.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          assert rows[-1]['max_coherence_error']<1e-6
+          PY
+  electromagnetic:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Meep open 3D waveguide port normalization
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-meep python3-numpy python3-matplotlib python3-scipy python3-h5py
+          dpkg-query -W python3-meep
+          /usr/bin/python3 - <<'PY'
+          import meep as mp, numpy as np, json, os
+          mp.verbosity(0)
+          rows=[]
+          for res in [12,18,24]:
+              vals=[]
+              for perturb in [False,True]:
+                  # Generic nondispersive straight bus and a short dielectric widening.
+                  mat=mp.Medium(index=2.)
+                  geom=[mp.Block(size=mp.Vector3(mp.inf,.42,.30),material=mat)]
+                  if perturb: geom.append(mp.Block(size=mp.Vector3(.45,.65,.30),material=mat))
+                  parity=mp.ODD_Y+mp.EVEN_Z
+                  sim=mp.Simulation(cell_size=mp.Vector3(4.4,2.4,2.0),geometry=geom,
+                     boundary_layers=[mp.PML(.55)],resolution=res,
+                     sources=[mp.EigenModeSource(src=mp.GaussianSource(1.35,fwidth=.35),
+                       center=mp.Vector3(-1.42),size=mp.Vector3(0,1.1,.85),eig_band=1,eig_parity=parity,eig_match_freq=True,direction=mp.X)],
+                     symmetries=[mp.Mirror(mp.Y,phase=-1),mp.Mirror(mp.Z,phase=1)])
+                  l=sim.add_mode_monitor(1.35,.2,3,mp.ModeRegion(center=mp.Vector3(-.95),size=mp.Vector3(0,1.1,.85)))
+                  r=sim.add_mode_monitor(1.35,.2,3,mp.ModeRegion(center=mp.Vector3(.95),size=mp.Vector3(0,1.1,.85)))
+                  sim.run(until_after_sources=35)
+                  L=sim.get_eigenmode_coefficients(l,[1],eig_parity=parity).alpha[0]
+                  R=sim.get_eigenmode_coefficients(r,[1],eig_parity=parity).alpha[0]
+                  vals.append((L,R));sim.reset_meep()
+              L0,R0=vals[0]; L1,R1=vals[1]; den=np.abs(L0[:,0])**2
+              trans=np.abs(R1[:,0])**2/den; refl=np.abs(L1[:,1]-L0[:,1])**2/den
+              base=np.abs(R0[:,0])**2/den
+              row=dict(resolution=res,straight=base.tolist(),transmission=trans.tolist(),reflection=refl.tolist(),balance=(trans+refl).tolist())
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+              assert np.all(np.isfinite(trans)) and np.min(den)>0
+          print('RESULT_JSON '+json.dumps(dict(solver=mp.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          PY
+  thermal:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: FEniCSx 3D slab with linear thermal feedback and Robin cooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-dolfinx
+          dpkg-query -W python3-dolfinx
+          /usr/bin/python3 - <<'PY'
+          import numpy as np, json, os, dolfinx, ufl
+          from dolfinx import mesh,fem
+          from dolfinx.fem.petsc import LinearProblem
+          from mpi4py import MPI
+          from petsc4py import PETSc
+          k=2.;q=3.;alpha=.4;h=1.; beta=np.sqrt(alpha/k)
+          B=(q/alpha)*(k*beta*np.sin(beta)+h*(1-np.cos(beta)))/(k*beta*np.cos(beta)+h*np.sin(beta))
+          def exact(z):return q/alpha*(np.cos(beta*z)-1)+B*np.sin(beta*z)
+          rows=[]
+          for n in [4,8,16]:
+              domain=mesh.create_unit_cube(MPI.COMM_WORLD,n,n,n)
+              V=fem.FunctionSpace(domain,('CG',1));u=ufl.TrialFunction(V);v=ufl.TestFunction(V)
+              d=domain.topology.dim-1
+              bottom=mesh.locate_entities_boundary(domain,d,lambda x:np.isclose(x[2],0))
+              top=mesh.locate_entities_boundary(domain,d,lambda x:np.isclose(x[2],1))
+              tags=mesh.meshtags(domain,d,np.sort(top),np.ones(len(top),dtype=np.int32))
+              ds=ufl.Measure('ds',domain=domain,subdomain_data=tags)
+              bc=fem.dirichletbc(PETSc.ScalarType(0),fem.locate_dofs_topological(V,d,bottom),V)
+              form=(k*ufl.inner(ufl.grad(u),ufl.grad(v))-alpha*u*v)*ufl.dx+h*u*v*ds(1)
+              rhs=fem.Constant(domain,PETSc.ScalarType(q))*v*ufl.dx
+              problem=LinearProblem(form,rhs,bcs=[bc],petsc_options={'ksp_type':'preonly','pc_type':'lu'})
+              uh=problem.solve()
+              xyz=V.tabulate_dof_coordinates();err=float(np.max(np.abs(uh.x.array-exact(xyz[:,2]))))
+              energy=float(fem.assemble_scalar(fem.form((k*ufl.inner(ufl.grad(uh),ufl.grad(uh))-alpha*uh**2-q*uh)*ufl.dx+h*uh**2*ds(1))))
+              row=dict(n=n,nodes=len(xyz),max_nodal_error=err,energy_residual=energy,max_temperature=float(np.max(uh.x.array)))
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+          print('RESULT_JSON '+json.dumps(dict(solver=dolfinx.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          assert rows[-1]['max_nodal_error']<rows[0]['max_nodal_error'] and abs(rows[-1]['energy_residual'])<1e-8
+          PY
+  layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: KLayout generic annular tile layout and region-rule checks
+        run: |
+          pip install 'klayout==0.30.4'
+          pip freeze
+          python - <<'PY'
+          import klayout.db as k, klayout, json, os, math
+          L=k.Layout();L.dbu=.001;top=L.create_cell('REFERENCE_8X8');unit=L.create_cell('TILE')
+          layer=L.layer(1,0)
+          def circle(r):
+              return k.Region(k.Polygon([k.Point(round(r*math.cos(2*math.pi*j/256)),round(r*math.sin(2*math.pi*j/256))) for j in range(256)]))
+          ring=circle(2500)-circle(2000); bus=k.Region(k.Box(-3500,-3150,3500,-2700))
+          unit.shapes(layer).insert(ring);unit.shapes(layer).insert(bus)
+          for i in range(8):
+              for j in range(8):
+                  top.insert(k.CellInstArray(unit.cell_index(),k.Trans(i*9000,j*9000)))
+          R=k.Region(top.begin_shapes_rec(layer));R.merge()
+          # Generic checks in nm, not a foundry PDK: width >= 300, spacing >= 150.
+          width=R.width_check(300).size(); space=R.space_check(150).size()
+          row=dict(solver=getattr(klayout,'__version__','0.30.4'),commit=os.environ['GITHUB_SHA'],tiles=64,merged_polygons=R.size(),width_violations=width,space_violations=space,dbu_um=L.dbu)
+          print('RESULT_JSON '+json.dumps(row),flush=True)
+          assert width==0 and space==0 and R.size()==128
+          L.write('reference.gds')
+          check=k.Layout();check.read('reference.gds')
+          assert k.Region(check.top_cell().begin_shapes_rec(check.layer(1,0))).merged().size()==128
+          PY
