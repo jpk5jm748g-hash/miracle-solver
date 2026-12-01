@@ -1,0 +1,74 @@
+name: Public Si3N4 GAP neutral relaxation
+on:
+  push:
+    paths:
+      - '.github/workflows/public-si3n4-gap-relaxation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install reference evaluator
+        run: |
+          python -m pip install numpy==1.26.4 ase==3.30.0 quippy-ase==0.10.1
+          python -m pip freeze
+      - name: Clone public data
+        run: |
+          git clone --depth 1 https://github.com/dmilardovich/GAP_Si3N4.git reference
+          cd reference
+          git checkout cf2c8415e913c9218fbf40869a373ff078073305
+          git rev-parse HEAD
+          sha256sum training_dataset.xyz GAP_Si3N4.xml
+      - name: Neutral fixed-cell geometry descent on public training data
+        working-directory: reference
+        run: |
+          python - <<'PY'
+          import json, numpy as np
+          from ase.io import iread
+          from ase.neighborlist import neighbor_list
+          from quippy.potential import Potential
+          best=None
+          count=0
+          for i,a in enumerate(iread('training_dataset.xyz', index=':')):
+              z=a.numbers
+              if len(a)!=224 or np.sum(z==14)!=96 or np.sum(z==7)!=128 or not all(a.pbc): continue
+              if a.calc is None or 'forces' not in a.calc.results: continue
+              f=np.asarray(a.calc.results['forces'])
+              if not np.isfinite(f).all(): continue
+              count+=1
+              v=float(np.max(np.linalg.norm(f,axis=1)))
+              if best is None or v<best[0]:
+                  best=(v,i,a.copy(),dict(a.info),a.calc.results.copy())
+          assert best is not None
+          v,i,a,info,ref=best
+          a.calc=Potential(param_filename='GAP_Si3N4.xml')
+          e=float(a.get_potential_energy()); f=a.get_forces()
+          start=e
+          history=[{'energy_eV':e,'max_force_eV_A':float(np.max(np.linalg.norm(f,axis=1)))}]
+          for step in range(3):
+              x=a.positions.copy()
+              direction=f/max(float(np.max(np.linalg.norm(f,axis=1))),1e-12)
+              for h in (.02,.01,.005,.0025):
+                  a.positions[:]=x+h*direction
+                  en=float(a.get_potential_energy())
+                  if en<e:
+                      e=en;f=a.get_forces()
+                      history.append({'energy_eV':e,'max_force_eV_A':float(np.max(np.linalg.norm(f,axis=1))),'step_max_A':h})
+                      break
+              else:
+                  a.positions[:]=x
+                  break
+          assert len(history)>=2 and history[-1]['energy_eV']<start
+          ii,jj=neighbor_list('ij',a,2.0)
+          coord=np.bincount(ii[a.numbers[ii]!=a.numbers[jj]],minlength=len(a))
+          print(json.dumps({'scope':'public neutral training-frame fixed-cell descent; not a charge-state calculation or converged minimum','candidate_frames':count,'frame_index':i,'metadata_keys':sorted(info.keys()),'reference_max_force_eV_A':v,'volume_A3':a.get_volume(),'history':history,'energy_decrease_eV':start-e,'Si_heterocoordination_hist':np.bincount(coord[a.numbers==14]).tolist(),'N_heterocoordination_hist':np.bincount(coord[a.numbers==7]).tolist()},sort_keys=True))
+          PY
