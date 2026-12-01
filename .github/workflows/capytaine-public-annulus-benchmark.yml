@@ -1,0 +1,63 @@
+name: Public dimensionless annulus and sphere BEM benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/capytaine-public-annulus-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  bem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install capytaine==2.3.1 numpy==2.2.6 scipy==1.15.3
+      - name: Generic two-body finite-depth benchmark
+        run: |
+          python - <<'PY'
+          import numpy as np, capytaine as cpt, json, platform
+          from math import pi
+          # Generic benchmark dimensions, unrelated to a private device design.
+          def annulus(p,n):
+              a=np.arange(p)*2*pi/p
+              b=np.linspace(pi,2*pi,n+1)
+              t,s=np.meshgrid(a,b,indexing='ij')
+              v=np.stack(((3+np.cos(s))*np.cos(t),(3+np.cos(s))*np.sin(t),np.sin(s)),axis=-1).reshape(-1,3)
+              f=[[i*(n+1)+j,((i+1)%p)*(n+1)+j,((i+1)%p)*(n+1)+j+1,i*(n+1)+j+1] for i in range(p) for j in range(n)]
+              mesh=cpt.Mesh(vertices=v,faces=np.array(f),name='annulus')
+              # Verify outward normal with analytic centreline.
+              x=mesh.faces_centers
+              rad=np.linalg.norm(x[:,:2],axis=1)
+              nout=x-np.c_[3*x[:,:2]/rad[:,None],np.zeros(len(x))]
+              assert np.min(np.sum(mesh.faces_normals*nout,axis=1))>0
+              return mesh
+          solver=cpt.BEMSolver()
+          rows=[]
+          for p,n in [(24,12),(36,18),(48,24)]:
+              a=cpt.FloatingBody(mesh=annulus(p,n),name='ring')
+              a.add_translation_dof(name='Heave')
+              s=cpt.FloatingBody(mesh=cpt.mesh_sphere(radius=1.25,center=(0,0,-5),resolution=(n,p)),name='sphere')
+              s.add_translation_dof(name='Heave')
+              b=a+s
+              names=list(b.dofs)
+              w=1.2
+              kw=dict(body=b,omega=w,water_depth=12.,rho=1000.)
+              A=np.zeros((2,2));B=A.copy()
+              for j,name in enumerate(names):
+                  r=solver.solve(cpt.RadiationProblem(radiating_dof=name,**kw))
+                  A[:,j]=[r.added_masses[x] for x in names]
+                  B[:,j]=[r.radiation_dampings[x] for x in names]
+              r=solver.solve(cpt.DiffractionProblem(wave_direction=0.,**kw))
+              F=np.array([r.forces[x] for x in names])
+              rows.append(dict(p=p,n=n,names=names,A=A.tolist(),B=B.tolist(),Fdiff_real=F.real.tolist(),Fdiff_imag=F.imag.tolist(),A_recip=float(np.linalg.norm(A-A.T)/np.linalg.norm(A)),B_recip=float(np.linalg.norm(B-B.T)/np.linalg.norm(B)),B_eigs=np.linalg.eigvalsh((B+B.T)/2).tolist()))
+          print('BENCHMARK_JSON='+json.dumps(dict(version=cpt.__version__,python=platform.python_version(),rows=rows)))
+          assert np.all(np.isfinite(A)) and np.all(np.isfinite(B))
+          assert rows[-1]['A_recip']<.05 and rows[-1]['B_recip']<.05
+          assert min(rows[-1]['B_eigs'])>=-.005*np.linalg.norm(B)
+          PY
