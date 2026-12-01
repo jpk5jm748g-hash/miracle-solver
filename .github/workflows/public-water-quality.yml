@@ -1,0 +1,30 @@
+name: Public water quality archive qualification
+on:
+  push:
+    branches: [solver-bootstrap-hydrology-20261201]
+    paths: ['.github/workflows/public-water-quality.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -u - <<'PY'
+          import urllib.request as u,urllib.parse as p,csv,io,hashlib,json
+          base="https://environment.data.gov.uk/water-quality/sampling-point/TH-PTHR0107/observation"
+          for c in ["0117","9924","0111"]:
+              qs=p.urlencode({"determinand":c,"dateFrom":"2014-01-01","dateTo":"2022-12-31","limit":250,"skip":0})
+              req=u.Request(base+"?"+qs,headers={"Accept":"text/csv","User-Agent":"Public scientific data qualification"})
+              with u.urlopen(req,timeout=90) as f:
+                  raw=f.read(); print("HTTP",f.status,f.headers.get("Content-Type"),req.full_url,len(raw),hashlib.sha256(raw).hexdigest())
+              rows=list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+              assert rows and len(rows)<250
+              print("SCHEMA",c,list(rows[0]),json.dumps(rows[0]))
+              print("QUALITY_ROWS",c,json.dumps(rows,separators=(",",":")))
+          PY
