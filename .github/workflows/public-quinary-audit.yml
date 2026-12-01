@@ -1,0 +1,89 @@
+name: Public quinary CALPHAD extrapolation audit
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-quinary-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calphad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install solver
+        run: |
+          python3 -m venv /tmp/calphad
+          /tmp/calphad/bin/pip install pycalphad==0.12.0
+      - name: Audit publicly released databases outside their calibrated ranges
+        run: |
+          mkdir -p output
+          base='https://raw.githubusercontent.com/materialsgenomefoundation/2025-calphad-workshop/main/pycalphad/databases'
+          curl -fLsS --max-time 40 "$base/mc_fe_v2.059.pycalphad.tdb" -o fe.tdb
+          curl -fLsS --max-time 40 "$base/mc_ni_v2.034.pycalphad.tdb" -o ni.tdb
+          sha256sum fe.tdb ni.tdb > output/assets.txt
+          /tmp/calphad/bin/pip freeze > output/environment.txt
+          export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+          cat > solve.py <<'PY'
+          import json, warnings, pathlib, sys, traceback
+          import numpy as np
+          from pycalphad import Database, equilibrium, variables as v
+          from pycalphad.core.utils import filter_phases
+          import pycalphad
+          comps=['CO','CR','FE','MN','NI','VA']
+          for label in ['fe','ni']:
+              try:
+                  db=Database(label+'.tdb')
+                  phases=filter_phases(db, comps)
+                  print(label,'compatible phases',phases,flush=True)
+                  rows=[]
+                  for T in [773,973,1373]:
+                      for density in [250,1000]:
+                          cond={v.T:T,v.P:101325,v.N:1,**{v.X(e):.2 for e in comps[:4]}}
+                          with warnings.catch_warnings(record=True) as ws:
+                              warnings.simplefilter('always')
+                              eq=equilibrium(db,comps,phases,cond,calc_opts={'pdens':density})
+                          p=np.asarray(eq.Phase).reshape(-1); w=np.asarray(eq.NP).reshape(-1)
+                          c=np.asarray(eq.X.sel(component=comps[:5])).reshape(-1,5)
+                          m=np.isfinite(w)&(p!='')
+                          row={'T_K':T,'pdens':density,'GM_J_mol':float(eq.GM.item()),'phase':p[m].tolist(),'phase_fractions':w[m].tolist(),'compositions':c[m].tolist(),'mass_residual':float(np.max(np.abs(w[m]@c[m]-.2))) if m.any() else None,'sum_residual':float(abs(w[m].sum()-1)),'warnings':[str(x.message) for x in ws]}
+                          rows.append(row)
+                          print(label,json.dumps(row),flush=True)
+                          pathlib.Path('output/'+label+'.json').write_text(json.dumps({'scope':'extrapolation, not assessed HEA validity or global certificate','phases':phases,'version':pycalphad.__version__,'rows':rows},indent=2,default=str))
+              except Exception: traceback.print_exc()
+          PY
+          cp solve.py output/solve.py
+          timeout 420 /tmp/calphad/bin/python solve.py 2>&1 | tee output/calphad.log
+      - name: Upload solver outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-quinary-audit
+          path: output/
+  source-data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Retrieve open fracture and fatigue benchmark data
+        run: |
+          mkdir -p output
+          python3 - <<'PY' | tee output/retrieval.txt
+          import urllib.request,hashlib,pathlib,urllib.parse,json
+          name='Dataset for Fracture and Impact Toughness of High-Entropy Alloys_v2.xlsx'
+          root='https://archive.materialscloud.org/records/8nct6-55w38/files/'
+          for base in [root,'https://materialscloud-archive-failover.cineca.it/records/8nct6-55w38/files/']:
+              try:
+                  url=base+urllib.parse.quote(name)+'?download=1'
+                  data=urllib.request.urlopen(url,timeout=20).read(2000000)
+                  assert hashlib.md5(data).hexdigest()=='0cf5d37dc2341ca110e94c87489409a2'
+                  pathlib.Path('output/fracture_v2.xlsx').write_bytes(data)
+                  print(url,len(data),hashlib.sha256(data).hexdigest(),flush=True)
+                  break
+              except Exception as e: print(type(e).__name__,str(e),flush=True)
+          PY
+      - name: Upload public source
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-fracture-source
+          path: output/
