@@ -1,0 +1,116 @@
+name: Public textbook electronics regression
+on:
+  push:
+    paths:
+      - '.github/workflows/public-textbook-electronics-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  textbook:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install open circuit simulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          ngspice --version
+          dpkg-query -W ngspice
+          echo "commit=$GITHUB_SHA"
+      - name: Standard static and transient model comparisons
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          python3 - <<'PY'
+          import subprocess,pathlib,re,math,json
+          decks={
+          'diode':"""Textbook ideal diode DC
+          V1 a 0 0
+          D1 a 0 DM
+          .model DM D(IS=1e-14 N=1 RS=0)
+          .temp 27
+          .options reltol=1e-8 abstol=1e-15
+          .dc V1 0.4 0.5 0.01
+          .meas dc i4 FIND i(V1) AT=0.4
+          .meas dc i5 FIND i(V1) AT=0.5
+          .end
+          """,
+          'inverter':"""Textbook symmetric long-channel CMOS inverter
+          VDD d 0 1
+          VIN a 0 0
+          MN y a 0 0 NM W=1u L=1u
+          MP y a d d PM W=1u L=1u
+          .model NM NMOS(LEVEL=1 VTO=0.25 KP=100u LAMBDA=0.02)
+          .model PM PMOS(LEVEL=1 VTO=-0.25 KP=100u LAMBDA=0.02)
+          .temp 27
+          .dc VIN 0 1 0.01
+          .meas dc vo0 FIND v(y) AT=0
+          .meas dc vo5 FIND v(y) AT=0.5
+          .meas dc vo1 FIND v(y) AT=1
+          .end
+          """,
+          'pair':"""Textbook matched BJT differential pair
+          VP p 0 0.8
+          VD p n 0
+          VC1 c1 0 1.5
+          VC2 c2 0 1.5
+          Q1 c1 p e QM
+          Q2 c2 n e QM
+          IT e 0 DC 100u
+          .model QM NPN(IS=1e-15 BF=1000000)
+          .temp 27
+          .options reltol=1e-8 abstol=1e-15
+          .dc VD -0.1 0.1 0.01
+          .meas dc i1 FIND i(VC1) AT=0.05
+          .meas dc i2 FIND i(VC2) AT=0.05
+          .end
+          """,
+          'rc':"""Textbook RC response
+          V1 a 0 DC 1
+          R1 a b 1k
+          C1 b 0 1n IC=0
+          .options reltol=1e-8 abstol=1e-14
+          .tran 1n 12u UIC
+          .meas tran v1 FIND v(b) AT=1u
+          .meas tran v10 FIND v(b) AT=10u
+          .end
+          """}
+          keys={'diode':['i4','i5'],'inverter':['vo0','vo5','vo1'],'pair':['i1','i2'],'rc':['v1','v10']}
+          root=pathlib.Path('logs')
+          result={}
+          for name,deck in decks.items():
+              p=root/(name+'.cir');p.write_text(deck)
+              run=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=30)
+              s=run.stdout+run.stderr
+              (root/(name+'.log')).write_text(s)
+              assert run.returncode==0,s
+              vals={}
+              for k in keys[name]:
+                  m=re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',s)
+                  assert m,s
+                  vals[k]=float(m[1])
+              result[name]=vals
+          vt=1.380649e-23*300.15/1.602176634e-19
+          a=result
+          errors={
+              'diode_ratio_relative':abs(a['diode']['i5']/a['diode']['i4']/math.exp(.1/vt)-1),
+              'inverter_low':abs(a['inverter']['vo0']-1),
+              'inverter_mid':abs(a['inverter']['vo5']-.5),
+              'inverter_high':abs(a['inverter']['vo1']),
+              'pair_ratio_relative':abs(a['pair']['i1']/a['pair']['i2']/math.exp(.05/vt)-1),
+              'rc_1tau':abs(a['rc']['v1']-(1-math.exp(-1))),
+              'rc_10tau':abs(a['rc']['v10']-(1-math.exp(-10)))}
+          print('PUBLIC_TEXTBOOK_RESULTS',json.dumps(dict(values=a,errors=errors),sort_keys=True))
+          (root/'results.json').write_text(json.dumps(dict(values=a,errors=errors),indent=2))
+          assert errors['diode_ratio_relative']<.005
+          assert errors['pair_ratio_relative']<.005
+          assert max(errors[k] for k in ['inverter_low','inverter_mid','inverter_high'])<.01
+          assert max(errors[k] for k in ['rc_1tau','rc_10tau'])<2e-5
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: textbook-electronics-regression
+          path: logs
