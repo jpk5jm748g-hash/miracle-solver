@@ -1,0 +1,97 @@
+name: Public combustion flame and correlated electronic references
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/combustion-refinement-reference.yml'
+permissions:
+  contents: read
+jobs:
+  flame:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check 'cantera==3.1.0' 'numpy==1.26.4'
+      - name: Public atmospheric methane-air planar flame refinement
+        run: |
+          python -u - <<'PY'
+          import cantera as ct,numpy as np,json,os,platform
+          out={'cantera':ct.__version__,'numpy':np.__version__,'sha':os.environ['GITHUB_SHA'],'python':platform.python_version(),'flames':[]}
+          def save():
+              with open('flame-refinement.json','w') as f:json.dump(out,f,indent=2)
+          for model in ('original','reversible_reference'):
+              g=ct.Solution('gri30.yaml')
+              if model!='original':
+                  rs=g.reactions()
+                  for r in rs: r.reversible=True
+                  g=ct.Solution(thermo='ideal-gas',kinetics='gas',species=g.species(),reactions=rs,transport_model='mixture-averaged')
+              g.TP=300,ct.one_atm; g.set_equivalence_ratio(1,'CH4','O2:1,N2:3.76')
+              f=ct.FreeFlame(g,width=.04)
+              f.transport_model='mixture-averaged'
+              f.set_refine_criteria(ratio=4,slope=.12,curve=.12)
+              f.solve(loglevel=0,auto=True)
+              for slope in (.08,.04,.02):
+                  f.transport_model='multicomponent'
+                  f.set_refine_criteria(ratio=3,slope=slope,curve=slope)
+                  f.solve(loglevel=0,auto=False)
+                  flux=f.density*f.velocity
+                  row={'model':model,'slope':slope,'points':len(f.grid),'width_m':float(np.ptp(f.grid)),'speed_ms':float(f.velocity[0]),'Tmax_K':float(f.T.max()),'mass_flux_rel_spread':float(np.ptp(flux)/flux[0]),'CO_out_ppm':float(f.X[g.species_index('CO'),-1]*1e6),'NO_out_ppm':float(f.X[g.species_index('NO'),-1]*1e6)}
+                  assert 0.1<row['speed_ms']<1 and row['mass_flux_rel_spread']<1e-3
+                  out['flames'].append(row);print(json.dumps(row),flush=True);save()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flame-refinement
+          path: flame-refinement.json
+          retention-days: 7
+  electronic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check 'pyscf==2.8.0' 'numpy==1.26.4' 'scipy==1.13.1'
+      - name: Public fixed-geometry correlated endpoint energies
+        run: |
+          python -u - <<'PY'
+          import pyscf,numpy as np,json,os,math,platform
+          from pyscf import gto,scf,cc
+          a=1.09/math.sqrt(3)
+          geoms={'CH4':([('C',(0,0,0))]+[('H',(a*x,a*y,a*z)) for x,y,z in [(1,1,1),(1,-1,-1),(-1,1,-1),(-1,-1,1)]],0),
+                 'OH':([('O',(0,0,0)),('H',(0,0,.97))],1),
+                 'CH3':([('C',(0,0,0))]+[('H',(1.08*math.cos(t),1.08*math.sin(t),0)) for t in [0,2*math.pi/3,4*math.pi/3]],1),
+                 'H2O':([('O',(0,0,0)),('H',(.9572,0,0)),('H',(.9572*math.cos(math.radians(104.52)),.9572*math.sin(math.radians(104.52)),0))],0)}
+          out={'pyscf':pyscf.__version__,'numpy':np.__version__,'sha':os.environ['GITHUB_SHA'],'python':platform.python_version(),'geometry_angstrom':geoms,'results':[]}
+          for basis in ('cc-pvdz','cc-pvtz'):
+              rows={}
+              for name,(geom,spin) in geoms.items():
+                  mol=gto.M(atom=geom,unit='Angstrom',basis=basis,spin=spin,charge=0,verbose=0,max_memory=2500)
+                  mf=scf.UHF(mol) if spin else scf.RHF(mol)
+                  mf.conv_tol=1e-10;ehf=float(mf.kernel());assert mf.converged
+                  m=cc.CCSD(mf,frozen=1);m.conv_tol=1e-9;m.conv_tol_normt=1e-7;m.max_cycle=100
+                  m.kernel();assert m.converged
+                  et=float(m.ccsd_t())
+                  rows[name]={'HF_Ha':ehf,'CCSD_Ha':float(m.e_tot),'CCSDT_Ha':float(m.e_tot+et),'triples_correction_Ha':et,'spin_squared':float(mf.spin_square()[0]),'nao':mol.nao_nr()}
+              de={k:2625.499639*(rows['CH3'][k]+rows['H2O'][k]-rows['CH4'][k]-rows['OH'][k]) for k in ('HF_Ha','CCSD_Ha','CCSDT_Ha')}
+              out['results'].append({'basis':basis,'molecules':rows,'reaction_kJmol':de})
+              with open('correlated-endpoints.json','w') as f:json.dump(out,f,indent=2)
+              print(json.dumps(out['results'][-1]),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: correlated-endpoints
+          path: correlated-endpoints.json
+          retention-days: 7
