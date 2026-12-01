@@ -1,0 +1,60 @@
+name: Public protein benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-protein-benchmark-20261201.yml']
+permissions:
+  contents: read
+jobs:
+  public-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==1.26.4 scipy==1.11.4 openpyxl==3.1.5 prody==2.6.1
+      - name: Public source-data archive and Gaussian network audit
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          python - <<'PY'
+          import urllib.request, urllib.parse, hashlib, io, zipfile, json, sys, math
+          import numpy as np, scipy, openpyxl, prody
+          print('VERSIONS',sys.version,np.__version__,scipy.__version__,openpyxl.__version__,prody.__version__)
+          def get(url):
+              return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Public scientific data audit'}),timeout=40).read()
+          files=[('Kinetics and Fluorescence data.zip','1eae1365d7c31f59603e4057b8c7518c'),('Cellular.zip','ee08fbd7f2e03507d1aef89ddeb94fa7')]
+          for name, md5 in files:
+              try:
+                  raw=get('https://zenodo.org/records/14906545/files/'+urllib.parse.quote(name)+'?download=1')
+                  assert hashlib.md5(raw).hexdigest()==md5
+                  print('ARCHIVE',name,len(raw),hashlib.sha256(raw).hexdigest())
+                  z=zipfile.ZipFile(io.BytesIO(raw))
+                  print('MEMBERS',json.dumps(z.namelist()))
+                  for n in z.namelist():
+                      if not n.lower().endswith('.xlsx') or '/__MACOSX/' in n or n.split('/')[-1].startswith('._'): continue
+                      w=openpyxl.load_workbook(io.BytesIO(z.read(n)),data_only=True,read_only=True)
+                      for s in w:
+                          rows=list(s.values)
+                          print('SHEET',n,s.title,s.max_row,s.max_column,json.dumps(rows[:8],default=str)[:3000])
+                          # Export small sheets in the log for reproducible downstream analysis.
+                          if len(rows)<=100 and s.max_column<=25:
+                              print('ROWS',n,s.title,json.dumps(rows,default=str)[:20000])
+              except Exception as e:
+                  print('DATA_ERROR',name,repr(e))
+          for id in ['5OQV','5O3L','6CU7','7PY2']:
+              try:
+                  raw=get('https://files.rcsb.org/download/'+id+'.pdb')
+                  open(id+'.pdb','wb').write(raw)
+                  a=prody.parsePDB(id+'.pdb',subset='ca',model=1)
+                  for cutoff in [8.,10.,12.]:
+                      g=prody.GNM(id);g.buildKirchhoff(a,cutoff=cutoff,gamma=1.)
+                      K=g.getKirchhoff()
+                      g.calcModes(n_modes='all',zeros=True)
+                      eig=g.getEigvals(); pos=eig[eig>1e-8]
+                      ref=np.linalg.eigvalsh(K)
+                      print('GNM',json.dumps(dict(pdb=id,sha256=hashlib.sha256(raw).hexdigest(),n=len(eig),cutoff_A=cutoff,zeros=int(sum(eig<=1e-8)),gap=float(min(pos)),mean_variance=float(np.sum(1/pos)/len(eig)),logdet_positive=float(np.log(pos).sum()),eig_max_error=float(np.max(np.abs(eig-ref))),row_residual=float(np.max(np.abs(K.sum(axis=1)))))))
+              except Exception as e:
+                  print('GNM_ERROR',id,repr(e))
+          PY
