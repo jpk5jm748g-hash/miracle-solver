@@ -1,0 +1,67 @@
+name: Public aromatic disulfide fragment benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/aromatic-disulfide-benchmark.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/aromatic-disulfide-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fragments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4 scipy==1.13.1 pyscf==2.8.0 rdkit==2024.9.6
+      - name: Public molecular benchmarks
+        run: |
+          python -u - <<'PY'
+          import json, math, sys, platform
+          import numpy as np, scipy, pyscf
+          from pyscf import gto, dft, lib
+          from rdkit import Chem, rdBase
+          from rdkit.Chem import AllChem
+          lib.num_threads(2)
+          print(json.dumps(dict(kind="environment",python=sys.version,platform=platform.platform(),pyscf=pyscf.__version__,rdkit=rdBase.rdkitVersion,numpy=np.__version__,scipy=scipy.__version__)))
+          def energy(atoms, spin, basis):
+              m=gto.M(atom=atoms,unit="Angstrom",basis=basis,spin=spin,verbose=0)
+              f=(dft.UKS(m) if spin else dft.RKS(m)).density_fit()
+              f.xc="PBE0"; f.grids.level=2; f.conv_tol=1e-9; f.max_cycle=100
+              e=f.kernel()
+              assert f.converged and np.isfinite(e)
+              return float(e), float(f.spin_square()[0]) if spin else 0.
+          m=Chem.AddHs(Chem.MolFromSmiles("c1ccccc1SSc2ccccc2"))
+          p=AllChem.ETKDGv3(); p.randomSeed=20261201
+          assert AllChem.EmbedMolecule(m,p)==0
+          assert AllChem.MMFFOptimizeMolecule(m,maxIters=1000)==0
+          a=m.GetConformer().GetPositions()
+          atoms=[(at.GetSymbol(),tuple(map(float,a[i]))) for i,at in enumerate(m.GetAtoms())]
+          s=[at.GetIdx() for at in m.GetAtoms() if at.GetSymbol()=="S"]
+          assert len(s)==2
+          b=Chem.RWMol(m); b.RemoveBond(*s)
+          frags=Chem.GetMolFrags(b.GetMol(),asMols=False,sanitizeFrags=False)
+          assert len(frags)==2 and all(len(f)==12 for f in frags)
+          print(json.dumps(dict(kind="geometry",smiles="c1ccccc1SSc2ccccc2",atoms=atoms,fragments=frags,ss_angstrom=float(np.linalg.norm(a[s[0]]-a[s[1]])))))
+          for basis in ("def2-svp","def2-tzvp"):
+              e,_=energy(atoms,0,basis)
+              radicals=[energy([atoms[i] for i in ids],1,basis) for ids in frags]
+              print(json.dumps(dict(kind="aromatic_gap",basis=basis,E_parent_Ha=e,E_radicals_Ha=[z[0] for z in radicals],radical_S2=[z[1] for z in radicals],frozen_gap_kJmol=(sum(z[0] for z in radicals)-e)*2625.499639)))
+          # Symmetric toy neutral H3S3 radical exchange: fixed sulfur angle,
+          # radial H substituents, no claim of a stationary transition state.
+          theta=math.radians(70); u=np.array([math.cos(theta/2),math.sin(theta/2),0]); v=u*np.array([1,-1,1])
+          for basis in ("def2-svp","def2-tzvp"):
+              for d in (-.8,-.4,0,.4,.8):
+                  r1=2.65+d; r2=2.65-d
+                  xyz=[("S",(0,0,0)),("S",tuple(r1*u)),("S",tuple(r2*v)),("H",(-1.34,0,0)),("H",tuple((r1+1.34)*u)),("H",tuple((r2+1.34)*v))]
+                  e,s2=energy(xyz,1,basis)
+                  print(json.dumps(dict(kind="radical_exchange_scan",basis=basis,delta_A=d,E_Ha=e,S2=s2)))
+          PY
