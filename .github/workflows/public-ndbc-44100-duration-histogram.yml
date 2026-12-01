@@ -1,0 +1,44 @@
+name: Public NDBC 44100 duration weighted height histogram
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-ndbc-44100-duration-histogram.yml'
+permissions:
+  contents: read
+jobs:
+  resource:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Public resource record aggregation
+        run: |
+          python - <<'PY'
+          import urllib.request,gzip,hashlib,datetime as dt,collections,json,decimal
+          url='https://www.ndbc.noaa.gov/data/historical/stdmet/44100h2024.txt.gz'
+          raw=urllib.request.urlopen(url,timeout=45).read()
+          lines=gzip.decompress(raw).decode('ascii').splitlines()
+          hdr=lines[0].lstrip('#').split();wh=hdr.index('WVHT');ap=hdr.index('APD')
+          rec={}
+          for line in lines[1:]:
+              if not line.strip() or line.startswith('#'):continue
+              a=line.split();stamp=dt.datetime(*map(int,a[:5]),tzinfo=dt.timezone.utc)
+              if stamp.year!=2024 or stamp in rec:continue
+              try:
+                  h=decimal.Decimal(a[wh]);t=decimal.Decimal(a[ap])
+                  rec[stamp]=(h,t) if 0<=h<40 and 0<t<40 else None
+              except (decimal.InvalidOperation,IndexError):rec[stamp]=None
+          end=dt.datetime(2025,1,1,tzinfo=dt.timezone.utc)
+          start=dt.datetime(2024,1,1,tzinfo=dt.timezone.utc)
+          ts=sorted(rec);tab=collections.defaultdict(lambda:collections.defaultdict(int));valid=0;covered=0;all_hold=0;max_gap=0
+          for i,x in enumerate(ts):
+              gap=int(((ts[i+1] if i+1<len(ts) else end)-x).total_seconds());max_gap=max(max_gap,gap)
+              d=max(0,min(1800,gap));all_hold+=d
+              if rec[x] is None:continue
+              h,t=rec[x];valid+=1;covered+=d
+              cm=h*100;assert cm==cm.to_integral_value()
+              tab[int(t)][int(cm)]+=d
+          out=dict(sha256=hashlib.sha256(raw).hexdigest(),records=len(ts),valid=valid,year_seconds=int((end-start).total_seconds()),covered_valid_seconds=covered,all_hold_seconds=all_hold,max_gap_seconds=max_gap,group_rule='integer floor APD; exact centimetre WVHT; forward hold capped at 1800 seconds',hist={str(k):','.join(str(x)+':'+str(v) for x,v in sorted(z.items())) for k,z in sorted(tab.items())})
+          assert sum(sum(z.values()) for z in tab.values())==covered
+          print('RESOURCE_JSON='+json.dumps(out,separators=(',',':')))
+          PY
