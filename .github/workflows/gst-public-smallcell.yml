@@ -1,0 +1,181 @@
+name: Public small-cell GST quench and electronic benchmark
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-smallcell.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        seed: [12345, 23456]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'self,sm,tcp'
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            qe=7.6=mpi_mpich_he3edec4_4
+            python=3.11
+            numpy
+          init-shell: bash
+          cache-environment: false
+      - name: Fetch public reference potential and solver
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/pseudo evidence/scratch /tmp/lmpdist
+          micromamba list > evidence/version.txt
+          curl -fsSL --retry 2 "https://github.com/lammps/lammps/releases/download/stable_30Sep2026/lammps-linux-x86_64-30Sep2026.tar.gz" -o /tmp/lmpdist.tar.gz
+          sha256sum /tmp/lmpdist.tar.gz > evidence/solver.sha256
+          tar -xf /tmp/lmpdist.tar.gz -C /tmp/lmpdist
+          echo "LMP_EXE=/tmp/lmpdist/lammps-static/bin/lmp" >> "$GITHUB_ENV"
+          cd evidence
+          curl -fsSL --retry 2 'https://zenodo.org/records/12173540/files/ACE-Indir2.yace?download=1' -o ACE-Indir2.yace
+          echo '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' | md5sum -c -
+          for e in Ge Sb Te; do
+            p="$e.pbe-n-rrkjus_psl.1.0.0.UPF"
+            curl -fsSL --retry 2 --max-time 60 "https://pseudopotentials.quantum-espresso.org/upf_files/$p" -o "pseudo/$p"
+          done
+          sha256sum ACE-Indir2.yace pseudo/* > inputs.sha256
+      - name: Prepare public S1 supercell and perform short quench
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          cd evidence
+          python - <<'PY'
+          import numpy as np
+          # Literature S1 prototype, Materials 16, 5015 (2023), Table 1.
+          a,c=4.30,17.51
+          C=np.array([[a,0,0],[-a/2,a*np.sqrt(3)/2,0],[0,0,c]])
+          A=[(3,0,0,0)]
+          for typ,x,y,z in [(1,2/3,1/3,.0988),(3,1/3,2/3,.1953),(2,0,0,.3113),(3,2/3,1/3,.4091)]:
+              A.extend([(typ,x,y,z),(typ,(-x)%1,(-y)%1,1-z)])
+          reps=np.array([2,2,1]); B=reps[:,None]*C
+          with open('start.data','w') as f:
+              f.write(f'Public S1 2x2x1 benchmark\n\n36 atoms\n3 atom types\n\n0 {B[0,0]} xlo xhi\n0 {B[1,1]} ylo yhi\n0 {B[2,2]} zlo zhi\n{B[1,0]} 0 0 xy xz yz\n\nMasses\n\n1 72.63\n2 121.76\n3 127.60\n\nAtoms # atomic\n\n')
+              i=0
+              for j in np.ndindex(*reps):
+                  for typ,x,y,z in A:
+                      i+=1; v=(np.array([x,y,z])+j)@C
+                      f.write(f'{i} {typ} {v[0]:.16g} {v[1]:.16g} {v[2]:.16g}\n')
+          PY
+          cat > quench.in <<'EOF'
+          units metal
+          boundary p p p
+          atom_style atomic
+          atom_modify map array sort 0 0.0
+          read_data start.data
+          pair_style pace
+          pair_coeff * * ACE-Indir2.yace Ge Sb Te
+          timestep 0.001
+          thermo 100
+          thermo_style custom step time pe temp press density
+          thermo_modify format float %.12g flush yes
+          velocity all create 1200 ${seed} mom yes rot no dist gaussian
+          fix hot all nvt temp 1200 1200 0.1
+          run 3000
+          unfix hot
+          fix cool all nvt temp 1200 300 0.1
+          run 2000
+          unfix cool
+          fix cold all nvt temp 300 300 0.1
+          run 1000
+          unfix cold
+          write_data final.data
+          write_dump all custom final.dump id type x y z modify sort id
+          EOF
+          "$LMP_EXE" -var seed "$SEED" -in quench.in -log quench.log > screen.log 2>&1
+          test -s final.data
+          test -s final.dump
+      - name: SCF spectral comparison at identical density and geometry
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          cd evidence
+          python - <<'PY'
+          import numpy as np
+          for kind in ['start','final']:
+              t=open(kind+'.data').read()
+              lines=t.splitlines(); bounds={}
+              for l in lines:
+                  s=l.split()
+                  if len(s)==4 and s[2] in ('xlo','ylo','zlo'):bounds[s[2][0]]=tuple(map(float,s[:2]))
+                  if len(s)==6 and s[-3:]==['xy','xz','yz']:tilt=list(map(float,s[:3]))
+              O=np.array([bounds[i][0] for i in 'xyz']); L=np.array([bounds[i][1]-bounds[i][0] for i in 'xyz'])
+              xy,xz,yz=tilt
+              B=np.array([[L[0],0,0],[xy,L[1],0],[xz,yz,L[2]]])
+              a=t.split('Atoms # atomic',1)[1].split('Velocities',1)[0]
+              rows=[list(map(float,l.split()[:5])) for l in a.splitlines() if len(l.split()) in (5,8) and l.split()[0].isdigit()]
+              assert len(rows)==36
+              rows=sorted(rows)
+              q=(np.array(rows)[:,2:5]-O)@np.linalg.inv(B);q%=1
+              names=['Ge','Sb','Te']; types=[int(r[1])-1 for r in rows]
+              assert [types.count(i) for i in range(3)]==[8,8,20]
+              body="""&CONTROL
+           calculation='scf', prefix='gst', pseudo_dir='./pseudo', outdir='./scratch',
+           verbosity='high', disk_io='low',
+          /
+          &SYSTEM
+           ibrav=0, nat=36, ntyp=3, ecutwfc=40, ecutrho=320,
+           occupations='smearing', smearing='mv', degauss=0.005,
+           nosym=.true., noinv=.true., nbnd=112,
+          /
+          &ELECTRONS
+           conv_thr=1.0d-8, electron_maxstep=160, mixing_beta=0.2,
+          /
+          ATOMIC_SPECIES
+          Ge 72.63 Ge.pbe-n-rrkjus_psl.1.0.0.UPF
+          Sb 121.76 Sb.pbe-n-rrkjus_psl.1.0.0.UPF
+          Te 127.60 Te.pbe-n-rrkjus_psl.1.0.0.UPF
+          CELL_PARAMETERS angstrom
+          """
+              body+='\n'.join(' '.join(f'{x:.14g}' for x in row) for row in B)+'\nATOMIC_POSITIONS crystal\n'
+              body+='\n'.join(names[i]+' '+' '.join(f'{x:.14g}' for x in row) for i,row in zip(types,q))
+              body+='\nK_POINTS gamma\n'
+              open(kind+'.in','w').write(body)
+          PY
+          for model in start final; do
+            mpiexec -n 2 pw.x -in "$model.in" > "$model.out" 2> "$model.stderr"
+            grep -q 'convergence has been achieved' "$model.out"
+            grep -q 'JOB DONE' "$model.out"
+            cp scratch/gst.save/data-file-schema.xml "$model.xml"
+            rm -rf scratch/gst.save
+          done
+          python - <<'PY' | tee result.json
+          import xml.etree.ElementTree as ET,json
+          out={}
+          for model in ['start','final']:
+              b=ET.parse(model+'.xml').getroot().find('output/band_structure')
+              e=list(map(float,b.find('ks_energies/eigenvalues').text.split()))
+              n=float(b.findtext('nelec')); i=int(n/2)
+              out[model]={'nelec':n,'gap_sample_eV':(e[i]-e[i-1])*27.211386245988,'eigenvalues_Ha':e,'occupations':list(map(float,b.find('ks_energies/occupations').text.split()))}
+          print(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-smallcell-${{ matrix.seed }}
+          path: |
+            evidence/*.data
+            evidence/*.dump
+            evidence/*.in
+            evidence/*.out
+            evidence/*.stderr
+            evidence/*.xml
+            evidence/*.log
+            evidence/*.sha256
+            evidence/result.json
+            evidence/version.txt
+          retention-days: 3
+          if-no-files-found: warn
