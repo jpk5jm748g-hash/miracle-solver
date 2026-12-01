@@ -11,14 +11,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Install distribution solver
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y python3-meep
-          dpkg-query -W python3-meep
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: meep-check
+          create-args: >-
+            python=3.11
+            pymeep
+          init-shell: bash
+      - name: Record solver versions
+        shell: micromamba-shell {0}
+        run: micromamba list
       - name: Standard dielectric interface
+        shell: micromamba-shell {0}
         run: |
-          /usr/bin/python3 - <<'PY'
+          python - <<'PY'
           import meep as mp
           print("Meep", getattr(mp,"__version__","see dpkg"))
           for res in (32,64):
