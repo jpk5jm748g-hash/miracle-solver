@@ -1,0 +1,58 @@
+name: Public axisymmetric elasticity benchmark
+on:
+  push:
+    branches: [axisymmetric-elasticity-benchmark-20261201]
+    paths: ['.github/workflows/axisymmetric-elasticity-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'scikit-fem==11.0.0'
+      - name: Generic dimensionless annular elasticity
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, sys, numpy as np, scipy, skfem
+          from skfem import MeshTri, Basis, FacetBasis, ElementTriP1, ElementVector, BilinearForm, LinearForm, asm, condense, solve
+          from skfem.helpers import sym_grad, ddot, div, dot
+          R,a,b,E,nu,p=3.,1.,1.25,1000.,.3,1.
+          mu=E/(2*(1+nu)); lam=E*nu/((1+nu)*(1-2*nu))
+          @BilinearForm
+          def stiff(u,v,w):
+              s=w.x[0]; hu=u[0]/s; hv=v[0]/s
+              return 2*np.pi*s*(2*mu*(ddot(sym_grad(u),sym_grad(v))+hu*hv)+lam*(div(u)+hu)*(div(v)+hv))
+          @LinearForm
+          def pressure(v,w):
+              return -2*np.pi*w.x[0]*p*dot(w.n,v)
+          print('VERSIONS',sys.version,np.__version__,scipy.__version__,skfem.__version__)
+          values=[]
+          for n,m in [(32,4),(64,8),(128,16),(256,32)]:
+              pts=[]; cells=[]
+              for r in np.linspace(a,b,m+1):
+                  for theta in 2*np.pi*np.arange(n)/n:
+                      pts.append([R+r*np.cos(theta),r*np.sin(theta)])
+              for j in range(m):
+                  for i in range(n):
+                      A=j*n+i; B=j*n+(i+1)%n; C=A+n; D=B+n
+                      cells.extend([[A,C,D],[A,D,B]])
+              mesh=MeshTri(np.array(pts).T,np.array(cells).T)
+              el=ElementVector(ElementTriP1()); basis=Basis(mesh,el,intorder=5)
+              inner=mesh.facets_satisfying(lambda x:(x[0]-R)**2+x[1]**2<((a+b)/2)**2,boundaries_only=True)
+              fb=FacetBasis(mesh,el,facets=inner,intorder=5)
+              K=asm(stiff,basis); f=asm(pressure,fb)
+              fixed=np.array([basis.nodal_dofs[1,0]])
+              u=solve(*condense(K,f,D=fixed))
+              c=float(f@u); defect=float(abs(u@K@u-c)/c)
+              values.append(c)
+              print('AXISYM_RESULT',json.dumps(dict(n=n,m=m,dof=basis.N,facets=len(inner),compliance=c,relative_work_defect=defect)))
+              assert np.isfinite(c) and c>0 and defect<1e-8
+          assert abs(values[-1]/values[-2]-1)<.005
+          print('PUBLIC_AXISYMMETRIC_PASS')
+          PY
