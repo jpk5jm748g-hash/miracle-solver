@@ -9,36 +9,40 @@ permissions:
   contents: read
 jobs:
   honeycomb:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Install public build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libomp-dev make git
-          clang --version
+          sudo apt-get install -y gcc-13 make git
+          gcc-13 --version
       - name: Build public upstream library
         run: |
           set -euo pipefail
-          git clone --depth 1 https://github.com/QCDatHT/honeycomb.git
+          git clone https://github.com/QCDatHT/honeycomb.git
           cd honeycomb
+          git checkout 1b510b7e93d10e487c74c3ffbf962b9050ece1ca
           git rev-parse HEAD
           chmod +x configure.sh
-          ./configure.sh clang
-          chmod +x compile.sh
-          ./compile.sh
+          ./configure.sh gcc-13
+          make -j2
+          make -j2 test
           test -s lib/libtw3ev.a
           sha256sum lib/libtw3ev.a
   lhapdf-public:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Install LHAPDF
         shell: bash
         run: |
           set -euo pipefail
-          conda create -y -n public-pdf --override-channels -c conda-forge python=3.12 lhapdf numpy
-          conda list -n public-pdf
+          curl --fail --location --retry 2 -o miniforge.sh https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
+          sha256sum miniforge.sh
+          bash miniforge.sh -b -p "$RUNNER_TEMP/miniforge"
+          "$RUNNER_TEMP/miniforge/bin/conda" create -y -n public-pdf --override-channels -c conda-forge python=3.12 lhapdf numpy
+          "$RUNNER_TEMP/miniforge/bin/conda" list -n public-pdf
       - name: Download official public set
         shell: bash
         run: |
@@ -83,7 +87,7 @@ jobs:
           pathlib.Path("public_moments.json").write_text(json.dumps(result,indent=2)+"\n")
           print(json.dumps([{k:v for k,v in r.items() if k!="replica_values"} for r in result["results"]]))
           PY
-          conda run --no-capture-output -n public-pdf python public_moments.py
+          "$RUNNER_TEMP/miniforge/bin/conda" run --no-capture-output -n public-pdf python public_moments.py
       - name: Retain reproducibility output
         uses: actions/upload-artifact@v4
         with:
