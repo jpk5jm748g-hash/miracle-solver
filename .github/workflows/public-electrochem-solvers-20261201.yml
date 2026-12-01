@@ -1,0 +1,99 @@
+name: Public electrochemical solver benchmarks
+on:
+  push:
+    branches: [public-carbon-archive-20261130]
+    paths: ['.github/workflows/public-electrochem-solvers-20261201.yml']
+permissions:
+  contents: read
+jobs:
+  metalwalls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Published inputs and upstream MetalWalls build
+        run: |
+          set -euxo pipefail
+          curl -fsSL --max-time 60 'https://zenodo.org/records/5564144/files/Input-files-metalwalls.zip?download=1' -o inputs.zip
+          echo '03f576ed70332ed3a2d9c650c29e7fd9  inputs.zip' | md5sum -c -
+          unzip -q inputs.zip
+          grep -inE 'step|time|restart|potential|velocity|temperature|ensemble' Input-files-metalwalls/runtime-Ord.inpt || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gfortran libopenmpi-dev openmpi-bin liblapack-dev libblas-dev
+          timeout 60 git clone --depth 1 https://gitlab.com/ampere2/metalwalls.git mw-src
+          cd mw-src
+          git rev-parse HEAD
+          ls computers
+          cat > config.mk <<'EOF'
+          F90 := mpif90
+          F90FLAGS := -O2 -g -fallow-argument-mismatch
+          FPPFLAGS := -cpp
+          LDFLAGS := -llapack -lblas
+          F2PY := f2py
+          F90WRAP := f90wrap
+          FCOMPILER := gnu95
+          J := -J
+          EOF
+          timeout 180 make -j2
+          ./mw --version
+  elasticity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Axisymmetric solid elasticity on a generic clamped annulus
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip -q install numpy==2.2.6 scipy==1.15.3 scikit-fem==12.0.1
+          .venv/bin/python - <<'PY'
+          import numpy as np, skfem as s, json
+          from skfem import MeshQuad, Basis, FacetBasis, ElementQuad2, ElementVector, BilinearForm, LinearForm, asm, condense, solve
+          print("SCIKIT_FEM",s.__version__)
+          E=1.e6; nu=.3; mu=E/(2*(1+nu)); lam=E*nu/((1+nu)*(1-2*nu))
+          @BilinearForm
+          def a(u,v,w):
+              r=w.x[0]
+              ur=u.grad[0,0]; uz=u.grad[1,1]; ut=u[0]/r; us=.5*(u.grad[0,1]+u.grad[1,0])
+              vr=v.grad[0,0]; vz=v.grad[1,1]; vt=v[0]/r; vs=.5*(v.grad[0,1]+v.grad[1,0])
+              return 2*np.pi*r*(lam*(ur+uz+ut)*(vr+vz+vt)+2*mu*(ur*vr+uz*vz+ut*vt+2*us*vs))
+          @LinearForm
+          def f(v,w): return -2*np.pi*w.x[0]*v[1]
+          for nr,nz in [(8,2),(16,4),(32,8),(64,16)]:
+              m=MeshQuad.init_tensor(np.linspace(.5,1,nr+1),np.linspace(0,.05,nz+1))
+              el=ElementVector(ElementQuad2()); b=Basis(m,el,intorder=6)
+              K=asm(a,b); F=asm(f,FacetBasis(m,el,facets=m.facets_satisfying(lambda x:np.isclose(x[1],.05)),intorder=6))
+              D=b.get_dofs(lambda x:np.isclose(x[0],.5)|np.isclose(x[0],1)).all()
+              u=solve(*condense(K,F,D=D)); free=np.setdiff1d(np.arange(b.N),D)
+              U=b.interpolate(u); r=b.global_coordinates()[0]
+              er=U.grad[0,0]; ez=U.grad[1,1]; et=U.value[0]/r; es=.5*(U.grad[0,1]+U.grad[1,0])
+              tr=er+ez+et; sr=lam*tr+2*mu*er; sz=lam*tr+2*mu*ez; st=lam*tr+2*mu*et; ss=2*mu*es
+              vm=np.sqrt(.5*((sr-sz)**2+(sz-st)**2+(st-sr)**2)+3*ss**2)
+              print("FEM",json.dumps(dict(nr=nr,nz=nz,dof=b.N,wmax=float(np.max(np.abs(u[b.nodal_dofs[1]]))),stress_gauss_max=float(vm.max()),compliance=float(F@u),relative_residual=float(np.linalg.norm((K@u-F)[free])/np.linalg.norm(F[free])),vertical_resultant=float(F[b.split_indices()[1]].sum()))))
+          PY
+  dft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Isolated public molecular reference calculations
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip -q install pyscf==2.9.0 numpy==2.2.6 scipy==1.15.3
+          .venv/bin/python - <<'PY'
+          import pyscf, numpy as np, json
+          from pyscf import gto,dft
+          print("PYSCF",pyscf.__version__)
+          acn='C 0 0 0; C 0 0 1.46; N 0 0 2.62; H 1.027 0 -.363; H -.5135 .8894 -.363; H -.5135 -.8894 -.363'
+          a=1.40/np.sqrt(3)
+          bf='B 0 0 0;'+';'.join('F %g %g %g'%(a*x,a*y,a*z) for x,y,z in [(1,1,1),(1,-1,-1),(-1,1,-1),(-1,-1,1)])
+          for label,atoms,charge in [('ACN',acn,0),('BF4-',bf,-1)]:
+              for bas in ['sto-3g','def2-svp']:
+                  m=gto.M(atom=atoms,basis=bas,charge=charge,spin=0,verbose=0)
+                  mf=dft.RKS(m);mf.xc='pbe';mf.grids.level=3;mf.conv_tol=1e-9;mf.max_cycle=100
+                  e=mf.kernel();assert mf.converged
+                  occ=mf.mo_energy[mf.mo_occ>0];vir=mf.mo_energy[mf.mo_occ==0]
+                  print("DFT",json.dumps(dict(label=label,basis=bas,energy_Ha=float(e),electrons=m.nelectron,gap_eV=float((vir.min()-occ.max())*27.211386245988),converged=bool(mf.converged))))
+          PY
