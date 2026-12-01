@@ -1,0 +1,102 @@
+name: Public SiC fine-grid gap and frozen-band thermal response
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-sic-110-fine-grid.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        meshxy: [41, 49]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      MESHXY: ${{ matrix.meshxy }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fine-grid public benchmark
+        run: |
+          python -m pip install --disable-pip-version-check pyscf==2.8.0
+          python -m pip freeze
+          python - <<'PY'
+          import os,json,platform,numpy as np,pyscf
+          from pyscf.pbc import gto,dft
+          from pyscf.lib import param
+          from scipy.special import expit
+          from scipy.optimize import brentq
+          a=4.3581; L=a/np.sqrt(2); thick=L/2; gap=2.5
+          height=12.+2*thick+gap
+          m=int(os.environ['MESHXY']); mesh=[m,m+4,int(np.ceil(height/(L/m)))]
+          def slab(z0):
+              out=[]
+              for j in [0,1]:
+                  u,v,w=(0.,0.,.75) if j==0 else (.5,.5,.25)
+                  z=z0+j*thick
+                  out += [('Si',(u*L,v*a,z)),('C',((.5-u)*L,w*a,z))]
+              return out
+          rows=[]; R={}; thermal=[]
+          for dx in [-.1,0.,.1]:
+              atoms=slab(6.-dx/2)+slab(6.+thick+gap+dx/2)
+              cell=gto.M(atom=atoms,a=np.diag([L,a,height]),unit='Angstrom',
+                  basis='gth-szv',pseudo='gth-pbe',mesh=mesh,verbose=3)
+              mf=dft.RKS(cell); mf.xc='pbe'; mf.conv_tol=1e-10; mf.max_cycle=100
+              E=float(mf.kernel()); assert mf.converged and np.isfinite(E)
+              R[dx]=E
+              row=dict(dx_A=dx,E_Ha=E,converged=bool(mf.converged))
+              rows.append(row); print('ROW '+json.dumps(row),flush=True)
+              if dx==0.:
+                  en=np.asarray(mf.mo_energy); C=np.asarray(mf.mo_coeff)
+                  order=np.argsort(en); en=en[order]; C=C[:,order]
+                  grid=cell.gen_uniform_grids()
+                  z=grid[:,2]*param.BOHR
+                  probes=[]
+                  for c0 in [6.+thick/2,6.+1.5*thick+gap]:
+                      dz=z-c0
+                      probes.append(sum(np.exp(-.5*((dz+j*height)/1.)**2) for j in [-1,0,1]))
+                  V=np.zeros((2,len(en),len(en)),complex); overlap=np.zeros_like(V[0])
+                  for i in range(0,len(grid),20000):
+                      sl=slice(i,min(i+20000,len(grid)))
+                      mo=cell.pbc_eval_gto('GTOval_sph',grid[sl],kpt=np.zeros(3))@C
+                      overlap+=mo.conj().T@mo*(cell.vol/len(grid))
+                      for j,f in enumerate(probes):
+                          V[j]+=mo.conj().T@(f[sl,None]*mo)*(cell.vol/len(grid))
+                  iu,iv=np.triu_indices(len(en),1); D=en[iv]-en[iu]
+                  V=V[:,iu,iv]; assert np.max(np.abs(V.imag))<1e-9
+                  V=V.real
+                  for T in [300.,400.]:
+                      kT=3.166811563e-6*T
+                      occ=lambda mu: 2*expit((mu-en)/kT)
+                      mu=brentq(lambda mu:occ(mu).sum()-cell.nelectron,en[0]-1,en[-1]+1)
+                      f=occ(mu); B=2*(f[iu]-f[iv])*D
+                      assert B.min()>-1e-12
+                      M=(V*B)@V.T
+                      K=[]
+                      for w in [.005,.01,.02,.04,.08]:
+                          zc=complex(w,.001)
+                          X=(V*(B/(D**2-zc**2)))@V.T
+                          assert np.linalg.eigvalsh(X.imag).min()>-1e-9
+                          K.append(dict(omega_Ha=w,eta_Ha=.001,minus_chi_real=X.real.tolist(),minus_chi_imag=X.imag.tolist()))
+                      thermal.append(dict(T_K=T,mu_Ha=float(mu),charge_error=float(abs(f.sum()-cell.nelectron)),moment_Ha=M.tolist(),samples=K))
+                  row['overlap_max_error']=float(np.max(abs(overlap-np.eye(len(en)))))
+          out=dict(commit=os.environ['GITHUB_SHA'],python=platform.python_version(),pyscf=pyscf.__version__,
+            mesh=mesh,basis='gth-szv',pseudo='gth-pbe',gap_A=gap,rows=rows,
+            gradient_Ha_per_A=(R[.1]-R[-.1])/.2,
+            curvature_Ha_per_A2=(R[.1]-2*R[0.]+R[-.1])/.01,thermal=thermal)
+          print('FINAL '+json.dumps(out),flush=True)
+          with open('sic110_fine.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sic110-fine-${{ matrix.meshxy }}
+          path: sic110_fine.json
+          retention-days: 3
