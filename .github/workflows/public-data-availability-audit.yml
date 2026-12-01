@@ -1,4 +1,4 @@
-name: Public monthly field direct archive
+name: Public relief and magnetometer archive
 on:
   pull_request:
     branches: [main]
@@ -8,66 +8,47 @@ permissions:
 jobs:
   archive:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
-      - name: Install standard NetCDF reader
+      - name: Retrieve public geophysical input data
         run: |
-          python -m venv /tmp/data-audit
-          /tmp/data-audit/bin/pip -q install numpy netCDF4
-      - name: Download and sample NOAA public monthly files
-        shell: bash
-        run: |
-          mkdir -p public_subsets
-          /tmp/data-audit/bin/python - <<'PY'
-          import urllib.request, hashlib, json, sys, os
+          mkdir -p public_inputs
+          python - <<'PY'
+          import urllib.request, urllib.parse, hashlib, json
           from pathlib import Path
           from concurrent.futures import ThreadPoolExecutor
-          import numpy as np, netCDF4 as nc
-          tasks=[('godas/ucur.2024.nc','ucur',6,True),('godas/vcur.2024.nc','vcur',6,True),('godas/thflx.2024.nc','thflx',6,False),('ncep.reanalysis.derived/surface/air.mon.mean.nc','air',2,False)]
-          bases=['https://downloads.psl.noaa.gov/Datasets/','https://psl.noaa.gov/thredds/fileServer/Datasets/']
-          def retrieve(t):
-              file,var,stride,vertical=t; errors=[]
-              target=Path('/tmp',var+'.nc')
-              for base in bases:
-                  url=base+file
+          base='https://generic-mapping-tools.iag.usp.br/gmtdata/server/earth/earth_relief/'
+          mirror='https://oceania.generic-mapping-tools.org/server/earth/earth_relief/'
+          usgs='https://geomag.usgs.gov/ws/data/?'
+          tasks={'relief_30m.grd':[base+'earth_relief_30m_p.grd',mirror+'earth_relief_30m_p.grd'],
+                 'relief_01d.grd':[base+'earth_relief_01d_p.grd',mirror+'earth_relief_01d_p.grd']}
+          for station in ('HON','SJG','BOU'):
+              for kind in ('definitive','quasi-definitive','variation'):
+                  q=urllib.parse.urlencode(dict(id=station,starttime='2024-05-10T00:00:00Z',endtime='2024-05-13T23:59:00Z',elements='X,Y,Z',sampling_period=60,type=kind,format='iaga2002'))
+                  tasks.setdefault(station+'.txt',[]).append(usgs+q)
+          def get(item):
+              name,urls=item;errors=[]
+              for url in urls:
                   try:
-                      h=hashlib.sha256(); n=0
-                      with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Public-scientific-data-audit/1.0'}),timeout=60) as r, target.open('wb') as f:
-                          while True:
-                              b=r.read(1024*1024)
-                              if not b: break
-                              n+=len(b); assert n<=200_000_000
-                              h.update(b);f.write(b)
-                      with target.open('rb') as f: magic=f.read(4)
-                      assert magic[:3]==b'CDF' or magic==b'\x89HDF',magic
-                      return {'variable':var,'url':url,'bytes':n,'source_sha256':h.hexdigest(),'path':str(target),'stride':stride,'vertical':vertical}
-                  except Exception as e: errors.append({'url':url,'error':repr(e)})
-              return {'variable':var,'errors':errors}
-          with ThreadPoolExecutor(max_workers=3) as pool: results=list(pool.map(retrieve,tasks))
-          for a in results:
-              if 'path' not in a:continue
-              try:
-                  var=a['variable']; stride=a['stride']; vert=a['vertical']
-                  with nc.Dataset(a['path']) as ds:
-                      time=ds['time']; dates=nc.num2date(time[:],time.units,calendar=getattr(time,'calendar','standard'))
-                      ids=[i for i,d in enumerate(dates) if d.year==2024]; assert len(ids)==12 and [dates[i].month for i in ids]==list(range(1,13))
-                      vv=ds[var]; assert vv.dimensions==(('time','level','lat','lon') if vert else ('time','lat','lon')),vv.dimensions
-                      vals=vv[ids,::4,::stride,::stride] if vert else vv[ids,::stride,::stride]
-                      vals=np.ma.asarray(vals,dtype='float64').filled(np.nan)
-                      vals[abs(vals)>1e10]=np.nan
-                      d={'values':vals,'lat':np.array(ds['lat'][::stride]),'lon':np.array(ds['lon'][::stride]),'month':np.arange(1,13)}
-                      if vert:d['level']=np.array(ds['level'][::4])
-                      dest=Path('public_subsets',var+'.npz');np.savez_compressed(dest,**d)
-                      a.update(shape=list(vals.shape),valid=int(np.isfinite(vals).sum()),units=getattr(vv,'units',''),subset_sha256=hashlib.sha256(dest.read_bytes()).hexdigest())
-              except Exception as e:a['parse_error']=repr(e)
-          Path('public_subsets','manifest.json').write_text(json.dumps(results,indent=2))
-          print(json.dumps({'python':sys.version,'numpy':np.__version__,'netCDF4':nc.__version__,'results':results},indent=2))
-          assert all('subset_sha256' in a for a in results), 'Not all public files were available and valid'
+                      with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Public-data-audit/1.0'}),timeout=35) as r: data=r.read(8000001)
+                      assert 0<len(data)<=8000000
+                      if name.endswith('.grd'): assert data[:3]==b'CDF' or data[:4]==b'\x89HDF',data[:60]
+                      else:
+                          lines=[s.split() for s in data.decode('ascii').splitlines() if s[:10].startswith('2024-05-')]
+                          assert len(lines)==5760 and all(len(s)>=6 for s in lines),len(lines)
+                          assert sum(all(abs(float(v))<90000 for v in s[3:6]) for s in lines)>5000
+                      Path('public_inputs',name).write_bytes(data)
+                      return dict(name=name,url=url,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),prior_errors=errors)
+                  except Exception as ex: errors.append(dict(url=url,error=repr(ex)))
+              return dict(name=name,errors=errors)
+          with ThreadPoolExecutor(max_workers=5) as pool: out=list(pool.map(get,tasks.items()))
+          Path('public_inputs/manifest.json').write_text(json.dumps(out,indent=2))
+          print(json.dumps(out,indent=2))
+          assert any(x['name'].endswith('.grd') and 'sha256' in x for x in out)
           PY
-      - name: Archive public source subsets and manifest
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: public-monthly-field-subsets
-          path: public_subsets
+          name: public-relief-magnetometer-inputs
+          path: public_inputs
           retention-days: 3
