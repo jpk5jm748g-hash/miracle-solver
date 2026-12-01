@@ -1,0 +1,68 @@
+name: Public silicon strain curvature reference
+on:
+  push:
+    paths:
+      - '.github/workflows/public-si-strain-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        basis: [gth-szv, gth-dzvp]
+        mode: [orthorhombic, shear]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      BASIS: ${{ matrix.basis }}
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public periodic electronic structure reference
+        run: |
+          python -m pip install 'pyscf==2.8.0'
+          python -m pip freeze
+      - name: Standard bulk silicon clamped-ion strain diagnostic
+        run: |
+          python -u - <<'PY'
+          import numpy as np, json, os, pyscf, platform
+          from pyscf import lib
+          from pyscf.pbc import gto,dft
+          lib.num_threads(2)
+          # Public diamond-cubic primitive cell at conventional reference lattice.
+          a0=5.431
+          cell0=a0/2*np.array([[0.,1,1],[1,0,1],[1,1,0]])
+          positions=np.array([[0.,0,0],[a0/4]*3])
+          basis=os.environ['BASIS']; mode=os.environ['MODE']; rows=[]
+          for s in [-.02,0.,.02]:
+              F=np.eye(3)
+              if mode=='orthorhombic':
+                  F=np.diag([1+s,1-s,1/(1-s*s)])
+              else:
+                  F[0,1]=s
+              cell=gto.M(atom=[('Si',r.tolist()) for r in positions@F.T],
+                  a=cell0@F.T,unit='Angstrom',basis=basis,pseudo='gth-pade',
+                  mesh=[31]*3,precision=1e-8,verbose=0,max_memory=1800)
+              mf=dft.KRKS(cell,kpts=cell.make_kpts([2]*3))
+              mf.xc='lda,vwn'; mf.conv_tol=1e-9; mf.max_cycle=60
+              e=float(mf.kernel())
+              row=dict(strain=s,E_Ha=e,converged=bool(mf.converged),nao=cell.nao_nr())
+              print(json.dumps(row),flush=True)
+              assert mf.converged and np.isfinite(e)
+              rows.append(row)
+          curvature=(rows[2]['E_Ha']+rows[0]['E_Ha']-2*rows[1]['E_Ha'])*4.3597447222060e-18/((a0**3/4)*1e-30*.02**2)/1e9
+          report=dict(pyscf=pyscf.__version__,python=platform.python_version(),basis=basis,mode=mode,kmesh=2,fft_mesh=31,clamped_ion=True,curvature_GPa=curvature,rows=rows)
+          print('REFERENCE_RESULT '+json.dumps(report),flush=True)
+          with open('si_reference.json','w') as f: json.dump(report,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: si-reference-${{ matrix.basis }}-${{ matrix.mode }}
+          path: si_reference.json
+          retention-days: 3
