@@ -1,0 +1,100 @@
+name: Public optical sensor fusion reference
+on:
+  push:
+    branches: [public-optical-ml-smoke-20261130]
+    paths: ['.github/workflows/public-optical-sensor-fusion-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install standard public ML solvers
+        run: python -m pip install numpy==2.2.6 scipy==1.15.3 pandas==2.2.3 scikit-learn==1.6.1 pillow==11.2.1
+      - name: Public dataset acquisition
+        run: |
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 650 -o optical.zip https://causalchamber.s3.eu-central-1.amazonaws.com/downloadables/lt_crl_benchmark_v1.zip
+          echo '8ec492afffd0142abd70b1fa7082b104  optical.zip' | md5sum --check
+          sha256sum optical.zip
+      - name: Public standard sensor-only and sensor-image regression
+        run: |
+          python - <<'PY'
+          # Public dataset credit: Gamella, Peters & Buehlmann (2025), doi:10.1038/s42256-024-00964-x;
+          # Gamella, Bing & Runge (2025), https://proceedings.mlr.press/v267/gamella25a.html.
+          # Standard supervised regression and CCA baselines; no private manuscript material.
+          import io,zipfile,json,pathlib,platform
+          import numpy as np,pandas as pd,scipy,sklearn,PIL
+          from PIL import Image
+          from sklearn.ensemble import ExtraTreesRegressor
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.decomposition import PCA
+          from sklearn.cross_decomposition import CCA
+          from sklearn.model_selection import train_test_split
+          from scipy.stats import spearmanr
+          from scipy.optimize import linear_sum_assignment
+          factors=["red","green","blue","pol_1","pol_2"]
+          sensors=["current","angle_1","angle_2","ir_1","vis_1","ir_2","vis_2","ir_3","vis_3"]
+          tags=["obs","red","green","blue","pol_1","pol_2"]
+          print("VERSIONS",platform.python_version(),np.__version__,pd.__version__,scipy.__version__,sklearn.__version__,PIL.__version__,flush=True)
+          Xs=[];Ss=[];Ys=[];Es=[]
+          with zipfile.ZipFile("optical.zip") as z:
+              names=set(z.namelist())
+              for e,tag in enumerate(tags):
+                  name="buchholz_1_"+tag; pre="lt_crl_benchmark_v1/"+name+"/"
+                  d=pd.read_csv(io.BytesIO(z.read(pre+name+".csv")))
+                  assert len(d)==10000 and d.image_file.is_unique
+                  F=[]
+                  for v in d.image_file:
+                      key=pre+"images_64/"+pathlib.PurePosixPath(str(v)).stem+".jpg"
+                      assert key in names
+                      with Image.open(io.BytesIO(z.read(key))) as im:
+                          a=np.asarray(im.convert("RGB"),dtype=np.float32)/255
+                      assert a.shape==(64,64,3)
+                      F.append(a.reshape(8,8,8,8,3).mean(axis=(1,3)).ravel())
+                  Xs.append(np.asarray(F));Ss.append(d[sensors].to_numpy(float));Ys.append(d[factors].to_numpy(float));Es.append(np.full(len(d),e))
+                  print("READ",name,len(d),flush=True)
+          X=np.concatenate(Xs); S=np.concatenate(Ss);Y=np.concatenate(Ys);E=np.concatenate(Es)
+          assert all(np.isfinite(a).all() for a in [X,S,Y])
+          obs=np.flatnonzero(E==0)
+          tr,rest=train_test_split(obs,test_size=.4,random_state=106)
+          va,te=train_test_split(rest,test_size=.5,random_state=107)
+          # Unlabelled paired-view CCA. Ground truth used only to select permutation on validation.
+          sc=StandardScaler();ss=StandardScaler()
+          pc=PCA(n_components=24,random_state=106,svd_solver="randomized").fit(sc.fit_transform(X[tr]))
+          f=lambda ids:pc.transform(sc.transform(X[ids]))
+          cc=CCA(n_components=5,max_iter=1000).fit(f(tr),ss.fit_transform(S[tr]))
+          def corr(A,B):return np.nan_to_num(np.array([[spearmanr(A[:,i],B[:,j]).statistic for j in range(5)] for i in range(5)]))
+          a=corr(cc.transform(f(va)),Y[va]);r,c=linear_sum_assignment(-abs(a));b=corr(cc.transform(f(te)),Y[te])
+          out={"rows":len(X),"sensor_columns":sensors,"target_columns":factors,"scope":"public standard baselines; CCA learns paired views without target labels, regression is supervised; no causal identification claim","cca_image_only_validation":float(abs(a[r,c]).mean()),"cca_image_only_test_fixed_matching":float(abs(b[r,c]).mean()),"cca_iterations":cc.n_iter_,"rows_held_out":[]}
+          for e in range(1,6):
+              rng=np.random.default_rng(800+e)
+              baseline=rng.choice(obs,7500,replace=False)
+              multi=np.concatenate([rng.choice(np.flatnonzero(E==i),1500,replace=False) for i in range(6) if i!=e])
+              t=np.flatnonzero(E==e); scale=Y[baseline].std(0); assert np.all(scale>0)
+              row={"environment":tags[e],"test_n":len(t),"train_n_each":7500}
+              for view,V in [("sensors",S),("fusion",np.column_stack([X,S]))]:
+                  for arm,ids in [("baseline",baseline),("multi",multi)]:
+                      assert e not in E[ids]
+                      m=ExtraTreesRegressor(n_estimators=64,min_samples_leaf=3,max_features=1.0,n_jobs=2,random_state=800+e)
+                      m.fit(V[ids],Y[ids]/scale)
+                      err=m.predict(V[t])-Y[t]/scale
+                      row[view+"_"+arm]={"nrmse":float(np.sqrt(np.mean(err**2))),"per_target_nrmse":np.sqrt(np.mean(err**2,axis=0)).tolist()}
+              out["rows_held_out"].append(row);print("HOLDOUT",json.dumps(row),flush=True)
+          out["mean"]={k:float(np.mean([r[k]["nrmse"] for r in out["rows_held_out"]])) for k in ["sensors_baseline","sensors_multi","fusion_baseline","fusion_multi"]}
+          print("RESULT",json.dumps(out),flush=True)
+          pathlib.Path("sensor_results.json").write_text(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-optical-sensor-results
+          path: sensor_results.json
+          retention-days: 7
