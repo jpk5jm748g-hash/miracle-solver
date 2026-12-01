@@ -1,0 +1,25 @@
+name: Debian ngspice code-model modules
+on:
+  push:
+    paths: ['.github/workflows/ngspice-debian13-modules.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          mkdir -p modules
+          docker run --rm -v "$PWD/modules:/modules" debian:13-slim sh -ec '
+            apt-get update -qq
+            apt-get install -y --no-install-recommends ngspice
+            cp /usr/lib/x86_64-linux-gnu/ngspice/*.cm /modules/
+            dpkg-query -W ngspice > /modules/VERSION.txt
+            cd /modules; sha256sum *.cm > SHA256SUMS
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ngspice-debian13-code-models
+          path: modules/
+          retention-days: 1
