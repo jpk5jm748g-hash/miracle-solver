@@ -1,0 +1,76 @@
+name: Public standard registered adder EDA benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/public-registered-adder-eda.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generic:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 8
+    steps:
+      - name: Install free tools and pinned public standard cell library
+        shell: bash
+        run: |
+          set -euxo pipefail
+          apt-get update -qq
+          apt-get install -y ca-certificates curl python3 iverilog yosys ngspice opensta
+          dpkg-query -W iverilog yosys ngspice opensta
+          curl -fL --retry 2 --max-time 45 https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/8ba54e723175036fbe1a3541c7a1141cfc4f83b9/flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib -o tt.lib
+          echo 'ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9  tt.lib' | sha256sum -c -
+      - name: Synthesize public reference and inspect timing
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > adder.v <<'EOF'
+          module registered_adder(input clk, input [7:0] a,b, output reg [8:0] y);
+            reg [7:0] ra,rb;
+            always @(posedge clk) begin ra<=a; rb<=b; y<={1'b0,ra}+{1'b0,rb}; end
+          endmodule
+          EOF
+          yosys -Q -p 'read_verilog adder.v; synth -top registered_adder -noabc; read_liberty -lib tt.lib; dfflibmap -liberty tt.lib; abc -liberty tt.lib; clean; check -assert; stat -liberty tt.lib; write_verilog -noattr -noexpr mapped.v' > synth.log 2>&1
+          tail -55 synth.log
+          cat > timing.tcl <<'EOF'
+          read_liberty tt.lib
+          read_verilog mapped.v
+          link_design registered_adder
+          create_clock -name CLK -period 20 [get_ports clk]
+          set_input_delay -clock CLK 1 [get_ports {a* b*}]
+          set_output_delay -clock CLK 1 [get_ports {y*}]
+          report_checks -path_delay max -group_count 2
+          report_checks -path_delay min -group_count 2
+          report_worst_slack -max
+          report_worst_slack -min
+          exit
+          EOF
+          sta -exit timing.tcl 2>&1 | tee timing.log
+          if grep -Ei '^Error:' timing.log; then exit 1; fi
+          grep -i slack timing.log
+          sha256sum adder.v mapped.v synth.log timing.tcl timing.log
+      - name: Independent standard RC transient
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > rc.cir <<'EOF'
+          Standard RC transient
+          V1 in 0 1
+          R1 in out 1k
+          C1 out 0 1p IC=0
+          .tran 1p 10n UIC
+          .meas tran sample FIND v(out) AT=1n
+          .end
+          EOF
+          ngspice -b rc.cir > rc.log 2>&1
+          cat rc.log
+          python3 - <<'PY'
+          import math,re
+          s=open('rc.log').read()
+          v=float(re.search(r'sample\s*=\s*([+\-\d.eE]+)',s).group(1))
+          e=abs(v-(1-math.exp(-1)))
+          print('RC_ERROR',e)
+          assert e<2e-4
+          PY
+          sha256sum rc.cir rc.log
