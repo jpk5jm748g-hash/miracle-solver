@@ -8,7 +8,7 @@ permissions:
 jobs:
   static-scf:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -17,9 +17,10 @@ jobs:
     steps:
       - name: Install public Quantum ESPRESSO package and PAW datasets
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends quantum-espresso
-          dpkg-query -W quantum-espresso
+          curl --fail --location --retry 2 --max-time 60 https://micro.mamba.pm/api/micromamba/linux-64/latest -o /tmp/mamba.tar.bz2
+          tar -xjf /tmp/mamba.tar.bz2 -C /tmp bin/micromamba
+          /tmp/bin/micromamba create -y -p "$RUNNER_TEMP/qe" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          /tmp/bin/micromamba list -p "$RUNNER_TEMP/qe" | grep -E 'qe |mpich'
           mkdir -p pseudo scratch
           for el in Ni Ti; do
             p="$el.pbe-spn-kjpaw_psl.1.0.0.UPF"
@@ -62,7 +63,7 @@ jobs:
           open('scf.in','w').write('\n'.join(lines)+'\n')
           PY
           cat scf.in
-          timeout 400 mpirun --oversubscribe -np 2 pw.x -nk 2 -in scf.in > scf.out 2>&1 || { tail -80 scf.out; exit 1; }
+          timeout 400 /tmp/bin/micromamba run -p "$RUNNER_TEMP/qe" mpiexec -n 2 pw.x -nk 2 -in scf.in > scf.out 2>&1 || { tail -80 scf.out; exit 1; }
           grep -E 'Program PWSCF|^!|estimated scf accuracy|convergence has been achieved|Total force|total   stress|JOB DONE' scf.out
           grep -q 'convergence has been achieved' scf.out
           grep -q 'JOB DONE' scf.out
