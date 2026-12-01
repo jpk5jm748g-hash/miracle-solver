@@ -31,8 +31,9 @@ jobs:
             always @(posedge clk) begin ra<=a; rb<=b; y<={1'b0,ra}+{1'b0,rb}; end
           endmodule
           EOF
-          yosys -Q -p 'read_verilog adder.v; synth -top registered_adder -noabc; read_liberty -lib tt.lib; dfflibmap -liberty tt.lib; abc -liberty tt.lib; clean; check -assert; stat -liberty tt.lib; write_verilog -noattr -noexpr mapped.v' > synth.log 2>&1
+          yosys -Q -p 'read_verilog adder.v; synth -top registered_adder -noabc; read_liberty -lib tt.lib; dfflibmap -liberty tt.lib; abc -liberty tt.lib; clean; check -assert; stat -liberty tt.lib; splitnets -ports; insbuf -buf sky130_fd_sc_hd__buf_1 A X; write_verilog -noattr -noexpr -nohex -nodec mapped.v' > synth.log 2>&1
           tail -55 synth.log
+          tail -35 mapped.v
           cat > timing.tcl <<'EOF'
           read_liberty tt.lib
           read_verilog mapped.v
@@ -42,8 +43,8 @@ jobs:
           set_output_delay -clock CLK 1 [get_ports {y*}]
           report_checks -path_delay max -group_count 2
           report_checks -path_delay min -group_count 2
-          report_worst_slack -max
-          report_worst_slack -min
+          report_worst_slack -path_delay max
+          report_worst_slack -path_delay min
           exit
           EOF
           sta -exit timing.tcl 2>&1 | tee timing.log
