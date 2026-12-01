@@ -1,0 +1,80 @@
+name: PySCF charge-resolved thermochemical cycle benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pyscf-charge-cycle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PySCF and RDKit
+        run: |
+          python -m pip install 'pyscf==2.10.0' 'rdkit==2025.3.5' 'numpy==1.26.4' 'scipy==1.15.3'
+          python -m pip freeze > versions.txt
+      - name: Charge and spin resolved public TFA benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          python -u - <<'PY' | tee cycle.log
+          import json, os, platform
+          from pyscf import gto,dft,lib
+          from rdkit import Chem
+          from rdkit.Chem import AllChem
+          lib.num_threads(2)
+          m=Chem.AddHs(Chem.MolFromSmiles('O=C(O)C(F)(F)F'))
+          assert AllChem.EmbedMolecule(m,randomSeed=2026)==0
+          assert AllChem.MMFFOptimizeMolecule(m,maxIters=1000)==0
+          xyz=[(a.GetSymbol(),tuple(m.GetConformer().GetAtomPosition(a.GetIdx()))) for a in m.GetAtoms()]
+          parent=[a for a in xyz if a[0]!='H']
+          cut=next(i for i,a in enumerate(parent) if a[0]=='F')
+          frag=parent[:cut]+parent[cut+1:]
+          systems={'parent_anion':(parent,-1,0),'fragment_anion':(frag,-1,1),'fragment_neutral_singlet':(frag,0,0),'fragment_neutral_triplet':(frag,0,2),'F_atom':([('F',(0,0,0))],0,1),'F_anion':([('F',(0,0,0))],-1,0)}
+          out={'sha':os.getenv('GITHUB_SHA'),'python':platform.python_version(),'geometry':xyz,'cut':cut,'basis':'def2-svpd','method':'density-fitted PBE0','grid_level':2,'results':{}}
+          def save():
+              with open('cycle.json','w') as f: json.dump(out,f,indent=2)
+          def calc(atoms,charge,spin,water):
+              mol=gto.M(atom=atoms,charge=charge,spin=spin,basis='def2-svpd',unit='Angstrom',verbose=0)
+              mf=(dft.UKS(mol) if spin else dft.RKS(mol)).density_fit()
+              mf.xc='pbe0';mf.grids.level=2;mf.conv_tol=1e-9;mf.max_cycle=100
+              if water:
+                  mf=mf.ddCOSMO()
+                  mf.with_solvent.eps=78.3553
+              e=mf.kernel()
+              if not mf.converged:
+                  mf=mf.newton();e=mf.kernel()
+              if not mf.converged: raise RuntimeError('SCF not converged')
+              return {'energy_hartree':float(e),'s2':float(mf.spin_square()[0]) if spin else 0.,'nao':mol.nao_nr(),'nelectron':mol.nelectron,'charge':charge,'spin':spin}
+          for water in (False,True):
+              phase='continuum_water' if water else 'gas'
+              out['results'][phase]={};save()
+              for name,(a,q,s) in systems.items():
+                  try:
+                      row=calc(a,q,s,water)
+                      out['results'][phase][name]=row
+                      print('RESULT',phase,name,json.dumps(row),flush=True)
+                  except Exception as exc:
+                      out['results'][phase][name]={'error':repr(exc)}
+                      print('ERROR',phase,name,repr(exc),flush=True)
+                  save()
+          assert all('energy_hartree' in row for phase in out['results'].values() for row in phase.values())
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pyscf-charge-cycle
+          path: |
+            cycle.json
+            cycle.log
+            versions.txt
+          retention-days: 7
