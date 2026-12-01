@@ -1,0 +1,95 @@
+name: Public phosphate anion multiple-start minimum screen
+on:
+  push:
+    branches: [public-phosphate-benchmark-20261130]
+    paths: ['.github/workflows/public-phosphate-multistart-20261201.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xtb=6.6.1-1
+          xtb --version
+          python -m pip install rdkit==2024.9.6 numpy==1.26.4 scipy==1.14.1 pyscf==2.8.0
+          python -m pip freeze
+      - name: Multiple-start inorganic anion benchmark
+        run: |
+          python - <<'PY'
+          import json,re,pathlib,subprocess,platform,math
+          from rdkit import Chem
+          from rdkit.Chem import AllChem
+          from pyscf import gto,dft,lib
+          lib.num_threads(2)
+          root=pathlib.Path.cwd()
+          report={'scope':'Finite conformer screen of inorganic dihydrogen phosphate, not a global minimum proof or TS','rows':[]}
+          for seed in range(121,133):
+              row={'seed':seed,'method':'GFN2-xTB','solvent':'ALPB water'}
+              d=root/f'seed_{seed}';d.mkdir()
+              try:
+                  m=Chem.AddHs(Chem.MolFromSmiles('[O-]P(=O)(O)O'));p=AllChem.ETKDGv3();p.randomSeed=seed;p.numThreads=1
+                  assert AllChem.EmbedMolecule(m,p)==0
+                  assert AllChem.UFFOptimizeMolecule(m,maxIters=1000)==0
+                  # Independent small perturbation of both O-H torsions.
+                  from rdkit.Chem import rdMolTransforms
+                  conf=m.GetConformer()
+                  for a in m.GetAtoms():
+                      if a.GetSymbol()!='H':continue
+                      o=a.GetNeighbors()[0];ph=o.GetNeighbors()[0] if o.GetNeighbors()[0].GetSymbol()=='P' else o.GetNeighbors()[1]
+                      other=next(x for x in ph.GetNeighbors() if x.GetIdx()!=o.GetIdx())
+                      rdMolTransforms.SetDihedralDeg(conf,other.GetIdx(),ph.GetIdx(),o.GetIdx(),a.GetIdx(),((seed*(37+a.GetIdx()*11))%360)-180)
+                  (d/'input.xyz').write_text(Chem.MolToXYZBlock(m))
+                  cmd=['xtb','input.xyz','--gfn','2','--chrg','-1','--uhf','0','--alpb','water','--ohess','verytight','--parallel','2']
+                  p=subprocess.run(cmd,cwd=d,capture_output=True,text=True,timeout=60)
+                  log=p.stdout+'\n'+p.stderr;(d/'xtb.log').write_text(log)
+                  row['returncode']=p.returncode;row['optimization_converged']=bool(re.search('GEOMETRY OPTIMIZATION CONVERGED',log,re.I))
+                  es=re.findall(r'TOTAL ENERGY\s+(-?\d+\.\d+)\s+Eh',log,re.I);row['energy_Eh']=float(es[-1]) if es else None
+                  if (d/'vibspectrum').is_file():
+                      freqs=[]
+                      for line in (d/'vibspectrum').read_text().splitlines():
+                          parts=line.split()
+                          if len(parts)>3 and parts[0].isdigit():
+                              mode=int(parts[0]);freq=float(parts[2] if parts[1]=='a' else parts[1])
+                              if mode>6:freqs.append(freq)
+                      row['frequencies_cm_inv']=freqs
+                      row['positive_frequency_screen']=len(freqs)==15 and min(freqs)>10
+                  if (d/'xtbopt.xyz').is_file():row['optimized_xyz']=(d/'xtbopt.xyz').read_text()
+              except Exception as exc:row['error']=repr(exc)
+              report['rows'].append(row)
+              print(json.dumps(row),flush=True)
+          good=[r for r in report['rows'] if r.get('returncode')==0 and r.get('optimization_converged') and r.get('positive_frequency_screen') and r.get('energy_Eh') is not None]
+          if good:
+              best=min(good,key=lambda r:r['energy_Eh']);report['best_positive_frequency_seed']=best['seed'];report['best_energy_Eh']=best['energy_Eh']
+              try:
+                  mol=gto.M(atom=';'.join(best['optimized_xyz'].splitlines()[2:]),unit='Angstrom',basis='6-31+g*',charge=-1,spin=0,verbose=0)
+                  mf=dft.RKS(mol).ddCOSMO();mf.xc='PBE';mf.grids.level=1;mf.with_solvent.eps=78.3553;mf.conv_tol=1e-8;mf.max_cycle=80
+                  e=float(mf.kernel());report['best_pbe_single_point']={'converged':bool(mf.converged),'energy_Eh':e if mf.converged else None}
+              except Exception as exc:report['pbe_error']=repr(exc)
+          report['n_positive_frequency']=len(good)
+          (root/'multistart-report.json').write_text(json.dumps(report,indent=2))
+          print('SUMMARY',json.dumps({k:v for k,v in report.items() if k!='rows'}))
+          assert len(good)>0, 'No positive-frequency structure found'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-phosphate-multistart
+          path: |
+            multistart-report.json
+            seed_*/xtb.log
+            seed_*/vibspectrum
+            seed_*/xtbopt.xyz
+          if-no-files-found: warn
+          retention-days: 3
