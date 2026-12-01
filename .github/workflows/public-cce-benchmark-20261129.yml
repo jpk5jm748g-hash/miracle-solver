@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lev: [Lev5]
-        radius: [R0070, R0292, R0513, R0735]
+        lev: [Lev4, Lev5]
+        radius: [R0292, R0735]
     env:
       OPENBLAS_NUM_THREADS: '2'
       OMP_NUM_THREADS: '2'
@@ -55,7 +55,7 @@ jobs:
               def read(self,n=-1):
                   n=self.size-self.pos if n<0 else min(n,self.size-self.pos)
                   if n<=0:return b''
-                  if self.total+n>185_000_000:raise RuntimeError('range cap')
+                  if self.total+n>230_000_000:raise RuntimeError('range cap')
                   end=self.pos+n-1
                   with self.s.get(url,headers={'Range':f'bytes={self.pos}-{end}','Accept-Encoding':'identity'},timeout=(15,100)) as r:
                       r.raise_for_status()
@@ -63,7 +63,7 @@ jobs:
                       if r.status_code!=206 or len(b)!=n or not r.headers.get('Content-Range','').startswith(f'bytes {self.pos}-{end}/'):raise RuntimeError('bad range')
                   self.pos+=n;self.total+=n;return b
           p=Path('public-cce');p.mkdir(exist_ok=True)
-          tags=['rhOverM','r2News','r3Psi2OverM','r2Psi3','rMPsi4']
+          tags=['rhOverM','r2News','r3Psi2OverM','r2Psi3','rMPsi4','r4Psi1OverM2','r5Psi0OverM3']
           files={};hashes={};r=RangeReader()
           with zipfile.ZipFile(r) as z:
               prefix=f'bbh_q1_nospin/{lev}/'
@@ -138,31 +138,54 @@ jobs:
           D4=4*(prod+cross).real-full['source20']
           decomp=dict(Bianchi2=float(B),Psi3_integrated=float(D3),Psi4_and_news_product=float(D4),sum=float(B+D3+D4),identity_difference=float(B+D3+D4-full['residual20']),note='standard integrated identities; last term includes independent-news and product consistency')
           print('PUBLIC_BIANCHI_RESULT',json.dumps(decomp),flush=True)
-          # Locate the integrated constraint mismatch in time, keeping all stored fields unchanged.
-          # Consecutive subintervals use shared native knots, so their PL integrals telescope.
-          cuts=[5000.,5200.,5400.,5600.,5800.,5900.,6000.,6060.,6140.]
-          ix=np.array([0]+[int(np.searchsorted(t,u)) for u in cuts[1:-1]]+[len(t)-1])
-          W=S.conj().T@((wt*Y[:,6].real)[:,None]*S)
-          def product_integral(A,B,tt):
-              dt=np.diff(tt)
-              def q(a,b):return np.einsum('ti,ij,tj->t',a.conj(),W,b,optimize=True)
-              return np.sum(dt*((q(A[:-1],B[:-1])+q(A[1:],B[1:]))/3+(q(A[:-1],B[1:])+q(A[1:],B[:-1]))/6))
-          segments=[]
-          for i,j in zip(ix[:-1],ix[1:]):
-              sl=slice(i,j+1);tt=t[sl];hh=h[sl];nn=n[sl];pp=psi4[sl]
-              p3s=np.sqrt(3)*trapezoid(psi3[sl,6],tt)
-              prods=product_integral(hh,pp,tt)/2
-              fs=product_integral(nn,nn,tt).real
-              cs=(np.vdot(h[j],W@n[j])-np.vdot(h[i],W@n[i]))/4
-              dhs=h[j,2]-h[i,2];dps=p2[j,6]-p2[i,6]
-              bs=4*(dps-p3s-prods).real
-              ds3=4*(p3s+np.sqrt(24)*dhs/4).real
-              ds4=4*(prods+cs).real-fs
-              segments.append(dict(a=float(tt[0]),b=float(tt[-1]),Bianchi2=float(bs),Psi3_integrated=float(ds3),Psi4_and_news_product=float(ds4),residual20=float(bs+ds3+ds4),flux20=float(fs),news_norm_start=float(np.linalg.norm(nn[0])),news_norm_end=float(np.linalg.norm(nn[-1]))))
-          closure=float(sum(q['residual20'] for q in segments)-full['residual20'])
-          assert abs(closure)<1e-9
-          peakidx=int(np.argmax(np.sum(abs(n)**2,axis=1)))
-          report=dict(segments=segments,partition_closure=closure,news_power_peak_time=float(t[peakidx]),decomposition=decomp,level=lev,radius=rad,cut=[lo,hi],angular_gram_error=gram,results=[audit(k) for k in [8,4,2,1]],sha256=hashes,python=platform.python_version(),scri=str(getattr(scri,'__version__','unknown')),note='finite coordinate cuts; not a continuum certificate; flux of retained modes only')
+          # Audit every leading Weyl evolution equation and both radiative identities.
+          # Spec -> Moreschi-Boyle factors follow scri.SpEC.file_io (no fitted factors).
+          ll=np.array([l for l,m in slm]);mm=np.array([m for l,m in slm])
+          rev=ll*ll+ll-mm
+          def bar(a):return ((-1.)**mm)*a[...,rev].conj()
+          def eth(a,s):return a*np.sqrt(np.maximum(0,(ll-s)*(ll+s+1)/2))
+          def pad(a):return np.pad(a,((0,0),(4,0)))
+          sig=bar(pad(h))/2; news=pad(n)/2
+          fields={0:2*sample('r5Psi0OverM3'),1:-np.sqrt(2)*sample('r4Psi1OverM2'),2:p2,3:psi3,4:pad(psi4)}
+          harmonics={}
+          for s in [-2,-1,0,1,2]:
+              harmonics[s]=np.column_stack([sf.SWSH(rot,s,(l,m)) if l>=abs(s) else np.zeros(len(wt),complex) for l,m in slm])
+              active=ll>=abs(s);M=harmonics[s][:,active]
+              assert np.max(abs(M.conj().T@(wt[:,None]*M)-np.eye(sum(active))))<1e-10
+          # Exact integral on PL time interpolants and tensor-product angular quadrature
+          # for the band-limited product projected to ell<=8.
+          def p_int(a,sa,b,sb,tt):
+              d=np.diff(tt);a0=a[:-1];a1=a[1:];b0=b[:-1];b1=b[1:]
+              q=(a0.T@(d[:,None]*b0)+a1.T@(d[:,None]*b1))/3+(a0.T@(d[:,None]*b1)+a1.T@(d[:,None]*b0))/6
+              v=np.einsum('gi,ij,gj->g',harmonics[sa],q,harmonics[sb],optimize=True)
+              return harmonics[sa+sb].conj().T@(wt*v)
+          def instantaneous_product(a,sa,b,sb):
+              return harmonics[sa+sb].conj().T@(wt*(harmonics[sa]@a)*(harmonics[sb]@b))
+          def norms(a):
+              return [float(np.linalg.norm(a[l*l:(l+1)**2])) for l in range(9)]
+          def hierarchy(stride):
+              ids=np.unique(np.r_[np.arange(0,len(t),stride),len(t)-1]);tt=t[ids]
+              report={}
+              for j in [0,1,2]:
+                  lhs=fields[j][-1]-fields[j][0]
+                  rhs=eth(trapezoid(fields[j+1][ids],tt,axis=0),1-j)+(3-j)*p_int(sig[ids],2,fields[j+2][ids],-j,tt)
+                  res=lhs-rhs
+                  report['B'+str(j)]={'abs_L2':float(np.linalg.norm(res)),'lhs_L2':float(np.linalg.norm(lhs)),'rhs_L2':float(np.linalg.norm(rhs)),'by_l':norms(res),'mode20_ReIm':[float(res[6].real),float(res[6].imag)]}
+              c3=trapezoid(fields[3][ids],tt,axis=0)+eth((pad(h)[-1]-pad(h)[0])/2,-2)
+              c4=trapezoid(fields[4][ids],tt,axis=0)+news[-1]-news[0]
+              report['C3']={'abs_L2':float(np.linalg.norm(c3)),'by_l':norms(c3)}
+              report['C4']={'abs_L2':float(np.linalg.norm(c4)),'by_l':norms(c4)}
+              return report
+          hier={str(k):hierarchy(k) for k in [8,2,1]}
+          # Reality is an instantaneous algebraic constraint, not the imaginary parts of individual coefficients.
+          realcheck=[]
+          for i in [0,len(t)//2,len(t)-1]:
+              z=fields[2][i]+eth(eth(pad(h)[i]/2,-2),-1)+instantaneous_product(sig[i],2,news[i],-2)
+              imag=(z-bar(z))/(2j)
+              realcheck.append(dict(t=float(t[i]),abs_L2=float(np.linalg.norm(imag)),by_l=norms(imag)))
+          assert abs(4*hier['1']['B2']['mode20_ReIm'][0]-decomp['Bianchi2'])<1e-9
+          report=dict(hierarchy=hier,reality=realcheck,decomposition=decomp,level=lev,radius=rad,cut=[lo,hi],angular_gram_error=gram,results=[full],sha256=hashes,python=platform.python_version(),scri=str(getattr(scri,'__version__','unknown')),note='standard projected constraints, fixed finite coordinate cuts; no independent continuum certificate')
+          print('PUBLIC_HIERARCHY',json.dumps({'level':lev,'radius':rad,'hierarchy':hier,'reality':realcheck}),flush=True)
           print('PUBLIC_CCE_RESULT',json.dumps(report),flush=True)
           Path('public-result.json').write_text(json.dumps(report,indent=2))
           PY
