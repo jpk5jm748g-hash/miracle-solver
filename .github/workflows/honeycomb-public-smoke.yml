@@ -1,22 +1,25 @@
-name: Honeycomb public upstream build
+name: Public QCD solver smoke and PDF moments
 on:
-  push:
-    branches: [solver/honeycomb-public-smoke-20261130]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+    paths: ['.github/workflows/honeycomb-public-smoke.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  build:
+  honeycomb:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Install compiler and public dependencies
+      - name: Install public build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y clang libomp-dev make git
           clang --version
       - name: Build public upstream library
         run: |
+          set -euo pipefail
           git clone --depth 1 https://github.com/QCDatHT/honeycomb.git
           cd honeycomb
           git rev-parse HEAD
@@ -26,3 +29,65 @@ jobs:
           ./compile.sh
           test -s lib/libtw3ev.a
           sha256sum lib/libtw3ev.a
+  lhapdf-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Install LHAPDF
+        shell: bash
+        run: |
+          set -euo pipefail
+          conda create -y -n public-pdf --override-channels -c conda-forge python=3.12 lhapdf numpy
+          conda list -n public-pdf
+      - name: Download official public set
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pdfsets
+          curl --fail --location --retry 2 --output public-pdf.tar.gz https://lhapdfsets.web.cern.ch/current/NNPDFpol20_nnlo_as_01180_mhou.tar.gz
+          sha256sum public-pdf.tar.gz
+          tar -xzf public-pdf.tar.gz -C pdfsets
+      - name: Compute public truncated moments and replica covariance
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > public_moments.py <<'PY'
+          import hashlib, json, pathlib, platform
+          import lhapdf, numpy as np
+          name = "NNPDFpol20_nnlo_as_01180_mhou"
+          lhapdf.pathsPrepend(str(pathlib.Path("pdfsets").resolve()))
+          pdfs = lhapdf.mkPDFs(name)
+          assert len(pdfs) == 101, len(pdfs)
+          def moment(pdf, q, lower, order):
+              assert pdf.xMin <= lower and pdf.xMax >= 1.0
+              assert pdf.qMin <= q <= pdf.qMax
+              z, w = np.polynomial.legendre.leggauss(order)
+              edges = np.linspace(np.log(lower), 0., 64)
+              values = np.zeros(3)
+              flavors = set(pdf.flavors())
+              for a,b in zip(edges[:-1],edges[1:]):
+                  for zz,ww in zip(z,w):
+                      x = np.exp((a+b+(b-a)*zz)/2)
+                      # xfxQ returns x times the PDF; dx/x = d(log x).
+                      g = pdf.xfxQ(21,x,q)
+                      light = sum(pdf.xfxQ(i,x,q) for i in [-3,-2,-1,1,2,3] if i in flavors)
+                      allq = sum(pdf.xfxQ(i,x,q) for i in flavors if 1 <= abs(i) <= 6)
+                      values += np.array([g,light,allq])*ww*(b-a)/2
+              return values
+          result = {"set":name,"lhapdf":lhapdf.version(),"numpy":np.__version__,"python":platform.python_version(),"archive_sha256":hashlib.sha256(pathlib.Path("public-pdf.tar.gz").read_bytes()).hexdigest(),"replicas":len(pdfs)-1,"results":[]}
+          for q in [2.,10.]:
+              for order in [12,24]:
+                  data = np.array([np.concatenate([moment(p,q,x,order) for x in [0.001,0.05]]) for p in pdfs])
+                  labels = ["G_wide","Sigma_light_wide","Sigma_all_wide","G_narrow","Sigma_light_narrow","Sigma_all_narrow"]
+                  result["results"].append({"Q_GeV":q,"quadrature_order":order,"labels":labels,"central_member":data[0].tolist(),"replica_mean":data[1:].mean(axis=0).tolist(),"covariance_ddof1":np.cov(data[1:],rowvar=False,ddof=1).tolist(),"replica_values":data[1:].tolist()})
+          pathlib.Path("public_moments.json").write_text(json.dumps(result,indent=2)+"\n")
+          print(json.dumps([{k:v for k,v in r.items() if k!="replica_values"} for r in result["results"]]))
+          PY
+          conda run --no-capture-output -n public-pdf python public_moments.py
+      - name: Retain reproducibility output
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-lhapdf-moments
+          path: |
+            public_moments.py
+            public_moments.json
