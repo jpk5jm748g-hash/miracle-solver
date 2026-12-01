@@ -27,7 +27,7 @@ jobs:
           import pathlib,subprocess,re,json,math
           import numpy as np
           a=2.8553
-          for n in (4,5):
+          for n in (4,5,6):
               c=n//2; out={}
               for lab,xyz in (("minimum",(c+.5,c+.25,c)),("saddle",(c+.5,c+.125,c+.125))):
                   cmd=["units metal","atom_style atomic","atom_modify map array sort 0 0.0","boundary p p p",f"lattice bcc {a}",f"region box block 0 {n} 0 {n} 0 {n} units lattice","create_box 2 box","create_atoms 1 box","mass 1 55.845","mass 2 1.008",f"create_atoms 2 single {xyz[0]*a} {xyz[1]*a} {xyz[2]*a} units box","pair_style eam/fs","pair_coeff * * FeH_Wen.eam.fs Fe H","group hydrogen type 2"]
@@ -36,7 +36,7 @@ jobs:
                   if lab=="saddle": cmd+=["unfix pin"]
                   cmd+=["thermo_style custom step pe fnorm fmax","thermo 1","run 0","variable E equal pe","variable F equal fnorm",'print "POINT ${E} ${F}"']
                   for k,h in enumerate((1e-4,5e-5)):
-                      cmd+=[f"dynamical_matrix all eskm {h} file {lab}{k}.dat"]
+                      cmd+=[f"dynamical_matrix all regular {h} file {lab}{k}.dat"]
                   pathlib.Path("in.harm").write_text("\n".join(cmd)+"\n")
                   r=subprocess.run(["lmp","-in","in.harm","-log","none"],text=True,capture_output=True,timeout=200)
                   print(r.stdout[-10000:],flush=True)
@@ -48,8 +48,8 @@ jobs:
                   Q=np.linalg.qr(T,mode="complete")[0][:,3:]
                   rr=[]
                   for k in (0,1):
-                      D=np.loadtxt(f"{lab}{k}.dat").reshape(3*N,3*N)
-                      # LAMMPS ESKM: inverse fs squared. Translation is projected out.
+                      D=np.loadtxt(f"{lab}{k}.dat").reshape(3*N,3*N)*(1.602176634e-19/(1e-20*1.66053906660e-27))*1e-30
+                      # Regular units eV / Angstrom^2 / amu -> angular inverse fs squared. Translation projected out.
                       sym=(D+D.T)/2
                       ev=np.linalg.eigvalsh(Q.T@sym@Q)
                       pos=ev[ev>0]; neg=ev[ev<0]
@@ -91,7 +91,7 @@ jobs:
           import pyscf
           from pyscf.pbc import gto,dft,scf
           from pyscf import lib
-          from pyscf.scf import addons
+          from pyscf.pbc.scf import addons
           lib.num_threads(2)
           case=os.environ["CASE"];vac=case.startswith("vac");hyd=case.endswith("H")
           a=2.8553
