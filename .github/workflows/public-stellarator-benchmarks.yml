@@ -1,0 +1,74 @@
+name: Public stellarator equilibrium and coil benchmarks
+on:
+  pull_request:
+    paths: [".github/workflows/public-stellarator-benchmarks.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desc-geometry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      JAX_PLATFORMS: cpu
+      JAX_ENABLE_X64: 'true'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install desc-opt==0.17.4
+      - name: Public equilibrium comparison
+        run: |
+          python - <<'PY'
+          import json, importlib.metadata as m
+          import numpy as np
+          from desc.examples import get
+          from desc.grid import LinearGrid
+          print("VERSIONS", m.version("desc-opt"), m.version("jax"), m.version("numpy"))
+          for name in ["precise_QA","precise_QH","W7-X","ARIES-CS"]:
+              eq=get(name)
+              for n in [8,16]:
+                  grid=LinearGrid(rho=np.array([.25,.5,.75,.95]),M=n,N=n,NFP=eq.NFP,sym=False)
+                  d=eq.compute(["|B|","|F|","p","iota","D_Mercier","f_C_normalized"],grid=grid,helicity=(1,0))
+                  B=np.asarray(d["|B|"]); F=np.asarray(d["|F|"]); p=np.asarray(d["p"]); iota=np.asarray(d["iota"]); dm=np.asarray(d["D_Mercier"])
+                  qs={}
+                  for h in [(1,0),(1,eq.NFP),(1,-eq.NFP)]:
+                      q=np.asarray(eq.compute("f_C_normalized",grid=grid,helicity=h)["f_C_normalized"])
+                      qs[str(h)]=[float(np.sqrt(np.mean(q*q))),float(np.max(np.abs(q)))]
+                  assert np.isfinite(B).all() and B.min()>0 and np.isfinite(F).all()
+                  print("EQ",json.dumps(dict(name=name,n=n,NFP=int(eq.NFP),samples=len(B),Bmin=float(B.min()),Bmax=float(B.max()),force_rms=float(np.sqrt(np.mean(F*F))),pmax=float(p.max()),iota_min=float(iota.min()),iota_max=float(iota.max()),Mercier_min_sample=float(dm.min()),qs=qs)))
+          PY
+  simsopt-public-coils:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install simsopt==1.10.6
+      - name: Public W7-X modular coil data
+        run: |
+          python - <<'PY'
+          import json, importlib.metadata as m
+          import numpy as np
+          from scipy.spatial import cKDTree
+          from simsopt.configs import get_w7x_data
+          from simsopt.field import coils_via_symmetries, BiotSavart
+          print("VERSIONS",m.version("simsopt"),m.version("numpy"))
+          for ppp in [4,8]:
+              curves,currents,axis=get_w7x_data(Nt_coils=48,Nt_ma=10,ppp=ppp)
+              coils=coils_via_symmetries(curves,currents,5,True)
+              xyz=np.ascontiguousarray(axis.gamma())
+              bs=BiotSavart(coils); bs.set_points(xyz)
+              B=bs.B(); b=np.linalg.norm(B,axis=1)
+              tang=axis.gammadash(); tang=tang/np.linalg.norm(tang,axis=1)[:,None]
+              bperp=np.linalg.norm(B-np.sum(B*tang,axis=1)[:,None]*tang,axis=1)
+              cc=[c.curve.gamma() for c in coils if abs(c.current.get_value())>0]
+              gap=min(cKDTree(a).query(d)[0].min() for i,a in enumerate(cc) for d in cc[i+1:])
+              vals=[float(c.current.get_value()) for c in coils]
+              print("COIL",json.dumps(dict(ppp=ppp,ncoils=len(coils),active=len(cc),unique_currents_A=[float(c.get_value()) for c in currents],axis_Bmin=float(b.min()),axis_Bmax=float(b.max()),axis_Bperp_rms=float(np.sqrt(np.mean(bperp*bperp))),node_min_distance_m=float(gap),abs_total_ampturn=float(sum(abs(v) for v in vals)))))
+              assert np.isfinite(b).all() and b.min()>0
+          PY
