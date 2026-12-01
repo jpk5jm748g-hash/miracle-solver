@@ -1,0 +1,127 @@
+name: Public DNA dynamics benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-dna-dynamics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dynamics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OPENMM_CPU_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'openmm==8.4.0'
+      - name: Short reference-structure dynamics and conservation diagnostic
+        run: |
+          curl -fL --retry 1 --max-time 45 https://files.rcsb.org/download/1BNA.pdb -o 1BNA.pdb
+          python - <<'PY'
+          import json,hashlib,sys,random
+          from pathlib import Path
+          import numpy as np
+          import openmm as mm
+          from openmm import app,unit as u
+          random.seed(451)
+          p=app.PDBFile('1BNA.pdb')
+          m=app.Modeller(p.topology,p.positions)
+          m.delete([r for r in m.topology.residues() if r.name not in ('DA','DC','DG','DT','DA5','DC5','DG5','DT5','DA3','DC3','DG3','DT3')])
+          assert sum(1 for _ in m.topology.residues())==24
+          ff=app.ForceField('amber14/DNA.OL15.xml','implicit/gbn2.xml')
+          platform=mm.Platform.getPlatformByName('CPU')
+          m.addHydrogens(ff,pH=7.0,platform=platform)
+          system=ff.createSystem(m.topology,nonbondedMethod=app.NoCutoff,constraints=None,removeCMMotion=False)
+          heavy=np.array([a.element!=app.element.hydrogen for a in m.topology.atoms()])
+          def ctx(integ):return mm.Context(system,integ,platform,{'Threads':'2','DeterministicForces':'true'})
+          eunit=u.kilojoule_per_mole
+          i=mm.VerletIntegrator(.001*u.picoseconds);c=ctx(i)
+          c.setPositions(m.positions);mm.LocalEnergyMinimizer.minimize(c,10*u.kilojoule_per_mole/u.nanometer,500)
+          pos=c.getState(getPositions=True).getPositions()
+          c.setVelocitiesToTemperature(300*u.kelvin,451)
+          vel=c.getState(getVelocities=True).getVelocities()
+          ref=np.asarray(pos.value_in_unit(u.nanometer))[heavy]
+          def rmsd(x):
+              A=ref-ref.mean(0);B=x[heavy]-x[heavy].mean(0)
+              U,S,V=np.linalg.svd(B.T@A);D=np.eye(3);D[-1,-1]=np.linalg.det(U@V)
+              return float(np.sqrt(np.mean(np.sum((B@U@D@V-A)**2,axis=1))))
+          del c,i
+          def run(mode,dt,seed,duration):
+              i=mm.VerletIntegrator(dt*u.picoseconds) if mode=='NVE' else mm.LangevinMiddleIntegrator(300*u.kelvin,1/u.picosecond,dt*u.picoseconds)
+              if mode!='NVE':i.setRandomNumberSeed(seed)
+              c=ctx(i);c.setPositions(pos)
+              if mode=='NVE':c.setVelocities(vel)
+              else:c.setVelocitiesToTemperature(300*u.kelvin,seed)
+              rows=[];stride=round(.1/dt);ns=round(duration/.1)
+              for k in range(ns+1):
+                  if k:i.step(stride)
+                  s=c.getState(getEnergy=True,getPositions=True)
+                  pe=s.getPotentialEnergy().value_in_unit(eunit);ke=s.getKineticEnergy().value_in_unit(eunit)
+                  x=s.getPositions(asNumpy=True).value_in_unit(u.nanometer)
+                  rows.append([k*.1,float(pe),float(ke),float(pe+ke),rmsd(x),float(2*ke/(3*system.getNumParticles()*.00831446261815324))])
+              assert np.isfinite(rows).all()
+              a=np.asarray(rows);res=dict(mode=mode,dt_ps=dt,seed=seed,duration_ps=duration,steps=stride*ns,energy_excursion_kJ_mol=float(np.max(abs(a[:,3]-a[0,3]))),final_heavy_RMSD_nm=float(a[-1,4]),max_heavy_RMSD_nm=float(a[:,4].max()),sample_mean_kinetic_temperature_K=float(a[1:,5].mean()),samples=rows)
+              del c,i
+              return res
+          results=[run('NVE',.001,451,.5),run('NVE',.0005,451,.5)]
+          results.extend(run('Langevin',.001,s,1.) for s in (451,452,453))
+          d=dict(pdb='1BNA',sha256=hashlib.sha256(Path('1BNA.pdb').read_bytes()).hexdigest(),solver=mm.__version__,python=sys.version,numpy=np.__version__,atoms=system.getNumParticles(),model='AMBER OL15 + GBN2 implicit solvent; unconstrained; no explicit ions or water; short trajectory diagnostics only',columns=['time_ps','potential_kJ_mol','kinetic_kJ_mol','total_kJ_mol','heavy_rmsd_nm','kinetic_temperature_K'],runs=results)
+          Path('dynamics.json').write_text(json.dumps(d,indent=2))
+          print('DYNAMICS_RESULT='+json.dumps(d,separators=(',',':')))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-dna-dynamics
+          path: |
+            dynamics.json
+            1BNA.pdb
+  correlation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyscf==2.10.0'
+      - name: Public nucleobase MP2 correlation and density diagnostic
+        run: |
+          python - <<'PY'
+          import json,sys,hashlib,urllib.request
+          from collections import Counter
+          from pathlib import Path
+          import numpy as np,pyscf
+          from pyscf import gto,scf,mp
+          out={}
+          for name,cid,formula in [('A',190,{'C':5,'H':5,'N':5}),('C',597,{'C':4,'H':5,'N':3,'O':1}),('G',764,{'C':5,'H':5,'N':5,'O':1}),('T',1135,{'C':5,'H':6,'N':2,'O':2})]:
+              with urllib.request.urlopen(f'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/{cid}/SDF?record_type=3d',timeout=30) as f:data=f.read()
+              Path(name+'.sdf').write_bytes(data);l=data.decode().splitlines();n=int(l[3][:3]);atoms=[]
+              for line in l[4:4+n]:
+                  x,y,z,e=line.split()[:4];atoms.append((e,(float(x),float(y),float(z))))
+              assert dict(Counter(e for e,_ in atoms))==formula
+              m=gto.M(atom=atoms,basis='6-31g',unit='Angstrom',charge=0,spin=0,verbose=0)
+              mf=scf.RHF(m);mf.conv_tol=1e-10;mf.conv_tol_grad=1e-6;mf.kernel();assert mf.converged
+              post=mp.MP2(mf);ec,t2=post.kernel()
+              dm=post.make_rdm1(); occ=np.linalg.eigvalsh(dm)
+              assert abs(np.trace(dm)-m.nelectron)<1e-7 and np.isfinite(occ).all()
+              out[name]=dict(cid=cid,sha256=hashlib.sha256(data).hexdigest(),HF_Eh=float(mf.e_tot),MP2_corr_Eh=float(ec),MP2_total_Eh=float(post.e_tot),electrons=m.nelectron,rdm1_trace=float(np.trace(dm)),min_natural_occ=float(occ.min()),max_natural_occ=float(occ.max()),l2_t2=float(np.linalg.norm(t2)),orbitals=m.nao_nr())
+              print('BASE_MP2='+json.dumps({name:out[name]}))
+          d=dict(solver=pyscf.__version__,python=sys.version,numpy=np.__version__,basis='6-31g',method='all-electron conventional RHF-MP2 fixed public gas-phase geometries',bases=out)
+          Path('correlation.json').write_text(json.dumps(d,indent=2))
+          print('CORRELATION_RESULT='+json.dumps(d,separators=(',',':')))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-nucleobase-correlation
+          path: |
+            correlation.json
+            *.sdf
