@@ -1,0 +1,92 @@
+name: Public WarpX finite-reservoir wall reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/warpx-wall-reference.yml'
+permissions:
+  contents: read
+jobs:
+  wall:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: warpx
+          channels: conda-forge
+          channel-priority: strict
+      - name: Install CPU WarpX
+        run: |
+          mkdir -p results
+          conda install -y -c conda-forge --override-channels warpx=26.10
+          conda list --explicit > results/conda-explicit.txt
+          echo "$GITHUB_SHA" > results/commit.txt
+          uname -a > results/environment.txt
+          command -v warpx.2d
+      - name: Finite-reservoir electron-proton wall benchmark
+        run: |
+          cat > inputs <<'EOF'
+          max_step = 1000
+          amr.n_cell = 64 512
+          amr.max_level = 0
+          amr.max_grid_size = 64
+          geometry.dims = 2
+          geometry.prob_lo = 0 0
+          geometry.prob_hi = 0.064 0.512
+          boundary.field_lo = periodic absorbing_silver_mueller
+          boundary.field_hi = periodic pec
+          boundary.particle_lo = periodic absorbing
+          boundary.particle_hi = periodic reflecting
+          algo.maxwell_solver = yee
+          algo.current_deposition = esirkepov
+          warpx.cfl = 0.6
+          warpx.random_seed = 12345
+          particles.species_names = electrons ions
+          electrons.species_type = electron
+          ions.species_type = proton
+          electrons.injection_style = NUniformPerCell
+          ions.injection_style = NUniformPerCell
+          electrons.num_particles_per_cell_each_dim = 2 2
+          ions.num_particles_per_cell_each_dim = 2 2
+          electrons.profile = constant
+          ions.profile = constant
+          electrons.density = 2.8239587e19
+          ions.density = 2.8239587e19
+          electrons.momentum_distribution_type = gaussian
+          ions.momentum_distribution_type = gaussian
+          electrons.uz_m = 0.75
+          ions.uz_m = 0.75
+          electrons.ux_th = 0.03
+          electrons.uy_th = 0.03
+          electrons.uz_th = 0.03
+          ions.ux_th = 0.0007
+          ions.uy_th = 0.0007
+          ions.uz_th = 0.0007
+          warpx.reduced_diags_names = kinetic field densityi
+          kinetic.type = ParticleEnergy
+          field.type = FieldEnergy
+          densityi.type = ParticleHistogram
+          densityi.species = ions
+          densityi.histogram_function(t,x,y,z,ux,uy,uz) = z
+          densityi.bin_number = 128
+          densityi.bin_min = 0
+          densityi.bin_max = 0.512
+          reduced_diags.intervals = 50
+          reduced_diags.path = results/diagnostics/
+          EOF
+          cp inputs results/inputs
+          export OMP_NUM_THREADS=2
+          set -o pipefail
+          warpx.2d inputs > results/warpx.log 2>&1 || { tail -80 results/warpx.log; exit 1; }
+          tail -20 results/warpx.log
+          for f in results/diagnostics/*.txt; do echo "$f"; head -2 "$f"; tail -1 "$f"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: warpx-wall-reference
+          path: results/
