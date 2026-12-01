@@ -1,0 +1,72 @@
+name: Public L10 FePt relativistic solver smoke
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/fept-soc-public-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  soc:
+    strategy:
+      fail-fast: false
+      matrix:
+        axis: [z, x]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install open-source Quantum ESPRESSO
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso
+          dpkg-query -W quantum-espresso
+      - name: Fetch official fully relativistic PBE PAW datasets
+        run: |
+          mkdir -p pseudo scratch
+          curl --retry 2 -fLsS --max-time 60 https://pseudopotentials.quantum-espresso.org/upf_files/Fe.rel-pbe-spn-kjpaw_psl.1.0.0.UPF -o pseudo/Fe.UPF
+          curl --retry 2 -fLsS --max-time 60 https://pseudopotentials.quantumespresso.org/upf_files/Pt.rel-pbe-spn-kjpaw_psl.1.0.0.UPF -o pseudo/Pt.UPF
+          sha256sum pseudo/*.UPF
+          grep -iE 'relativistic=|has_so=' pseudo/*.UPF | head -10
+      - name: Coarse public noncollinear SOC benchmark
+        run: |
+          a=0
+          if [ "${{ matrix.axis }}" = x ]; then a=90; fi
+          cat > fept.in <<EOF
+          &CONTROL
+           calculation='scf', prefix='fept', pseudo_dir='./pseudo', outdir='./scratch', verbosity='high'
+          /
+          &SYSTEM
+           ibrav=0, nat=2, ntyp=2, ecutwfc=80, ecutrho=800,
+           noncolin=.true., lspinorb=.true., nosym=.true., noinv=.true.,
+           occupations='smearing', smearing='mv', degauss=0.02,
+           starting_magnetization(1)=0.25, starting_magnetization(2)=0.04,
+           angle1(1)=$a, angle1(2)=$a, angle2(1)=0.0, angle2(2)=0.0
+          /
+          &ELECTRONS
+           conv_thr=1.0d-7, mixing_beta=0.05, mixing_mode='local-TF', mixing_ndim=12, electron_maxstep=120
+          /
+          ATOMIC_SPECIES
+          Fe 55.845 Fe.UPF
+          Pt 195.084 Pt.UPF
+          CELL_PARAMETERS angstrom
+          2.738 0 0
+          0 2.738 0
+          0 0 3.763
+          ATOMIC_POSITIONS crystal
+          Fe 0 0 0
+          Pt 0.5 0.5 0.5
+          K_POINTS automatic
+          2 2 2 0 0 0
+          EOF
+          cat fept.in
+          set +e
+          timeout 420s mpirun -np 2 pw.x -nk 2 -in fept.in > fept.out 2>&1
+          status=$?
+          set -e
+          tail -100 fept.out
+          grep -aE 'Program PWSCF|number of k points|total magnetization|absolute magnetization|^!|convergence has been achieved|JOB DONE' fept.out | tail -25 || true
+          test "$status" = 0
+          grep -aq 'convergence has been achieved' fept.out
+          grep -aq 'JOB DONE' fept.out
