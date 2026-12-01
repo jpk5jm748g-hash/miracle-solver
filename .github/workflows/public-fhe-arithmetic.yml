@@ -1,0 +1,62 @@
+name: Public exact and approximate FHE arithmetic
+on:
+  push:
+    paths:
+      - '.github/workflows/public-fhe-arithmetic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arithmetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+    steps:
+      - name: Compare BFV, BGV and CKKS on public synthetic inputs
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3.12 -m venv /tmp/fhe
+          source /tmp/fhe/bin/activate
+          python -m pip install openfhe==1.5.1.0.24.4
+          python - <<'PY' | tee evidence/arithmetic.log
+          import openfhe as f
+          import importlib.metadata as im, time, statistics, json
+          print('OPENFHE_VERSION', im.version('openfhe'),flush=True)
+          x=[1,2,3,4,5,6,7,8]
+          y=[8,7,6,5,4,3,2,1]
+          for label,typ in [('BFV',f.CCParamsBFVRNS),('BGV',f.CCParamsBGVRNS),('CKKS',f.CCParamsCKKSRNS)]:
+              p=typ()
+              p.SetMultiplicativeDepth(2)
+              p.SetSecurityLevel(f.HEStd_128_classic)
+              if label=='CKKS':
+                  p.SetScalingModSize(50)
+                  p.SetBatchSize(8)
+              else:
+                  p.SetPlaintextModulus(65537)
+              cc=f.GenCryptoContext(p)
+              for feature in (f.PKE,f.KEYSWITCH,f.LEVELEDSHE):cc.Enable(feature)
+              k=cc.KeyGen();cc.EvalMultKeyGen(k.secretKey)
+              enc=cc.MakeCKKSPackedPlaintext if label=='CKKS' else cc.MakePackedPlaintext
+              a,b=cc.Encrypt(k.publicKey,enc(x)),cc.Encrypt(k.publicKey,enc(y))
+              # Two multiplicative levels: (x*y+x)*y. Same public polynomial in all schemes.
+              timings=[];errors=[]
+              for _ in range(3):
+                  t=time.perf_counter()
+                  out=cc.EvalMult(cc.EvalAdd(cc.EvalMult(a,b),a),b)
+                  timings.append(time.perf_counter()-t)
+                  z=cc.Decrypt(out,k.secretKey);z.SetLength(len(x))
+                  got=z.GetRealPackedValue() if label=='CKKS' else z.GetPackedValue()
+                  err=max(abs(v-(u*w+u)*w) for v,u,w in zip(got,x,y))
+                  assert len(got)==8
+                  assert err<1e-5 if label=='CKKS' else err==0
+                  errors.append(err)
+              print('ARITHMETIC_PASS',json.dumps(dict(scheme=label,ring_dim=cc.GetRingDimension(),slots=8,repeats=3,depth=2,max_abs_error=max(errors),median_eval_ms=1000*statistics.median(timings))),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-fhe-arithmetic
+          path: evidence/
+          retention-days: 3
