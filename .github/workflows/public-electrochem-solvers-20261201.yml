@@ -22,6 +22,7 @@ jobs:
           timeout 60 git clone --depth 1 https://gitlab.com/ampere2/metalwalls.git mw-src
           cd mw-src
           git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = c8ad175d0c72890a77758ac1f33628a0608c59fb
           ls computers
           cat > config.mk <<'EOF'
           F90 := mpif90
@@ -35,6 +36,16 @@ jobs:
           EOF
           timeout 180 make -j2
           ./mw --version
+          cd ..
+          mkdir md-test
+          cp Input-files-metalwalls/restart-Ord.dat md-test/data.inpt
+          sed -E 's/(num_steps:[[:space:]]*)[0-9]+/\\12/' Input-files-metalwalls/runtime-Ord.inpt > md-test/runtime.inpt
+          cd md-test
+          cat runtime.inpt
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          timeout 150 mpirun -np 2 ../mw-src/mw > md.log 2>&1 || { tail -120 md.log; exit 1; }
+          tail -100 md.log
+          ls -l
   elasticity:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -67,7 +78,7 @@ jobs:
               er=U.grad[0,0]; ez=U.grad[1,1]; et=U.value[0]/r; es=.5*(U.grad[0,1]+U.grad[1,0])
               tr=er+ez+et; sr=lam*tr+2*mu*er; sz=lam*tr+2*mu*ez; st=lam*tr+2*mu*et; ss=2*mu*es
               vm=np.sqrt(.5*((sr-sz)**2+(sz-st)**2+(st-sr)**2)+3*ss**2)
-              print("FEM",json.dumps(dict(nr=nr,nz=nz,dof=b.N,wmax=float(np.max(np.abs(u[b.nodal_dofs[1]]))),stress_gauss_max=float(vm.max()),compliance=float(F@u),relative_residual=float(np.linalg.norm((K@u-F)[free])/np.linalg.norm(F[free])),vertical_resultant=float(F[b.split_indices()[1]].sum()))))
+              print("FEM",json.dumps(dict(nr=nr,nz=nz,dof=int(b.N),wmax=float(np.max(np.abs(u[b.nodal_dofs[1]]))),stress_gauss_max=float(vm.max()),compliance=float(F@u),relative_residual=float(np.linalg.norm((K@u-F)[free])/np.linalg.norm(F[free])),vertical_resultant=float(F[b.split_indices()[1]].sum()))))
           PY
   dft:
     runs-on: ubuntu-24.04
