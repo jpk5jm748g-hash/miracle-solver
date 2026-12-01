@@ -1,0 +1,197 @@
+name: Public CCE catalog consistency benchmark
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['.github/workflows/public-cce-benchmark-20261129.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-data:
+    if: github.head_ref == 'public-cce-benchmark-20261129' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        lev: [Lev4, Lev5]
+        radius: [R0292, R0735]
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+      NUMBA_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install public numerical packages
+        run: |
+          python -m pip install numpy scipy h5py requests scri==2024.0.14 spherical-functions numpy-quaternion
+          python -m pip freeze
+      - name: Evaluate public catalog identity without modifying waveforms
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, io, zipfile, json, hashlib, gc, platform
+          from pathlib import Path
+          import numpy as np, requests, h5py, scri, spherical_functions as sf, quaternion
+          from scipy.interpolate import CubicSpline
+          from scipy.special import sph_harm_y
+          from scipy.integrate import trapezoid
+          lev='${{ matrix.lev }}'; rad='${{ matrix.radius }}'
+          url='https://data.caltech.edu/records/dg36q-8nm21/files/bbh_q1_nospin.zip?download=1'
+          class RangeReader(io.RawIOBase):
+              def __init__(self):
+                  self.s=requests.Session();self.pos=0;self.total=0
+                  with self.s.get(url,headers={'Range':'bytes=0-0','Accept-Encoding':'identity'},stream=True,timeout=45) as r:
+                      if r.status_code!=206: raise RuntimeError('Range unsupported')
+                      self.size=int(r.headers['Content-Range'].split('/')[-1])
+              def readable(self):return True
+              def seekable(self):return True
+              def tell(self):return self.pos
+              def seek(self,p,whence=0):
+                  self.pos=p if whence==0 else self.pos+p if whence==1 else self.size+p
+                  return self.pos
+              def read(self,n=-1):
+                  n=self.size-self.pos if n<0 else min(n,self.size-self.pos)
+                  if n<=0:return b''
+                  if self.total+n>230_000_000:raise RuntimeError('range cap')
+                  end=self.pos+n-1
+                  with self.s.get(url,headers={'Range':f'bytes={self.pos}-{end}','Accept-Encoding':'identity'},timeout=(15,100)) as r:
+                      r.raise_for_status()
+                      b=r.content
+                      if r.status_code!=206 or len(b)!=n or not r.headers.get('Content-Range','').startswith(f'bytes {self.pos}-{end}/'):raise RuntimeError('bad range')
+                  self.pos+=n;self.total+=n;return b
+          p=Path('public-cce');p.mkdir(exist_ok=True)
+          tags=['rhOverM','r2News','r3Psi2OverM','r2Psi3','rMPsi4','r4Psi1OverM2','r5Psi0OverM3']
+          files={};hashes={};r=RangeReader()
+          with zipfile.ZipFile(r) as z:
+              prefix=f'bbh_q1_nospin/{lev}/'
+              for name in ['metadata.json']+[f'bondi_cce/{tag}_BondiCce_{rad}.{ext}' for tag in tags for ext in ['h5','json']]:
+                  q=p/name.rsplit('/',1)[-1];q.write_bytes(z.read(prefix+name));hashes[q.name]=hashlib.sha256(q.read_bytes()).hexdigest()
+                  if q.suffix=='.h5':files[q.name.split('_')[0]]=q
+          print('DOWNLOAD',r.total,hashes,flush=True)
+          dat={};times={}
+          for tag in tags:
+              print('DECODE',tag,flush=True)
+              a=scri.rpxmb.load(str(files[tag]),transform_to_inertial=True)
+              print('TIME',tag,a.t[0],a.t[-1],len(a.t),flush=True)
+              assert a.ell_min==0 and a.ell_max==8
+              times[tag]=a.t.copy()
+              # Keep all samples within the fixed common numerical-coordinate cut, plus interpolation margin.
+              idx=np.flatnonzero((a.t>=4995)&(a.t<=6145))
+              if len(idx)<10 or a.t[0]>5000 or a.t[-1]<6140: raise ValueError('common cut not covered')
+              dat[tag]=a.data[idx].copy();times[tag]=a.t[idx].copy()
+              del a;gc.collect()
+          # Identical coordinate endpoints; no claim of geometric BMS alignment.
+          lo,hi=5000.,6140.
+          t0=times[tags[0]]
+          assert all(np.array_equal(times[tag],t0) for tag in tags)
+          keep=(t0>lo)&(t0<hi)
+          t=np.r_[lo,t0[keep],hi]
+          def sample(tag):
+              return CubicSpline(t0,dat[tag],axis=0)(t)
+          h=sample(tags[0])[:,4:];n=sample(tags[1])[:,4:];p2=sample(tags[2])
+          lm=[(l,m) for l in range(2,9) for m in range(-l,l+1)]
+          slm=[(l,m) for l in range(9) for m in range(-l,l+1)]
+          x,w=np.polynomial.legendre.leggauss(20);phi=np.arange(40)*2*np.pi/40
+          th,ph=np.meshgrid(np.arccos(x),phi,indexing='ij');th=th.ravel();ph=ph.ravel()
+          wt=np.repeat(w,40)*2*np.pi/40
+          rot=quaternion.from_spherical_coords(th,ph)
+          S=np.column_stack([sf.SWSH(rot,-2,(l,m)) for l,m in lm])
+          Y=np.column_stack([sph_harm_y(l,m,th,ph) for l,m in slm])
+          gram=float(np.max(abs(S.conj().T@(wt[:,None]*S)-np.eye(77))))
+          assert gram<1e-10
+          # Integral of |n|^2 for the piecewise-linear interpolant; two time meshes.
+          def audit(stride):
+              ids=np.unique(np.r_[np.arange(0,len(t),stride),len(t)-1]);tt=t[ids];nn=n[ids]
+              dt=np.diff(tt);a=nn[:-1];b=nn[1:]
+              Q=(a.T@(dt[:,None]*a.conj())+b.T@(dt[:,None]*b.conj()))/3
+              Q+=(a.T@(dt[:,None]*b.conj())+b.T@(dt[:,None]*a.conj()))/6
+              fl=np.einsum('gi,ij,gj->g',S,Q,S.conj(),optimize=True).real
+              f=Y.conj().T@(wt*fl)
+              cross=np.real((S@h[-1]).conj()*(S@n[-1])-(S@h[0]).conj()*(S@n[0]))/4
+              dp=p2[-1]-p2[0]
+              # m is real: scalar projection of Re(Psi2+conj(h)*news/4).
+              dm=-(Y.conj().T@(wt*((Y@dp).real+cross)))
+              dh=h[-1]-h[0]
+              el=np.array([0 if l<2 else np.sqrt((l-1)*l*(l+1)*(l+2)) for l,m in slm])
+              z=np.r_[np.zeros(4,complex),dh]*el
+              Ez=np.array([(z[l*l+l+m]+(-1)**m*z[l*l+l-m].conjugate())/2 for l,m in slm])
+              residual=Ez-4*dm-f
+              return dict(stride=stride,count=len(tt),energy=float(f[0].real/(4*np.sqrt(4*np.pi))),mass_loss=float(-dm[0].real/np.sqrt(4*np.pi)),monopole=float(residual[0].real/(4*np.sqrt(4*np.pi))),residual20=float(residual[6].real),delta_h20=[float(dh[2].real),float(dh[2].imag)],residual_L2=float(np.linalg.norm(residual)),residual_by_l=[float(np.linalg.norm(residual[l*l:(l+1)**2])) for l in range(9)],source20=float(f[6].real),mass20=float(dm[6].real),integrated_news_relative=float(np.linalg.norm(trapezoid(nn,tt,axis=0)-dh)/np.linalg.norm(dh)))
+          # Integrated standard Bondi-gauge identities, in Moreschi-Boyle conventions.
+          # See scri file_io convention conversion and ABD constraints documentation.
+          psi3=-sample('r2Psi3')/np.sqrt(2);psi4=sample('rMPsi4')[:,4:]/2
+          p3=np.sqrt(3)*trapezoid(psi3[:,6],t)
+          dh=h[-1,2]-h[0,2]
+          dp=p2[-1,6]-p2[0,6]
+          # For products evaluate integrals exactly for piecewise-linear coefficient fields.
+          dt=np.diff(t);a=h[:-1];b=h[1:];c=psi4[:-1];d=psi4[1:]
+          Q=(a.conj().T@(dt[:,None]*c)+b.conj().T@(dt[:,None]*d))/3
+          Q+=(a.conj().T@(dt[:,None]*d)+b.conj().T@(dt[:,None]*c))/6
+          prod=(Y[:,6].conj()@(wt*np.einsum('gi,ij,gj->g',S.conj(),Q,S,optimize=True)))/2
+          cross=Y[:,6].conj()@(wt*((S@h[-1]).conj()*(S@n[-1])-(S@h[0]).conj()*(S@n[0])))/4
+          full=audit(1)
+          B=4*(dp-p3-prod).real
+          D3=4*(p3+np.sqrt(24)*dh/4).real
+          D4=4*(prod+cross).real-full['source20']
+          decomp=dict(Bianchi2=float(B),Psi3_integrated=float(D3),Psi4_and_news_product=float(D4),sum=float(B+D3+D4),identity_difference=float(B+D3+D4-full['residual20']),note='standard integrated identities; last term includes independent-news and product consistency')
+          print('PUBLIC_BIANCHI_RESULT',json.dumps(decomp),flush=True)
+          # Audit every leading Weyl evolution equation and both radiative identities.
+          # Spec -> Moreschi-Boyle factors follow scri.SpEC.file_io (no fitted factors).
+          ll=np.array([l for l,m in slm]);mm=np.array([m for l,m in slm])
+          rev=ll*ll+ll-mm
+          def bar(a):return ((-1.)**mm)*a[...,rev].conj()
+          def eth(a,s):return a*np.sqrt(np.maximum(0,(ll-s)*(ll+s+1)/2))
+          def pad(a):return np.pad(a,((0,0),(4,0)))
+          sig=bar(pad(h))/2; news=pad(n)/2
+          fields={0:2*sample('r5Psi0OverM3'),1:-np.sqrt(2)*sample('r4Psi1OverM2'),2:p2,3:psi3,4:pad(psi4)}
+          harmonics={}
+          for s in [-2,-1,0,1,2]:
+              harmonics[s]=np.column_stack([sf.SWSH(rot,s,(l,m)) if l>=abs(s) else np.zeros(len(wt),complex) for l,m in slm])
+              active=ll>=abs(s);M=harmonics[s][:,active]
+              assert np.max(abs(M.conj().T@(wt[:,None]*M)-np.eye(sum(active))))<1e-10
+          # Exact integral on PL time interpolants and tensor-product angular quadrature
+          # for the band-limited product projected to ell<=8.
+          def p_int(a,sa,b,sb,tt):
+              d=np.diff(tt);a0=a[:-1];a1=a[1:];b0=b[:-1];b1=b[1:]
+              q=(a0.T@(d[:,None]*b0)+a1.T@(d[:,None]*b1))/3+(a0.T@(d[:,None]*b1)+a1.T@(d[:,None]*b0))/6
+              v=np.einsum('gi,ij,gj->g',harmonics[sa],q,harmonics[sb],optimize=True)
+              return harmonics[sa+sb].conj().T@(wt*v)
+          def instantaneous_product(a,sa,b,sb):
+              return harmonics[sa+sb].conj().T@(wt*(harmonics[sa]@a)*(harmonics[sb]@b))
+          def norms(a):
+              return [float(np.linalg.norm(a[l*l:(l+1)**2])) for l in range(9)]
+          def hierarchy(stride):
+              ids=np.unique(np.r_[np.arange(0,len(t),stride),len(t)-1]);tt=t[ids]
+              report={}
+              for j in [0,1,2]:
+                  lhs=fields[j][-1]-fields[j][0]
+                  rhs=eth(trapezoid(fields[j+1][ids],tt,axis=0),1-j)+(3-j)*p_int(sig[ids],2,fields[j+2][ids],-j,tt)
+                  res=lhs-rhs
+                  report['B'+str(j)]={'abs_L2':float(np.linalg.norm(res)),'lhs_L2':float(np.linalg.norm(lhs)),'rhs_L2':float(np.linalg.norm(rhs)),'by_l':norms(res),'mode20_ReIm':[float(res[6].real),float(res[6].imag)]}
+              c3=trapezoid(fields[3][ids],tt,axis=0)+eth((pad(h)[-1]-pad(h)[0])/2,-2)
+              c4=trapezoid(fields[4][ids],tt,axis=0)+news[-1]-news[0]
+              report['C3']={'abs_L2':float(np.linalg.norm(c3)),'by_l':norms(c3)}
+              report['C4']={'abs_L2':float(np.linalg.norm(c4)),'by_l':norms(c4)}
+              return report
+          hier={str(k):hierarchy(k) for k in [8,2,1]}
+          # Reality is an instantaneous algebraic constraint, not the imaginary parts of individual coefficients.
+          realcheck=[]
+          for i in [0,len(t)//2,len(t)-1]:
+              z=fields[2][i]+eth(eth(pad(h)[i]/2,-2),-1)+instantaneous_product(sig[i],2,news[i],-2)
+              imag=(z-bar(z))/(2j)
+              realcheck.append(dict(t=float(t[i]),abs_L2=float(np.linalg.norm(imag)),by_l=norms(imag)))
+          assert abs(4*hier['1']['B2']['mode20_ReIm'][0]-decomp['Bianchi2'])<1e-9
+          report=dict(hierarchy=hier,reality=realcheck,decomposition=decomp,level=lev,radius=rad,cut=[lo,hi],angular_gram_error=gram,results=[full],sha256=hashes,python=platform.python_version(),scri=str(getattr(scri,'__version__','unknown')),note='standard projected constraints, fixed finite coordinate cuts; no independent continuum certificate')
+          print('PUBLIC_HIERARCHY',json.dumps({'level':lev,'radius':rad,'hierarchy':hier,'reality':realcheck}),flush=True)
+          print('PUBLIC_CCE_RESULT',json.dumps(report),flush=True)
+          Path('public-result.json').write_text(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cce-${{ matrix.lev }}-${{ matrix.radius }}
+          path: public-result.json
+          if-no-files-found: warn
