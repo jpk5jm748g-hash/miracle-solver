@@ -1,0 +1,64 @@
+name: Public Cu01 EAM bulk validation
+on:
+  push:
+    branches: [solver/cu01-bulk-gsf-20261201]
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cu01-bulk-20261201.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-cu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install free LAMMPS package
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lammps
+          dpkg-query -W lammps
+      - name: Obtain public NIST Cu01 model and verify bulk reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 'https://www.ctcms.nist.gov/potentials/Download/2001--Mishin-Y-Mehl-M-J-Papaconstantopoulos-D-A-et-al--Cu-1/2/Cu01.eam.alloy' -o Cu01.eam.alloy
+          sha256sum Cu01.eam.alloy
+          cat > in.cu <<'EOF'
+          units metal
+          atom_style atomic
+          boundary p p p
+          lattice fcc 3.615
+          region box block 0 4 0 4 0 4
+          create_box 1 box
+          create_atoms 1 box
+          mass 1 63.546
+          pair_style eam/alloy
+          pair_coeff * * Cu01.eam.alloy Cu
+          thermo 1
+          thermo_style custom step atoms pe press pxx pyy pzz lx ly lz
+          run 0
+          variable e equal pe/count(all)
+          print "COHESIVE_E0=${e}"
+          change_box all x scale 1.001 remap units box
+          run 0
+          print "STRAINED_E=${e}"
+          EOF
+          lmp -in in.cu | tee cu.log
+          python3 - <<'PY'
+          import re
+          s=open("cu.log").read()
+          e=float(re.search(r"^COHESIVE_E0=(.*)$",s,re.M).group(1))
+          e1=float(re.search(r"^STRAINED_E=(.*)$",s,re.M).group(1))
+          assert abs(e+3.54)<1e-4,(e,e1)
+          assert e1>e,(e,e1)
+          print("Public bulk reference PASS",e,e1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu01-bulk
+          path: |
+            in.cu
+            cu.log
+            log.lammps
