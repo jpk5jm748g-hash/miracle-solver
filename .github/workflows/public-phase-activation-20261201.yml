@@ -1,0 +1,80 @@
+name: Public active vapor verification
+on:
+  push:
+    branches: [public-phase-activation-20261201]
+  pull_request:
+    paths: ['.github/workflows/public-phase-activation-20261201.yml']
+permissions:
+  contents: read
+jobs:
+  equilibrium-vapor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install packaged OpenFOAM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          dpkg-query -W openfoam openfoam-examples
+      - name: Run public throttle with seeded and initially liquid pressure depressions
+        shell: bash
+        run: |
+          set -eo pipefail
+          export FOAM_ETC=/usr/share/openfoam/etc
+          BASHRC=$(find /usr/share/openfoam /usr/lib/openfoam /opt -path '*/etc/bashrc' -type f 2>/dev/null | head -1 || true)
+          if [ -n "$BASHRC" ]; then source "$BASHRC" || true; fi
+          CASE=/usr/share/doc/openfoam-examples/examples/multiphase/cavitatingFoam/RAS/throttle
+          cp -r "$CASE" "$RUNNER_TEMP/base"
+          cd "$RUNNER_TEMP/base"
+          chmod -R u+w .
+          blockMesh > blockMesh.log
+          checkMesh > checkMesh.log
+          grep 'Mesh OK' checkMesh.log
+          cat constant/thermodynamicProperties
+          PS=$(python3 - <<'PY'
+          import re
+          t=open('constant/thermodynamicProperties').read()
+          a=re.search(r'^\s*pSat\b([^;]+);',t,re.M)
+          assert a,t
+          v=float(re.findall(r'[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?',a.group(1))[-1])
+          assert v>0
+          print(v)
+          PY
+          )
+          echo "pSat=$PS"
+          for MODE in seeded unseeded; do
+            cd "$RUNNER_TEMP"
+            cp -r base "$MODE"
+            cd "$MODE"
+            if [ "$MODE" = seeded ]; then A=.1; P="$PS"; else A=0; P=$(python3 -c "print(.5*float('$PS'))"); fi
+            foamDictionary 0/alpha.vapour -entry internalField -set "uniform $A"
+            foamDictionary 0/p -entry internalField -set "uniform $P"
+            foamDictionary system/controlDict -entry deltaT -set 1e-9
+            foamDictionary system/controlDict -entry endTime -set 2e-8
+            foamDictionary system/controlDict -entry adjustTimeStep -set false
+            foamDictionary system/controlDict -entry writeControl -set timeStep
+            foamDictionary system/controlDict -entry writeInterval -set 20
+            echo "CASE=$MODE ALPHA_INITIAL=$A P_INITIAL=$P"
+            timeout 120 cavitatingFoam -noFunctionObjects > solve.log 2>&1 || { tail -100 solve.log; exit 1; }
+            tail -40 solve.log
+            MODE="$MODE" python3 - <<'PY'
+          import os,re,math
+          from pathlib import Path
+          s=Path('solve.log').read_text()
+          rows=[tuple(map(float,x)) for x in re.findall(r'max-min alphav:\s+(\S+)\s+(\S+)',s)]
+          assert rows and all(math.isfinite(a) and 0<=b<=a<=1 for a,b in rows),rows
+          assert 'End' in s
+          ts=[]
+          for p in Path('.').iterdir():
+              if p.is_dir():
+                  try: t=float(p.name)
+                  except ValueError: continue
+                  if t>0:ts.append((t,p))
+          assert ts
+          t,p=max(ts);assert t>=1.99e-8
+          for f in ('p','rho','U','alpha.vapour'):assert (p/f).is_file(),(p,f)
+          print('MODE',os.environ['MODE'],'alpha extrema first',rows[0],'last',rows[-1],'largest max',max(a for a,b in rows),'final time',t)
+          if os.environ['MODE']=='seeded':assert rows[-1][0]>1e-4
+          PY
+          done
+          echo 'Active equilibrium vapor diagnostic: PASS (seeded phase only required; not nucleation or rotor validation)'
