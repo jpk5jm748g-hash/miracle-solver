@@ -1,5 +1,7 @@
 name: Standard Meep Fresnel benchmark
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: ['solver-check/meep-fresnel-20261130']
 permissions:
@@ -15,30 +17,29 @@ jobs:
           sudo apt-get install -y python3-meep
           dpkg-query -W python3-meep
       - name: Standard dielectric interface
-        shell: bash
         run: |
           /usr/bin/python3 - <<'PY'
           import meep as mp
-          print("Meep", mp.__version__)
+          print("Meep", getattr(mp,"__version__","see dpkg"))
           for res in (32,64):
               def make(block):
-                  return mp.Simulation(cell_size=mp.Vector3(16,0,0),
+                  return mp.Simulation(cell_size=mp.Vector3(0,0,16),
                       dimensions=1, resolution=res,
                       boundary_layers=[mp.PML(1.5)],
                       sources=[mp.Source(mp.GaussianSource(1,fwidth=0.3),
-                                component=mp.Ez, center=mp.Vector3(-5))],
-                      geometry=[mp.Block(mp.Vector3(8,mp.inf,mp.inf),
-                                center=mp.Vector3(4),material=mp.Medium(index=2))] if block else [])
+                                component=mp.Ex, center=mp.Vector3(z=-5))],
+                      geometry=[mp.Block(mp.Vector3(mp.inf,mp.inf,8),
+                                center=mp.Vector3(z=4),material=mp.Medium(index=2))] if block else [])
               s=make(False)
-              r=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(-2.5)))
-              t=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(2.5)))
+              r=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=-2.5),direction=mp.Z))
+              t=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=2.5),direction=mp.Z))
               s.run(until_after_sources=80)
               inc_r=mp.get_fluxes(r)[0]; inc_t=mp.get_fluxes(t)[0]
               data=s.get_flux_data(r)
               s.reset_meep()
               s=make(True)
-              r=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(-2.5)))
-              t=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(2.5)))
+              r=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=-2.5),direction=mp.Z))
+              t=s.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=2.5),direction=mp.Z))
               s.load_minus_flux_data(r,data)
               s.run(until_after_sources=80)
               R=-mp.get_fluxes(r)[0]/inc_r; T=mp.get_fluxes(t)[0]/inc_t
