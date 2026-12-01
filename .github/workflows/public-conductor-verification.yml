@@ -1,0 +1,87 @@
+name: Generic 3D conductive-block verification
+on:
+  pull_request:
+    paths: ['.github/workflows/public-conductor-verification.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install standard open-source solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gmsh getdp ngspice
+          dpkg-query -W gmsh getdp ngspice
+      - name: Solve generic unit cube conductivity problem
+        run: |
+          cat > /tmp/block.geo <<'EOF'
+          SetFactory("OpenCASCADE");
+          Box(1) = {0,0,0,1,1,1};
+          a() = Surface In BoundingBox{-1e-6,-1e-6,-1e-6,1e-6,1.000001,1.000001};
+          b() = Surface In BoundingBox{0.999999,-1e-6,-1e-6,1.000001,1.000001,1.000001};
+          Physical Volume(1) = {1};
+          Physical Surface(2) = {a()};
+          Physical Surface(3) = {b()};
+          Mesh.MeshSizeMax = 0.22;
+          Mesh.MshFileVersion = 2.2;
+          EOF
+          cat > /tmp/block.pro <<'EOF'
+          Group { D = Region[1]; Left = Region[2]; Right = Region[3]; }
+          Constraint {
+            { Name EndValues; Type Assign; Case {
+                { Region Left; Value 0; }
+                { Region Right; Value 1; }
+            } }
+          }
+          Jacobian { { Name Vol; Case { { Region All; Jacobian Vol; } } } }
+          Integration { { Name Int; Case { { Type Gauss; Case {
+              { GeoElement Tetrahedron; NumberOfPoints 4; }
+          } } } } }
+          FunctionSpace {
+            { Name H1; Type Form0;
+              BasisFunction { { Name sn; NameOfCoef vn; Function BF_Node; Support D; Entity NodesOf[All]; } }
+              Constraint { { NameOfCoef vn; EntityType NodesOf; NameOfConstraint EndValues; } }
+            }
+          }
+          Formulation {
+            { Name Conduction; Type FemEquation;
+              Quantity { { Name u; Type Local; NameOfSpace H1; } }
+              Equation { Galerkin { [ Dof{d u}, {d u} ]; In D; Jacobian Vol; Integration Int; } }
+            }
+          }
+          Resolution {
+            { Name SolveBlock; System { { Name Sys; NameOfFormulation Conduction; } }
+              Operation { Generate[Sys]; Solve[Sys]; SaveSolution[Sys]; } }
+          }
+          PostProcessing {
+            { Name PP; NameOfFormulation Conduction;
+              Quantity { { Name u; Value { Local { [ {u} ]; In D; Jacobian Vol; } } } }
+            }
+          }
+          PostOperation {
+            { Name Sample; NameOfPostProcessing PP;
+              Operation {
+                Print [ u, OnPoint {0.25,0.5,0.5}, Format Table, File "/tmp/p1.dat" ];
+                Print [ u, OnPoint {0.5,0.5,0.5}, Format Table, File "/tmp/p2.dat" ];
+                Print [ u, OnPoint {0.75,0.5,0.5}, Format Table, File "/tmp/p3.dat" ];
+              }
+            }
+          }
+          EOF
+          gmsh /tmp/block.geo -3 -format msh2 -o /tmp/block.msh -v 3
+          cd /tmp
+          getdp block.pro -msh block.msh -solve SolveBlock -pos Sample -v 4
+          python3 - <<'PY'
+          from pathlib import Path
+          errors=[]
+          for n,x in enumerate((.25,.5,.75),1):
+              text=Path(f'/tmp/p{n}.dat').read_text()
+              actual=float(text.strip().split()[-1])
+              errors.append(abs(actual-x))
+              print('FEM probe',x,actual)
+          assert max(errors)<1e-8, errors
+          print('3D GetDP exact linear conduction check PASS',max(errors))
+          PY
