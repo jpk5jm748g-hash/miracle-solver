@@ -1,0 +1,36 @@
+name: Portable official Debian ngspice solver
+on:
+  push:
+    paths: ['.github/workflows/ngspice-portable-debian13.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Acquire distribution package in Debian 13
+        run: |
+          mkdir -p bundle
+          docker run --rm -v "$PWD/bundle:/bundle" debian:13-slim sh -ec '
+            apt-get update -qq
+            apt-get install -y --no-install-recommends ngspice
+            ngspice --version
+            dpkg-query -W ngspice
+            cp /usr/bin/ngspice /bundle/
+            mkdir -p /bundle/lib /bundle/share
+            ldd /usr/bin/ngspice
+            ldd /usr/bin/ngspice | awk "\$3 ~ /^\\// {print \$3}" | while read p; do cp -L "$p" /bundle/lib/; done
+            cp -r /usr/share/ngspice /bundle/share/ || true
+            dpkg-query -W ngspice > /bundle/VERSION.txt
+            cd /bundle; sha256sum ngspice lib/* > SHA256SUMS
+          '
+      - name: Verify packaged engine
+        run: |
+          docker run --rm -v "$PWD/bundle:/bundle:ro" debian:13-slim sh -ec 'cd /bundle; sha256sum -c SHA256SUMS; LD_LIBRARY_PATH=/bundle/lib ./ngspice --version'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ngspice-debian13-x86_64
+          path: bundle/
+          retention-days: 1
