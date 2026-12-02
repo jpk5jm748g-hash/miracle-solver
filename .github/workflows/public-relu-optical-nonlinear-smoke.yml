@@ -1,0 +1,146 @@
+name: Public exact ReLU and optical nonlinear reference
+on:
+  push:
+    branches: [public-optical-ml-smoke-20261130]
+    paths: ['.github/workflows/public-relu-optical-nonlinear-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Exact rational ReLU XOR reference
+        run: |
+          python -m pip install z3-solver==4.13.3.0
+          python - <<'PY'
+          import z3 as z, platform, json
+          print("VERSIONS",platform.python_version(),z.get_version_string())
+          data=[(0,0,0),(0,1,1),(1,0,1),(1,1,0)]
+          a,b,d,c=z.Reals('a b d c')
+          checks=[]
+          for sign in [-1,1]:
+              for mask in range(16):
+                  solver=z.SolverFor("QF_NRA")
+                  solver.set(timeout=4000)
+                  losses=[]
+                  for i,(x,y,t) in enumerate(data):
+                      h=a*x+b*y+d; on=(mask>>i)&1
+                      solver.add(h>=0 if on else h<=0)
+                      f=c+sign*h if on else c
+                      losses.append((f-t)**2)
+                  solver.add(sum(losses)<z.Q(2,3))
+                  res=str(solver.check())
+                  checks.append(res)
+          assert all(r=="unsat" for r in checks), checks
+          # Isolate the corner (0,1), and fit remaining points by their mean 1/3.
+          assert sum((z.Q(1,3)+z.Q(2,3)*int((x,y)==(0,1))-t)**2 for x,y,t in data).as_ast() is not None
+          from fractions import Fraction as F
+          assert sum((F(1,3)+F(2,3)*int((x,y)==(0,1))-t)**2 for x,y,t in data)==F(2,3)
+          assert all(max(0,x-y)+max(0,y-x)==t for x,y,t in data)
+          print("RESULT",json.dumps({"one_relu_sse_lower":"2/3","activation_sign_cases":len(checks),"unsat":checks.count("unsat"),"one_relu_attainment":"2/3","two_relu_sse":0}),flush=True)
+          PY
+  optical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install standard nonlinear ML packages
+        run: python -m pip install numpy==2.2.6 scipy==1.15.3 pandas==2.2.3 scikit-learn==1.6.1 pillow==11.2.1
+      - name: Acquire verified public dataset
+        run: |
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 650 -o optical.zip https://causalchamber.s3.eu-central-1.amazonaws.com/downloadables/lt_crl_benchmark_v1.zip
+          echo '8ec492afffd0142abd70b1fa7082b104  optical.zip' | md5sum --check
+          sha256sum optical.zip
+      - name: Standard proxy prediction and nonlinear supervised regressors
+        run: |
+          python - <<'PY'
+          # Public data CC BY 4.0: Gamella, Peters & Buehlmann (2025), doi:10.1038/s42256-024-00964-x.
+          # Gamella, Bing & Runge (2025), https://proceedings.mlr.press/v267/gamella25a.html.
+          # Standard public benchmark baselines only; no private manuscript.
+          import io,zipfile,json,pathlib,platform
+          import numpy as np,pandas as pd,scipy,sklearn,PIL
+          from PIL import Image
+          from sklearn.ensemble import HistGradientBoostingRegressor
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.decomposition import PCA
+          from sklearn.linear_model import Ridge
+          from sklearn.model_selection import train_test_split
+          from scipy.stats import spearmanr
+          from scipy.optimize import linear_sum_assignment
+          factors=["red","green","blue","pol_1","pol_2"]
+          sensors=["current","angle_1","angle_2","ir_1","vis_1","ir_2","vis_2","ir_3","vis_3"]
+          tags=["obs","red","green","blue","pol_1","pol_2"]
+          print("VERSIONS",platform.python_version(),np.__version__,pd.__version__,scipy.__version__,sklearn.__version__,PIL.__version__,flush=True)
+          Xs=[];Ss=[];Ys=[];Es=[]
+          with zipfile.ZipFile("optical.zip") as z:
+              names=set(z.namelist())
+              for e,tag in enumerate(tags):
+                  name="buchholz_1_"+tag;pre="lt_crl_benchmark_v1/"+name+"/"
+                  d=pd.read_csv(io.BytesIO(z.read(pre+name+".csv")))
+                  assert len(d)==10000 and d.image_file.is_unique
+                  F=[]
+                  for v in d.image_file:
+                      key=pre+"images_64/"+pathlib.PurePosixPath(str(v)).stem+".jpg"
+                      assert key in names
+                      with Image.open(io.BytesIO(z.read(key))) as im:
+                          a=np.asarray(im.convert("RGB"),dtype=np.float32)/255
+                      assert a.shape==(64,64,3)
+                      F.append(a.reshape(8,8,8,8,3).mean(axis=(1,3)).ravel())
+                  Xs.append(np.asarray(F));Ss.append(d[sensors].to_numpy(float));Ys.append(d[factors].to_numpy(float));Es.append(np.full(len(d),e))
+                  print("READ",name,len(d),flush=True)
+          X=np.concatenate(Xs);S=np.concatenate(Ss);Y=np.concatenate(Ys);E=np.concatenate(Es)
+          assert all(np.isfinite(v).all() for v in [X,S,Y])
+          # Paired-view nonlinear proxy regression; actuator commands are not used in fitting.
+          obs=np.flatnonzero(E==0)
+          tr,rest=train_test_split(obs,test_size=.4,random_state=106)
+          va,te=train_test_split(rest,test_size=.5,random_state=107)
+          sc=StandardScaler();pc=PCA(n_components=24,random_state=106,svd_solver="randomized")
+          F=pc.fit_transform(sc.fit_transform(X[tr])); ss=StandardScaler();F=ss.fit_transform(F)
+          rng=np.random.default_rng(811);W=rng.normal(size=(24,256))/np.sqrt(24);b=rng.uniform(0,2*np.pi,256)
+          def phi(f):return np.column_stack([f,np.sqrt(2)*np.cos(f@W+b),np.sqrt(2)*np.sin(f@W+b)])
+          sensor_sc=StandardScaler(); target=sensor_sc.fit_transform(S[tr])
+          model=Ridge(alpha=10).fit(phi(F),target)
+          def reprs(ids):return model.predict(phi(ss.transform(pc.transform(sc.transform(X[ids])))))
+          def corr(A,B):return np.nan_to_num(np.array([[spearmanr(A[:,i],B[:,j]).statistic for j in range(5)] for i in range(A.shape[1])]))
+          cv=corr(reprs(va),Y[va]);r,c=linear_sum_assignment(-abs(cv));ct=corr(reprs(te),Y[te])
+          out={"rows":len(X),"scope":"exploratory supervised and paired proxy reference; actuator labels only used in proxy validation matching; no causal identification","proxy":{"validation":float(abs(cv[r,c]).mean()),"test_fixed_matching":float(abs(ct[r,c]).mean()),"selected_sensor_channels":[sensors[i] for i in r],"target_order":[factors[i] for i in c]},"held_out":[]}
+          # Fixed public features: global RGB means, standard deviations and 8x8 block means plus sensor channels.
+          B=X.reshape(-1,64,3); V=np.column_stack([X,B.mean(axis=1),B.std(axis=1),S])
+          for e in range(1,6):
+              rng=np.random.default_rng(800+e)
+              a=rng.choice(obs,7500,replace=False)
+              src=[i for i in range(6) if i!=e]
+              b=np.concatenate([rng.choice(np.flatnonzero(E==i),1500,replace=False) for i in src])
+              t=np.flatnonzero(E==e);scale=Y[a].std(0); assert np.all(scale>0)
+              row={"environment":tags[e],"train_n_each":7500,"test_n":len(t)}
+              for key,ids in [("baseline",a),("multi",b)]:
+                  assert e not in E[ids]
+                  preds=[]
+                  for j in range(5):
+                      m=HistGradientBoostingRegressor(max_iter=150,max_leaf_nodes=31,learning_rate=.08,l2_regularization=1.,early_stopping=False,random_state=800+e)
+                      # Direct measured angle is the prespecified proxy for each angle command.
+                      v=V if j<3 else S[:,[j-2]]
+                      m.fit(v[ids],Y[ids,j]/scale[j]);preds.append(m.predict(v[t]))
+                  p=np.column_stack(preds);err=p-Y[t]/scale
+                  row[key]={"nrmse":float(np.sqrt(np.mean(err**2))),"per_target_nrmse":np.sqrt(np.mean(err**2,axis=0)).tolist()}
+              out["held_out"].append(row);print("HOLDOUT",json.dumps(row),flush=True)
+          out["means"]={k:float(np.mean([r[k]["nrmse"] for r in out["held_out"]])) for k in ["baseline","multi"]}
+          print("RESULT",json.dumps(out),flush=True)
+          pathlib.Path("nonlinear_results.json").write_text(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-optical-nonlinear-results
+          path: nonlinear_results.json
+          retention-days: 7
