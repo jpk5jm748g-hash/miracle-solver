@@ -48,8 +48,8 @@ def solve(k,n):
     S=block_diag(S1,S2)
     # Derivative of normalized P, for the off-diagonal coupling.
     ell=0 if k==-1 else 1; ex=np.geomspace(1e-5,2e10,n)
-    dP=P*((ell+1+k)/r[:,None]-2*r[:,None]*ex)
-    L=c*gram(dP,Q)
+    dPk=P*((ell+1+k)/r[:,None]-2*r[:,None]*ex)
+    L=c*gram(dPk,Q)
     H=np.block([[gram(P,P,V),L],[L.T,gram(Q,Q,V-2*c*c)]])
     sv,U=eigh(S); keep=sv>1e-11
     X=U[:,keep]/np.sqrt(sv[keep])
