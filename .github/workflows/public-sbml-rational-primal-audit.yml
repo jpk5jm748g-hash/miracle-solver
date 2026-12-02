@@ -1,4 +1,4 @@
-name: Public SBML rational primal and dual audit
+name: Public SBML parametric oxygen audit
 on:
   pull_request:
     paths: ['.github/workflows/public-sbml-rational-primal-audit.yml']
@@ -39,13 +39,14 @@ jobs:
           obj=linear_reaction_coefficients(m)
           d=[R(obj.get(r,0)) for r in rxns]
           print(json.dumps({"python":platform.python_version(),"cobra":cobra.__version__,"sympy":sp.__version__,"glpk":swiglpk.glp_version(),"scope":"decimal-interpreted imported LP; generic exchange caps"}))
-          for cap in (0,1,10,100,1000):
+          def solve_cap(cap):
               with m:
-                  m.reactions.EX_o2_e.lower_bound=-cap
+                  m.reactions.EX_o2_e.lower_bound=-float(cap)
                   sol=m.optimize()
                   if sol.status!="optimal":
-                      print(json.dumps({"cap":cap,"status":sol.status})); continue
+                      raise RuntimeError((str(cap),sol.status))
                   l=[R(r.lower_bound) for r in rxns]; u=[R(r.upper_bound) for r in rxns]
+                  oxy=next(j for j,r in enumerate(rxns) if r.id=='EX_o2_e'); l[oxy]=-cap
                   vf=[float(sol.fluxes[r.id]) for r in rxns]
                   fixed={}; free=[]
                   for j,v in enumerate(vf):
@@ -60,7 +61,7 @@ jobs:
                   A=sp.MutableSparseMatrix(len(mets),len(free)+1,data)
                   E,piv=DomainMatrix.from_Matrix(A).convert_to(sp.QQ).rref()
                   if len(free) in piv:
-                      print(json.dumps({"cap":cap,"status":"exact reconstruction inconsistent","free":len(free)})); continue
+                      raise RuntimeError(("exact reconstruction inconsistent",str(cap)))
                   E=E.to_Matrix()
                   z=[R(vf[j]).limit_denominator(10**9) for j in free]
                   for i,k in reversed(list(enumerate(piv))):
@@ -71,7 +72,7 @@ jobs:
                   for j,x in enumerate(v):
                       for i,a in S[j].items(): balance[i]+=a*x
                   if any(balance) or any(not (a<=x<=b) for a,x,b in zip(l,v,u)):
-                      print(json.dumps({"cap":cap,"status":"exact reconstructed primal infeasible","free":len(free)})); continue
+                      raise RuntimeError(("exact primal infeasible",str(cap)))
                   y=[R(sol.shadow_prices[t.id]) for t in mets]
                   residual=[d[j]-sum(a*y[i] for i,a in S[j].items()) for j in range(len(rxns))]
                   U=sum(max(r*a,r*b) for r,a,b in zip(residual,l,u))
@@ -81,11 +82,11 @@ jobs:
                   yr=[x.limit_denominator(10**7) for x in y]
                   rr=[d[j]-sum(a*yr[i] for i,a in S[j].items()) for j in range(len(rxns))]
                   Ur=sum(max(r*a,r*b) for r,a,b in zip(rr,l,u))
-                  if Ur<U: U=Ur
+                  besty=y
+                  if Ur<U: U=Ur; besty=yr
                   assert U>=L
                   # Reconstruct an exact complementary dual, if possible.
                   # The dual support bound is valid for every rational y.
-                  besty=yr if Ur<U else y
                   for tol in (1e-8,1e-10,None):
                       active=[]
                       for j,x in enumerate(v):
@@ -105,7 +106,42 @@ jobs:
                       assert UU>=L
                       if UU<U: U=UU; besty=yy
                       if U==L: break
-                  print(json.dumps({"cap":cap,"exact_zero_gap":bool(U==L)}))
-                  cert={"cap":cap,"status":"exact feasible primal and exact upper","free":len(free),"rank":len(piv),"L":str(L),"U":str(U),"gap":str(U-L),"gap_decimal":float(U-L),"objective_decimal":float(L),"flux_sha256":hashlib.sha256(json.dumps([str(x) for x in v],separators=(",",":")).encode()).hexdigest()}
-                  print(json.dumps(cert))
+                  if U!=L: raise RuntimeError(("nonzero exact gap",str(cap),str(U-L)))
+                  rr=d[oxy]-sum(a*besty[k] for k,a in S[oxy].items())
+                  slope=max(sp.S(0),-rr); intercept=U-slope*cap
+                  print(json.dumps({"point":str(cap),"value":str(L),"slope":str(slope),"intercept":str(intercept),"flux_sha256":hashlib.sha256(json.dumps([str(x) for x in v],separators=(",",":")).encode()).hexdigest()}))
+                  return (cap,L,slope,intercept)
+          # Each dual line bounds the entire q interval. Interpolated endpoint
+          # primals attain their chord. Equal chord and dual line certify all q.
+          cache={}
+          def solve(q):
+              if q not in cache:
+                  if len(cache)>=48: raise RuntimeError("point budget exhausted")
+                  cache[q]=solve_cap(q)
+              return cache[q]
+          def line(p,q): return p[2]*q+p[3]
+          segments=[]
+          def cover(a,b):
+              p,r=solve(a),solve(b)
+              if line(p,b)==r[1]:
+                  segments.append((a,b,p[2],p[3])); return
+              if line(r,a)==p[1]:
+                  segments.append((a,b,r[2],r[3])); return
+              assert p[2]>r[2]
+              x=(r[3]-p[3])/(p[2]-r[2])
+              assert a<x<b
+              t=solve(x)
+              if t[1]==line(p,x):
+                  segments.extend([(a,x,p[2],p[3]),(x,b,r[2],r[3])]); return
+              cover(a,x); cover(x,b)
+          nodes=list(map(sp.Rational,(0,1,10,100,1000)))
+          for a,b in zip(nodes,nodes[1:]): cover(a,b)
+          merged=[]
+          for a,b,m0,c0 in segments:
+              if merged and merged[-1][1]==a and merged[-1][2:]==(m0,c0):
+                  merged[-1]=(merged[-1][0],b,m0,c0)
+              else: merged.append((a,b,m0,c0))
+          assert merged[0][0]==0 and merged[-1][1]==1000
+          assert all(p[1]==q[0] and p[2]*p[1]+p[3]==q[2]*q[0]+q[3] for p,q in zip(merged,merged[1:]))
+          print(json.dumps({"coverage":"exact full interval","solves":len(cache),"segments":[list(map(str,z)) for z in merged]}))
           PY
