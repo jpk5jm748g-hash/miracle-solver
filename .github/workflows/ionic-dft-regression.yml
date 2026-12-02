@@ -1,0 +1,83 @@
+name: Generic ionic DFT regression
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ionic-dft-regression.yml'
+permissions:
+  contents: read
+jobs:
+  ion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {element: Li, charge: 1, mult: 1, basis: 'def2-svp', ecp: false, distance: '2.0'}
+          - {element: La, charge: 3, mult: 1, basis: 'Stuttgart RSC 1997 ECP', ecp: true, distance: '2.5'}
+          - {element: Nd, charge: 3, mult: 4, basis: 'Stuttgart RSC 1997 ECP', ecp: true, distance: '2.5'}
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      ELEM: ${{ matrix.element }}
+      CHARGE: ${{ matrix.charge }}
+      MULT: ${{ matrix.mult }}
+      BASIS: ${{ matrix.basis }}
+      USE_ECP: ${{ matrix.ecp }}
+      DISTANCE: ${{ matrix.distance }}
+    steps:
+      - name: Install public package
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nwchem
+          dpkg-query -W nwchem | tee version.txt
+      - name: Generate fixed generic regression geometries
+        run: |
+          python3 - <<'PY'
+          import os, math
+          from pathlib import Path
+          el=os.environ['ELEM']; q=int(os.environ['CHARGE']); mult=int(os.environ['MULT'])
+          bas=os.environ['BASIS']; use=os.environ['USE_ECP'].lower()=='true'
+          d=float(os.environ['DISTANCE'])
+          x=.9572*math.sin(math.radians(104.52/2))
+          z=.9572*math.cos(math.radians(104.52/2))
+          for name,metal,water in [('water',False,True),('ion',True,False),('aquo',True,True)]:
+              lines=['start '+name,'memory total 1000 mb','geometry units angstrom noautosym noautoz']
+              if metal: lines.append(f'  {el} 0 0 0')
+              if water:
+                  o=d if metal else 0
+                  lines += [f'  O 0 0 {o:.9f}',f'  H {x:.9f} 0 {o+z:.9f}',f'  H {-x:.9f} 0 {o+z:.9f}']
+              lines += ['end',f'charge {q if metal else 0}','basis spherical']
+              if metal: lines += [f'  {el} library "{bas}"']
+              if water: lines += ['  O library def2-svp','  H library def2-svp']
+              lines+=['end']
+              if metal and use: lines+=['ecp',f'  {el} library "{bas}"','end']
+              lines+=['dft','  xc pbe0']
+              if metal and mult>1: lines+=['  odft']
+              lines += [f'  mult {mult if metal else 1}','  iterations 120','  convergence energy 1e-8 density 1e-7','  grid fine','end','task dft energy']
+              Path(name+'.nw').write_text('\n'.join(lines)+'\n')
+          PY
+      - name: Execute DFT regression
+        run: |
+          set -o pipefail
+          result=0
+          for f in water ion aquo; do
+            timeout 110 nwchem "$f.nw" > "$f.log" 2>&1
+            rc=$?
+            echo "$f rc=$rc" | tee -a status.txt
+            grep 'Total DFT energy' "$f.log" | tail -1 | tee -a status.txt || result=1
+            if [ "$rc" != 0 ]; then result=1; fi
+          done
+          exit "$result"
+        shell: bash --noprofile --norc {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ionic-regression-${{ matrix.element }}
+          retention-days: 14
+          path: |
+            version.txt
+            status.txt
+            *.nw
+            *.log
