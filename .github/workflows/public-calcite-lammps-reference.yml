@@ -1,0 +1,108 @@
+name: Public calcite single-walker LAMMPS force-field benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/public-calcite-lammps-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install distribution LAMMPS on standard runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps
+          dpkg-query -W lammps
+          lmp -h | head -n 12
+      - name: Prepare pinned published single-walker force-field benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence calcite/Walker_0
+          curl -fL --retry 2 https://raw.githubusercontent.com/marcodelapierre/plumed-nest-calcite-1ion/master/calcite-1ion.zip -o /tmp/calcite.zip
+          echo '901e584cb1e8136bf7c16d6ef28ac6bdb273ff9c332be04347665fe71f6f4ae7  /tmp/calcite.zip' | sha256sum -c -
+          python3 - <<'PY' | tee evidence/inputs.log
+          import zipfile, hashlib, re
+          from pathlib import Path
+          allowed={'variable','mass','pair_style','pair_coeff','bond_style','bond_coeff','angle_style','angle_coeff','dihedral_style','dihedral_coeff','improper_style','improper_coeff','special_bonds','pair_modify','kspace_style','kspace_modify','neighbor','neigh_modify','set','group','bond_modify','dielectric','comm_modify','atom_modify'}
+          with zipfile.ZipFile('/tmp/calcite.zip') as z:
+              for name,dst in [('ff-minerals.lmp','calcite/ff-minerals.lmp'),('Walker_0/coord.lmp','calcite/Walker_0/coord.lmp')]:
+                  data=z.read('calcite-1ion/'+name)
+                  print('INPUT',name,len(data),hashlib.sha256(data).hexdigest())
+                  if name.endswith('ff-minerals.lmp'):
+                      for line in data.decode().splitlines():
+                          s=line.split('#',1)[0].strip()
+                          if s:
+                              assert s.split()[0] in allowed, 'Unreviewed directive: '+s
+                  Path(dst).write_bytes(data)
+          for dt,steps,tag in [('0.001',20,'1fs'),('0.0005',40,'half_fs')]:
+              inp=f"""units metal
+          boundary p p p
+          atom_style full
+          read_data coord.lmp
+          include ../ff-minerals.lmp
+          kspace_style pppm 1.0e-5
+          group CaC type ${{Ca}} ${{C4}}
+          region 1 block INF INF INF INF 0.0 3.0 units box
+          group bottom region 1
+          group frozen intersect bottom CaC
+          group free subtract all frozen
+          velocity free create 300.0 314159 mom yes rot no dist gaussian
+          velocity frozen set 0.0 0.0 0.0
+          fix hold frozen setforce 0.0 0.0 0.0
+          fix integrate free nve
+          timestep {dt}
+          thermo_style custom step atoms temp pe ke etotal
+          thermo_modify format float %.16g flush yes
+          thermo 1
+          run {steps}
+          """
+              # Source variables use literal LAMMPS syntax; no published shell script executed.
+              Path('calcite/Walker_0/'+tag+'.in').write_text(inp)
+          PY
+      - name: Execute two unbiased short NVE trajectories
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd calcite/Walker_0
+          for tag in 1fs half_fs; do
+            lmp -in "$tag.in" -log "../../evidence/$tag.log" > "../../evidence/$tag.stdout" 2>&1 || { tail -n 30 "../../evidence/$tag.stdout"; exit 1; }
+            cp "$tag.in" ../../evidence/
+          done
+          cd ../..
+          python3 - <<'PY' | tee evidence/summary.log
+          import re,json,math
+          from pathlib import Path
+          out=[]
+          for tag,steps in [('1fs',20),('half_fs',40)]:
+              rows=[]
+              active=False
+              for line in Path('evidence/'+tag+'.log').read_text().splitlines():
+                  if line.strip().startswith('Step Atoms Temp PotEng KinEng TotEng'):
+                      active=True
+                      continue
+                  if active:
+                      if line.strip().startswith('Loop time'):break
+                      a=line.split()
+                      if len(a)==6:
+                          try: rows.append([float(x) for x in a])
+                          except ValueError:pass
+              assert len(rows)==steps+1 and rows[-1][0]==steps
+              assert all(math.isfinite(v) for row in rows for v in row)
+              e0=rows[0][-1];maxdiff=max(abs(row[-1]-e0) for row in rows)
+              out.append({'case':tag,'atoms':int(rows[0][1]),'steps':steps,'duration_ps':0.02,'initial_total_eV':e0,'max_energy_deviation_eV':maxdiff,'max_deviation_eV_per_atom':maxdiff/rows[0][1],'initial_PE_eV':rows[0][3],'last_temperature_K':rows[-1][2]})
+          Path('evidence/result.json').write_text(json.dumps(out,indent=2))
+          print('MD_RESULT_JSON',json.dumps(out))
+          print('PASS: finite short unbiased NVE trajectories using published coordinates and force-field file; no rate inference')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-calcite-lammps-nve
+          path: evidence/
+          retention-days: 3
