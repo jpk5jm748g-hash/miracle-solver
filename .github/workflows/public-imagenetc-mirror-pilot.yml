@@ -1,0 +1,93 @@
+name: Public ImageNet-C mirror pilot
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-imagenetc-mirror-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - name: Install pinned CPU inference backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchvision==0.21.0
+          .venv/bin/pip install requests==2.32.3
+          .venv/bin/pip freeze
+      - name: Bounded public mirror sample with frozen pretrained model
+        shell: bash
+        run: |
+          set -euo pipefail
+          .venv/bin/python -u - <<'PY' | tee pilot.log
+          import concurrent.futures as cf, hashlib, io, json, random, time, platform
+          import requests, torch, torchvision
+          from PIL import Image, ImageFilter
+          from torchvision.models import resnet18, ResNet18_Weights
+          dataset="WNJXYK/TTA-ImageNet-C"
+          api="https://datasets-server.huggingface.co/rows"
+          envs=[("brightness","severity_1"),("brightness","severity_5"),("gaussian_noise","severity_1"),("gaussian_noise","severity_5")]
+          classes=sorted(random.Random(20261202).sample(range(1000),8))
+          print("PILOT_DESIGN",json.dumps({"dataset":dataset,"classes":classes,"rows_per_class":4,"envs":envs,"model":"ResNet18 IMAGENET1K_V1","preprocessing":["standard","median_3"],"scope":"mirror pilot only, not full ImageNet-C or normalized mCE"}))
+          def get(url,params=None,limit=2000000):
+              for attempt in range(2):
+                  try:
+                      with requests.get(url,params=params,timeout=(10,35),stream=True) as r:
+                          r.raise_for_status()
+                          b=bytearray()
+                          for c in r.iter_content(65536):
+                              b.extend(c)
+                              if len(b)>limit:raise ValueError("byte limit")
+                          return bytes(b)
+                  except Exception as e:
+                      if attempt:raise
+                      time.sleep(1)
+          ix=json.loads(get("https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json"))
+          assert len(ix)==1000
+          wnids=[ix[str(i)][0] for i in range(1000)]
+          def batch(arg):
+              config,split,k=arg
+              start=50*k+17
+              data=json.loads(get(api,{"dataset":dataset,"config":config,"split":split,"offset":start,"length":4},limit=4000000))
+              names=next(f["type"]["names"] for f in data["features"] if f["name"]=="label")
+              assert names==wnids,"label mapping mismatch"
+              rows=data["rows"]
+              assert len(rows)==4
+              result=[]
+              for j,rr in enumerate(rows):
+                  assert rr["row_idx"]==start+j
+                  r=rr["row"];assert r["label"]==k
+                  raw=get(r["image"]["src"],limit=2000000)
+                  img=Image.open(io.BytesIO(raw)).convert("RGB")
+                  assert img.size==(224,224)
+                  result.append((start+j,k,img,hashlib.sha256(raw).hexdigest()))
+              return config,split,result
+          torch.set_num_threads(2)
+          weights=ResNet18_Weights.IMAGENET1K_V1
+          model=resnet18(weights=weights).eval()
+          tf=weights.transforms()
+          print("VERSIONS",platform.platform(),torch.__version__,torchvision.__version__)
+          records=[]
+          with cf.ThreadPoolExecutor(max_workers=4) as ex:
+              for config,split,rows in ex.map(batch,[(a,b,k) for a,b in envs for k in classes]):
+                  for j,k,img,sha in rows:
+                      xx=torch.stack([tf(img),tf(img.filter(ImageFilter.MedianFilter(3)))])
+                      with torch.inference_mode(): pred=model(xx).argmax(1).tolist()
+                      records.append([config,split,j,k,sha,pred])
+          assert len(records)==len(envs)*len(classes)*4
+          print("PILOT_JSON",json.dumps({"dataset":dataset,"envs":envs,"classes":classes,"records":records,"n":len(records),"wnid_mapping_sha256":hashlib.sha256(json.dumps(wnids,separators=(",",":")).encode()).hexdigest()}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-imagenetc-mirror-pilot
+          path: pilot.log
+          retention-days: 3
+          if-no-files-found: warn
