@@ -1,0 +1,127 @@
+name: Public 3D wall-adjacent vapor seed
+on:
+  push:
+    branches: [public-wall-bubble-20261202]
+  pull_request:
+    paths: ['.github/workflows/public-wall-bubble-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  bubble:
+    strategy:
+      fail-fast: false
+      matrix:
+        N: [16, 24, 32]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Install packaged OpenFOAM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          dpkg-query -W openfoam
+      - name: Three-dimensional closed box with wall-adjacent equilibrium vapor
+        shell: bash
+        env:
+          N: ${{ matrix.N }}
+        run: |
+          set -eo pipefail
+          export FOAM_ETC=/usr/share/openfoam/etc
+          CASE=/usr/share/doc/openfoam-examples/examples/multiphase/cavitatingFoam/RAS/throttle
+          cp -r "$CASE" "$RUNNER_TEMP/bubble"
+          cd "$RUNNER_TEMP/bubble"
+          chmod -R u+w .
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          N=int(os.environ['N'])
+          def header(cls,name):return 'FoamFile { version 2.0; format ascii; class '+cls+'; object '+name+'; }\n'
+          def dic(name,body):Path('system/'+name).write_text(header('dictionary',name)+body+'\n')
+          dic('blockMeshDict',f'''
+          convertToMeters 1;
+          vertices ((0 0 0) (.004 0 0) (.004 .004 0) (0 .004 0)
+                    (0 0 .004) (.004 0 .004) (.004 .004 .004) (0 .004 .004));
+          blocks (hex (0 1 2 3 4 5 6 7) ({N} {N} {N}) simpleGrading (1 1 1));
+          edges ();
+          boundary (walls {{ type wall; faces ((0 4 7 3) (1 2 6 5) (0 1 5 4) (3 7 6 2) (0 3 2 1) (4 5 6 7)); }});
+          mergePatchPairs ();
+          ''')
+          t=Path('constant/thermodynamicProperties').read_text()
+          def prop(k):
+              m=re.search(r'^\s*'+k+r'\b([^;]+);',t,re.M)
+              assert m,(k,t)
+              return float(re.findall(r'[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?',m.group(1))[-1])
+          ps,rl,pl,pv=map(prop,['pSat','rholSat','psil','psiv'])
+          rv=pv*ps; rfar=rl+pl*(100000-ps); rseed=.02*rl+.98*rv
+          print('PUBLIC_EOS',ps,rl,pl,pv,rv,rfar,rseed)
+          def field(name,dim,value,vector=False):
+              cls='volVectorField' if vector else 'volScalarField'
+              bc='type fixedValue; value uniform (0 0 0);' if vector else 'type zeroGradient;'
+              Path('0/'+name).write_text(header(cls,name)+f'dimensions [{dim}];\ninternalField uniform {value};\nboundaryField {{ walls {{ {bc} }} }}\n')
+          field('p','1 -1 -2 0 0 0 0',100000)
+          field('rho','1 -3 0 0 0 0 0',rfar)
+          field('alpha.vapour','0 0 0 0 0 0 0',0)
+          field('U','0 1 -1 0 0 0 0','(0 0 0)',True)
+          dic('setFieldsDict',f'''
+          defaultFieldValues (volScalarFieldValue alpha.vapour 0 volScalarFieldValue p 100000 volScalarFieldValue rho {rfar});
+          regions (sphereToCell {{ centre (.00075 .002 .002); radius .0005;
+              fieldValues (volScalarFieldValue alpha.vapour .98 volScalarFieldValue p {ps} volScalarFieldValue rho {rseed}); }});
+          ''')
+          PY
+          foamDictionary constant/turbulenceProperties -entry simulationType -set laminar
+          foamDictionary system/controlDict -entry startFrom -set startTime
+          foamDictionary system/controlDict -entry startTime -set 0
+          foamDictionary system/controlDict -entry deltaT -set 1e-8
+          foamDictionary system/controlDict -entry endTime -set 5e-6
+          foamDictionary system/controlDict -entry adjustTimeStep -set false
+          foamDictionary system/controlDict -entry writeControl -set timeStep
+          foamDictionary system/controlDict -entry writeInterval -set 100
+          foamDictionary system/controlDict -entry writeFormat -set ascii
+          foamDictionary system/controlDict -entry writeCompression -set off
+          foamDictionary system/controlDict -entry writePrecision -set 12
+          foamDictionary system/controlDict -entry purgeWrite -set 0
+          blockMesh > mesh.log 2>&1 || { cat mesh.log; exit 1; }
+          checkMesh > check.log 2>&1
+          grep 'Mesh OK' check.log
+          setFields > seed.log 2>&1 || { cat seed.log; exit 1; }
+          cat seed.log
+          timeout 300 cavitatingFoam -noFunctionObjects > solve.log 2>&1 || { tail -100 solve.log; exit 1; }
+          tail -35 solve.log
+          python3 - <<'PY'
+          import re,math,json,os
+          from pathlib import Path
+          n=int(os.environ['N']);nc=n**3;dv=(.004/n)**3
+          def field(p):
+              s=p.read_text()
+              m=re.search(r'internalField\s+nonuniform\s+List<scalar>\s+(\d+)\s*\(([^)]*)\)',s,re.S)
+              if m:
+                  a=list(map(float,m.group(2).split()));assert len(a)==int(m.group(1))==nc
+              else:
+                  m=re.search(r'internalField\s+uniform\s+([^;]+);',s);assert m,p
+                  a=[float(m.group(1))]*nc
+              assert all(math.isfinite(v) for v in a)
+              return a
+          times=[]
+          for p in Path('.').iterdir():
+              if p.is_dir():
+                  try:t=float(p.name)
+                  except ValueError:continue
+                  times.append((t,p))
+          rows=[]
+          for t,p in sorted(times):
+              a=field(p/'alpha.vapour');r=field(p/'rho');pr=field(p/'p')
+              assert min(a)>=-1e-8 and max(a)<=1+1e-8 and min(r)>0
+              rows.append(dict(t=t,vapor_volume=sum(a)*dv,mass=sum(r)*dv,p_min=min(pr),p_max=max(pr),alpha_max=max(a),rho_min=min(r)))
+          assert rows[-1]['t']>=4.99e-6 and rows[0]['vapor_volume']>0
+          r=dict(N=n,cells=nc,initial=rows[0],final=rows[-1],rows=rows,mass_relative=abs(rows[-1]['mass']-rows[0]['mass'])/rows[0]['mass'],scope='public generic wall-adjacent equilibrium vapor seed; not resolved jet/rotor or physical material calibration')
+          print('RESULT_JSON',json.dumps(r,separators=(',',':')))
+          Path('result.json').write_text(json.dumps(r,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bubble-${{ matrix.N }}
+          path: |
+            ${{ runner.temp }}/bubble/result.json
+            ${{ runner.temp }}/bubble/solve.log
+            ${{ runner.temp }}/bubble/check.log
+          retention-days: 14
