@@ -1,0 +1,197 @@
+name: Public Cu01 twin and screw transition tests
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cu01-transition-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  transition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install LAMMPS and reference potential
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps python3-numpy
+          dpkg-query -W lammps python3-numpy
+          curl -fL --retry 2 'https://www.ctcms.nist.gov/potentials/Download/2001--Mishin-Y-Mehl-M-J-Papaconstantopoulos-D-A-et-al--Cu-1/2/Cu01.eam.alloy' -o Cu01.eam.alloy
+          echo '5e374260448eea5c26de59432d75e702c1778cc6999d2527a789e5387ce9dc9e  Cu01.eam.alloy' | sha256sum -c
+      - name: Twin interface and discrete phonon Hessian tests
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          cat > public_twin_phonon.py <<'PY'
+          import math, pathlib as P, subprocess as S, json, re, itertools
+          import numpy as np
+          from fractions import Fraction as F
+          a=3.615;b=a/math.sqrt(2);A=b;B=a*math.sqrt(6)/2;C=a*math.sqrt(3)
+          def data(tag,at,bd):
+              with open(tag+'.data','w') as f:
+                  f.write(f'Cu01 {tag}\n\n{len(at)} atoms\n1 atom types\n\n')
+                  for ax,(lo,hi) in zip('xyz',bd):f.write(f'{lo:.16g} {hi:.16g} {ax}lo {ax}hi\n')
+                  f.write('\nMasses\n\n1 63.546\n\nAtoms # atomic\n\n')
+                  for i,(x,y,z) in enumerate(at,1):f.write(f'{i} 1 {x:.16g} {y:.16g} {z:.16g}\n')
+          def run(tag,at,bd,boundary,body):
+              data(tag,at,bd)
+              P.Path(tag+'.in').write_text(f'''units metal
+          atom_style atomic
+          atom_modify map array
+          boundary {boundary}
+          read_data {tag}.data
+          pair_style eam/alloy
+          pair_coeff * * Cu01.eam.alloy Cu
+          thermo 100
+          thermo_style custom step atoms pe fmax
+          thermo_modify format float %.15g
+          {body}
+          ''')
+              with open(tag+'.log','w') as f:S.run(['lmp','-in',tag+'.in','-log','none'],stdout=f,stderr=S.STDOUT,check=True)
+              return P.Path(tag+'.log').read_text()
+          basis=[]
+          for i,j,k in itertools.product(range(-5,6),repeat=3):
+              if (i+j+k)%2:continue
+              u,v,w=F(i-j,2),F(i+j-2*k,6),F(i+j+k,6)
+              if all(0<=x<1 for x in (u,v,w)):basis.append((u,v,w))
+          nx=ny=4;area=nx*A*ny*B
+          at=[((ix+float(u))*A,(iy+float(v))*B,float(iz+w)*C) for ix,iy,iz in itertools.product(range(nx),range(ny),range(-5,5)) for u,v,w in basis if abs(3*(iz+w))<=12]
+          lower=[(x,y,z) for x,y,z in at if z< -1e-8]
+          twin=[p for p in at if p[2]<=1e-8]+[(x,y,-z) for x,y,z in lower]
+          assert len(at)==len(twin)==800
+          bd=[(0,nx*A),(0,ny*B),(-5*C,5*C)]
+          body='fix normal all setforce 0 0 NULL\nmin_style cg\nminimize 1e-13 1e-7 1500 15000\nrun 0\nprint "FINAL $(pe) $(fmax)"'
+          def get(s):return list(map(float,re.search(r'^FINAL (.*)$',s,re.M).group(1).split()))
+          ref=get(run('twin_ref',at,bd,'p p f',body));tw=get(run('twin',twin,bd,'p p f',body))
+          res={'N':len(at),'area_A2':area,'reference_eV':ref[0],'twin_eV':tw[0],'max_forces_eV_A':[ref[1],tw[1]],'twin_mJ_m2':(tw[0]-ref[0])/area*16021.76634}
+          print('TWIN_JSON',json.dumps(res),flush=True)
+          # Force-constant column in a 4x4x4 conventional FCC supercell.
+          at=np.array([(i*a/2,j*a/2,k*a/2) for i,j,k in itertools.product(range(8),repeat=3) if (i+j+k)%2==0])
+          assert len(at)==256 and np.max(abs(at[0]))==0
+          bd=[(0,4*a)]*3
+          def forces(tag,at):
+              run(tag,at,bd,'p p p',f'run 0\nwrite_dump all custom {tag}.dump id fx fy fz modify sort id format float %.16g')
+              lines=P.Path(tag+'.dump').read_text().split('ITEM: ATOMS id fx fy fz\n')[1].splitlines()
+              return np.array([list(map(float,line.split()[1:])) for line in lines])
+          rows=[]
+          for h in (1e-4,5e-5):
+              H=np.zeros((256,3,3))
+              for j in range(3):
+                  p=at.copy();m=at.copy();p[0,j]+=h;m[0,j]-=h;p%=4*a;m%=4*a
+                  H[:,:,j]=-(forces(f'p{h}_{j}',p)-forces(f'm{h}_{j}',m))/(2*h)
+              vals=[];asym=0;zero=0
+              for k in itertools.product(range(4),range(8),range(8)):
+                  phase=np.exp(2j*np.pi*at@np.array(k)/(4*a))
+                  D=np.einsum('i,ijk->jk',phase,H)
+                  asym=max(asym,float(np.max(abs(D-D.conj().T))))
+                  if k==(0,0,0):zero=float(np.max(abs(D)));continue
+                  vals.append(float(np.min(np.linalg.eigvalsh((D+D.conj().T)/2))))
+              rows.append({'h_A':h,'nonzero_wavevectors':len(vals),'min_eV_A2':min(vals),'max_hermitian_defect_eV_A2':asym,'zero_mode_residual_eV_A2':zero})
+              np.save(f'force_constants_{h}.npy',H)
+          print('PHONON_JSON',json.dumps(rows),flush=True)
+          P.Path('twin_phonon.json').write_text(json.dumps({'twin':res,'phonon':rows},indent=2))
+          PY
+          /usr/bin/python3 public_twin_phonon.py
+      - name: Attempt screw transition with common frozen boundary
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          cat > public_screw_neb.py <<'PY'
+          import math, pathlib as P, subprocess as S, json, re, itertools
+          import numpy as np
+          a=3.615;b=a/math.sqrt(2);R=24.;L=4*b;d=a*math.sqrt(6)/2
+          base=[]
+          for i,j,k in itertools.product(range(-30,31),repeat=3):
+              if (i+j+k)%2 or not 0<=i+j<8:continue
+              x=(i-j)*a/(2*math.sqrt(2))-.23*b;y=-k*a/2-.31*a;z=(i+j)*a/(2*math.sqrt(2))
+              if x*x+y*y<R*R:base.append((x,y,z))
+          base=np.array(base);mobile=np.where(np.linalg.norm(base[:,:2],axis=1)<R-5.5)[0]
+          # Common frozen shell, smooth interpolation to two trial centers on a {111} glide plane.
+          def make(sign):
+              pts=base.copy();cx=sign*d/(2*math.sqrt(3));cy=sign*d*math.sqrt(2/3)/2
+              for k,(x,y,z) in enumerate(base):
+                  r=math.hypot(x,y);theta=math.atan2(y,x);diff=math.atan2(y-cy,x-cx)-theta
+                  diff=math.atan2(math.sin(diff),math.cos(diff))
+                  w=max(0,min(1,(R-5.5-r)/4));w=w*w*(3-2*w)
+                  pts[k,2]=(z+b*(theta+w*diff)/(2*math.pi))%L
+              return pts
+          def data(tag,pts):
+              with open(tag+'.data','w') as f:
+                  f.write(f'Cu01 {tag}\n\n{len(pts)} atoms\n1 atom types\n\n{-R-4} {R+4} xlo xhi\n{-R-4} {R+4} ylo yhi\n0 {L:.16g} zlo zhi\n\nMasses\n\n1 63.546\n\nAtoms # atomic\n\n')
+                  for i,(x,y,z) in enumerate(pts,1):f.write(f'{i} 1 {x:.16g} {y:.16g} {z:.16g}\n')
+          # Build fixed group using original atom ids, not relaxed positions.
+          # Compact id ranges avoid oversized commands.
+          ranges=[]
+          for i in mobile+1:
+              if ranges and i==ranges[-1][1]+1:ranges[-1][1]=int(i)
+              else:ranges.append([int(i),int(i)])
+          ids=' '.join(str(lo) if lo==hi else f'{lo}:{hi}' for lo,hi in ranges)
+          prefix=f'''units metal
+          atom_style atomic
+          atom_modify map array
+          boundary f f p
+          '''
+          suffix=f'''pair_style eam/alloy
+          pair_coeff * * Cu01.eam.alloy Cu
+          group mobile id {ids}
+          group shell subtract all mobile
+          fix hold shell setforce 0 0 0
+          thermo 100
+          thermo_style custom step pe fmax
+          thermo_modify format float %.15g
+          '''
+          def relax(tag,sign):
+              data(tag,make(sign))
+              P.Path(tag+'.in').write_text(prefix+f'read_data {tag}.data\n'+suffix+f'min_style cg\nminimize 1e-13 1e-7 2000 20000\nrun 0\nprint "FINAL $(pe) $(fmax)"\nwrite_dump all custom {tag}.dump id x y z modify sort id format float %.16g\n')
+              with open(tag+'.log','w') as f:S.run(['lmp','-in',tag+'.in','-log','none'],stdout=f,stderr=S.STDOUT,check=True)
+              vals=list(map(float,re.search(r'^FINAL (.*)$',P.Path(tag+'.log').read_text(),re.M).group(1).split()))
+              pts=np.array([list(map(float,line.split()[1:])) for line in P.Path(tag+'.dump').read_text().split('ITEM: ATOMS id x y z\n')[1].splitlines()])
+              return vals,pts
+          ea,p=relax('left',-1);eb,q=relax('right',1)
+          # Relabel periodic screw columns by minimum cyclic displacement to avoid atom-label artifacts.
+          cols={}
+          for i,(x,y,z) in enumerate(base):cols.setdefault((x,y),[]).append(i)
+          qmatch=q.copy()
+          def delta(u,v):
+              diff=u-v;diff[...,2]-=L*np.round(diff[...,2]/L);return diff
+          for ids0 in cols.values():
+              if ids0[0] not in mobile:continue
+              idx=np.array(sorted(ids0,key=lambda i:base[i,2]));trial=[np.roll(idx,k) for k in range(len(idx))]
+              best=min(trial,key=lambda j:np.sum(delta(p[idx],q[j])**2))
+              qmatch[idx]=q[best]
+          rms=float(np.sqrt(np.mean(np.sum(delta(p[mobile],qmatch[mobile])**2,axis=1))))
+          shell=np.setdiff1d(np.arange(len(base)),mobile)
+          assert np.max(abs(delta(p[shell],qmatch[shell])))<1e-10
+          res={'N':len(base),'mobile':len(mobile),'L_A':L,'R_A':R,'initial_relaxed':[ea,eb],'rms_after_column_relabel_A':rms}
+          print('ENDPOINT_JSON',json.dumps(res),flush=True)
+          if rms<0.05 or max(ea[1],eb[1])>1e-3:
+              res['status']='no distinct low-residual endpoint pair';print('NEB_JSON',json.dumps(res),flush=True)
+          else:
+              data('nebstart',p)
+              with open('final.coords','w') as f:
+                  f.write(f'{len(mobile)}\n')
+                  for i in mobile:f.write(f'{i+1} '+ ' '.join(f'{v:.16g}' for v in qmatch[i])+'\n')
+              P.Path('in.neb').write_text(prefix+'read_data nebstart.data\n'+suffix+'fix spring mobile neb 1.0\nmin_style quickmin\ntimestep 0.002\nneb 0.0 0.001 400 600 100 final final.coords\n')
+              with open('neb.log','w') as f:
+                  proc=S.run(['mpirun','--oversubscribe','-np','5','lmp','-partition','5x1','-in','in.neb'],stdout=f,stderr=S.STDOUT,timeout=240)
+              txt=P.Path('neb.log').read_text();lines=[line for line in txt.splitlines() if re.match(r'^\s*\d+\s+[-+0-9.eE]+\s+[-+0-9.eE]+',line)]
+              res['returncode']=proc.returncode;res['last_lines']=lines[-3:];res['status']='numerical NEB attempt, not certified saddle'
+              print('NEB_JSON',json.dumps(res),flush=True)
+              if proc.returncode: print(txt[-4000:],flush=True)
+          P.Path('neb_result.json').write_text(json.dumps(res,indent=2))
+          PY
+          /usr/bin/python3 public_screw_neb.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu01-twin-phonon-neb
+          path: |
+            *.py
+            *.in
+            in.neb
+            final.coords
+            *.data
+            *.dump
+            *.npy
+            *.json
+            *.log
+            log.lammps*
