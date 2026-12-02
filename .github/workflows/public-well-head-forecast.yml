@@ -41,7 +41,7 @@ jobs:
               files=[v.rsplit("/",1)[-1] for v in links if well in v.lower() and v.lower().endswith(".csv")]
               assert len(files)==1,files
               h=pd.read_csv(io.BytesIO(get(path+files[0])));print("HEAD_SCHEMA",well,h.columns.tolist(),h.head(3).to_json(orient="records"))
-              h.index=pd.to_datetime(h.date).to_period("M").to_timestamp()
+              h.index=pd.to_datetime(h.date).dt.to_period("M").dt.to_timestamp()
               z=met.join(h[["groundwater_level"]],how="left").loc["1975":"2022-09-01"].rename(columns={"groundwater_level":"h"})
               # Use only completed preceding months; do not use target-month rainfall.
               z["prev"]=z.h.shift(1);z["rain"]=z.R.shift(1);z["rain2"]=z.R.shift(2)
