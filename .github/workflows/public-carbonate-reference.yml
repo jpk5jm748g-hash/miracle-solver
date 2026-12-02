@@ -1,0 +1,128 @@
+name: Public carbonate reference equilibrium and archive checks
+on:
+  push:
+    paths:
+      - '.github/workflows/public-carbonate-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  equilibrium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned IPhreeqc wrapper
+        run: python -m pip install phreeqpy==0.6.0
+      - name: Public USGS example 3 mixing and phase equilibrium
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          curl -fL --retry 2 https://raw.githubusercontent.com/phreeqc-dev/phreeqc/f62e3c2a2fc9422b7403083cfd47be27dd0a28fe/database/phreeqc.dat -o evidence/phreeqc.dat
+          sha256sum evidence/phreeqc.dat | tee evidence/database.sha256
+          python - <<'PY' | tee evidence/solver.log
+          from phreeqpy.iphreeqc.phreeqc_dll import IPhreeqc
+          from pathlib import Path
+          import json, platform, importlib.metadata
+          p=IPhreeqc()
+          p.load_database(str(Path('evidence/phreeqc.dat').resolve()))
+          assert not p.get_error_string().strip()
+          p.run_string("""SELECTED_OUTPUT
+              -reset false
+              -high_precision true
+              -pH true
+              -totals Ca Mg C(4) Na Cl S(6)
+              -saturation_indices Calcite Dolomite CO2(g)
+              -equilibrium_phases Calcite Dolomite
+          SOLUTION 1 Pure water
+              pH 7.0
+              temp 25.0
+          EQUILIBRIUM_PHASES 1
+              CO2(g) -2.0
+              Calcite 0.0
+          SAVE solution 1
+          END
+          SOLUTION 2 Seawater
+              units ppm
+              pH 8.22
+              pe 8.451
+              density 1.023
+              temp 25.0
+              Ca 412.3
+              Mg 1291.8
+              Na 10768.0
+              K 399.1
+              Si 4.28
+              Cl 19353.0
+              Alkalinity 141.682 as HCO3
+              S(6) 2712.0
+          END
+          MIX 3
+              1 0.7
+              2 0.3
+          SAVE solution 3
+          END
+          USE solution 3
+          EQUILIBRIUM_PHASES 4
+              Calcite 0
+              Dolomite 0
+          END
+          USE solution 3
+          EQUILIBRIUM_PHASES 5
+              Calcite 0
+          END""")
+          a=p.get_selected_output_array()
+          print('WRAPPER',importlib.metadata.version('phreeqpy'),platform.platform())
+          print('RESULT_JSON',json.dumps(a))
+          h=[str(x).strip() for x in a[0]]
+          rows=[dict(zip(h,x)) for x in a[1:]]
+          assert len(rows)>=6, rows
+          assert abs(rows[-2]['si_Calcite'])<1e-6 and abs(rows[-2]['si_Dolomite'])<1e-6
+          assert abs(rows[-1]['si_Calcite'])<1e-6
+          assert all(x['Ca(mol/kgw)']>=0 for x in rows)
+          Path('evidence/result.json').write_text(json.dumps({'scope':'USGS example 3 public mixing and phase equilibria, not hardware','rows':rows},indent=2))
+          print('PASS: public mixing and phase-equilibrium assertions')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-carbonate-equilibrium
+          path: evidence/
+          retention-days: 3
+  molecular-inputs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Fetch published calcite step-growth input archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          curl -fL --retry 2 https://raw.githubusercontent.com/marcodelapierre/plumed-nest-calcite-1ion/master/calcite-1ion.zip -o /tmp/calcite.zip
+          sha256sum /tmp/calcite.zip | tee evidence/archive.sha256
+          python3 - <<'PY' | tee evidence/archive-inventory.log
+          import zipfile, json
+          from pathlib import Path
+          with zipfile.ZipFile('/tmp/calcite.zip') as z:
+              names=z.namelist()
+              assert z.testzip() is None
+              samples=[n for n in names if n.endswith(('job.sh','plumed.equi.inp','plumed.mtd.inp'))]
+              assert samples, names[:20]
+              print('ARCHIVE_COUNT',len(names))
+              print('SAMPLE_NAMES',json.dumps(names[:60]))
+              for n in names:
+                  if n.endswith('job.sh'):
+                      print('JOB',n,z.read(n).decode(errors='replace')[:4000])
+                      break
+              Path('evidence/inventory.json').write_text(json.dumps([{'path':i.filename,'bytes':i.file_size,'crc32':i.CRC} for i in z.infolist()],indent=2))
+              print('PASS: public archive integrity only, not dynamics')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-calcite-md-input-inventory
+          path: evidence/
+          retention-days: 3
