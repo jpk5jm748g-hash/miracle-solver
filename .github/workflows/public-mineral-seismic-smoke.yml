@@ -1,0 +1,39 @@
+name: Public mineral and seismic package smoke test
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-mineral-seismic-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  scientific:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install standard scientific packages
+        run: python -m pip install 'burnman==2.0.0' 'obspy==1.4.2' 'numpy<2' 'scipy<1.14'
+      - name: Verify public mineral model and decode archived trace
+        run: |
+          python - <<'PY'
+          import json, importlib.metadata as md, urllib.request, hashlib, io
+          import numpy as np
+          from burnman.minerals import SLB_2011_ZSB_2013 as dataset
+          from obspy import read
+          results={}
+          for name in ('mg_perovskite','fe_perovskite','periclase'):
+              mineral=getattr(dataset,name)()
+              states=[]
+              for p,t in [(25e9,1800),(80e9,2400),(130e9,3000)]:
+                  mineral.set_state(p,t)
+                  states.append(dict(P_Pa=p,T_K=t,rho=mineral.density,K_S=mineral.K_S,G=mineral.G,Vp=mineral.v_p,Vs=mineral.v_s))
+              results[name]=states
+          print("MINERAL_JSON",json.dumps(results))
+          url="https://service.earthscope.org/fdsnws/dataselect/1/query?net=IU&sta=ANMO&loc=00&cha=BHZ&starttime=2023-02-06T01:25:00&endtime=2023-02-06T01:45:00"
+          with urllib.request.urlopen(url,timeout=40) as response: b=response.read()
+          st=read(io.BytesIO(b))
+          print("TRACE_JSON",json.dumps({"bytes":len(b),"sha256":hashlib.sha256(b).hexdigest(),"traces":[dict(id=tr.id,start=str(tr.stats.starttime),end=str(tr.stats.endtime),rate=tr.stats.sampling_rate,npts=tr.stats.npts,rms_counts=float(np.sqrt(np.mean(tr.data.astype(float)**2)))) for tr in st]}))
+          print("VERSIONS",json.dumps({n:md.version(n) for n in ['burnman','obspy','numpy','scipy']}))
+          PY

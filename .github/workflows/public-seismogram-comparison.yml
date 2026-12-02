@@ -1,0 +1,99 @@
+name: Public seismogram comparison
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-seismogram-comparison.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'obspy==1.4.2' 'numpy<2' 'scipy<1.14'
+      - name: Compare calibrated observations and public 1D synthetic seismograms
+        run: |
+          python - <<'PY'
+          import io, json, hashlib, urllib.request, urllib.parse, concurrent.futures
+          import numpy as np
+          from obspy import read, read_inventory, UTCDateTime
+          from obspy.geodetics import locations2degrees
+          from obspy.taup import TauPyModel
+          from scipy.signal import butter, sosfiltfilt
+          base="https://service.earthscope.org"
+          origin=UTCDateTime("2023-02-06T01:18:10.79")
+          start=origin-120
+          end=origin+1450
+          model=TauPyModel("ak135")
+          stations=["ANMO","HRV","COLA","KONO","TATO","MAJO"]
+          def get(path,params):
+              url=base+path+"?"+urllib.parse.urlencode(params)
+              with urllib.request.urlopen(url,timeout=55) as r: b=r.read()
+              if not b: raise ValueError("empty response")
+              return b,hashlib.sha256(b).hexdigest()
+          sos=butter(4,[0.025,0.08],btype="bandpass",fs=1.0,output="sos")
+          def station(sta):
+              out={"station":sta,"models":{}}
+              try:
+                  for loc in ["00","10","--"]:
+                      try:
+                          p=dict(net="IU",sta=sta,loc=loc,cha="BHZ",starttime=str(start),endtime=str(end),nodata=404)
+                          raw,h=get("/fdsnws/dataselect/1/query",p)
+                          xml,hx=get("/fdsnws/station/1/query",dict(p,level="response",format="xml"))
+                          st=read(io.BytesIO(raw)); inv=read_inventory(io.BytesIO(xml))
+                          if len(st)!=1: raise ValueError("multiple segments")
+                          tr=st[0]
+                          coords=inv.get_coordinates(tr.id,tr.stats.starttime)
+                          dist=locations2degrees(37.55,37.45,coords["latitude"],coords["longitude"])
+                          arr=model.get_travel_times(source_depth_in_km=15.05,distance_in_degree=dist,phase_list=["P","Pdiff","PKP","PKIKP"])
+                          if not arr: raise ValueError("no P family")
+                          a=arr[0]
+                          tr.detrend("linear")
+                          tr.remove_response(inventory=inv,output="VEL",pre_filt=(0.006,0.012,0.15,0.25),water_level=60,taper=True)
+                          tr.filter("lowpass",freq=0.35,corners=4,zerophase=True)
+                          grid=np.arange(a.time-130,a.time+181,1.0)
+                          rel=tr.times()+float(tr.stats.starttime-origin)
+                          if grid[0]<rel[0] or grid[-1]>rel[-1]: raise ValueError("observation not covering grid")
+                          obs=sosfiltfilt(sos,np.interp(grid,rel,tr.data))
+                          out.update(id=tr.id,latitude=coords["latitude"],longitude=coords["longitude"],distance_deg=dist,phase=a.name,predicted_s=a.time,samples=tr.stats.npts,raw_sha256=h,stationxml_sha256=hx)
+                          break
+                      except Exception as e: out["last_location_error"]=repr(e)
+                  else: raise RuntimeError(out["last_location_error"])
+                  out.pop("last_location_error",None)
+                  idx=(grid>=a.time-40)&(grid<=a.time+90)
+                  y=obs[idx]; y=y-y.mean()
+                  out["rms_m_s"]=float(np.sqrt(np.mean(y*y)))
+                  for m in ["ak135f_5s","prem_a_5s"]:
+                      try:
+                          params=dict(model=m,format="miniseed",network="IU",station=sta,components="Z",units="velocity",dt=1,origintime=str(origin),starttime=str(origin+float(grid[0])-60),endtime=str(origin+float(grid[-1])+60),sourcelatitude=37.55,sourcelongitude=37.45,sourcedepthinmeters=15050,sourcemomenttensor="-3.71e19,-5.11e20,5.48e20,-1.41e20,1.35e20,1.30e20")
+                          b,hs=get("/irisws/syngine/1/query",params)
+                          syn=read(io.BytesIO(b))[0]
+                          ts=syn.times()+float(syn.stats.starttime-origin)
+                          if grid[0]-25<ts[0] or grid[-1]+25>ts[-1]: raise ValueError("synthetic coverage")
+                          # Symmetric triangular centroid-time source approximation, not finite-fault inversion.
+                          k=np.maximum(0,1-np.abs(np.arange(-19,20))/18.6); k/=k.sum()
+                          zs=np.convolve(syn.data.astype(float),k,mode="same")
+                          zs=sosfiltfilt(sos,zs)
+                          scores=[]
+                          for lag in range(-25,26):
+                              z=np.interp(grid[idx]-lag,ts,zs);z-=z.mean()
+                              den=np.linalg.norm(y)*np.linalg.norm(z)
+                              scores.append(float(y@z/den) if den else 0.)
+                          ix=int(np.argmax(scores)); lag=ix-25
+                          z=np.interp(grid[idx]-lag,ts,zs); z-=z.mean()
+                          amp=max(0.,float(y@z/(z@z)))
+                          out["models"][m]=dict(synthetic_sha256=hs,correlation_zero=scores[25],best_correlation=scores[ix],lag_seconds=lag,relative_l2=float(np.linalg.norm(y-amp*z)/np.linalg.norm(y)),amplitude_scale=amp)
+                      except Exception as e: out["models"][m]={"error":repr(e)}
+              except Exception as e: out["error"]=repr(e)
+              return out
+          # Sequential within station, limited concurrency across stations.
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              results=list(pool.map(station,stations))
+          for r in results: print("STATION_JSON",json.dumps(r))
+          n=sum(any("best_correlation" in x for x in r["models"].values()) for r in results)
+          print("COMPLETED_STATIONS",n)
+          if n==0: raise SystemExit(1)
+          PY
