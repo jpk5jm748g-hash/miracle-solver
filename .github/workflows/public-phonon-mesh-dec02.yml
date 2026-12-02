@@ -1,0 +1,90 @@
+name: Public silicon phonon mesh and independent DFPT
+on:
+  push:
+    paths: ['.github/workflows/public-phonon-mesh-dec02.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phono3py:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '4'
+      OPENBLAS_NUM_THREADS: '1'
+      RAYON_NUM_THREADS: '4'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install --only-binary=:all: phono3py==4.11.0 phonopy==4.11.0 numpy==2.5.5 scipy==1.18.1
+          pip freeze
+      - run: |
+          set -euo pipefail
+          mkdir -p /tmp/si; cd /tmp/si
+          for f in phono3py_disp.yaml FORCES_FC3; do
+            curl -fsSL --retry 2 "https://raw.githubusercontent.com/phonopy/phono3py/4f67aec66cd275b96029ed2ede8131848f14e0e7/example/Si-PBEsol/$f" -o "$f"
+          done
+          sha256sum *
+          python -u - <<'PY'
+          import json,numpy as np,phono3py, time
+          p=phono3py.load("phono3py_disp.yaml",log_level=1)
+          p.mesh_numbers=[21]*3
+          p.init_phph_interaction()
+          print("START_RTA",flush=True)
+          p.run_thermal_conductivity(temperatures=[300],write_kappa=True)
+          print("MESH21",json.dumps(np.asarray(p.thermal_conductivity.kappa).tolist()),flush=True)
+          PY
+  qe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        qpoint: ['0 0 0','0 0 1','0.5 0.5 0.5']
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+      - env:
+          Q: ${{ matrix.qpoint }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/qesi; cd /tmp/qesi
+          curl -fsSL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Si.pbe-n-kjpaw_psl.1.0.0.UPF -o Si.UPF
+          sha256sum Si.UPF
+          cat > scf.in <<'EOF'
+          &CONTROL
+          calculation='scf', prefix='si', pseudo_dir='./', outdir='./tmp'
+          /
+          &SYSTEM
+          ibrav=2, celldm(1)=10.261212, nat=2, ntyp=1, ecutwfc=35, ecutrho=280, occupations='fixed'
+          /
+          &ELECTRONS
+          conv_thr=1.0d-10
+          /
+          ATOMIC_SPECIES
+          Si 28.0855 Si.UPF
+          ATOMIC_POSITIONS alat
+          Si 0 0 0
+          Si 0.25 0.25 0.25
+          K_POINTS automatic
+          4 4 4 0 0 0
+          EOF
+          mpirun -np 2 pw.x -in scf.in > scf.out
+          grep -E 'Program PWSCF|JOB DONE' scf.out
+          grep -q 'JOB DONE' scf.out
+          cat > ph.in <<EOF
+          silicon DFPT reference
+          &inputph
+          tr2_ph=1.0d-13, prefix='si', outdir='./tmp', fildyn='si.dyn', ldisp=.false.
+          /
+          $Q
+          EOF
+          mpirun -np 2 ph.x -in ph.in > ph.out || { tail -100 ph.out; exit 1; }
+          echo "QPOINT $Q"; grep -E 'Program PHONON|freq \(|JOB DONE' ph.out
+          grep -q 'JOB DONE' ph.out
