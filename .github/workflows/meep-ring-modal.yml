@@ -1,0 +1,66 @@
+name: Generic ring modal-port normalization
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['solver-check/meep-fresnel-20261130']
+permissions:
+  contents: read
+jobs:
+  modal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: modal-check
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+          init-shell: bash
+      - name: Mode-normalized generic dielectric-ring port test
+        shell: micromamba-shell {0}
+        run: |
+          python - <<'PY'
+          import meep as mp
+          import numpy as np
+          print("MEEP_MODAL",getattr(mp,"__version__","unknown"),flush=True)
+          for dim,res in [(2,24),(3,12)]:
+              h=0.45 if dim==3 else mp.inf
+              cell=mp.Vector3(8.6,8.4,4.0 if dim==3 else 0)
+              mat=mp.Medium(index=3.0)
+              fc=0.81; df=0.06; nf=3
+              parity=mp.EVEN_Z if dim==3 else mp.ODD_Z
+              ap=mp.Vector3(0,1.8,1.8 if dim==3 else 0)
+              def simulate(ring):
+                  geom=[mp.Block(mp.Vector3(mp.inf,0.45,h),center=mp.Vector3(y=y),material=mat) for y in (-2.05,2.05)]
+                  if ring:
+                      geom += [mp.Cylinder(radius=1.65,height=h,material=mat),
+                               mp.Cylinder(radius=1.20,height=h,material=mp.air)]
+                  src=mp.EigenModeSource(src=mp.GaussianSource(fc,fwidth=0.2),
+                          center=mp.Vector3(-2.75,-2.05),size=ap,direction=mp.X,
+                          eig_band=1,eig_parity=parity,eig_match_freq=True)
+                  sim=mp.Simulation(cell_size=cell,dimensions=dim,resolution=res,
+                          boundary_layers=[mp.PML(1.0)],geometry=geom,sources=[src])
+                  monitors=[sim.add_mode_monitor(fc,df,nf,mp.ModeRegion(center=mp.Vector3(x,y),size=ap,direction=mp.X))
+                          for x,y in [(-2.15,-2.05),(2.15,-2.05),(-2.15,2.05),(2.15,2.05)]]
+                  sim.run(until_after_sources=80 if dim==3 else 120)
+                  fr=np.array(mp.get_flux_freqs(monitors[0]))
+                  a=np.array([sim.get_eigenmode_coefficients(m,[1],eig_parity=parity,direction=mp.X).alpha[0] for m in monitors])
+                  sim.reset_meep()
+                  return fr,a
+              fr,ref=simulate(False)
+              _,a=simulate(True)
+              inc=np.abs(ref[0,:,0])**2
+              assert np.all(inc>0) and np.all(np.isfinite(a))
+              # Coherent subtraction of reference backwards amplitude at the input plane.
+              R=np.abs(a[0,:,1]-ref[0,:,1])**2/inc
+              T=np.abs(a[1,:,0])**2/inc
+              D=np.abs(a[2,:,1])**2/inc
+              U=np.abs(a[3,:,0])**2/inc
+              refT=np.abs(ref[1,:,0])**2/inc
+              refR=np.abs(ref[0,:,1])**2/inc
+              for f,r,t,d,u,rt,rr in zip(fr,R,T,D,U,refT,refR):
+                  print(f"MODALCSV,{dim},{res},{f:.9g},{r:.9g},{t:.9g},{d:.9g},{u:.9g},{r+t+d+u:.9g},{rt:.9g},{rr:.9g}",flush=True)
+              print(f"MODAL_DONE,{dim},{res}",flush=True)
+          PY
