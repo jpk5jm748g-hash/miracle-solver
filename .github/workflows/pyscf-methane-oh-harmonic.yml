@@ -1,0 +1,74 @@
+name: Public methane hydroxyl optimized endpoint reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pyscf-methane-oh-harmonic.yml'
+permissions:
+  contents: read
+jobs:
+  endpoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check 'pyscf==2.8.0' 'numpy==1.26.4' 'scipy==1.13.1'
+      - name: Optimize public gas-phase HF endpoint geometries and evaluate harmonic modes
+        run: |
+          python -u - <<'PY'
+          import pyscf,numpy as np,scipy,json,os,math,platform
+          from pyscf import gto,scf,cc
+          from pyscf.hessian import thermo
+          from scipy.optimize import minimize
+          a=1.09/math.sqrt(3)
+          geoms={'CH4':([('C',(0,0,0))]+[('H',(a*x,a*y,a*z)) for x,y,z in [(1,1,1),(1,-1,-1),(-1,1,-1),(-1,-1,1)]],0),
+                 'OH':([('O',(0,0,0)),('H',(0,0,.97))],1),
+                 'CH3':([('C',(0,0,0))]+[('H',(1.08*math.cos(t),1.08*math.sin(t),0)) for t in [0,2*math.pi/3,4*math.pi/3]],1),
+                 'H2O':([('O',(0,0,0)),('H',(.9572,0,0)),('H',(.9572*math.cos(math.radians(104.52)),.9572*math.sin(math.radians(104.52)),0))],0)}
+          out=dict(pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,python=platform.python_version(),sha=os.environ['GITHUB_SHA'],basis='cc-pvdz',geometry_method='RHF/UHF',molecules={})
+          def save():
+              with open('methane-oh-harmonic.json','w') as f:json.dump(out,f,indent=2)
+          for name,(geom,spin) in geoms.items():
+              mol=gto.M(atom=geom,basis='cc-pvdz',unit='Angstrom',spin=spin,verbose=0)
+              def calc(m):
+                  mf=scf.UHF(m) if spin else scf.RHF(m)
+                  mf.conv_tol=1e-11;mf.kernel();assert mf.converged
+                  return mf
+              def objective(x):
+                  m=mol.set_geom_(x.reshape(-1,3),unit='Bohr',inplace=False)
+                  mf=calc(m);grad=mf.nuc_grad_method().kernel()
+                  return float(mf.e_tot),grad.ravel()
+              opt=minimize(objective,mol.atom_coords().ravel(),jac=True,method='BFGS',options={'gtol':1e-6,'maxiter':100})
+              m=mol.set_geom_(opt.x.reshape(-1,3),unit='Bohr',inplace=False)
+              mf=calc(m);grad=mf.nuc_grad_method().kernel()
+              assert np.max(abs(grad))<1e-5
+              hess=mf.Hessian().kernel()
+              f=thermo.harmonic_analysis(m,hess,imaginary_freq=False)['freq_wavenumber']
+              # No imaginary mode is silently discarded. ZPE defined only for a positive projected spectrum.
+              valid=bool(np.all(f>0))
+              zpe=float(.5*np.sum(f)*.0119626565638697) if valid else None
+              correl=cc.CCSD(mf,frozen=1);correl.conv_tol=1e-9;correl.kernel();assert correl.converged
+              e=float(correl.e_tot+correl.ccsd_t())
+              row=dict(optimization_success=bool(opt.success),iterations=int(opt.nit),max_gradient_Ha_bohr=float(np.max(abs(grad))),geometry_bohr=m.atom_coords().tolist(),HF_Ha=float(mf.e_tot),CCSDT_Ha=e,spin_squared=float(mf.spin_square()[0]),projected_frequencies_cm1=f.tolist(),harmonic_ZPE_kJmol=zpe,positive_projected_modes=valid)
+              out['molecules'][name]=row;save();print(json.dumps({name:row}),flush=True)
+          def delta(key):
+              rows=out['molecules'];return rows['CH3'][key]+rows['H2O'][key]-rows['CH4'][key]-rows['OH'][key]
+          out['delta_HF_kJmol']=delta('HF_Ha')*2625.499639
+          out['delta_CCSDT_kJmol']=delta('CCSDT_Ha')*2625.499639
+          if all(x['positive_projected_modes'] for x in out['molecules'].values()):
+              out['delta_harmonic_ZPE_kJmol']=delta('harmonic_ZPE_kJmol')
+              out['delta_composite_CCSDT_plus_HF_ZPE_kJmol']=out['delta_CCSDT_kJmol']+out['delta_harmonic_ZPE_kJmol']
+          save()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: methane-oh-harmonic
+          path: methane-oh-harmonic.json
+          retention-days: 14
