@@ -1,0 +1,163 @@
+name: Public Cu vacancy relaxation and EMT path references
+on:
+  push:
+    branches: [bench/cu-vacancy-path-20261202]
+    paths: ['.github/workflows/public-cu-vacancy-relax.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        cells: [2,3]
+    env:
+      CELLS: ${{ matrix.cells }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install atomistic path solver
+        run: python -m pip install 'ase==3.26.0' 'numpy==2.2.6' 'scipy==1.15.3'
+      - name: Relax endpoints and solve climbing image NEB
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cat > evidence/emt.py <<'PY'
+          import os,json,ase,numpy as np
+          from ase.build import bulk
+          from ase.calculators.emt import EMT
+          from ase.mep import NEB
+          from ase.optimize import FIRE
+          from ase.io import write
+          from ase.geometry import find_mic
+          n=int(os.environ['CELLS'])
+          a=3.615
+          full=bulk('Cu','fcc',a=a,cubic=True).repeat((n,n,n))
+          v=np.argmin(np.linalg.norm(full.positions,axis=1))
+          hop=np.argmin(np.linalg.norm(full.positions-np.array([0,a/2,a/2]),axis=1))
+          assert v!=hop
+          initial=full.copy()
+          del initial[v]
+          h=hop-int(v<hop)
+          initial.calc=EMT()
+          assert FIRE(initial,logfile='evidence/endpoint.log').run(fmax=0.005,steps=500)
+          lattice=np.delete(full.positions,v,axis=0)
+          dest=lattice.copy()
+          dest[h]=full.positions[v]
+          inv=full.positions[hop]+full.positions[v]-initial.positions
+          invref=full.positions[hop]+full.positions[v]-lattice
+          end=initial.copy()
+          used=[]
+          for i,p in enumerate(dest):
+              _,d=find_mic(invref-p,initial.cell,pbc=True)
+              j=int(np.argmin(d)); assert d[j]<1e-6
+              shift,_=find_mic(inv[j]-p,initial.cell,pbc=True)
+              end.positions[i]=p+shift
+              used.append(j)
+          assert len(set(used))==len(initial)
+          end.calc=EMT()
+          assert FIRE(end,logfile='evidence/endpoint_final.log').run(fmax=0.005,steps=500)
+          images=[initial]+[initial.copy() for _ in range(5)]+[end]
+          for im in images: im.calc=EMT()
+          neb=NEB(images,climb=True,method='improvedtangent')
+          neb.interpolate(mic=True)
+          opt=FIRE(neb,logfile='evidence/neb.log',trajectory='evidence/neb.traj')
+          converged=opt.run(fmax=0.025,steps=600)
+          energies=np.array([im.get_potential_energy() for im in images])
+          fres=float(np.linalg.norm(neb.get_forces(),axis=1).max())
+          write('evidence/final_images.extxyz',images)
+          full.calc=EMT()
+          data=dict(ase=ase.__version__,model='ASE EMT fixed fcc Cu periodic classical reference; no DFT',sites=len(full),atoms=len(initial),lattice_angstrom=a,converged=bool(converged),steps=opt.nsteps,fmax_eV_A=fres,endpoint_mismatch_eV=float(abs(energies[-1]-energies[0])),formation_eV=float(energies[0]-(len(initial)/len(full))*full.get_potential_energy()),barrier_eV=float(energies.max()-energies[0]),relative_energies_eV=(energies-energies[0]).tolist())
+          print(json.dumps(data,indent=2))
+          open('evidence/result.json','w').write(json.dumps(data,indent=2))
+          assert converged and fres<=.025001 and data['endpoint_mismatch_eV']<.0001
+          PY
+          python evidence/emt.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu-emt-${{ matrix.cells }}
+          path: evidence/
+          retention-days: 14
+  qe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        state: [endpoint, midpoint]
+    env:
+      STATE: ${{ matrix.state }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'self,sm,tcp'
+      UCX_NET_DEVICES: 'lo'
+    steps:
+      - name: Install QE 7.6 and pseudopotential
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/qe76" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          ./bin/micromamba list -p "$RUNNER_TEMP/qe76"
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+      - name: Constrained BFGS reference in an eight-site periodic cell
+        run: |
+          set -euo pipefail
+          mkdir -p evidence scratch
+          python3 - <<'PY'
+          import os,pathlib,hashlib
+          state=os.environ['STATE']
+          p=pathlib.Path('/usr/share/espresso/pseudo/Cu.paw.z_11.ld1.psl.v1.0.0-low.upf')
+          print('Pseudopotential:',p,hashlib.sha256(p.read_bytes()).hexdigest(),flush=True)
+          a=3.6142803505
+          endpoint=[[0,a/2,a/2],[-a/2,a,a/2],[-a/2,0,a/2],[-a,a/2,a/2],[-a/2,a/2,a],[-a,a,a],[-a/2,a/2,0]]
+          midpoint=[[0.0824512183,1.8896100305,2.0190423210],[-1.8895899998,3.5318085449,1.5952700199],[-1.8895948689,-0.0824714252,2.0190425526],[-3.5318232367,1.8896074432,1.5952288899],[-1.8123878250,1.8123862196,3.6142859478],[-3.6090024487,3.6090598894,3.6142787831],[-a/4,a/4,0]]
+          pos=endpoint if state=='endpoint' else midpoint
+          s=f"""&CONTROL
+           calculation='relax', prefix='cu', pseudo_dir='{p.parent}', outdir='./scratch',
+           nstep=14, tprnfor=.true., etot_conv_thr=1.d-5, forc_conv_thr=1.d-3,
+          /
+          &SYSTEM
+           ibrav=2, celldm(1)=13.66, nat=7, ntyp=1,
+           ecutwfc=35, ecutrho=280, occupations='smearing', smearing='mv',
+           degauss=0.03, nosym=.true.,
+          /
+          &ELECTRONS
+           conv_thr=1.d-8, electron_maxstep=100, mixing_beta=0.3,
+          /
+          &IONS
+           ion_dynamics='bfgs',
+          /
+          ATOMIC_SPECIES
+          Cu 63.546 {p.name}
+          ATOMIC_POSITIONS angstrom
+          """
+          for i,q in enumerate(pos):
+              s+='Cu %.10f %.10f %.10f '%tuple(q)+('0 0 0\n' if state=='midpoint' and i==6 else '1 1 1\n')
+          s+='K_POINTS automatic\n2 2 2 0 0 0\n'
+          pathlib.Path('evidence/cu_relax.in').write_text(s)
+          PY
+          set +e
+          timeout 360s mpiexec -n 2 pw.x -in evidence/cu_relax.in > evidence/cu_relax.out 2>&1
+          status=$?
+          set -e
+          echo "$status" > evidence/exit_code.txt
+          grep -E 'Program PWSCF|! *total energy|Total force|bfgs converged|End of BFGS|JOB DONE|convergence NOT' evidence/cu_relax.out || true
+          tail -50 evidence/cu_relax.out
+          test "$status" -eq 0
+          grep -q 'bfgs converged' evidence/cu_relax.out
+          grep -q 'JOB DONE' evidence/cu_relax.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu-qe-${{ matrix.state }}
+          path: evidence/
+          retention-days: 14
