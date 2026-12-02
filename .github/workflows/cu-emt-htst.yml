@@ -1,0 +1,75 @@
+name: Public Cu EMT harmonic transition state benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cu-emt-htst.yml']
+permissions:
+  contents: read
+jobs:
+  htst:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public atomistic solver
+        run: python -m pip install ase==3.26.0 numpy==1.26.4 scipy==1.13.1
+      - name: Cu EMT 31-atom NEB and Hessian calculation
+        run: |
+          python -u - <<'PY'
+          import numpy as np, ase, scipy, json
+          from ase.build import bulk
+          from ase.calculators.emt import EMT
+          from ase.optimize import FIRE
+          from ase.mep import NEB
+          from ase.geometry import find_mic
+          from scipy.linalg import null_space
+          from scipy.constants import electron_volt, atomic_mass, hbar, k, h
+          a=3.615
+          atoms=bulk('Cu','fcc',a=a,cubic=True).repeat((2,2,2)); del atoms[0]
+          atoms.calc=EMT()
+          initial=atoms.copy(); initial.calc=EMT(); assert FIRE(initial,logfile=None).run(fmax=1e-4,steps=500)
+          final=initial.copy()
+          j=int(np.argmin(np.linalg.norm(find_mic(final.positions,final.cell,pbc=True)[0],axis=1)))
+          final.positions[j]=np.zeros(3); final.calc=EMT(); assert FIRE(final,logfile=None).run(fmax=1e-4,steps=500)
+          images=[initial]+[initial.copy() for _ in range(5)]+[final]
+          for im in images: im.calc=EMT()
+          neb=NEB(images,climb=True,method='improvedtangent'); neb.interpolate(mic=True)
+          ok=FIRE(neb,logfile=None).run(fmax=0.001,steps=1000)
+          es=[float(im.get_potential_energy()) for im in images]
+          ix=int(np.argmax(es)); sad=images[ix]
+          print('PATH '+json.dumps(dict(ase=ase.__version__,scipy=scipy.__version__,numpy=np.__version__,converged=bool(ok),energies_eV=es,barrier_eV=max(es)-es[0],saddle_index=ix,physical_force_eV_A=float(np.max(np.linalg.norm(sad.get_forces(),axis=1))),neb_force_eV_A=float(np.max(np.linalg.norm(neb.get_forces(),axis=1))))))
+          assert ok and ix not in [0,len(images)-1]
+          n=len(initial); trans=np.tile(np.eye(3),(n,1)); U=null_space(trans.T)
+          def spectrum(at,dx):
+              base=at.positions.copy(); H=np.empty((3*n,3*n))
+              for j in range(3*n):
+                  for sign in [1,-1]:
+                      pos=base.copy(); pos.flat[j]+=sign*dx; at.positions=pos
+                      f=at.get_forces().ravel().copy()
+                      if sign==1: fp=f
+                      else: H[:,j]=(f-fp)/(2*dx)
+              at.positions=base
+              hs=(H+H.T)/2
+              eig=np.linalg.eigvalsh(U.T@hs@U)
+              return eig, float(np.linalg.norm(H-H.T,2))
+          for dx in [0.002,0.001]:
+              em,am=spectrum(initial,dx); ss,ass=spectrum(sad,dx)
+              assert np.sum(em<=0)==0 and np.sum(ss<=0)==1
+              # equal Cu masses; angular frequencies in s^-1
+              fac=np.sqrt(electron_volt/(1e-20*63.546*atomic_mass))
+              wm=fac*np.sqrt(em); ws=fac*np.sqrt(ss[1:])
+              nu=np.exp(np.log(wm).sum()-np.log(ws).sum())/(2*np.pi)
+              rates=[]
+              for T in [300,400,500]:
+                  def f(w):
+                      x=hbar*w/(k*T)
+                      return (0.5*x+np.log(-np.expm1(-x))).sum()*k*T/electron_volt
+                  df=max(es)-es[0]+f(ws)-f(wm)
+                  rates.append(dict(T_K=T,activation_free_energy_eV=float(df),quantum_htst_s_inv=float(k*T/h*np.exp(-df*electron_volt/(k*T))),classical_htst_s_inv=float(nu*np.exp(-(max(es)-es[0])*electron_volt/(k*T)))))
+              print('HESSIAN '+json.dumps(dict(dx_A=dx,min_eigenvalue_eV_A2=float(em[0]),saddle_negative_eigenvalue_eV_A2=float(ss[0]),saddle_positive_min_eV_A2=float(ss[1]),asymmetry_min=am,asymmetry_saddle=ass,prefactor_s_inv=float(nu),rates=rates,minimum_spectrum=em.tolist(),saddle_spectrum=ss.tolist())))
+          PY
