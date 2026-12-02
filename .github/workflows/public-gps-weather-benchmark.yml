@@ -17,6 +17,8 @@ jobs:
           python3 - <<'PY'
           import urllib.request as ur,urllib.parse,hashlib,io,json,sys,datetime as dt,platform,concurrent.futures as cf,math,importlib.metadata as md
           import numpy as np,pandas as pd,ppigrf,netCDF4 as nc
+          import threading
+          nc_lock=threading.Lock()
           print("ENV",sys.version,platform.platform(),[(p,md.version(p)) for p in ("numpy","pandas","ppigrf","netCDF4")],flush=True)
           def get(url,cap,timeout=75):
             with ur.urlopen(url,timeout=timeout) as f:b=f.read(cap+1)
@@ -27,6 +29,7 @@ jobs:
           assert hashlib.sha256(raw).hexdigest()=="9f0afd375e5e3188bb8d3760cf1604c6f4c573ce6b4914458d81506bf5b9b57a"
           q=pd.read_csv(io.BytesIO(raw),usecols=["individual-local-identifier","timestamp","location-lat","location-long"]);del raw
           q.columns=["id","t","lat","lon"];q.t=pd.to_datetime(q.t,utc=True,format="mixed",errors="coerce")
+          q.lat=pd.to_numeric(q.lat,errors="coerce");q.lon=pd.to_numeric(q.lon,errors="coerce")
           q=q.dropna();q=q[q.lat.between(-90,90)&q.lon.between(-180,180)]
           q=q[~q.duplicated(["id","t"],keep=False)].sort_values(["id","t"]).reset_index(drop=True)
           def dis(x,y,z,w):
@@ -79,9 +82,9 @@ jobs:
             yr,var=task
             url=f"https://downloads.psl.noaa.gov/Datasets/ncep.reanalysis.dailyavgs/surface/{var}.sig995.{yr}.nc"
             raw=get(url,20000000)
-            with nc.Dataset("inmemory.nc",memory=raw) as f:
+            with nc_lock, nc.Dataset("inmemory.nc",memory=raw) as f:
               vv=f[var]; assert vv.units in ("m/s","m s-1","m s**-1")
-              ts=pd.to_datetime(nc.num2date(f["time"][:],f["time"].units,only_use_cftime_datetimes=False,only_use_python_datetimes=True),utc=True)
+              ts=pd.to_datetime([str(x) for x in nc.num2date(f["time"][:],f["time"].units)],utc=True)
               a=f["lat"][:];b=f["lon"][:];assert vv.shape==(len(ts),len(a),len(b))
               i=np.flatnonzero(days.dt.year.to_numpy()==yr);ti=ts.get_indexer(days.iloc[i]);assert (ti>=0).all()
               li=np.abs(np.asarray(a)[None,:]-lat[i,None]).argmin(axis=1)
