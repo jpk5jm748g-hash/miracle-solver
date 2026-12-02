@@ -24,17 +24,23 @@ jobs:
           curl -fL --retry 1 --max-time 120 "$base/admin/exe/linux.x86_64/bigBedToBed" -o bigBedToBed
           chmod +x bigBedToBed
           curl -fL --retry 1 --max-time 180 "$base/gbdb/hg38/encode3/ccre/encodeCcreCombined.bb" -o v3.bb
-          curl -fL --retry 1 --max-time 180 "$base/gbdb/hg38/encode4/ccre/cCREregistry.bb" -o v4.bb
+          if ! curl -fL --max-time 60 "$base/gbdb/hg38/encode4/ccre/cCREregistry.bb" -o v4.bb; then
+            if ! curl -fL --max-time 60 https://hgdownload-euro.soe.ucsc.edu/gbdb/hg38/encode4/ccre/cCREregistry.bb -o v4.bb; then
+              rm -f v4.bb
+              echo 'V4_UNAVAILABLE: both download endpoints failed'
+            fi
+          fi
           curl -fL --retry 1 --max-time 180 "$base/goldenPath/hg38/database/phastConsElements100way.txt.gz" -o cons.gz
           curl -fL --retry 1 --max-time 90 "$base/goldenPath/hg38/database/gap.txt.gz" -o gap.gz
           curl -fL --retry 1 --max-time 90 "$base/goldenPath/hg38/bigZips/hg38.chrom.sizes" -o sizes.tsv
           curl -fL --retry 1 --max-time 180 https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_49/gencode.v49.annotation.gtf.gz -o genes.gz
           curl -fL --retry 1 --max-time 90 https://raw.githubusercontent.com/EngreitzLab/CRISPR_comparison/v1.0.0/resources/crispr_data/EPCrisprBenchmark_combined_data.heldout_5_cell_types.GRCh38.tsv.gz -o heldout.tsv.gz
           curl -fL --retry 1 --max-time 90 https://raw.githubusercontent.com/EngreitzLab/CRISPR_comparison/v1.0.0/resources/crispr_data/EPCrisprBenchmark_combined_data.training_K562.GRCh38.tsv.gz -o training.tsv.gz
-          sha256sum bigBedToBed v3.bb v4.bb cons.gz gap.gz sizes.tsv genes.gz heldout.tsv.gz training.tsv.gz > inputs.sha256
+          sha256sum bigBedToBed v3.bb cons.gz gap.gz sizes.tsv genes.gz heldout.tsv.gz training.tsv.gz > inputs.sha256
+          if test -s v4.bb; then sha256sum v4.bb >> inputs.sha256; fi
           cat inputs.sha256
           ./bigBedToBed v3.bb v3.raw
-          ./bigBedToBed v4.bb v4.raw
+          if test -s v4.bb; then ./bigBedToBed v4.bb v4.raw; fi
       - name: Canonical coordinate and perturbation overlap audit
         run: |
           python3 - <<'PY'
@@ -70,25 +76,28 @@ jobs:
                       r=l.split('\t')
                       if r[2]=='CDS':yield r[0],int(r[3])-1,r[4]
           rec={}
-          for key,rows in [('v3',bedrows('v3.raw')),('v4',bedrows('v4.raw')),('cons',sqlrows('cons.gz')),('gap',sqlrows('gap.gz')),('cds',cdsrows())]:
+          versions=['v3']+(['v4'] if Path('v4.raw').exists() else [])
+          for key,rows in [(v,bedrows(v+'.raw')) for v in versions]+[('cons',sqlrows('cons.gz')),('gap',sqlrows('gap.gz')),('cds',cdsrows())]:
               rec[key]=intervals(key,rows)
               assert rec[key]>0
           def command(args,path):
               with open(path,'w') as f:subprocess.run(['bedtools']+args,stdout=f,check=True)
           def bp(path):
               with open(path) as f:return sum(int(r[2])-int(r[1]) for r in map(str.split,f))
-          for k in ['v3','v4','cons','cds']:
+          for k in versions+['cons','cds']:
               command(['subtract','-a',k+'.bed','-b','gap.bed'],k+'.valid.bed')
-          for k in ['v3','v4']:
+          for k in versions:
               command(['intersect','-a',k+'.valid.bed','-b','cons.valid.bed'],k+'.cons.bed')
               command(['subtract','-a',k+'.cons.bed','-b','cds.valid.bed'],k+'.candidate.bed')
-          command(['intersect','-a','v3.valid.bed','-b','v4.valid.bed'],'both.bed')
           n=sum(sizes.values())-bp('gap.bed')
-          v3=bp('v3.valid.bed');v4=bp('v4.valid.bed');both=bp('both.bed')
-          assert 0<=both<=min(v3,v4) and v3+v4-both<=n
-          genomic=dict(records=rec,non_gap_bp=n,v3_bp=v3,v4_bp=v4,both_bp=both,v4_only_bp=v4-both,v3_only_bp=v3-both,v3_candidate_bp=bp('v3.candidate.bed'),v4_candidate_bp=bp('v4.candidate.bed'))
+          genomic=dict(records=rec,non_gap_bp=n,v3_bp=bp('v3.valid.bed'),v3_candidate_bp=bp('v3.candidate.bed'),v4_available='v4' in versions)
+          if 'v4' in versions:
+              command(['intersect','-a','v3.valid.bed','-b','v4.valid.bed'],'both.bed')
+              v3=genomic['v3_bp'];v4=bp('v4.valid.bed');both=bp('both.bed')
+              assert 0<=both<=min(v3,v4) and v3+v4-both<=n
+              genomic.update(v4_bp=v4,both_bp=both,v4_only_bp=v4-both,v3_only_bp=v3-both,v4_candidate_bp=bp('v4.candidate.bed'))
           print('GENOMIC_RESULT='+json.dumps(genomic,separators=(',',':')))
-          features=['v3.valid','v4.valid','cons.valid','v3.candidate','v4.candidate']
+          features=[v+'.valid' for v in versions]+['cons.valid']+[v+'.candidate' for v in versions]
           def parsebool(v):
               v=v.strip().lower();assert v in ('true','false','1','0'),v
               return v in ('true','1')
@@ -113,6 +122,8 @@ jobs:
                       v.update(tp=tp,fp=fp,fn=P-tp,tn=N-fp,precision=tp/(tp+fp) if tp+fp else None,recall=tp/P if P else None)
                   d[k]=v
               return d
+          with open('canonical.sizes','w') as f:
+              for c in sorted(sizes):f.write(f'{c}\t{sizes[c]}\n')
           results={}
           for ds in ['training','heldout']:
               with gzip.open(ds+'.tsv.gz','rt') as f:raw=list(csv.DictReader(f,delimiter='\t'))
@@ -126,20 +137,22 @@ jobs:
                       rows.append(dict(row=i,chrom=c,start=a,end=b,cell=r['CellType'],study=r.get('Dataset',r.get('dataset','')),label=y,distance=-abs(float(r['distanceToTSS']))))
                       f.write(f'{c}\t{a}\t{b}\t{i}\n')
               assert len(rows)==len(raw) and rows
+              with open(ds+'.sorted.bed','w') as f:subprocess.run(['sort','-k1,1','-k2,2n',ds+'.bed'],stdout=f,check=True,env={**os.environ,'LC_ALL':'C'})
               for k in features:
-                  p=subprocess.Popen(['bedtools','coverage','-a',ds+'.bed','-b',k+'.bed'],stdout=subprocess.PIPE,text=True)
+                  seen=set()
+                  p=subprocess.Popen(['bedtools','coverage','-sorted','-g','canonical.sizes','-a',ds+'.sorted.bed','-b',k+'.bed'],stdout=subprocess.PIPE,text=True)
                   for i,line in enumerate(p.stdout):
                       c,a,b,id,num,covered,length,frac=line.split()
-                      r=rows[i];assert int(id)==r['row'] and int(length)==r['end']-r['start']
+                      id=int(id);r=rows[id];assert id not in seen and id==r['row'] and int(length)==r['end']-r['start'];seen.add(id)
                       covered=int(covered);assert 0<=covered<=int(length)
                       r[k]=covered/int(length)
-                  assert p.wait()==0 and i+1==len(rows)
+                  assert p.wait()==0 and len(seen)==len(rows)
               with open(ds+'_annotated.tsv','w') as f:
                   w=csv.DictWriter(f,fieldnames=list(rows[0]),delimiter='\t');w.writeheader();w.writerows(rows)
               results[ds]=metrics(rows)
               results[ds]['by_cell']={c:metrics([r for r in rows if r['cell']==c]) for c in sorted({r['cell'] for r in rows})}
               results[ds]['by_study']={c:{'n':sum(r['study']==c for r in rows),'positive':sum(r['study']==c and r['label'] for r in rows)} for c in sorted({r['study'] for r in rows})}
-          result=dict(genomic=genomic,benchmark=results,definition='published Regulated label; fixed any-overlap rule, fraction-ranked AUROC/AP; distance baseline; no fitted model; per-row rather than independent loci')
+          result=dict(genomic=genomic,benchmark=results,features=features,definition='published Regulated label; fixed any-overlap rule, fraction-ranked AUROC/AP; distance baseline; no fitted model; per-row rather than independent loci')
           Path('result.json').write_text(json.dumps(result,indent=2))
           print('BENCHMARK_RESULT='+json.dumps(result,separators=(',',':')))
           PY
