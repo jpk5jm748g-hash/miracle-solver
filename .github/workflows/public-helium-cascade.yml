@@ -1,0 +1,126 @@
+name: Public atomic and energy deposition benchmarks
+on:
+  push:
+    branches: [public-helium-cascade-20261202]
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-helium-cascade.yml']
+permissions:
+  contents: read
+jobs:
+  atomic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Public PySCF helium singlet FCI
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          mkdir -p /tmp/atomic
+          python -m pip install pyscf==2.10.0 numpy scipy
+          python -m pip freeze > /tmp/atomic/environment.txt
+          python - <<'PY'
+          import numpy as np, json, pyscf
+          from pyscf import gto, scf, ao2mo, fci
+          out=[]
+          for basis in ['aug-cc-pVDZ','aug-cc-pVTZ','aug-cc-pVQZ','aug-cc-pV5Z']:
+              m=gto.M(atom='He 0 0 0',basis=basis,spin=0,verbose=0)
+              mf=scf.RHF(m).run(conv_tol=1e-12)
+              assert mf.converged
+              C=mf.mo_coeff; n=C.shape[1]
+              h=C.T@mf.get_hcore()@C
+              eri=ao2mo.kernel(m,C)
+              solver=fci.direct_spin0.FCI(m); solver.conv_tol=1e-10; solver.max_cycle=150
+              E,V=solver.kernel(h,eri,n,(1,1),nroots=6)
+              dip=np.einsum('pi,xpq,qj->xij',C,m.intor('int1e_r',comp=3),C)
+              fs=[]
+              for i in range(1,len(E)):
+                  dm=fci.direct_spin1.trans_rdm1(V[0],V[i],n,(1,1))
+                  d=np.einsum('xij,ji->x',dip,dm)
+                  fs.append(float(2/3*(E[i]-E[0])*(d@d)))
+              row=dict(basis=basis,orbitals=n,RHF=float(mf.e_tot),FCI=E.tolist(),oscillator_strength=fs,converged=np.asarray(solver.converged).tolist())
+              print(json.dumps(row),flush=True); out.append(row)
+          open('/tmp/atomic/helium.json','w').write(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-helium-fci
+          path: /tmp/atomic
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: NASA archival FIRAS calibration products
+        run: |
+          mkdir -p /tmp/firas
+          python -m pip install astropy
+          python - <<'PY'
+          import urllib.request, urllib.parse, re, pathlib, hashlib, json
+          from astropy.io import fits
+          base='https://lambda.gsfc.nasa.gov/product/cobe/'
+          dest=pathlib.Path('/tmp/firas'); out=[]
+          for page,patterns in [('firas_cm_get.html',['COVARIANCE_MATRIX_LOWF','COVARIANCE_MATRIX_HRES']),('firas_calerr_get.html',['CALIBRATION_ERRORS_LOWF','CALIBRATION_ERRORS_HRES']),('firas_moderr_get.html',['MODEL_ERRORS_LOWF']),('firas_lp_get.html',['LINE_PROFILES_LLFA','LINE_PROFILES_RLFA'])]:
+              html=urllib.request.urlopen(base+page,timeout=25).read().decode()
+              for pat in patterns:
+                  links=[urllib.parse.urljoin(base+page,link) for link in re.findall(r'href\s*=\s*["\']([^"\']+)["\']',html,re.I) if pat+'.FITS' in link and 'fitsheader' not in link and link.upper().endswith('.FITS')]
+                  if not links:
+                      print('NO LINK',pat); continue
+                  url=links[0]; raw=urllib.request.urlopen(url,timeout=30).read(); p=dest/(pat+'.FITS');p.write_bytes(raw)
+                  with fits.open(p) as hd:
+                      row=dict(name=p.name,url=url,sha256=hashlib.sha256(raw).hexdigest(),extensions=[dict(name=h.name,shape=list(h.data.shape) if h.data is not None else None,columns=list(h.columns.names) if hasattr(h,'columns') else []) for h in hd])
+                  print(json.dumps(row),flush=True);out.append(row)
+          (dest/'inventory.json').write_text(json.dumps(out,indent=2));assert len(out)==7
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-firas-calibration
+          path: /tmp/firas
+  cascade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Published DarkHistory particle cascade
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/dh-results /tmp/dh-data
+          git clone --depth 1 https://github.com/hongwanliu/DarkHistory.git /tmp/dh
+          cd /tmp/dh
+          git rev-parse HEAD | tee /tmp/dh-results/upstream.txt
+          python -m pip install .
+          python -m pip freeze > /tmp/dh-results/environment.txt
+          curl -fL --connect-timeout 15 --max-time 160 --retry 0 https://zenodo.org/records/13931543/files/DHdata_hdf5.zip -o /tmp/dh-data/data.zip
+          echo '9de656282bf8a114f37d93ba51555ec1  /tmp/dh-data/data.zip' | md5sum -c -
+          sha256sum /tmp/dh-data/data.zip > /tmp/dh-results/data_sha256.txt
+          unzip -q /tmp/dh-data/data.zip -d /tmp/dh-data
+          export DH_DATA_DIR=$(find /tmp/dh-data -type d -name DHdata_hdf5 | head -1)
+          test -n "$DH_DATA_DIR"
+          python - <<'PY'
+          import numpy as np, json
+          from darkhistory.main import evolve
+          for channel in ['elec_delta','phot_delta']:
+              out=evolve(DM_process='decay',mDM=1e8,lifetime=3e25,primary=channel,start_rs=3000.,end_rs=200.,coarsen_factor=12,backreaction=True,helium_TLA=True,use_tqdm=False)
+              arrays={k:np.asarray(v) for k,v in out.items() if k in ['rs','x','Tm','f','f_high','f_low']}
+              print(channel,[(k,a.shape) for k,a in arrays.items()],flush=True)
+              np.savez_compressed('/tmp/dh-results/'+channel+'.npz',**arrays)
+              print(channel,'first and last',[(k,a[0].tolist(),a[-1].tolist()) for k,a in arrays.items()],flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-darkhistory-benchmark
+          path: /tmp/dh-results
