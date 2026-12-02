@@ -9,7 +9,7 @@ permissions:
 jobs:
   ag-bulk-reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
@@ -68,4 +68,66 @@ jobs:
               vals.append(float(re.findall(r'!\s+total energy\s+=\s+([-0-9.]+)\s+Ry',s)[-1]))
           print('cutoff_difference_Ry_per_atom=',abs(vals[1]-vals[0]))
           print('SCF smoke only; no surface/solvent/barrier or rigorous cutoff error certification.')
+          PY
+      - name: Public fixed-geometry Ag111 and CO reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p surface-reference
+          cd surface-reference
+          python3 - <<'PY'
+          import math, pathlib
+          ppdir=pathlib.Path('/usr/share/espresso/pseudo')
+          def pp(symbol):
+              import re
+              p=sorted(p for p in ppdir.glob('*') if re.match(r'^'+symbol+r'[._-]',p.name,re.I) and p.suffix.lower()=='.upf')
+              if len(p)!=1: raise RuntimeError((symbol,[x.name for x in p]))
+              return p[0].name
+          ps={s:pp(s) for s in ('Ag','C','O')}
+          import hashlib
+          for s,p in ps.items(): print(s,p,hashlib.sha256((ppdir/p).read_bytes()).hexdigest())
+          mass={'Ag':107.8682,'C':12.011,'O':15.999}
+          a=4.09/math.sqrt(2); d=4.09/math.sqrt(3); L=20.
+          slab=[('Ag',0,0,6.),('Ag',a/2,a*math.sqrt(3)/6,6+d),('Ag',a,a*math.sqrt(3)/3,6+2*d)]
+          # One atop CO per primitive surface cell; frozen coordinates; vacuum, no potential.
+          top=slab[-1]; ads=slab+[('C',top[1],top[2],top[3]+2.05),('O',top[1],top[2],top[3]+3.20)]
+          gas=[('C',6.,6.,5.425),('O',6.,6.,6.575)]
+          cell=[(a,0,0),(a/2,a*math.sqrt(3)/2,0),(0,0,L)]
+          for cut in (60,80):
+              for name,positions,vecs,grid in [('slab',slab,cell,'4 4 1 1 1 0'),('ads',ads,cell,'4 4 1 1 1 0'),('co',gas,[(12,0,0),(0,12,0),(0,0,12)],'1 1 1 0 0 0')]:
+                  ident=f'{name}-{cut}'; pathlib.Path('scratch-'+ident).mkdir(exist_ok=True)
+                  elems=list(dict.fromkeys(s for s,*_ in positions))
+                  occ="occupations='fixed'" if name=='co' else "occupations='smearing', smearing='mv', degauss=0.02"
+                  text=f"""&CONTROL
+          calculation='scf', prefix='{ident}', pseudo_dir='{ppdir}', outdir='./scratch-{ident}',
+          /
+          &SYSTEM
+          ibrav=0, nat={len(positions)}, ntyp={len(elems)}, ecutwfc={cut}, ecutrho={8*cut}, {occ},
+          /
+          &ELECTRONS
+          conv_thr=1.0d-8, mixing_beta=0.2, electron_maxstep=150,
+          /
+          ATOMIC_SPECIES
+          """
+                  text+=''.join(f'{s} {mass[s]} {ps[s]}\n' for s in elems)
+                  text+='CELL_PARAMETERS angstrom\n'+''.join(' '.join(f'{v:.12f}' for v in row)+'\n' for row in vecs)
+                  text+='ATOMIC_POSITIONS angstrom\n'+''.join(s+' '+' '.join(f'{v:.12f}' for v in xyz)+'\n' for s,*xyz in positions)
+                  text+='K_POINTS automatic\n'+grid+'\n'
+                  pathlib.Path(ident+'.in').write_text(text)
+          PY
+          for cut in 60 80; do
+            for kind in slab ads co; do
+              id=$kind-$cut
+              timeout 150 pw.x -in "$id.in" > "$id.out" 2>&1 || { tail -80 "$id.out"; exit 1; }
+              grep -E 'Program PWSCF|^!.*total energy|convergence has been achieved|JOB DONE' "$id.out"
+              grep -q 'convergence has been achieved' "$id.out"
+              grep -q 'JOB DONE' "$id.out"
+            done
+          done
+          python3 - <<'PY'
+          import re,pathlib
+          for cut in (60,80):
+              e={n:float(re.findall(r'!\s+total energy\s+=\s+([-0-9.]+)\s+Ry',pathlib.Path(f'{n}-{cut}.out').read_text())[-1]) for n in ('slab','ads','co')}
+              print('cutoff_Ry',cut,'energies_Ry',e,'frozen_CO_interaction_eV',(e['ads']-e['slab']-e['co'])*13.605693122994)
+          print('Fixed geometry, periodic high coverage, no dipole correction, vacuum, no relaxation or barrier; not a converged adsorption free energy.')
           PY
