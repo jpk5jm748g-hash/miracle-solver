@@ -1,0 +1,62 @@
+name: Public low-density atomic rate benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-chiantipy-rates-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  rates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public spectroscopy software and database
+        run: |
+          python -m pip install 'ChiantiPy==0.16.1' numpy scipy matplotlib
+          curl --fail --location --max-time 150 --retry 0 https://download.chiantidatabase.org/CHIANTI_11.0.2_database.tar.gz -o "$RUNNER_TEMP/chianti.tar.gz"
+          sha256sum "$RUNNER_TEMP/chianti.tar.gz"
+          mkdir -p "$RUNNER_TEMP/chianti"
+          tar -xzf "$RUNNER_TEMP/chianti.tar.gz" -C "$RUNNER_TEMP/chianti"
+          find "$RUNNER_TEMP/chianti" -name VERSION -print
+          ROOT=$(find "$RUNNER_TEMP/chianti" -type d -name ioneq | head -1)
+          test -n "$ROOT"
+          echo "XUVTOP=$(dirname "$ROOT")" >> "$GITHUB_ENV"
+      - name: Compute published low-density rates and line data
+        run: |
+          python - <<'PY'
+          import numpy as np, json, platform, importlib.metadata as md
+          import ChiantiPy.core as ch
+          from scipy.linalg import expm
+          T=np.array([1e6,2.4e6,1e7])
+          out={"python":platform.python_version(),"packages":{x:md.version(x) for x in ["ChiantiPy","numpy","scipy"]},"T_K":T.tolist(),"elements":{}}
+          for el,Z in [('h',1),('he',2),('c',6),('n',7),('o',8),('ne',10)]:
+              I=np.zeros((Z+1,len(T))); R=I.copy()
+              for j in range(Z+1):
+                  ion=ch.ion(f'{el}_{j+1}',temperature=T,eDensity=1e-5,setup=0)
+                  if j<Z:
+                      ion.ionizRate(); I[j]=ion.IonizRate['rate']
+                  if j>0:
+                      ion.recombRate(); R[j]=ion.RecombRate['rate']
+              assert np.isfinite(I).all() and np.isfinite(R).all() and np.all(I>=0) and np.all(R>=0)
+              eq=[]; gaps=[]
+              for k in range(len(T)):
+                  C=np.zeros((Z+1,Z+1))
+                  for j in range(Z):
+                      C[j+1,j]=I[j,k]; C[j,j+1]=R[j+1,k]
+                  C-=np.diag(C.sum(axis=0))
+                  # detailed balance; normalize products in log domain
+                  assert np.all(I[:-1,k]>0) and np.all(R[1:,k]>0)
+                  logs=np.r_[0,np.cumsum(np.log(I[:-1,k])-np.log(R[1:,k]))]
+                  p=np.exp(logs-logs.max());p/=p.sum()
+                  assert np.linalg.norm(C@p,1)<1e-12*np.max(abs(C))
+                  off=np.sqrt(I[:-1,k]*R[1:,k])
+                  S=np.diag(np.diag(C))+np.diag(off,1)+np.diag(off,-1)
+                  gap=-np.linalg.eigvalsh(S)[-2]
+                  assert gap>0
+                  eq.append(p.tolist());gaps.append(float(gap))
+              out["elements"][el]={"ionization_cm3_s":I.tolist(),"recombination_cm3_s":R.tolist(),"stationary":eq,"gap_cm3_s":gaps}
+          print("RATE_JSON_START");print(json.dumps(out));print("RATE_JSON_END")
+          PY
