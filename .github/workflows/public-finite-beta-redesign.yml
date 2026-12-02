@@ -1,0 +1,102 @@
+name: Public finite-beta equilibrium and winding redesign
+on:
+  pull_request:
+    paths: [".github/workflows/public-finite-beta-redesign.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  finite-beta-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JAX_PLATFORMS: cpu
+      JAX_ENABLE_X64: 'true'
+      OMP_NUM_THREADS: '2'
+      XLA_PYTHON_CLIENT_PREALLOCATE: 'false'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install desc-opt==0.17.4
+      - name: Solve public QA fixed-boundary pressure continuation
+        run: |
+          python -u - <<'PY'
+          import json, importlib.metadata as m
+          import numpy as np
+          from desc.examples import get
+          from desc.grid import LinearGrid
+          from desc.profiles import PowerSeriesProfile
+          print("VERSIONS",m.version("desc-opt"),m.version("jax"))
+          eq=get("precise_QA").copy()
+          eq.change_resolution(L=6,M=6,N=4,L_grid=10,M_grid=10,N_grid=8)
+          def report(stage):
+              for k in [10,16]:
+                  grid=LinearGrid(rho=np.array([.2,.4,.6,.8,.98]),M=k,N=k,NFP=eq.NFP,sym=False)
+                  d=eq.compute(["|B|","|F|","p","iota","f_C_normalized","D_Mercier","sqrt(g)"],grid=grid,helicity=(1,0))
+                  b=np.asarray(d["|B|"]); f=np.asarray(d["|F|"]); q=np.asarray(d["f_C_normalized"]); p=np.asarray(d["p"])
+                  print("EQUILIBRIUM",json.dumps(dict(stage=stage,k=k,samples=len(b),B_min=float(b.min()),force_rms=float(np.sqrt(np.mean(f*f))),qs_rms=float(np.sqrt(np.mean(q*q))),pressure_max=float(p.max()),iota_range=[float(np.min(d["iota"])),float(np.max(d["iota"]))],jac_min=float(np.min(d["sqrt(g)"])),Mercier_min=float(np.min(d["D_Mercier"])))))
+                  assert np.all(np.isfinite(f)) and np.all(np.isfinite(q)) and np.all(b>0)
+          report("truncated_vacuum")
+          for p0 in [2000.,4000.]:
+              eq.pressure=PowerSeriesProfile([p0,0,-2*p0,0,p0])
+              report("before_"+str(p0))
+              eq,result=eq.solve(maxiter=10,ftol=1e-5,verbose=1,copy=False)
+              print("SOLVE",json.dumps(dict(p0=p0,success=bool(result.success),message=str(result.message),nit=int(result.nit))))
+              report("after_"+str(p0))
+          eq.save("public_qa_finite_beta.h5")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-qa-finite-beta
+          path: public_qa_finite_beta.h5
+          retention-days: 14
+  finite-beta-coil-fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JAX_PLATFORMS: cpu
+      JAX_ENABLE_X64: 'true'
+      OMP_NUM_THREADS: '2'
+      XLA_PYTHON_CLIENT_PREALLOCATE: 'false'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install desc-opt==0.17.4
+      - name: Optimize public finite-pressure W7-X example modular coils
+        run: |
+          python -u - <<'PY'
+          import json
+          import numpy as np
+          from desc.examples import get
+          from desc.coils import initialize_modular_coils
+          from desc.grid import LinearGrid
+          from desc.objectives import ObjectiveFunction, QuadraticFlux, CoilSetMinDistance, PlasmaCoilSetMinDistance, CoilCurvature, CoilLength, LinkingCurrentConsistency
+          from desc.optimize import Optimizer
+          eq=get("W7-X")
+          coils=initialize_modular_coils(eq,num_coils=3,r_over_a=2.5).to_FourierXYZ(N=3)
+          cg=LinearGrid(N=24)
+          def metric(c,k):
+              g=LinearGrid(rho=1.,M=k,N=k,NFP=eq.NFP,sym=False)
+              obj=QuadraticFlux(eq,field=c,eval_grid=g,field_grid=cg,vacuum=False)
+              obj.build(verbose=0)
+              x=obj.xs()
+              a=np.asarray(obj.compute_unscaled(*x))
+              return float(np.sqrt(np.mean(a*a)))
+          print("INITIAL_NORMAL_RMS",metric(coils,8),metric(coils,14))
+          ob=ObjectiveFunction((QuadraticFlux(eq,field=coils,eval_grid=LinearGrid(rho=1.,M=8,N=8,NFP=eq.NFP,sym=eq.sym),field_grid=cg,vacuum=False,weight=200,bs_chunk_size=10),
+              CoilSetMinDistance(coils,bounds=(.20,np.inf),normalize_target=False,weight=20,grid=cg,dist_chunk_size=2),
+              PlasmaCoilSetMinDistance(eq,coils,bounds=(.20,np.inf),normalize_target=False,weight=20,coil_grid=cg,eq_fixed=True,dist_chunk_size=2),
+              CoilCurvature(coils,bounds=(0,2),normalize_target=False,weight=10,grid=cg),
+              CoilLength(coils,bounds=(0,30),weight=1,grid=cg)))
+          (out,),r=Optimizer("lsq-exact").optimize(coils,objective=ob,constraints=(LinkingCurrentConsistency(eq,coils,eq_fixed=True,jac_chunk_size=5),),maxiter=8,verbose=2,copy=True,ftol=1e-4)
+          print("FINAL_NORMAL_RMS",metric(out,8),metric(out,14))
+          print("COIL_SOLVE",json.dumps(dict(success=bool(r.success),message=str(r.message),nit=int(r.nit))))
+          out.save("public_w7x_optimized_coils.h5")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-w7x-optimized-coils
+          path: public_w7x_optimized_coils.h5
+          retention-days: 14
