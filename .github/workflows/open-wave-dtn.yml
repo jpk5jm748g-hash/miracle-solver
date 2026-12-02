@@ -1,0 +1,47 @@
+name: Generic open scalar wave finite-element verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/open-wave-dtn.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  open-wave:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install scikit-fem==11.0.0 numpy==2.2.6 scipy==1.15.3
+      - name: Independent finite-element outgoing Robin benchmark
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, skfem, platform
+          from skfem import MeshLine, Basis, ElementLineP1, asm
+          from skfem.models.poisson import laplace, mass
+          from scipy.sparse.linalg import spsolve
+          print(platform.platform(), skfem.__version__, np.__version__, scipy.__version__)
+          for k in (3., 2*np.pi, 10.):
+              L=.25; Z0=1.; Z1=2.; Z2=4.
+              P=np.array([[np.cos(k*L),1j*np.sin(k*L)/Z1],[1j*Z1*np.sin(k*L),np.cos(k*L)]])
+              A=np.column_stack((P@np.array([1.,-Z0]),-np.array([1.,Z2])))
+              r,t=np.linalg.solve(A,-P@np.array([1.,Z0]))
+              errors=[]
+              for n in (16,32,64,128,256):
+                  mesh=MeshLine(np.linspace(0,L,n+1))
+                  basis=Basis(mesh,ElementLineP1())
+                  H=(Z1*(asm(laplace,basis)-k*k*asm(mass,basis))).astype(complex).tolil()
+                  H[0,0]-=1j*k*Z0; H[-1,-1]-=1j*k*Z2
+                  f=np.zeros(n+1,complex); f[0]=-2j*k*Z0
+                  u=spsolve(H.tocsr(),f)
+                  err=max(abs(u[0]-1-r),abs(u[-1]-t))
+                  balance=abs(abs(u[0]-1)**2+Z2/Z0*abs(u[-1])**2-1)
+                  print(f'k={k:.9f} n={n} error={err:.12g} balance={balance:.12g}')
+                  assert balance<1e-9
+                  errors.append(err)
+              assert errors[-1]<2e-5
+              assert errors[-2]/errors[-1]>3.8
+          print('OPEN SCALAR WAVE DtN FEM PASS')
+          PY
