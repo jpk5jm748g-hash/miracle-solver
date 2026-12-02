@@ -1,0 +1,60 @@
+name: Public Si DFPT Ubuntu 22 compatibility
+on:
+  push:
+    paths: ['.github/workflows/public-si-dfpt-ubuntu22.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        qpoint: ['0 0 0','0 0 1','0.5 0.5 0.5']
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+      - env:
+          Q: ${{ matrix.qpoint }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/qesi; cd /tmp/qesi
+          curl -fsSL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Si.pbe-n-kjpaw_psl.1.0.0.UPF -o Si.UPF
+          sha256sum Si.UPF
+          cat > scf.in <<'EOF'
+          &CONTROL
+          calculation='scf', prefix='si', pseudo_dir='./', outdir='./tmp'
+          /
+          &SYSTEM
+          ibrav=2, celldm(1)=10.261212, nat=2, ntyp=1, ecutwfc=35, ecutrho=280, occupations='fixed'
+          /
+          &ELECTRONS
+          conv_thr=1.0d-10
+          /
+          ATOMIC_SPECIES
+          Si 28.0855 Si.UPF
+          ATOMIC_POSITIONS alat
+          Si 0 0 0
+          Si 0.25 0.25 0.25
+          K_POINTS automatic
+          4 4 4 0 0 0
+          EOF
+          mpirun -np 1 pw.x -in scf.in > scf.out
+          grep -E 'Program PWSCF|JOB DONE' scf.out
+          grep -q 'JOB DONE' scf.out
+          cat > ph.in <<EOF
+          silicon DFPT reference
+          &inputph
+          tr2_ph=1.0d-13, prefix='si', outdir='./tmp', fildyn='si.dyn', ldisp=.false.
+          /
+          $Q
+          EOF
+          mpirun -np 1 ph.x -in ph.in > ph.out || { tail -100 ph.out; exit 1; }
+          echo "QPOINT $Q"; grep -E 'Program PHONON|freq \(|JOB DONE' ph.out
+          grep -q 'JOB DONE' ph.out
