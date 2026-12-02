@@ -1,0 +1,223 @@
+name: Public causal FIR and parallel transpose qualification
+on:
+  push:
+    paths: ['.github/workflows/public-fir-parallel-qualification.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  network:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - run: |
+          python3 -m venv /tmp/rf
+          /tmp/rf/bin/pip install -q scikit-rf==2.2.0
+          /tmp/rf/bin/pip freeze
+      - name: Certified finite polynomial model of public samples
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 1 --max-time 240 https://www.ieee802.org/3/dj/public/tools/c2c/heck_3dj_02_2403.zip -o /tmp/channels.zip
+          echo '85208524ab31c65135be57b7e5db5591eb600a61f4624d9b8768a55ebfa09e16  /tmp/channels.zip' | sha256sum -c -
+          /tmp/rf/bin/python - <<'PY'
+          import numpy as np, skrf, zipfile, pathlib, tempfile, json, math, hashlib
+          from fractions import Fraction as F
+          N=32768; Q=2**26; W=2**52; stages=15
+          # Exact Machin bounds for pi and Taylor enclosure of fundamental root.
+          def atan_bounds(x,m):
+              a=sum(((-1)**k*x**(2*k+1)/ (2*k+1) for k in range(m)),F(0))
+              b=a+(-1)**m*x**(2*m+1)/(2*m+1)
+              return min(a,b),max(a,b)
+          a,b=atan_bounds(F(1,5),40);c,d=atan_bounds(F(1,239),20)
+          lo=16*a-4*d;hi=16*b-4*c
+          assert hi-lo<F(1,10**50)
+          x=(lo+hi)/N
+          re=sum(((-1)**k*x**(2*k)/math.factorial(2*k) for k in range(6)),F(0))
+          im=-sum(((-1)**k*x**(2*k+1)/math.factorial(2*k+1) for k in range(6)),F(0))
+          assert (hi-lo)/N+x**12/math.factorial(12)<F(1,10*W)
+          wr,wi=round(re*W),round(im*W)
+          # Rounding at each complex multiplication adds <1/W in modulus;
+          # fundamental root error <1/W. Induction gives <4N/W, <1/Q.
+          assert F(4*N,W)<F(1,Q)
+          tw=[];r,i=W,0
+          for k in range(N//2):
+              tw.append((round(F(r*Q,W)),round(F(i*Q,W))))
+              r,i=(r*wr-i*wi+W//2)//W,(r*wi+i*wr+W//2)//W
+          tw=np.array(tw,dtype=np.int64)
+          rev=np.zeros(N,dtype=np.int64);a=np.arange(N,dtype=np.int64)
+          for j in range(stages):rev=(rev<<1)|((a>>j)&1)
+          def fftint(coeff):
+              x=np.zeros((N,4,4),dtype=np.int64);x[:len(coeff)]=coeff
+              r=x[rev].copy();i=np.zeros_like(r)
+              for j in range(1,stages+1):
+                  m=2**j;h=m//2;rr=r.reshape(-1,m,4,4);ii=i.reshape(-1,m,4,4)
+                  ar=rr[:,:h].copy();ai=ii[:,:h].copy();br=rr[:,h:].copy();bi=ii[:,h:].copy()
+                  assert max(np.max(abs(br)),np.max(abs(bi)))<2**34
+                  w=tw[::N//m][:h];u=w[:,0][None,:,None,None];v=w[:,1][None,:,None,None]
+                  cr=(br*u-bi*v+Q//2)//Q;ci=(br*v+bi*u+Q//2)//Q
+                  rr[:,:h]=ar+cr;rr[:,h:]=ar-cr;ii[:,:h]=ai+ci;ii[:,h:]=ai-ci
+              return r,i
+          def pd(H,J):
+              R=H.tolist();I=J.tolist();p0=1
+              for k in range(4):
+                  p=R[k][k]
+                  if p<=0 or I[k][k]!=0:return False
+                  for i in range(k+1,4):
+                      for j in range(k+1,4):
+                          a,b,c,d=R[i][k],I[i][k],R[k][j],I[k][j]
+                          R[i][j],r=divmod(p*R[i][j]-a*c+b*d,p0)
+                          I[i][j],s=divmod(p*I[i][j]-a*d-b*c,p0)
+                          assert r==s==0
+                  p0=p
+              return True
+          def cert(co):
+              R,I=fftint(co)
+              B=math.ceil(float(np.sum(abs(co),axis=0).max())/Q)
+              # Exact integer computation for coefficient l1 upper bound.
+              B=(int(np.sum(abs(co),axis=0).max())+Q-1)//Q
+              assert B<=64 and max(np.max(abs(R)),np.max(abs(I)))<2**29
+              # SVD only selects an integer threshold; integer PD verifies it.
+              sv=np.linalg.svd((R+1j*I)/Q,compute_uv=False)[:,0]
+              K=int(math.ceil(float(sv.max())*Q))+10
+              Rt=R.transpose(0,2,1);It=I.transpose(0,2,1)
+              H=K*K*np.eye(4,dtype=np.int64)[None,:,:]-(Rt@R+It@I);J=-(Rt@I-It@R)
+              assert K<2**29
+              # Exact Sylvester criterion. Skip matrices certified by strict diagonal dominance.
+              G=abs(H)+abs(J)
+              good=(np.diagonal(H,axis1=1,axis2=2) > G.sum(axis=2)-np.diagonal(G,axis1=1,axis2=2)).all(axis=1)
+              for h,j in zip(H[~good],J[~good]):assert pd(h,j)
+              # Error per entry <= (2N+4 stages B)/Q by radix-2 induction.
+              eps=F(2*N+4*stages*B,Q)
+              # Centered polynomial, degree 2d; Bernstein second derivative.
+              d=(len(co)-1)//2; assert len(co)==2*d+1
+              denom=1-F(1,2)*(hi*d/N)**2
+              assert denom>0
+              # ||matrix error||_2 <= 4 eps. Choose exact rational scale rounded upward.
+              bound=(F(K,Q)+4*eps)/denom
+              scale=max(1000000,math.ceil(bound*1000000))
+              return scale,B,K,int((~good).sum()),float(bound)
+          with tempfile.TemporaryDirectory() as d,zipfile.ZipFile('/tmp/channels.zip') as z:
+              for name in sorted(n for n in z.namelist() if 'thru' in n.lower() and n.lower().endswith('.s4p')):
+                  p=pathlib.Path(d)/'s.s4p';p.write_bytes(z.read(name));net=skrf.Network(str(p))
+                  A=(net.s+net.s.transpose(0,2,1))/2;A[0]=A[0].real;A[-1]=A[-1].real
+                  A=np.concatenate([A,A[-2:0:-1].conj()]);L=len(A);assert L==20000
+                  t=np.fft.ifft(A,axis=0).real
+                  rows=[]
+                  for pre,post in [(16,1024),(64,1536)]:
+                      k=np.arange(-pre,post+1)
+                      co=np.rint(t[k%L]*Q).astype(np.int64)
+                      assert np.array_equal(co,co.transpose(0,2,1))
+                      scale,B,K,pdcount,bound=cert(co)
+                      fit=np.fft.fft(co/Q,n=L,axis=0)[:10001]*(1000000/scale)
+                      fit*=np.exp(2j*np.pi*np.arange(10001)*pre/L)[:,None,None]
+                      err=np.linalg.svd(fit-net.s,compute_uv=False)[:,0]
+                      rows.append(dict(pre=pre,post=post,delay_ns=pre*.005,scale=scale,B=B,K=K,pdcount=pdcount,bound=bound,maxerr56=float(err[:5601].max()),rmserr56=float(np.sqrt(np.mean(err[:5601]**2))),coeff_sha256=hashlib.sha256(co.astype('<i8').tobytes()).hexdigest()))
+                  print('FIR',json.dumps(dict(name=name,rows=rows),separators=(',',':')),flush=True)
+          PY
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y iverilog yosys
+          iverilog -V
+          yosys -V
+      - name: Parallel conflict-free double-buffer test
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          # Generic rectangular transpose, 80 lanes; public arithmetic benchmark.
+          D,N,P=10,544,80;G=D*N//P
+          E=[[[] for _ in range(G)] for _ in range(G)]
+          for x in range(D*N):
+              r,s=divmod(x,N);y=s*D+r;E[x//P][y//P].append((x%P,y%P))
+          wr=[[0]*P for _ in range(G)];rd=[[0]*P for _ in range(G)];lane=[[0]*P for _ in range(G)]
+          for b in range(P):
+              mate=[-1]*G
+              def aug(u,seen):
+                  for v in range(G):
+                      if E[u][v] and not seen[v]:
+                          seen[v]=True
+                          if mate[v]<0 or aug(mate[v],seen):mate[v]=u;return True
+                  return False
+              for u in range(G):assert aug(u,[False]*G)
+              for v,u in enumerate(mate):
+                  x,y=E[u][v].pop();wr[u][b]=x;rd[v][b]=u;lane[v][b]=y
+          for name,a in [('wr',wr),('rd',rd),('lane',lane)]:
+              with open(name+'.hex','w') as f:
+                  for row in a:
+                      f.write(''.join(f'{x:02x}' for x in row[::-1])+'\n')
+          PY
+          cat > dut.sv <<'EOF'
+          module transpose80(input wire clk,rst,step,input wire [799:0] din,output reg [799:0] dout,output reg valid);
+          reg [6:0] pos;
+          reg bank,full;
+          reg [639:0] wr[0:67],rd[0:67],lane[0:67];
+          initial begin $readmemh("wr.hex",wr);$readmemh("rd.hex",rd);$readmemh("lane.hex",lane);end
+          wire [799:0] bank_out;
+          reg [639:0] lane_q;
+          genvar b;
+          generate for(b=0;b<80;b=b+1)begin:B
+            reg [9:0] mem0[0:67],mem1[0:67];reg [9:0] q;
+            always @(posedge clk) if(!rst && step) begin
+              if(bank)begin mem1[pos]<=din[10*wr[pos][8*b+:8]+:10];q<=mem0[rd[pos][8*b+:8]];end
+              else begin mem0[pos]<=din[10*wr[pos][8*b+:8]+:10];q<=mem1[rd[pos][8*b+:8]];end
+            end
+            assign bank_out[10*b+:10]=q;
+          end endgenerate
+          integer j;
+          always @* begin
+            dout=0;
+            for(j=0;j<80;j=j+1)dout[10*lane_q[8*j+:8]+:10]=bank_out[10*j+:10];
+          end
+          always @(posedge clk)begin
+            if(rst)begin pos<=0;bank<=0;full<=0;valid<=0;lane_q<=0;end
+            else begin
+              valid<=0;
+              if(step)begin lane_q<=lane[pos];valid<=full;
+                if(pos==67)begin pos<=0;bank<=~bank;full<=1;end else pos<=pos+1;
+              end
+            end
+          end
+          endmodule
+          EOF
+          cat > tb.sv <<'EOF'
+          module tb;
+          reg clk=0,rst=1,step=0;reg [799:0] din;
+          wire [799:0] dout;wire valid;
+          transpose80 dut(clk,rst,step,din,dout,valid);
+          always #5 clk=~clk;
+          integer b,g,l,x,y,count;
+          function [9:0] pat(input integer b,x);pat=(b*173+x*73+(x>>3))%1024;endfunction
+          initial begin
+            repeat(2)@(negedge clk);rst=0;count=0;
+            for(b=0;b<5;b=b+1)for(g=0;g<68;g=g+1)begin
+              step=1;
+              for(l=0;l<80;l=l+1)din[10*l+:10]=pat(b,g*80+l);
+              @(negedge clk);
+              if(valid!==(b>0))$fatal(1,"valid");
+              if(b>0)for(l=0;l<80;l=l+1)begin
+                y=g*80+l;x=(y%10)*544+y/10;
+                if(dout[10*l+:10]!==pat(b-1,x))$fatal(1,"mismatch");
+                count=count+1;
+              end
+              if(g%9==0)begin step=0;@(negedge clk);if(valid)$fatal(1,"stall");end
+            end
+            $display("PARALLEL PASS %0d symbols",count);$finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o tb dut.sv tb.sv
+          vvp tb
+          yosys -Q -p 'read_verilog -sv dut.sv; hierarchy -top transpose80; proc; opt; memory_collect; stat; write_json design.json' > synth.log
+          python3 - <<'PY'
+          import json
+          m=json.load(open('design.json'))['modules']['transpose80']
+          cells=m['cells'];mem=[c for c in cells.values() if c['type']=='$mem_v2']
+          sizes=[(int(c['parameters']['SIZE'],2),int(c['parameters']['WIDTH'],2)) for c in mem]
+          assert sizes.count((68,10))==160,sizes
+          print('PARALLEL MEMORY',sum(s*w for s,w in sizes if w==10),'data bits',sum(s*w for s,w in sizes if w!=10),'route bits',len(cells),'unmapped cells')
+          PY
