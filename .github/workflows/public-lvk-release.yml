@@ -1,0 +1,29 @@
+name: Public LVK cosmology release inventory
+on:
+  pull_request:
+    paths: ['.github/workflows/public-lvk-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch versioned public release metadata and documentation
+        run: |
+          python - <<'PY'
+          import urllib.request,hashlib,json
+          base='https://zenodo.org/api/records/22284039'
+          def fetch(u):return urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'public-reproducibility-check/1.0'}),timeout=45).read()
+          raw=fetch(base);r=json.loads(raw)
+          files=[dict(key=f['key'],size=f['size'],checksum=f.get('checksum'),url=f.get('links',{}).get('self')) for f in r['files']]
+          print('RESULT_JSON',json.dumps(dict(record=r['id'],title=r['metadata']['title'],version=r['metadata'].get('version'),doi=r['metadata'].get('doi'),publication_date=r['metadata'].get('publication_date'),files=files),separators=(',',':')))
+          for f in files:
+              if f['key'].lower() in ['readme.md','analysis_file_mapping.json','all_md5s.txt'] and f['size']<100000:
+                  d=fetch(f['url']);print('FILE',f['key'],hashlib.sha256(d).hexdigest(),len(d))
+                  print(d.decode(errors='replace')[:20000])
+          PY
