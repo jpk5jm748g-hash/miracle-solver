@@ -11,11 +11,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Install packaged Meep
+      - name: Install Meep from conda-forge
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-meep
-          dpkg-query -W python3-meep
+          conda create -y -n solver_meep --override-channels -c conda-forge python=3.12 pymeep=1.35.1
+          conda run -n solver_meep python -c 'import meep; print(meep.__version__)'
       - name: Compare 1D dielectric slab to exact Fabry-Perot transmission
         shell: bash
         run: |
@@ -51,8 +50,8 @@ jobs:
           with open("evidence/slab.json","w") as f:json.dump(rows,f,indent=2)
           assert rows[-1]["max_T_error"]<.01 and rows[-1]["max_balance_error"]<.01
           PY
-          /usr/bin/python3 evidence/slab.py | tee evidence/meep.log
-          dpkg-query -W python3-meep > evidence/version.txt
+          conda run --no-capture-output -n solver_meep python evidence/slab.py | tee evidence/meep.log
+          conda list -n solver_meep --explicit > evidence/version.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
