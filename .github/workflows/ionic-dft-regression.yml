@@ -32,6 +32,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y nwchem
           dpkg-query -W nwchem | tee version.txt
+      - name: Fetch and verify upstream Stuttgart library
+        if: matrix.ecp
+        run: |
+          curl --fail --location --retry 2 -o stuttgart.lib https://raw.githubusercontent.com/nwchemgit/nwchem/master/src/basis/libraries/stuttgart_rsc_1997_ecp
+          test "$(git hash-object stuttgart.lib)" = 1b107914ae528d359a54b939429da691fd2b3496
+          sha256sum stuttgart.lib | tee library-sha256.txt
       - name: Generate fixed generic regression geometries
         run: |
           python3 - <<'PY'
@@ -49,10 +55,10 @@ jobs:
                   o=d if metal else 0
                   lines += [f'  O 0 0 {o:.9f}',f'  H {x:.9f} 0 {o+z:.9f}',f'  H {-x:.9f} 0 {o+z:.9f}']
               lines += ['end',f'charge {q if metal else 0}','basis spherical']
-              if metal: lines += [f'  {el} library "{bas}"']
+              if metal: lines += [f'  {el} library "{bas}"'+(' file stuttgart.lib' if use else '')]
               if water: lines += ['  O library def2-svp','  H library def2-svp']
               lines+=['end']
-              if metal and use: lines+=['ecp',f'  {el} library "{bas}"','end']
+              if metal and use: lines+=['ecp',f'  {el} library "{bas}" file stuttgart.lib','end']
               lines+=['dft','  xc pbe0']
               if metal and mult>1: lines+=['  odft']
               lines += [f'  mult {mult if metal else 1}','  iterations 120','  convergence energy 1e-8 density 1e-7','  grid fine','end','task dft energy']
@@ -78,6 +84,8 @@ jobs:
           retention-days: 14
           path: |
             version.txt
+            library-sha256.txt
+            stuttgart.lib
             status.txt
             *.nw
             *.log
