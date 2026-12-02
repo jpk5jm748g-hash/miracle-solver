@@ -10,9 +10,15 @@ jobs:
   release-test:
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        resolution: [baseline, refined]
     env:
       OMP_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '2'
+      RESOLUTION: ${{ matrix.resolution }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -22,7 +28,7 @@ jobs:
           python -m pip install requests h5py numpy pyyaml
           python - <<'PY'
           import pathlib, requests, json, tarfile, hashlib, subprocess, re, os, traceback, shutil
-          import h5py
+          import h5py, numpy as np
           root=pathlib.Path.cwd(); output=root/'public-release-result.json'
           report={'scope':'official release example only; not archived SXS simulation rerun','release':'v2026.09.05'}
           try:
@@ -57,6 +63,14 @@ jobs:
               if len(bins)!=1 or len(cfgs)!=1:raise RuntimeError('example executable/config not unique')
               exe=bins[0].resolve();cfg=cfgs[0].resolve();cwd=cfg.parent
               report['yaml_original']=cfg.read_text()
+              report['resolution']=os.environ['RESOLUTION']
+              if report['resolution']=='refined':
+                  txt=report['yaml_original']
+                  for old,new in [('LMax: 20','LMax: 22'),('NumberOfRadialPoints: 15','NumberOfRadialPoints: 17'),('FilterLMax: 18','FilterLMax: 20'),('Constant: 0.1','Constant: 0.05')]:
+                      if txt.count(old)!=1:raise RuntimeError('unexpected example config')
+                      txt=txt.replace(old,new)
+                  cfg.write_text(txt)
+              report['yaml_used']=cfg.read_text()
               report['h5_inputs']=[str(p.relative_to(target)) for p in target.rglob('*.h5')]
               print('CONFIG',report['yaml_original'],flush=True)
               # Exercise the publisher-provided example with no change of initial-data scheme.
@@ -65,7 +79,7 @@ jobs:
               report['command']=cmd
               with (root/'cce-run.log').open('w') as log:
                   try:
-                      q=subprocess.run(cmd,cwd=cwd,stdout=log,stderr=subprocess.STDOUT,timeout=135)
+                      q=subprocess.run(cmd,cwd=cwd,stdout=log,stderr=subprocess.STDOUT,timeout=240)
                       report['returncode']=q.returncode
                   except subprocess.TimeoutExpired:
                       report['returncode']=124
@@ -81,6 +95,42 @@ jobs:
                           f.visititems(visit);row['datasets']=ds
                   except Exception as e:row['read_error']=str(e)
                   report['outputs'].append(row)
+              # Compare independently generated public output to upstream reference, on common numeric cuts.
+              # Preserve native output arrays for a local independent arithmetic replay.
+              if report['returncode']==0:
+                  expect=list(target.rglob('CharacteristicExtractReduction_Expected.h5'))
+                  actual=list(cwd.glob('*Reduction*.h5'))
+                  if len(expect)==1 and len(actual)==1:
+                      keys=['Strain','News','Psi0','Psi1','Psi2','Psi3','Psi4','EthInertialRetardedTime']
+                      aa={};bb={};comp={}
+                      with h5py.File(actual[0]) as ha,h5py.File(expect[0]) as hb:
+                          def find(h,key):
+                              got=[]
+                              def visit(n,o):
+                                  if isinstance(o,h5py.Dataset) and n.rsplit('/',1)[-1].removesuffix('.dat')==key:got.append(n)
+                              h.visititems(visit)
+                              if len(got)!=1:raise RuntimeError('dataset not unique: '+key+str(got))
+                              return np.asarray(h[got[0]][...],float)
+                          for key in keys:
+                              x=find(ha,key);y=find(hb,key)
+                              assert x.ndim==y.ndim==2 and x.shape[1]==y.shape[1] and np.all(np.isfinite(x)) and np.all(np.isfinite(y))
+                              assert np.all(np.diff(x[:,0])>0) and np.all(np.diff(y[:,0])>0)
+                              aa[key]=x;bb[key]=y
+                              xx=x[(x[:,0]>=y[0,0])&(x[:,0]<=y[-1,0])]
+                              assert len(xx)>10
+                              yy=np.column_stack([np.interp(xx[:,0],y[:,0],y[:,j]) for j in range(1,y.shape[1])])
+                              err=xx[:,1:]-yy
+                              comp[key]={'actual_samples':len(x),'reference_samples':len(y),'common_samples':len(xx),'common_cut':[float(xx[0,0]),float(xx[-1,0])],'max_absolute_difference':float(np.max(abs(err))),'relative_L2_difference':float(np.linalg.norm(err)/max(np.linalg.norm(yy),1e-300))}
+                      np.savez_compressed(root/'public-native-arrays.npz',**aa)
+                      if report['resolution']=='baseline':np.savez_compressed(root/'public-reference-arrays.npz',**bb)
+                      report['reference_comparison']=comp
+                      report['worldtube_sha256']=hashlib.file_digest(next(target.rglob('BondiSachsCceR0200.h5')).open('rb'),'sha256').hexdigest()
+                      report['reference_sha256']=hashlib.file_digest(expect[0].open('rb'),'sha256').hexdigest()
+              try:
+                  source='https://raw.githubusercontent.com/jpk5jm748g-hash/miracle-solver/'+os.environ['HEAD_SHA']+'/.github/workflows/public-spectre-release-check-20261202.yml'
+                  rs=requests.get(source,timeout=20);rs.raise_for_status();(root/'public-workflow.yml').write_bytes(rs.content)
+                  report['workflow_sha']=os.environ['HEAD_SHA']
+              except Exception as e:report['source_export_error']=str(e)
               checker=cwd/'CheckCceOutput.py'
               if report['returncode']==0 and checker.exists():
                   q=subprocess.run(['python',str(checker)],cwd=cwd,capture_output=True,text=True,timeout=45)
@@ -90,14 +140,17 @@ jobs:
           except Exception as e:
               report['status']='blocked';report['error']=str(e);report['traceback']=traceback.format_exc()[-5000:]
           output.write_text(json.dumps(report,indent=2))
-          print('PUBLIC_RELEASE_RESULT',json.dumps({k:v for k,v in report.items() if k not in ['yaml_original','log_tail','traceback']}),flush=True)
+          print('PUBLIC_RELEASE_RESULT',json.dumps({k:v for k,v in report.items() if k not in ['yaml_original','yaml_used','log_tail','traceback']}),flush=True)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: public-spectre-release-regression
+          name: public-spectre-release-regression-${{ matrix.resolution }}
           path: |
             public-release-result.json
             cce-run.log
+            public-native-arrays.npz
+            public-reference-arrays.npz
+            public-workflow.yml
           retention-days: 14
           if-no-files-found: warn
