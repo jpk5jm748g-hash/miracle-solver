@@ -1,0 +1,218 @@
+name: Public network interpolation and block-buffer benchmarks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-network-buffer-benchmarks.yml'
+permissions:
+  contents: read
+jobs:
+  network:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install RF library
+        run: |
+          python3 -m venv /tmp/rf
+          /tmp/rf/bin/pip install -q scikit-rf==2.2.0
+          /tmp/rf/bin/pip freeze
+      - name: Public source and finite matrix checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 1 --max-time 240 'https://www.ieee802.org/3/dj/public/tools/c2c/heck_3dj_02_2403.zip' -o /tmp/channels.zip
+          echo '85208524ab31c65135be57b7e5db5591eb600a61f4624d9b8768a55ebfa09e16  /tmp/channels.zip' | sha256sum -c -
+          /tmp/rf/bin/python - <<'PY'
+          import numpy as np, skrf, zipfile, pathlib, tempfile, json
+          from decimal import Decimal, localcontext, ROUND_HALF_EVEN
+          Q=10**8; K=100000060
+          def positive(H,J):
+              R=H.tolist(); I=J.tolist(); prev=1
+              for k in range(4):
+                  p=R[k][k]
+                  if p<=0 or I[k][k]!=0: return False
+                  for i in range(k+1,4):
+                      for j in range(k+1,4):
+                          a=R[i][k]; b=I[i][k]; c=R[k][j]; d=I[k][j]
+                          nr=p*R[i][j]-a*c+b*d
+                          ni=p*I[i][j]-a*d-b*c
+                          R[i][j],r=divmod(nr,prev); I[i][j],s=divmod(ni,prev)
+                          assert r==s==0
+                  prev=p
+              return True
+          def quant(tokens):
+              with localcontext() as ctx:
+                  ctx.prec=100
+                  out=[]
+                  for x in tokens:
+                      d=Decimal(x); assert len(d.as_tuple().digits)<50 and abs(d)<=2
+                      q=d*Q
+                      k=int(q.to_integral_value(rounding=ROUND_HALF_EVEN))
+                      assert abs(q-k)<=Decimal('0.5')
+                      out.append(k)
+                  return np.array(out,dtype=np.int64).reshape(-1,4,4,2)
+          with tempfile.TemporaryDirectory() as d, zipfile.ZipFile('/tmp/channels.zip') as z:
+              files=sorted(n for n in z.namelist() if 'thru' in n.lower() and n.lower().endswith('.s4p'))
+              assert len(files)==13
+              count=0
+              for name in files:
+                  raw=z.read(name); path=pathlib.Path(d)/'x.s4p';path.write_bytes(raw)
+                  net=skrf.Network(str(path))
+                  tok=[]
+                  for line in raw.decode('ascii').splitlines():
+                      line=line.split('!',1)[0].strip()
+                      if line and not line.startswith('#'): tok.extend(line.split())
+                  vals=np.asarray(tok,dtype=object).reshape(-1,33)
+                  assert len(vals)==10001 and np.allclose(net.f,np.arange(10001)*1e7)
+                  q=quant(vals[:,1:].ravel()); R=q[:,:,:,0]; I=q[:,:,:,1]
+                  assert np.max(abs(R))<=2*Q and np.max(abs(I))<=2*Q
+                  Rt=R.transpose(0,2,1);It=I.transpose(0,2,1)
+                  H=K*K*np.eye(4,dtype=np.int64)[None,:,:]-(Rt@R+It@I)
+                  J=-(Rt@I-It@R)
+                  for h,j in zip(H,J): assert positive(h,j),name
+                  count+=len(q)
+                  # Standard Fejer interpolation of contractive samples on the unit circle.
+                  # Reciprocity is preserved by averaging transpose; real endpoints by conjugation.
+                  A=(R+1j*I)/K
+                  A=(A+A.transpose(0,2,1))/2
+                  A[0]=A[0].real;A[-1]=A[-1].real
+                  A=np.concatenate([A,A[-2:0:-1].conj()])
+                  N=len(A); t=np.fft.ifft(A,axis=0)
+                  rawmat=np.asarray(net.s)
+                  # Touchstone order may differ by transpose; compare reciprocal model with averaged original.
+                  rawmat=(rawmat+rawmat.transpose(0,2,1))/2
+                  result=[]
+                  for m in (512,2048,8192):
+                      k=np.arange(-m,m+1)
+                      b=t[k%N]*(1-abs(k)/(m+1))[:,None,None]
+                      fit=np.fft.fft(b,n=N,axis=0)[:10001]
+                      # Remove known inserted delay only for error diagnostic.
+                      aligned=fit*np.exp(2j*np.pi*np.arange(10001)*m/N)[:,None,None]
+                      err=np.linalg.svd(aligned-rawmat,compute_uv=False)[:,0]
+                      result.append(dict(m=m,added_delay_ns=m*0.005,max_error_56GHz=float(err[:5601].max()),rms_error_56GHz=float(np.sqrt(np.mean(err[:5601]**2))),max_sample_norm=float(np.linalg.svd(fit,compute_uv=False)[:,0].max())))
+                  print('FILE',json.dumps(dict(name=name,exact_samples=len(q),fit=result),separators=(',',':')),flush=True)
+              print('CERTIFIED',count,'rounded matrices; scale',K,'denominator',Q,'scikit-rf',skrf.__version__,flush=True)
+          PY
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install circuit and HDL solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice iverilog yosys
+          ngspice --version
+          iverilog -V
+          yosys -V
+      - name: Generic symmetric lattice and transpose buffer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > lattice.cir <<'EOF'
+          Public matched differential lattice test
+          Vp vp 0 AC 0.5
+          Vn vn 0 AC 0.5 180
+          Rsp vp ip 50
+          Rsn vn im 50
+          Ra1 ip a1 60
+          Raa1 a1 op 40
+          La1 a1 op 0.32n
+          Ra2 im a2 60
+          Raa2 a2 om 40
+          La2 a2 om 0.32n
+          Rb1 ip b1 100
+          Rbb1 b1 om 66.66666666666667
+          Cb1 b1 om 0.2p
+          Rb2 im b2 100
+          Rbb2 b2 op 66.66666666666667
+          Cb2 b2 op 0.2p
+          Rload op om 100
+          Rcm om 0 1e12
+          .ac dec 30 1Meg 200Gig
+          .print ac vr(op,om) vi(op,om)
+          .end
+          EOF
+          ngspice -b lattice.cir > lattice.log
+          python3 - <<'PY'
+          import math
+          rows=[]
+          for l in open('lattice.log'):
+              t=l.split()
+              if len(t)==4 and t[0].isdigit():
+                  try: f,r,i=map(float,t[1:])
+                  except ValueError: continue
+                  # unit differential source; matched source incident amplitude 1/2.
+                  h=.25/(1+2j*math.pi*f/1e11)
+                  rows.append(abs(2*complex(r,i)-h))
+          assert len(rows)>150,len(rows)
+          print('LATTICE',len(rows),'max error',max(rows))
+          assert max(rows)<2e-5
+          PY
+          cat > buffer.sv <<'EOF'
+          module block_transpose #(parameter D=10,N=544,W=10)(
+            input wire clk,rst,valid,input wire [W-1:0] din,
+            output wire ready,output reg out_valid,output reg [W-1:0] dout);
+            localparam C=D*N; localparam AW=$clog2(C);
+            reg [W-1:0] mem [0:C-1];
+            reg [AW-1:0] wr;
+            reg [$clog2(D)-1:0] row;
+            reg [$clog2(N)-1:0] col;
+            reg readmode;
+            assign ready=!readmode;
+            always @(posedge clk) begin
+              if(rst) begin wr<=0;row<=0;col<=0;readmode<=0;out_valid<=0;dout<=0;end
+              else begin
+                out_valid<=0;
+                if(!readmode) begin
+                  if(valid) begin
+                    mem[wr]<=din;
+                    if(wr==C-1) begin wr<=0;readmode<=1;row<=0;col<=0;end
+                    else wr<=wr+1;
+                  end
+                end else begin
+                  dout<=mem[row*N+col];out_valid<=1;
+                  if(row==D-1) begin row<=0;
+                    if(col==N-1) begin col<=0;readmode<=0;end
+                    else col<=col+1;
+                  end else row<=row+1;
+                end
+              end
+            end
+          endmodule
+          EOF
+          cat > tb.sv <<'EOF'
+          module tb;
+          reg clk=0,rst=1,valid=0; reg [9:0] din;
+          wire ready,out_valid;wire [9:0] dout;
+          block_transpose dut(clk,rst,valid,din,ready,out_valid,dout);
+          always #5 clk=~clk;
+          integer b,i,j,k,count;
+          function [9:0] pattern(input integer a,c);pattern=(a*257+c*73+(c>>3))%1024;endfunction
+          initial begin
+            repeat(2) @(negedge clk);rst=0;count=0;
+            for(b=0;b<3;b=b+1)begin
+              for(i=0;i<5440;i=i+1)begin
+                @(negedge clk);if(!ready)$fatal(1,"ready");valid=1;din=pattern(b,i);
+              end
+              @(negedge clk);valid=0;
+              for(j=0;j<544;j=j+1)for(k=0;k<10;k=k+1)begin
+                @(negedge clk);if(!out_valid||dout!==pattern(b,k*544+j))$fatal(1,"order %d %d",j,k);count=count+1;
+              end
+              if(!ready)$fatal(1,"batch end");
+            end
+            $display("BUFFER PASS %0d symbols",count);$finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o tb buffer.sv tb.sv
+          vvp tb
+          yosys -p 'read_verilog -sv buffer.sv; hierarchy -top block_transpose; proc; opt; memory_collect; stat; write_json buffer.json' > yosys.log
+          python3 - <<'PY'
+          import json
+          m=json.load(open('buffer.json'))['modules']['block_transpose']
+          mem=[c for c in m['cells'].values() if c['type']=='$mem_v2']
+          assert len(mem)==1
+          p=mem[0]['parameters'];size=int(p['SIZE'],2);width=int(p['WIDTH'],2)
+          assert size==5440 and width==10
+          print('BUFFER memory bits',size*width,'cells before mapping',len(m['cells']))
+          PY
