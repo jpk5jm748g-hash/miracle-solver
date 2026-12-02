@@ -1,0 +1,29 @@
+name: Public compact-model and layout tool distribution
+on:
+  push:
+    paths: ['.github/workflows/public-compact-model-layout-distribution.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Download pinned public MOS model and tools
+        run: |
+          set -euo pipefail
+          mkdir public-inputs
+          cd public-inputs
+          curl -fLsS --max-time 90 -o sky130-model.zip https://codeload.github.com/chrisklaus83188/sky130-ngspice-models/zip/84a539fb024ab87ad9b46c9008c0deb298e250c0
+          python3 -m pip download --only-binary=:all: --no-deps --platform manylinux2014_x86_64 --python-version 311 --implementation cp --abi cp311 klayout==0.29.12 || python3 -m pip download --only-binary=:all: --no-deps klayout==0.29.12
+          sudo apt-get update
+          apt-get download yosys
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-model-and-layout-tools
+          path: public-inputs/
+          retention-days: 2
+          if-no-files-found: error
