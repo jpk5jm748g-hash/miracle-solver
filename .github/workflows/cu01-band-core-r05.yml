@@ -1,0 +1,168 @@
+name: Public Cu01 resolved bands and core stability
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cu01-band-core-r05.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  band:
+    strategy:
+      fail-fast: false
+      matrix:
+        replicas: [5, 9]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      GH_TOKEN: ${{ github.token }}
+      REPLICAS: ${{ matrix.replicas }}
+    steps:
+      - name: Install reference solver and recover public R04 inputs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps python3-numpy
+          dpkg-query -W lammps
+          gh run download 46782032893 --repo jpk5jm748g-hash/miracle-solver -n public-cu01-twin-phonon-neb -D old
+          cp old/nebstart.data old/final.coords old/in.neb .
+          curl -fL --retry 2 'https://www.ctcms.nist.gov/potentials/Download/2001--Mishin-Y-Mehl-M-J-Papaconstantopoulos-D-A-et-al--Cu-1/2/Cu01.eam.alloy' -o Cu01.eam.alloy
+          echo '5e374260448eea5c26de59432d75e702c1778cc6999d2527a789e5387ce9dc9e  Cu01.eam.alloy' | sha256sum -c
+      - name: Refine climbing-image NEB, preserve all final configurations
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/timestep 0.002/timestep 0.003/;s/neb 0.0 0.001 400 600 100 final final.coords/neb 0.0 0.001 2000 6000 100 final final.coords/' in.neb
+          cat >> in.neb <<'EOF'
+          variable image uloop REPL
+          unfix spring
+          run 0
+          write_data band.${image}.data nocoeff
+          EOF
+          sed -i "s/uloop REPL/uloop $REPLICAS/" in.neb
+          mpirun --oversubscribe -np "$REPLICAS" lmp -partition "${REPLICAS}x1" -in in.neb > band.log
+          python3 - <<'PY'
+          import os,re,json
+          n=int(os.environ['REPLICAS'])
+          rows=[]
+          for line in open('band.log'):
+              p=line.split()
+              if len(p)==9+2*n and p[0].isdigit():
+                  try: rows.append([float(x) for x in p])
+                  except ValueError: pass
+          assert rows
+          f=rows[-1]
+          r={'replicas':n,'step':int(f[0]),'max_replica_force_eV_A':f[1],'max_atom_force_eV_A':f[2],'climb_gradient_eV_A':f[5],'forward_eV':f[6],'reverse_eV':f[7],'reaction_coordinate_A':f[8],'images':[[f[9+2*i],f[10+2*i]] for i in range(n)],'force_tol':.001,'converged':f[1]<=.001}
+          print('BAND_JSON',json.dumps(r),flush=True)
+          open('band.json','w').write(json.dumps(r,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu01-band-${{ matrix.replicas }}
+          path: |
+            in.neb
+            nebstart.data
+            final.coords
+            band*.data
+            band.log
+            band.json
+            log.lammps*
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Install solver and obtain original public cells
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps python3-numpy
+          dpkg-query -W lammps
+          gh run download 46781472313 --repo jpk5jm748g-hash/miracle-solver -n public-cu01-relaxed-defects -D old
+          curl -fL --retry 2 'https://www.ctcms.nist.gov/potentials/Download/2001--Mishin-Y-Mehl-M-J-Papaconstantopoulos-D-A-et-al--Cu-1/2/Cu01.eam.alloy' -o Cu01.eam.alloy
+          echo '5e374260448eea5c26de59432d75e702c1778cc6999d2527a789e5387ce9dc9e  Cu01.eam.alloy' | sha256sum -c
+      - name: Finite-cell force-constant matrix and short thermostatted core trajectories
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > core.py <<'PY'
+          import json, re, pathlib as P, subprocess as S
+          import numpy as np
+          def run(tag, inp):
+              P.Path(tag+'.in').write_text(inp)
+              with open(tag+'.log','w') as f:
+                  p=S.run(['lmp','-in',tag+'.in','-log','none'],stdout=f,stderr=S.STDOUT)
+              if p.returncode:
+                  print(P.Path(tag+'.log').read_text()[-2500:],flush=True)
+                  raise RuntimeError(tag)
+              return P.Path(tag+'.log').read_text()
+          # Start from exact R04 coordinates and define the mobile ids from original reference.
+          original=P.Path('old/screwR12.in').read_text()
+          prefix=original.split('run 0')[0].replace('read_data screwR12.data','read_data old/screwR12.data')
+          prefix=prefix.replace('thermo 100','thermo 200')
+          s=run('equilibrated',prefix+'min_style cg\nminimize 1e-15 1e-10 10000 100000\nrun 0\nvariable n equal count(mobile)\nprint "CORE $(pe) $(fmax) ${n}"\nwrite_data core.data nocoeff\n')
+          E,fmax,n=map(float,re.search(r'^CORE (.*)$',s,re.M).group(1).split());n=int(n)
+          ids=[]
+          # Frozen region membership is fixed from the original unrelaxed reference.
+          rows=P.Path('old/screwR12.data').read_text().split('Atoms # atomic')[1].strip().splitlines()
+          for line in rows:
+              p=line.split()
+              if len(p)>=5 and float(p[2])**2+float(p[3])**2 <= 6.5**2:ids.append(int(p[0]))
+          assert len(ids)==n,(len(ids),n)
+          static=prefix.replace('read_data old/screwR12.data','read_data core.data')
+          static=re.sub(r'group mobile region mobile','group mobile id '+' '.join(map(str,ids)),static)
+          eig=[]; arrays=[]
+          for h in (1e-4,5e-5):
+              tag='hess'+str(h)
+              run(tag,static+f'run 0\ndynamical_matrix mobile regular {h} file {tag}.txt\n')
+              raw=np.loadtxt(tag+'.txt')
+              assert raw.size==(3*n)**2,raw.shape
+              A=raw.reshape((3*n,3*n))
+              sym=(A+A.T)/2
+              val=np.linalg.eigvalsh(sym)
+              arrays.append(sym)
+              eig.append({'h_A':h,'dof':3*n,'lambda_min_native':float(val[0]),'lambda_max_native':float(val[-1]),'negative':int(np.sum(val<0)),'symmetry_frobenius_native':float(np.linalg.norm(A-A.T))})
+              np.savez_compressed(tag+'.npz',raw=A,eigenvalues=val)
+          diff=float(np.linalg.norm(arrays[0]-arrays[1],2))
+          res={'N_mobile':n,'E_eV':E,'fmax_eV_A':fmax,'hess':eig,'step_difference_operator_native':diff,'units_note':'LAMMPS regular mass-weighted dynamical matrix, native output'}
+          print('CORE_HESS_JSON',json.dumps(res),flush=True)
+          P.Path('core_hess.json').write_text(json.dumps(res,indent=2))
+          for T,seed in [(300,7311),(600,7313)]:
+              inp=static+f'''compute tm mobile temp
+          velocity mobile create {T} {seed} mom yes rot no dist gaussian temp tm
+          fix dyn mobile nve
+          fix bath mobile langevin {T} {T} 0.1 {seed+1}
+          timestep 0.001
+          thermo 200
+          thermo_style custom step c_tm pe ke
+          run 2000
+          write_dump all custom md{T}.dump id x y z vx vy vz modify sort id
+          '''
+              s=run('md'+str(T),inp)
+              a=[]
+              for line in s.splitlines():
+                  p=line.split()
+                  if len(p)==4 and p[0].isdigit():
+                      try:a.append([float(x) for x in p])
+                      except ValueError:pass
+              assert a and a[-1][0]==2000
+              out={'T_K':T,'steps':2000,'dt_ps':.001,'thermo':a}
+              P.Path('md'+str(T)+'.json').write_text(json.dumps(out,indent=2))
+              print('MD_JSON',json.dumps(out),flush=True)
+          PY
+          python3 core.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu01-core-hess-md
+          path: |
+            core.py
+            *.in
+            *.data
+            *.npz
+            *.json
+            *.log
+            *.dump
