@@ -1,0 +1,76 @@
+name: Public HTTex1 ensemble audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-httex1-structure-audit-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==1.26.4 scipy==1.11.4 openpyxl==3.1.5 mdtraj==1.10.3 remotezip==0.12.3
+      - name: Verify public ensemble summaries and selectively read public atomic snapshots
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          python - <<'PY'
+          import urllib.request,urllib.parse,hashlib,zipfile,io,json,os,sys
+          import numpy as np, scipy, openpyxl, mdtraj, remotezip
+          print('VERSIONS',sys.version,np.__version__,scipy.__version__,openpyxl.__version__,mdtraj.__version__)
+          def get(id,name,md5):
+              u='https://zenodo.org/records/'+str(id)+'/files/'+urllib.parse.quote(name)+'?download=1'
+              b=urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Public scientific data audit'}),timeout=40).read()
+              assert hashlib.md5(b).hexdigest()==md5,(name,hashlib.md5(b).hexdigest())
+              print('SOURCE',json.dumps(dict(name=name,bytes=len(b),md5=md5,sha256=hashlib.sha256(b).hexdigest())))
+              return b
+          for name,md5 in [('fig6_b_barplot_data.xlsx','a2d364fd51c83167318b8ee0549c7431'),('fig6_c_barplot_data.xlsx','33f03aefa0ee2f992dc19cb94f10598e'),('N17_SecStr_convergence.xlsx','27c72d9002e06e8835119d6bd9e5fac5')]:
+              try:
+                  b=get(13926361,name,md5)
+                  w=openpyxl.load_workbook(io.BytesIO(b),data_only=True,read_only=True)
+                  for s in w:
+                      rows=[r for r in s.values if any(x is not None for x in r)]
+                      print('ENSEMBLE',json.dumps(dict(file=name,sheet=s.title,rows=rows),default=str))
+              except Exception as e: print('SOURCE_ERROR',name,repr(e))
+          try:
+              b=get(14906545,'Kinetics and Fluorescence data.zip','1eae1365d7c31f59603e4057b8c7518c')
+              z=zipfile.ZipFile(io.BytesIO(b))
+              n=[n for n in z.namelist() if n.endswith('ThT ASSAY_Q32 concentration dependent.xlsx') and '__MACOSX' not in n and not n.split('/')[-1].startswith('._')]
+              assert len(n)==1
+              w=openpyxl.load_workbook(io.BytesIO(z.read(n[0])),data_only=True,read_only=True)
+              data=np.array([[float(v) for v in r[:5]] for r in list(w['AMYLOFIT'].values)[1:] if all(isinstance(v,(int,float)) for v in r[:5])])
+              print('TRACE',json.dumps(data.tolist(),separators=(',',':')))
+          except Exception as e: print('TRACE_ERROR',repr(e))
+          try:
+              u='https://zenodo.org/records/13926361/files/MD_simulations_data_codes.zip?download=1'
+              req=urllib.request.Request(u,headers={'Range':'bytes=0-0','User-Agent':'Public scientific data audit'})
+              with urllib.request.urlopen(req,timeout=25) as response:
+                  print('RANGE',response.status,response.headers.get('Content-Range'))
+                  assert response.status==206,'Range unavailable; do not download full 1.5 GB archive'
+                  assert len(response.read(2))==1
+              with remotezip.RemoteZip(u,timeout=30) as z:
+                  g=[i for i in z.infolist() if i.filename.lower().endswith('.gro') and '__MACOSX' not in i.filename and not i.filename.split('/')[-1].startswith('._')]
+                  print('GRO_INVENTORY',json.dumps([(i.filename,i.file_size,i.compress_size,i.CRC) for i in g]))
+                  for category in ['httex1','polyq15']:
+                      c=[i for i in g if category in i.filename.lower() and i.file_size<=80000000 and i.compress_size<=25000000]
+                      if not c: print('NO_SNAPSHOT',category);continue
+                      i=sorted(c,key=lambda i:(not any(v in i.filename.lower().split('/')[-1] for v in ['final','prod','last']),i.compress_size))[0]
+                      raw=z.read(i);open('snapshot.gro','wb').write(raw)
+                      tr=mdtraj.load('snapshot.gro')
+                      ca=tr.topology.select('protein and name CA')
+                      prot=tr.atom_slice(tr.topology.select('protein'))
+                      assert len(ca)>0
+                      rg=mdtraj.compute_rg(tr.atom_slice(ca))[0]
+                      out=dict(category=category,path=i.filename,sha256=hashlib.sha256(raw).hexdigest(),atoms=tr.n_atoms,protein_atoms=prot.n_atoms,protein_residues=prot.n_residues,ca=len(ca),ca_rg_wrapped_nm=float(rg),box_nm=tr.unitcell_lengths.tolist() if tr.unitcell_lengths is not None else None)
+                      print('SNAPSHOT',json.dumps(out))
+                      try:
+                          ss=mdtraj.compute_dssp(prot,simplified=True)[0]
+                          print('DSSP',json.dumps(dict(category=category,counts={s:int(np.sum(ss==s)) for s in np.unique(ss)},residues=len(ss))))
+                      except Exception as e: print('DSSP_ERROR',category,repr(e))
+          except Exception as e: print('ATOMISTIC_ERROR',repr(e))
+          PY
