@@ -1,0 +1,47 @@
+name: Public OH diatomic harmonic projection check
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pyscf-oh-diatomic-check.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check 'pyscf==2.8.0' 'numpy==1.26.4' 'scipy==1.13.1'
+      - name: Optimize OH bond and check unique vibrational curvature
+        run: |
+          python -u - <<'PY'
+          import numpy as np,pyscf,scipy,json,os,math
+          from pyscf import gto,scf
+          from pyscf.data import nist
+          from scipy.optimize import brentq
+          def calc(r):
+              m=gto.M(atom=[('O',(0,0,0)),('H',(0,0,r))],unit='Bohr',basis='cc-pvdz',spin=1,verbose=0)
+              mf=scf.UHF(m);mf.conv_tol=1e-12;mf.kernel();assert mf.converged
+              return mf,float(mf.nuc_grad_method().kernel()[1,2])
+          r=brentq(lambda r:calc(r)[1],1.5,2.2,xtol=1e-10)
+          mf,g=calc(r);H=mf.Hessian().kernel();k=float(H[1,1,2,2])
+          eps=1e-4;fd=(calc(r+eps)[1]-calc(r-eps)[1])/(2*eps)
+          masses=mf.mol.atom_mass_list(isotope_avg=True);mu=float(np.prod(masses)/np.sum(masses))
+          freq=math.sqrt(k*nist.HARTREE2J/(mu*nist.ATOMIC_MASS*nist.BOHR_SI**2))/(2*math.pi*nist.LIGHT_SPEED_SI*100)
+          assert k>0 and abs(g)<1e-7 and abs(fd-k)/k<1e-4
+          result=dict(pyscf=pyscf.__version__,sha=os.environ['GITHUB_SHA'],basis='cc-pvdz',bond_bohr=r,gradient_Ha_bohr=g,curvature_Ha_bohr2=k,finite_difference_curvature=fd,reduced_mass_amu=mu,frequency_cm1=freq,OH_ZPE_kJmol=.5*freq*.0119626565638697,expected_modes=1,HF_Ha=float(mf.e_tot))
+          print(json.dumps(result),flush=True)
+          with open('oh-diatomic-check.json','w') as f:json.dump(result,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oh-diatomic-check
+          path: oh-diatomic-check.json
+          retention-days: 14
