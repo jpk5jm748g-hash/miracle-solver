@@ -1,0 +1,91 @@
+name: Public standard Hamming SECDED exhaustive and SAT check
+on:
+  push:
+    paths:
+      - '.github/workflows/public-hamming-codec.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  codec:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 5
+    steps:
+      - name: Install free EDA tools
+        shell: bash
+        run: |
+          set -euxo pipefail
+          apt-get update -qq
+          apt-get install -y python3 iverilog yosys
+          dpkg-query -W iverilog yosys
+          yosys -V
+      - name: Generate conventional shortened extended Hamming code comparison
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > gen.py <<'PY'
+          from pathlib import Path
+          D=(3,5,6,7,9,10,11,12)
+          text='''module indexed_decoder(input [12:0] r, output reg [8:0] y);
+          integer i,j,s;
+          reg odd,bad;
+          reg [12:0] c;
+          reg [7:0] d;
+          always @* begin
+            s=0;odd=^r;c=r;bad=0;d=0;j=0;
+            for(i=1;i<=12;i=i+1)if(r[i-1])s=s^i;
+            if(odd)begin if(s>12)bad=1;else if(s==0)c[12]=~c[12];else c[s-1]=~c[s-1];end
+            else if(s!=0)bad=1;
+            for(i=1;i<=12;i=i+1)if(i!=1&&i!=2&&i!=4&&i!=8)begin d[j]=c[i-1];j=j+1;end
+            y={bad,d};
+          end
+          endmodule
+          module direct_decoder(input [12:0] r,output [8:0] y);
+          wire [3:0] s;
+          wire odd=^r;
+          '''
+          for k in range(4):
+              text+=f'assign s[{k}]='+' ^ '.join(f'r[{i-1}]' for i in range(1,13) if i&(1<<k))+';\n'
+          text+="assign y[8]=(!odd && s!=4'd0) || (odd && s>4'd12);\n"
+          for j,i in enumerate(D):text+=f"assign y[{j}]=r[{i-1}] ^ (odd && s==4'd{i});\n"
+          text+='''endmodule
+          module miter(input [12:0] r,output ok);
+          wire [8:0] a,b;
+          indexed_decoder i0(r,a);
+          direct_decoder i1(r,b);
+          assign ok=(a==b);
+          endmodule
+          '''
+          Path('codec.v').write_text(text)
+          PY
+          python3 gen.py
+          cat > tb.v <<'EOF'
+          module tb;
+          reg [12:0] r;
+          wire ok;
+          miter dut(r,ok);
+          integer i;
+          initial begin
+            for(i=0;i<8192;i=i+1)begin r=i;#1;if(ok!==1)$fatal(1,"mismatch %0d",i);end
+            $display("ALL_RAW_DECODER_WORDS PASS cases=8192");
+            $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o sim codec.v tb.v
+          vvp sim
+          yosys -Q -p 'read_verilog codec.v; prep -top miter -flatten; sat -verify -prove ok 1 -show-inputs' > sat.log
+          grep -E 'Solving problem|SUCCESS' sat.log
+          for top in indexed_decoder direct_decoder; do
+            yosys -Q -p "read_verilog codec.v; synth -top $top -noabc; check -assert; stat; write_json $top.json" > "$top.log"
+            tail -24 "$top.log"
+          done
+          python3 - <<'PY'
+          import json
+          from collections import Counter
+          for top in ('indexed_decoder','direct_decoder'):
+              cells=json.load(open(top+'.json'))['modules'][top]['cells']
+              print('GENERIC_GATE_COUNTS',top,len(cells),dict(sorted(Counter(c['type'] for c in cells.values()).items())))
+          PY
+          sha256sum codec.v tb.v sat.log indexed_decoder.json direct_decoder.json
