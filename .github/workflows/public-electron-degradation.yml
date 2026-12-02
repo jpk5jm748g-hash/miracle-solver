@@ -1,0 +1,49 @@
+name: Published Spencer-Fano electron degradation benchmark
+on:
+  push:
+    branches: [public-electron-degradation-20261202]
+    paths: ['.github/workflows/public-electron-degradation.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-electron-degradation.yml']
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Execute published solver on illustrative hydrogen-helium plasma
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          mkdir -p /tmp/sf
+          python -m pip install pynonthermal
+          python -m pip freeze > /tmp/sf/environment.txt
+          python - <<'PY'
+          import numpy as np,json,pynonthermal
+          from pathlib import Path
+          from importlib.metadata import version
+          out=[]
+          for xe in [0.001,0.01,0.1]:
+            for npts in [1024,2048]:
+              with pynonthermal.SpencerFanoSolver(emin_ev=1.,emax_ev=1000.,npts=npts) as sf:
+                sf.set_temperature(temperature=3000.)
+                sf.add_element(Z=1,n_elem=100.,ion_fractions={1:1-xe,2:xe},excitation=True)
+                sf.add_element(Z=2,n_elem=8.13,ion_fractions={1:1.},excitation=True)
+                sf.solve(deposition_ev_per_s_per_cm3=1.)
+                row=dict(xHII=xe,npts=npts,heating=float(sf.get_frac_heating()),ionization=float(sf.get_frac_ionisation_tot()),excitation=float(sf.get_frac_excitation_tot()),sum=float(sf.get_frac_sum()),n_e=float(sf.get_n_e()),excitation_counts={str(key):len(val) for key,val in sf.excitationlists.items()},version=version('pynonthermal'))
+                assert np.isfinite(list(row[k] for k in ['heating','ionization','excitation','sum'])).all()
+                out.append(row)
+                print(json.dumps(row),flush=True)
+                Path('/tmp/sf/results.json').write_text(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-spencer-fano
+          path: /tmp/sf/
