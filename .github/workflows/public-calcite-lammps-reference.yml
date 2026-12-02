@@ -18,7 +18,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends lammps
           dpkg-query -W lammps
-          lmp -h | head -n 12
+          lmp -h > /tmp/lmp-help.txt
+          head -n 12 /tmp/lmp-help.txt
       - name: Prepare pinned published single-walker force-field benchmark
         shell: bash
         run: |
@@ -47,7 +48,7 @@ jobs:
           read_data coord.lmp
           include ../ff-minerals.lmp
           kspace_style pppm 1.0e-5
-          group CaC type ${{Ca}} ${{C4}}
+          group CaC type VAR_CA VAR_C4
           region 1 block INF INF INF INF 0.0 3.0 units box
           group bottom region 1
           group frozen intersect bottom CaC
@@ -63,7 +64,7 @@ jobs:
           run {steps}
           """
               # Source variables use literal LAMMPS syntax; no published shell script executed.
-              Path('calcite/Walker_0/'+tag+'.in').write_text(inp)
+              Path('calcite/Walker_0/'+tag+'.in').write_text(inp.replace('VAR_CA',chr(36)+'{Ca}').replace('VAR_C4',chr(36)+'{C4}'))
           PY
       - name: Execute two unbiased short NVE trajectories
         shell: bash
