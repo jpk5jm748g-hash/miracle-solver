@@ -1,0 +1,132 @@
+name: Public integer leaf ABI smoke on Arm64 and RV64 QEMU
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/public-alu-abi-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Execute public A64 words in the Arm64 runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m
+          test "$(uname -m)" = aarch64
+          gcc --version | head -n 1
+          cat > smoke.c <<'SRC'
+          #include <stdint.h>
+          #include <inttypes.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <assert.h>
+          extern uint32_t public_leaf(uint32_t,uint32_t,uint32_t,uint32_t);
+          extern uint64_t public_leaf_wide(uint32_t,uint32_t,uint32_t,uint32_t);
+          static uint32_t next(uint32_t *s) { *s = *s*1664525u+1013904223u; return *s; }
+          static void test(uint32_t a,uint32_t b,uint32_t c,uint32_t d) {
+            uint32_t want=((a+b)^(c-d))*c;
+            uint32_t got=public_leaf(a,b,c,d);
+            uint64_t wide=public_leaf_wide(a,b,c,d);
+          #ifdef __riscv
+            uint64_t expected=(uint64_t)want | ((want>>31)?UINT64_C(0xffffffff00000000):0);
+          #else
+            uint64_t expected=want;
+          #endif
+            if (got!=want || wide!=expected) abort();
+          }
+          int main(void) {
+            uint32_t edge[]={0,1,UINT32_C(0x7fffffff),UINT32_C(0x80000000),UINT32_MAX,2047,2048,4095};
+            unsigned count=0; uint32_t s=20261202u;
+            for(unsigned a=0;a<8;a++) for(unsigned b=0;b<8;b++)
+            for(unsigned c=0;c<8;c++) for(unsigned d=0;d<8;d++) {test(edge[a],edge[b],edge[c],edge[d]); count++;}
+            for(unsigned i=0;i<10000;i++){uint32_t a=next(&s), b=next(&s), c=next(&s), d=next(&s);test(a,b,c,d);count++;}
+            printf("PUBLIC_LEAF_PASS cases=%u calls=%u\n",count,2*count);
+          }
+          SRC
+          cat > smoke.S <<'ASM'
+          .text
+          .p2align 2
+          .global public_leaf
+          .global public_leaf_wide
+          .type public_leaf,%function
+          .type public_leaf_wide,%function
+          public_leaf:
+          public_leaf_wide:
+          .inst 0x0b010009
+          .inst 0x4b03004a
+          .inst 0x4a0a0129
+          .inst 0x1b027d20
+          .inst 0xd65f03c0
+          .size public_leaf, .-public_leaf
+          .size public_leaf_wide, .-public_leaf_wide
+          .section .note.GNU-stack,"",%progbits
+          ASM
+          sha256sum smoke.c smoke.S
+          gcc -O2 -Wall -Wextra smoke.c smoke.S -o smoke
+          ./smoke
+  riscv64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install cross toolchain and QEMU user-mode emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-riscv64-linux-gnu libc6-dev-riscv64-cross qemu-user
+          qemu-riscv64 --version | head -n 1
+          riscv64-linux-gnu-gcc --version | head -n 1
+          cat > smoke.c <<'SRC'
+          #include <stdint.h>
+          #include <inttypes.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <assert.h>
+          extern uint32_t public_leaf(uint32_t,uint32_t,uint32_t,uint32_t);
+          extern uint64_t public_leaf_wide(uint32_t,uint32_t,uint32_t,uint32_t);
+          static uint32_t next(uint32_t *s) { *s = *s*1664525u+1013904223u; return *s; }
+          static void test(uint32_t a,uint32_t b,uint32_t c,uint32_t d) {
+            uint32_t want=((a+b)^(c-d))*c;
+            uint32_t got=public_leaf(a,b,c,d);
+            uint64_t wide=public_leaf_wide(a,b,c,d);
+          #ifdef __riscv
+            uint64_t expected=(uint64_t)want | ((want>>31)?UINT64_C(0xffffffff00000000):0);
+          #else
+            uint64_t expected=want;
+          #endif
+            if (got!=want || wide!=expected) abort();
+          }
+          int main(void) {
+            uint32_t edge[]={0,1,UINT32_C(0x7fffffff),UINT32_C(0x80000000),UINT32_MAX,2047,2048,4095};
+            unsigned count=0; uint32_t s=20261202u;
+            for(unsigned a=0;a<8;a++) for(unsigned b=0;b<8;b++)
+            for(unsigned c=0;c<8;c++) for(unsigned d=0;d<8;d++) {test(edge[a],edge[b],edge[c],edge[d]); count++;}
+            for(unsigned i=0;i<10000;i++){uint32_t a=next(&s), b=next(&s), c=next(&s), d=next(&s);test(a,b,c,d);count++;}
+            printf("PUBLIC_LEAF_PASS cases=%u calls=%u\n",count,2*count);
+          }
+          SRC
+          cat > smoke.S <<'ASM'
+          .text
+          .option norvc
+          .p2align 2
+          .global public_leaf
+          .global public_leaf_wide
+          .type public_leaf,@function
+          .type public_leaf_wide,@function
+          public_leaf:
+          public_leaf_wide:
+          .word 0x00b502bb
+          .word 0x40d6033b
+          .word 0x0062c2b3
+          .word 0x02c2853b
+          .word 0x00008067
+          .size public_leaf, .-public_leaf
+          .size public_leaf_wide, .-public_leaf_wide
+          .section .note.GNU-stack,"",@progbits
+          ASM
+          sha256sum smoke.c smoke.S
+          riscv64-linux-gnu-gcc -O2 -Wall -Wextra -static smoke.c smoke.S -o smoke
+          qemu-riscv64 ./smoke
