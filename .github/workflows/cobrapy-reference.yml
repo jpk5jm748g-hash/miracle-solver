@@ -1,0 +1,47 @@
+name: COBRApy public textbook reference
+on:
+  push:
+    branches: ['solver/cobrapy-reference-20261202']
+    paths: ['.github/workflows/cobrapy-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cobra==0.30.0 numpy==2.2.6 scipy==1.15.3 pandas==2.2.3
+      - name: Reference metabolic model optimization and flux variability
+        run: |
+          python - <<'PY'
+          import cobra, numpy as np, scipy, pandas, platform, hashlib, json
+          from cobra.io import load_model
+          from cobra.flux_analysis import flux_variability_analysis
+          from cobra.util.array import create_stoichiometric_matrix
+          from importlib.resources import files
+          raw=files("cobra.data").joinpath("textbook.xml.gz").read_bytes()
+          model=load_model("textbook")
+          model.solver="glpk"
+          print("ENV",platform.python_version(),cobra.__version__,np.__version__,scipy.__version__,pandas.__version__,model.solver.interface.__name__)
+          print("MODEL",model.id,len(model.reactions),len(model.metabolites),len(model.genes),hashlib.sha256(raw).hexdigest())
+          S=create_stoichiometric_matrix(model)
+          rx=["EX_ac_e","EX_lac__D_e","EX_etoh_e","EX_succ_e","EX_for_e"]
+          for name,ox in [("default",None),("anoxic_reference",0)]:
+              with model:
+                  if ox is not None: model.reactions.EX_o2_e.lower_bound=ox
+                  sol=model.optimize()
+                  assert sol.status=="optimal"
+                  resid=float(np.max(np.abs(S@sol.fluxes.loc[[r.id for r in model.reactions]].to_numpy())))
+                  assert resid<1e-7
+                  for frac in [1.0,.9]:
+                      q=flux_variability_analysis(model,reaction_list=rx,fraction_of_optimum=frac,processes=1)
+                      assert np.isfinite(q.to_numpy()).all() and (q.minimum<=q.maximum+1e-8).all()
+                      print("REFERENCE",json.dumps(dict(medium=name,fraction=frac,growth=float(sol.objective_value),steady_state_residual=resid,ranges={k:[float(q.loc[k,"minimum"]),float(q.loc[k,"maximum"])] for k in rx})))
+          PY
