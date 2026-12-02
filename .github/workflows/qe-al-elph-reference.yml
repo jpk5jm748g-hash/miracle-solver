@@ -1,0 +1,75 @@
+name: Public aluminum electron phonon reference
+on:
+  push:
+    paths:
+      - '.github/workflows/qe-al-elph-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        alat: ['7.5','6.75']
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      ALAT: ${{ matrix.alat }}
+    steps:
+      - name: Install Quantum ESPRESSO
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y quantum-espresso
+          dpkg-query -W quantum-espresso
+      - name: Public LDA Al finite q electron phonon reference
+        run: |
+          mkdir -p evidence scratch
+          curl -fL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Al.pz-vbc.UPF -o Al.pz-vbc.UPF
+          sha256sum Al.pz-vbc.UPF | tee evidence/pseudo.sha256
+          cat > evidence/al.scf.in <<EOF
+          &control
+          calculation='scf', prefix='al', pseudo_dir='./', outdir='./scratch', tstress=.true.,
+          /
+          &system
+          ibrav=2, celldm(1)=$ALAT, nat=1, ntyp=1, ecutwfc=25, ecutrho=100,
+          occupations='smearing',smearing='gaussian',degauss=0.02,
+          /
+          &electrons
+          conv_thr=1.0d-10,
+          /
+          ATOMIC_SPECIES
+          Al 26.9815385 Al.pz-vbc.UPF
+          ATOMIC_POSITIONS crystal
+          Al 0 0 0
+          K_POINTS automatic
+          8 8 8 0 0 0
+          EOF
+          pw.x -in evidence/al.scf.in > evidence/al.scf.out 2>&1
+          grep -E 'Program PWSCF|!.*total energy|P=|JOB DONE' evidence/al.scf.out
+          grep -q 'JOB DONE' evidence/al.scf.out
+          cat > evidence/al.ph.in <<EOF
+          Aluminum L point
+          &inputph
+          prefix='al', outdir='./scratch', tr2_ph=1.0d-12, fildyn='al.dyn',
+          electron_phonon='simple', el_ph_sigma=0.02, el_ph_nsigma=3,
+          nk1=8,nk2=8,nk3=8,k1=0,k2=0,k3=0,
+          /
+          0.5 0.5 0.5
+          EOF
+          set +e
+          ph.x -in evidence/al.ph.in > evidence/al.ph.out 2>&1
+          rc=$?
+          set -e
+          cat evidence/al.ph.out
+          test "$rc" = 0
+          grep -q 'JOB DONE' evidence/al.ph.out
+          cp al.dyn evidence/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: al-elph-${{ matrix.alat }}
+          path: evidence
+          retention-days: 7
