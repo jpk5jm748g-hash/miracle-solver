@@ -1,0 +1,49 @@
+name: Public Grid lattice-QCD installation and upstream smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-grid-qcd-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GRID_SHA: '3232b438f2cf729e515c185e2dbf29d7cc276bb7'
+    steps:
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git autoconf automake libtool pkg-config libgmp-dev libmpfr-dev libfftw3-dev wget ca-certificates
+      - name: Fetch pinned public upstream
+        run: |
+          mkdir -p "$RUNNER_TEMP/grid-logs"
+          git clone https://github.com/paboyle/Grid.git "$RUNNER_TEMP/Grid"
+          cd "$RUNNER_TEMP/Grid"
+          git checkout --detach "$GRID_SHA"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/grid-logs/upstream-sha.txt"
+          g++ --version > "$RUNNER_TEMP/grid-logs/compiler.txt"
+      - name: Build and install
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/Grid"
+          ./bootstrap.sh 2>&1 | tee "$RUNNER_TEMP/grid-logs/bootstrap.txt"
+          mkdir build
+          cd build
+          ../configure --enable-simd=GEN --enable-comms=none --disable-fermion-reps --disable-gparity --prefix="$RUNNER_TEMP/grid-install" 2>&1 | tee "$RUNNER_TEMP/grid-logs/configure.txt"
+          make -j2 2>&1 | tee "$RUNNER_TEMP/grid-logs/build.txt"
+          make install 2>&1 | tee "$RUNNER_TEMP/grid-logs/install.txt"
+      - name: Upstream root-level smoke tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/Grid/build"
+          make check 2>&1 | tee "$RUNNER_TEMP/grid-logs/check.txt"
+      - name: Retain build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grid-upstream-smoke-logs
+          path: ${{ runner.temp }}/grid-logs
+          retention-days: 14
