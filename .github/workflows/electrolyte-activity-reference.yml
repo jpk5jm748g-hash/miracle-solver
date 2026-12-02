@@ -1,0 +1,60 @@
+name: Public electrolyte activity reference
+on:
+  push:
+    branches: ['solver/electrolyte-activity-reference-20261202']
+    paths: ['.github/workflows/electrolyte-activity-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned reference
+        run: |
+          python -m pip install phreeqpy==0.6.0
+          curl -fL --retry 1 https://raw.githubusercontent.com/phreeqc-dev/phreeqc3/v3.7.3/database/pitzer.dat -o pitzer.dat
+          sha256sum pitzer.dat
+      - name: Standard aqueous activity sweep
+        run: |
+          python - <<'PY'
+          import json, math, sys, importlib.metadata as md
+          from phreeqpy.iphreeqc.phreeqc_dll import IPhreeqc
+          ph=IPhreeqc()
+          ph.load_database("pitzer.dat")
+          assert "ERROR:" not in ph.get_error_string()
+          print("ENVIRONMENT",sys.version,md.version("phreeqpy"))
+          for T in [150,180,210]:
+            for P in [6,10,20]:
+              for s in [.1,1.,3.,6.]:
+                for c in [.001,.01,.1]:
+                  ph.run_string(f"""DELETE
+          -all
+          END
+          SOLUTION 1
+          temp {T}
+          pressure {P*1e6/101325}
+          units mol/kgw
+          pH 6 charge
+          Na {s}
+          Cl {s}
+          C(4) {c}
+          -water 1
+          SELECTED_OUTPUT 1
+          -reset false
+          -pH true
+          -totals C(4) Na Cl
+          USER_PUNCH 1
+          -headings loga_Na loga_Cl loga_water si_CO2 volume_L
+          10 PUNCH LA("Na+"), LA("Cl-"), LA("H2O"), SI("CO2(g)"), SOLN_VOL
+          END
+          """)
+                  a=ph.get_selected_output_array()
+                  r=dict(zip(a[0],a[-1]))
+                  assert all(math.isfinite(float(x)) for x in r.values())
+                  print("ACTREF",json.dumps(dict(T_C=T,P_MPa=P,s=s,c=c,**r)))
+          PY
