@@ -1,0 +1,85 @@
+name: Public LVK released posterior crosscheck
+on:
+  pull_request:
+    paths: ['.github/workflows/public-lvk-posteriors.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy scipy
+      - name: Analyze verified public posterior products
+        run: |
+          python - <<'PY'
+          import urllib.request,hashlib,json,numpy as np,scipy,sys
+          from scipy.stats import gaussian_kde
+          root='https://zenodo.org/api/records/22284039/files/'
+          names={
+            'dark_GLADE_luminosity':'label_result_gwcosmo_PROD_dark_LCDM_multipop_eps1.json',
+            'dark_GLADE_uniform':'label_result_gwcosmo_PROD_dark_LCDM_multipop_eps0.json',
+            'spectral':'label_result_gwcosmo_PROD_spectral_LCDM_multipop.json',
+            'dark_Xi0':'label_result_gwcosmo_PROD_dark_Xi0CDM_multipop_eps1.json',
+            'dark_cM':'label_result_gwcosmo_PROD_dark_cMCDM_multipop_eps1.json',
+            'icarogw_fiducial':'label_result_icarogw_PROD_dark_LCDM_multipop_eps1.json',
+            'icarogw_injection_cut2000':'label_result_icarogw_PROD_dark_LCDM_multipop_eps1_neffINJ2000.json',
+            'bright':'label_result_GW170817_H0_posterior.json'}
+          hashes=['58cc2b5f5c0ebd47abb5de7c725d29d1','85b5a20387cc5c627d23b853547c5b02','4bc4630ac70603298aff37a4e8781930','cf5bc7e789c090b47b1e5fdaf176c41d','66079eeee3ac61ced287b63fd81f2c08','0a686a5136d121d4ed9b13be18e46612','a5209d250d2c660509550c0bed767096','e0bc481e1fb362aed7c888e8f02ea0c1']
+          def fetch(u):return urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'public-reproducibility-check/1.0'}),timeout=80).read()
+          def decode(x):
+              if isinstance(x,str):
+                  try:return json.loads(x)
+                  except:return x
+              return x
+          def col(x):
+              x=decode(x)
+              if isinstance(x,dict):
+                  if 'content' in x:return col(x['content'])
+                  if 'array' in x:return col(x['array'])
+                  if all(str(k).isdigit() for k in x):return np.array([x[k] for k in sorted(x,key=int)],float)
+              return np.asarray(x,float)
+          def walk(x,path='',depth=0):
+              x=decode(x)
+              if depth>6 or not isinstance(x,dict):return []
+              found=[]
+              for k,v in x.items():
+                  if k.lower().replace('_','') in ['h0','hubbleconstant','xi0','cm']:
+                      try:
+                          a=col(v)
+                          if a.ndim==1 and len(a)>100 and np.all(np.isfinite(a)):found.append((path+'/'+k,a))
+                      except:pass
+                  if isinstance(v,dict) or (isinstance(v,str) and v[:1]=='{'):
+                      found+=walk(v,path+'/'+k,depth+1)
+              return found
+          out=[]
+          for (kind,name),md in zip(names.items(),hashes):
+              try:
+                  raw=fetch(root+name+'/content');assert hashlib.md5(raw).hexdigest()==md
+                  data=json.loads(raw);print('STRUCTURE',kind,list(data)[:30],flush=True)
+                  sub=decode(data.get('posterior',data)); fields=walk(sub,'posterior')
+                  if not fields: fields=walk(data)
+                  a={}
+                  for path,x in fields:
+                      key=path.split('/')[-1]
+                      if key in a:continue
+                      st=dict(n=len(x),q=[float(q) for q in np.quantile(x,[.05,.1585,.5,.8415,.95])],min=float(x.min()),max=float(x.max()),path=path)
+                      if key.lower().replace('_','')=='h0':
+                          kde=gaussian_kde(x);vals=kde([67.4,73.04]);st['posterior_density_ratio_73_04_over_67_4']=float(vals[1]/vals[0])
+                      a[key]=st
+                  assert a, ('unrecognized posterior encoding',list(data))
+                  pri=data.get('priors',{});prior_fields={k:str(v)[:500] for k,v in pri.items() if k.lower().replace('_','') in ['h0','xi0','cm']} if isinstance(pri,dict) else str(pri)[:500]
+                  out.append(dict(kind=kind,file=name,md5=md,sha256=hashlib.sha256(raw).hexdigest(),fields=a,priors=prior_fields,status='success'))
+                  print('CHECKPOINT',json.dumps(out[-1]),flush=True)
+              except Exception as e:
+                  out.append(dict(kind=kind,file=name,status='error',error=repr(e)));print('CHECKPOINT',json.dumps(out[-1]),flush=True)
+          print('RESULT_JSON',json.dumps(dict(python=sys.version,numpy=np.__version__,scipy=scipy.__version__,record=22284039,results=out,scope='recomputed marginal posterior quantiles from released hyperposterior chains; no event strain, injections or hierarchical likelihood rerun; do not multiply alternative analyses'),separators=(',',':')))
+          assert any(x['status']=='success' for x in out)
+          PY
