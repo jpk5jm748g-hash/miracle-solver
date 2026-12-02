@@ -1,0 +1,113 @@
+name: Generic register compilation and public ISA field encoding
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/coq-generic-register-fields.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install Coq and verify public textbook definitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends coq
+          coqc --version
+          cat > GenericRegisterFields.v <<'COQ'
+          From Coq Require Import List Arith Lia.
+          Import ListNotations.
+          Section Registers.
+          Context {V O : Type}.
+          Variable f : O -> V -> V -> V.
+          Inductive expr := Lit (v:V) | Arg (i:nat) | Bin (o:O) (a b:expr).
+          Fixpoint eval (e:expr) (input:nat->V) : V :=
+           match e with
+           | Lit v => v | Arg i => input i
+           | Bin o a b => f o (eval a input) (eval b input)
+           end.
+          Inductive instr := LoadLit (d:nat) (v:V) | LoadArg (d i:nat) |
+            Calc (d a b:nat) (o:O).
+          Definition put (s:nat->V) (i:nat) (v:V) : nat->V :=
+           fun k => if Nat.eqb k i then v else s k.
+          Lemma put_same : forall s i v, put s i v i = v.
+          Proof. intros. unfold put. rewrite Nat.eqb_refl. reflexivity. Qed.
+          Lemma put_other : forall s i v k, k<>i -> put s i v k=s k.
+          Proof. intros. unfold put. apply Nat.eqb_neq in H. rewrite H. reflexivity. Qed.
+          Definition step (input:nat->V) (s:nat->V) (i:instr) :=
+           match i with
+           | LoadLit d v => put s d v
+           | LoadArg d k => put s d (input k)
+           | Calc d a b o => put s d (f o (s a) (s b))
+           end.
+          Fixpoint run (p:list instr) (input s:nat->V) : nat->V :=
+           match p with [] => s | i::q => run q input (step input s i) end.
+          Lemma run_app : forall p q input s,
+           run (p++q) input s = run q input (run p input s).
+          Proof. induction p; intros; simpl; [reflexivity|apply IHp]. Qed.
+          Fixpoint compile (e:expr) (d:nat) : list instr :=
+           match e with
+           | Lit v => [LoadLit d v] | Arg i => [LoadArg d i]
+           | Bin o a b => compile a d ++ compile b (S d) ++ [Calc d d (S d) o]
+           end.
+          Theorem register_compile_correct : forall e d input s,
+           let s' := run (compile e d) input s in
+           s' d = eval e input /\ (forall k, k<d -> s' k=s k).
+          Proof.
+           induction e as [v|i|o a IHa b IHb]; intros d input s; simpl.
+           - split. apply put_same. intros k H. apply put_other. lia.
+           - split. apply put_same. intros k H. apply put_other. lia.
+           - repeat rewrite run_app. simpl.
+             pose proof (IHa d input s) as HA.
+             pose proof (IHb (S d) input (run (compile a d) input s)) as HB.
+             simpl in HA, HB. destruct HA as [VA FA]. destruct HB as [VB FB].
+             split.
+             + rewrite put_same. rewrite FB by lia. rewrite VA, VB. reflexivity.
+             + intros k H. rewrite put_other by lia. rewrite FB by lia. apply FA. exact H.
+          Qed.
+          End Registers.
+          Print Assumptions register_compile_correct.
+          Inductive reg := R : bool -> bool -> bool -> bool -> bool -> reg.
+          Definition rb (r:reg) := match r with R a b c d e => [a;b;c;d;e] end.
+          Inductive alu := ADD | SUB | XOR | MUL.
+          Definition bits (n:nat) (k:nat) : list bool :=
+           map (fun i => Nat.testbit n i) (seq 0 k).
+          Definition arm_encode (o:alu) (d a b:reg) : list bool :=
+           rb d ++ rb a ++ (match o with | ADD => [false;false;false;false;false;false] | SUB => [false;false;false;false;false;false] | XOR => [false;false;false;false;false;false] | MUL => [true;true;true;true;true;false] end) ++ rb b ++ (match o with | ADD => [false;false;false;true;true;false;true;false;false;false;false] | SUB => [false;false;false;true;true;false;true;false;false;true;false] | XOR => [false;false;false;false;true;false;true;false;false;true;false] | MUL => [false;false;false;true;true;false;true;true;false;false;false] end).
+          Definition rv_encode (o:alu) (d a b:reg) : list bool :=
+           (match o with | ADD => [true;true;false;true;true;true;false] | SUB => [true;true;false;true;true;true;false] | XOR => [true;true;false;false;true;true;false] | MUL => [true;true;false;true;true;true;false] end) ++ rb d ++ (match o with | ADD => [false;false;false] | SUB => [false;false;false] | XOR => [false;false;true] | MUL => [false;false;false] end) ++ rb a ++ rb b ++ (match o with | ADD => [false;false;false;false;false;false;false] | SUB => [false;false;false;false;false;true;false] | XOR => [false;false;false;false;false;false;false] | MUL => [true;false;false;false;false;false;false] end).
+          Definition arm_decode (w:list bool) : option (alu*reg*reg*reg) :=
+           match w with
+           | [d0;d1;d2;d3;d4;a0;a1;a2;a3;a4;false;false;false;false;false;false;b0;b1;b2;b3;b4;false;false;false;true;true;false;true;false;false;false;false] => Some (ADD,R d0 d1 d2 d3 d4,R a0 a1 a2 a3 a4,R b0 b1 b2 b3 b4)
+           | [d0;d1;d2;d3;d4;a0;a1;a2;a3;a4;false;false;false;false;false;false;b0;b1;b2;b3;b4;false;false;false;true;true;false;true;false;false;true;false] => Some (SUB,R d0 d1 d2 d3 d4,R a0 a1 a2 a3 a4,R b0 b1 b2 b3 b4)
+           | [d0;d1;d2;d3;d4;a0;a1;a2;a3;a4;false;false;false;false;false;false;b0;b1;b2;b3;b4;false;false;false;false;true;false;true;false;false;true;false] => Some (XOR,R d0 d1 d2 d3 d4,R a0 a1 a2 a3 a4,R b0 b1 b2 b3 b4)
+           | [d0;d1;d2;d3;d4;a0;a1;a2;a3;a4;true;true;true;true;true;false;b0;b1;b2;b3;b4;false;false;false;true;true;false;true;true;false;false;false] => Some (MUL,R d0 d1 d2 d3 d4,R a0 a1 a2 a3 a4,R b0 b1 b2 b3 b4)
+           | _ => None end.
+          Definition rv_decode (w:list bool) : option (alu*reg*reg*reg) :=
+           match w with
+           | [true;true;false;true;true;true;false;d0;d1;d2;d3;d4;false;false;false;a0;a1;a2;a3;a4;b0;b1;b2;b3;b4;false;false;false;false;false;false;false] => Some (ADD,R d0 d1 d2 d3 d4,R a0 a1 a2 a3 a4,R b0 b1 b2 b3 b4)
+           | [true;true;false;true;true;true;false;d0;d1;d2;d3;d4;false;false;false;a0;a1;a2;a3;a4;b0;b1;b2;b3;b4;false;false;false;false;false;true;false] => Some (SUB,R d0 d1 d2 d3 d4,R a0 a1 a2 a3 a4,R b0 b1 b2 b3 b4)
+           | [true;true;false;false;true;true;false;d0;d1;d2;d3;d4;false;false;true;a0;a1;a2;a3;a4;b0;b1;b2;b3;b4;false;false;false;false;false;false;false] => Some (XOR,R d0 d1 d2 d3 d4,R a0 a1 a2 a3 a4,R b0 b1 b2 b3 b4)
+           | [true;true;false;true;true;true;false;d0;d1;d2;d3;d4;false;false;false;a0;a1;a2;a3;a4;b0;b1;b2;b3;b4;true;false;false;false;false;false;false] => Some (MUL,R d0 d1 d2 d3 d4,R a0 a1 a2 a3 a4,R b0 b1 b2 b3 b4)
+           | _ => None end.
+          Theorem arm_roundtrip : forall o d a b, arm_decode (arm_encode o d a b) = Some (o,d,a,b).
+          Proof. intros [] [] [] []; reflexivity. Qed.
+          Theorem rv_roundtrip : forall o d a b, rv_decode (rv_encode o d a b) = Some (o,d,a,b).
+          Proof. intros [] [] [] []; reflexivity. Qed.
+          Theorem arm_size : forall o d a b, length (arm_encode o d a b) = 32.
+          Proof. intros [] [] [] []; reflexivity. Qed.
+          Theorem rv_size : forall o d a b, length (rv_encode o d a b) = 32.
+          Proof. intros [] [] [] []; reflexivity. Qed.
+          Print Assumptions arm_roundtrip.
+          Print Assumptions rv_roundtrip.
+          Print Assumptions arm_size.
+          Print Assumptions rv_size.
+          COQ
+          sha256sum GenericRegisterFields.v
+          coqc GenericRegisterFields.v
+          coqchk GenericRegisterFields > coqchk.log 2>&1
+          tail -n 8 coqchk.log
+          echo "KERNEL_REPLAY_PASS"
