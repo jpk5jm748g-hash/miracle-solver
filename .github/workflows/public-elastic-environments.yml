@@ -1,0 +1,111 @@
+name: Public MEAM elastic and vacancy environment regression
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-elastic-environments.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mechanics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install solver and authenticate public inputs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lammps python3-lammps liblammps-dev python3-ase
+          mkdir -p output
+          base='https://www.ctcms.nist.gov/potentials/Download/2018--Choi-W-M-Jo-Y-H-Sohn-S-S-et-al--Co-Ni-Cr-Fe-Mn/1'
+          curl -fLsS --max-time 40 "$base/library.meam" -o library.meam
+          curl -fLsS --max-time 40 "$base/CoNiCrFeMn.meam" -o CoNiCrFeMn.meam
+          sha256sum library.meam CoNiCrFeMn.meam > output/assets.txt
+          lmp -h > output/version.txt
+      - name: Elastic tangent and multiple vacancy paths
+        run: |
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          cat > run.py <<'PY'
+          import os, random, json, pathlib
+          import numpy as np
+          import ase
+          from ase.build import bulk
+          from ase.calculators.lammpslib import LAMMPSlib
+          from ase.optimize import BFGS,FIRE
+          from ase.constraints import UnitCellFilter
+          from ase.neb import NEB
+          from ase.geometry import find_mic
+          from ase.io import write
+          p=pathlib.Path('output')
+          order=['Co','Ni','Cr','Fe','Mn']
+          calc=LAMMPSlib(lmpcmds=['pair_style meam','pair_coeff * * '+os.path.abspath('library.meam')+' Co Ni Cr Fe Mn '+os.path.abspath('CoNiCrFeMn.meam')+' Co Ni Cr Fe Mn'],atom_types={x:i+1 for i,x in enumerate(order)},keep_alive=True,log_file=None)
+          def attach(a):
+              a.calc=calc; return a
+          def relax(a,label,tol=1e-5,steps=400):
+              return bool(BFGS(attach(a),logfile=str(p/(label+'.log')),maxstep=.08).run(fmax=tol,steps=steps))
+          def metrics(a):
+              return {'energy_eV':float(a.get_potential_energy()),'fmax_eV_A':float(np.linalg.norm(a.get_forces(),axis=1).max()),'stress_GPa':(a.get_stress()*160.2176634).tolist(),'V_A3':float(a.get_volume())}
+          def make(seed,n):
+              a=bulk('Ni','fcc',a=3.59,cubic=True).repeat((5,2,2 if n==80 else 4))
+              s=order*(n//5);random.Random(seed).shuffle(s);a.set_chemical_symbols(s)
+              return a
+          out={'ase':ase.__version__,'scope':'finite local reference MEAM model only','elastic':{},'vacancy':[]}
+          def save():
+              (p/'summary.json').write_text(json.dumps(out,indent=2)+'\n')
+          a=attach(make(31,80))
+          ok=BFGS(UnitCellFilter(a),logfile=str(p/'cell.log'),maxstep=.08).run(fmax=1e-4,steps=350)
+          out['reference']={'converged':bool(ok),**metrics(a)};save()
+          write(str(p/'reference.extxyz'),a,write_results=False)
+          # Engineering strain Voigt convention xx yy zz yz xz xy.
+          for h in [.001,.002]:
+              C=np.zeros((6,6)); rows=[]
+              for k in range(6):
+                  stresses=[]
+                  for sign in [-1,1]:
+                      strain=np.zeros((3,3))
+                      if k<3: strain[k,k]=sign*h
+                      else:
+                          i,j=[(1,2),(0,2),(0,1)][k-3];strain[i,j]=strain[j,i]=sign*h/2
+                      q=a.copy();q.set_cell(a.cell.array@(np.eye(3)+strain),scale_atoms=True)
+                      yes=relax(q,f'elastic_{h}_{k}_{sign}',tol=2e-6)
+                      m=metrics(q); rows.append({'axis':k,'sign':sign,'converged':yes,**m});stresses.append(m['stress_GPa'])
+                  C[:,k]=(np.array(stresses[1])-stresses[0])/(2*h)
+              S=(C+C.T)/2
+              out['elastic'][str(h)]={'raw_C_GPa':C.tolist(),'sym_C_GPa':S.tolist(),'eigenvalues_GPa':np.linalg.eigvalsh(S).tolist(),'antisym_norm_GPa':float(np.linalg.norm(C-C.T,2)),'runs':rows}
+              print('elastic',h,np.linalg.eigvalsh(S),flush=True);save()
+          # Reference only: one vacancy, each represented nearest-neighbor moving species.
+          a=make(31,160); relax(a,'bulk160')
+          out['bulk160']=metrics(a);save()
+          r0=0; positions=a.positions.copy()
+          ds=a.get_distances(r0,list(range(1,len(a))),mic=True)
+          nbrs=[i+1 for i in np.argsort(ds)[:12]]
+          s=a.copy();del s[0];ok=relax(s,'vacancy_start')
+          out['vacancy_start']={'species':a[0].symbol,'converged':ok,**metrics(s)};save()
+          for species in order:
+              choices=[j for j in nbrs if a[j].symbol==species]
+              if not choices: continue
+              j=choices[0]; t=s.copy();t.positions[j-1]=positions[0];yes=relax(t,'end_'+species)
+              d,_=find_mic(t.positions-s.positions,s.cell,pbc=True)
+              images=[attach(s.copy())]
+              for k in range(1,6):
+                  q=s.copy();q.positions=s.positions+d*k/6;images.append(attach(q))
+              images.append(attach(t.copy()))
+              neb=NEB(images,k=.2,climb=False,allow_shared_calculator=True)
+              pre=FIRE(neb,logfile=str(p/(species+'_pre.log')),dt=.03,maxstep=.08).run(fmax=.05,steps=300)
+              neb.climb=True
+              final=FIRE(neb,logfile=str(p/(species+'_climb.log')),dt=.025,maxstep=.05).run(fmax=.02,steps=550)
+              E=[float(q.get_potential_energy()) for q in images]
+              f=float(np.linalg.norm(neb.get_forces(),axis=1).max())
+              row={'moving':species,'index':int(j),'initial_species':a[0].symbol,'endpoint_converged':yes,'preconverged':bool(pre),'converged':bool(final),'fmax_eV_A':f,'energies_eV':E,'forward_eV':max(E)-E[0],'reverse_eV':max(E)-E[-1]}
+              out['vacancy'].append(row);save()
+              write(str(p/(species+'_neb.extxyz')),images,write_results=False)
+              print('vacancy',row,flush=True)
+          PY
+          cp run.py output/
+          timeout 510 /usr/bin/python3 run.py | tee output/stdout.txt
+      - name: Save raw diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-elastic-environments
+          path: output/
+          retention-days: 14
