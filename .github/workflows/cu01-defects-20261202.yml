@@ -1,0 +1,119 @@
+name: Public Cu01 relaxed faults and screw cores
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cu01-defects-20261202.yml']
+  push:
+    branches: [solver/cu01-bulk-gsf-20261201]
+    paths: ['.github/workflows/cu01-defects-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  defects:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install public solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps
+          dpkg-query -W lammps
+          curl -fL --retry 2 'https://www.ctcms.nist.gov/potentials/Download/2001--Mishin-Y-Mehl-M-J-Papaconstantopoulos-D-A-et-al--Cu-1/2/Cu01.eam.alloy' -o Cu01.eam.alloy
+          echo '5e374260448eea5c26de59432d75e702c1778cc6999d2527a789e5387ce9dc9e  Cu01.eam.alloy' | sha256sum -c
+      - name: Public static defect benchmarks
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          cat > public_defects.py <<'PY'
+          from itertools import product
+          from fractions import Fraction as F
+          import math, pathlib, subprocess, re, json
+          a=3.615; b=a/math.sqrt(2)
+          def run(tag,atoms,bounds,boundary,extra='',relax=''):
+              p=pathlib.Path(tag+'.data')
+              with p.open('w') as f:
+                  f.write(f'Public Cu01 {tag}\n\n{len(atoms)} atoms\n1 atom types\n\n')
+                  for axis,(lo,hi) in zip('xyz',bounds): f.write(f'{lo:.16g} {hi:.16g} {axis}lo {axis}hi\n')
+                  f.write('\nMasses\n\n1 63.546\n\nAtoms # atomic\n\n')
+                  for i,(x,y,z) in enumerate(atoms,1): f.write(f'{i} 1 {x:.16g} {y:.16g} {z:.16g}\n')
+              inp=f'''units metal
+          atom_style atomic
+          atom_modify map array
+          boundary {boundary}
+          read_data {p}
+          pair_style eam/alloy
+          pair_coeff * * Cu01.eam.alloy Cu
+          thermo 100
+          thermo_style custom step atoms pe fmax
+          thermo_modify format float %.15g
+          {extra}
+          run 0
+          print "INITIAL $(pe)"
+          {relax}
+          run 0
+          print "FINAL $(pe) $(fmax)"
+          write_dump all custom {tag}.dump id type x y z fx fy fz modify sort id
+          '''
+              pathlib.Path(tag+'.in').write_text(inp)
+              with open(tag+'.log','w') as f: subprocess.run(['lmp','-in',tag+'.in','-log','none'],stdout=f,stderr=subprocess.STDOUT,check=True)
+              s=pathlib.Path(tag+'.log').read_text()
+              e0=float(re.search(r'^INITIAL (.*)$',s,re.M).group(1))
+              ef,fmax=map(float,re.search(r'^FINAL (.*)$',s,re.M).group(1).split())
+              assert ef<=e0+1e-7
+              return {'N':len(atoms),'initial_eV':e0,'final_eV':ef,'fmax_eV_A':fmax,'stop':re.findall(r'Stopping criterion = (.*)',s)}
+          basis=[]
+          for i,j,k in product(range(-5,6),repeat=3):
+              if (i+j+k)%2: continue
+              u,v,w=F(i-j,2),F(i+j-2*k,6),F(i+j+k,6)
+              if all(0<=x<1 for x in (u,v,w)): basis.append((u,v,w))
+          assert len(set(basis))==6
+          nx=ny=4;nz=8;A=b;B=a*math.sqrt(6)/2;C=a*math.sqrt(3)
+          atoms=[((ix+float(u))*A,(iy+float(v))*B,(iz+float(w))*C) for ix,iy,iz in product(range(nx),range(ny),range(nz)) for u,v,w in basis]
+          area=nx*A*ny*B; zcut=(nz*3/2-.5)*C/3
+          bounds=[(0,nx*A),(0,ny*B),(-10,nz*C+25)]
+          minimize='min_style cg\nminimize 1e-13 1e-7 1500 15000'
+          scan=[]
+          for n in range(0,11):
+              at=[(x,(y+n*B/30)%(ny*B) if z>zcut else y,z) for x,y,z in atoms]
+              r=run(f'gsf{n:02}',at,bounds,'p p f','fix normal all setforce 0 0 NULL',minimize)
+              r['step']=n;scan.append(r)
+          r0=scan[0]
+          for r in scan:r['relaxed_mJ_m2']=(r['final_eV']-r0['final_eV'])/area*16021.76634
+          split=[(x,y,z+12 if z>zcut else z) for x,y,z in atoms]
+          sep=run('cleave',split,bounds,'p p f','fix normal all setforce 0 0 NULL',minimize)
+          sep['work_J_m2']=(sep['final_eV']-r0['final_eV'])/area*16.02176634
+          print('SLAB_JSON',json.dumps({'area_A2':area,'scan':scan,'cleavage':sep}),flush=True)
+          # [110] screw, right handed [1,-1,0], [0,0,-1], [1,1,0].
+          # Reference atom positions and outer displacement kept fixed in each cell.
+          cores=[]
+          for R in (12,18,24):
+              L=4*b; at=[]
+              for i,j,k in product(range(-30,31),repeat=3):
+                  if (i+j+k)%2:continue
+                  if not 0<=i+j<8:continue
+                  x=(i-j)*a/(2*math.sqrt(2))-.23*b
+                  y=-k*a/2-.31*a
+                  z=(i+j)*a/(2*math.sqrt(2))
+                  if x*x+y*y<R*R:at.append((x,y,z))
+              assert len(set(at))==len(at)
+              bd=[(-R-4,R+4),(-R-4,R+4),(0,L)]
+              fixed=f'region mobile cylinder z 0 0 {R-5.5} INF INF units box\ngroup mobile region mobile\ngroup shell subtract all mobile\nfix hold shell setforce 0 0 0'
+              ref=run(f'bulkR{R}',at,bd,'f f p',fixed,minimize)
+              screw=[(x,y,(z+b*math.atan2(y,x)/(2*math.pi))%L) for x,y,z in at]
+              sc=run(f'screwR{R}',screw,bd,'f f p',fixed,minimize)
+              cores.append({'R_A':R,'L_A':L,'reference':ref,'screw':sc,'excess_eV_A':(sc['final_eV']-ref['final_eV'])/L})
+          print('CORE_JSON',json.dumps(cores),flush=True)
+          pathlib.Path('results.json').write_text(json.dumps({'area_A2':area,'scan':scan,'cleavage':sep,'cores':cores},indent=2))
+          PY
+          python3 public_defects.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu01-relaxed-defects
+          path: |
+            public_defects.py
+            *.in
+            *.data
+            *.log
+            *.dump
+            results.json
