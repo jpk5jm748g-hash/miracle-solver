@@ -1,0 +1,96 @@
+name: Generic open solver verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-physics-benchmarks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  meep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install Meep from conda-forge
+        run: |
+          conda create -y -n solver_meep --override-channels -c conda-forge python=3.12 pymeep=1.35.1
+          conda run -n solver_meep python -c 'import meep; print(meep.__version__)'
+      - name: Compare 1D dielectric slab to exact Fabry-Perot transmission
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cat > evidence/slab.py <<'PY'
+          import meep as mp
+          import numpy as np, json, math
+          mp.verbosity(0)
+          d,n,fc,df,N=.35,2.,1.,.3,21
+          def run(res,geometry,minus=None):
+              sim=mp.Simulation(cell_size=mp.Vector3(0,0,10),dimensions=1,
+                   resolution=res,boundary_layers=[mp.PML(1.0)],
+                   sources=[mp.Source(mp.GaussianSource(fc,fwidth=df),component=mp.Ex,center=mp.Vector3(z=-3.5))],
+                   geometry=geometry)
+              r=sim.add_flux(fc,df,N,mp.FluxRegion(center=mp.Vector3(z=-2)))
+              t=sim.add_flux(fc,df,N,mp.FluxRegion(center=mp.Vector3(z=2)))
+              if minus is not None: sim.load_minus_flux_data(r,minus)
+              sim.run(until_after_sources=200)
+              f=np.array(mp.get_flux_freqs(t));R=np.array(mp.get_fluxes(r));T=np.array(mp.get_fluxes(t))
+              data=sim.get_flux_data(r) if minus is None else None
+              sim.reset_meep()
+              return f,R,T,data
+          rows=[]
+          for res in (80,160):
+              f,_,inc,data=run(res,[])
+              _,rf,tf,_=run(res,[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,mp.inf,d),material=mp.Medium(index=n))],data)
+              R,T=-rf/inc,tf/inc
+              exact=1/(1+((n*n-1)**2/(4*n*n))*np.sin(2*np.pi*n*f*d)**2)
+              err=float(np.max(abs(T-exact))); bal=float(np.max(abs(R+T-1)))
+              rows.append(dict(resolution=res,frequency=f.tolist(),R=R.tolist(),T=T.tolist(),exact_T=exact.tolist(),max_T_error=err,max_balance_error=bal))
+              print("SLAB",res,err,bal)
+          with open("evidence/slab.json","w") as f:json.dump(rows,f,indent=2)
+          assert rows[-1]["max_T_error"]<.01 and rows[-1]["max_balance_error"]<.01
+          PY
+          conda run --no-capture-output -n solver_meep python evidence/slab.py | tee evidence/meep.log
+          conda list -n solver_meep --explicit > evidence/version.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-meep-slab
+          path: evidence
+          retention-days: 14
+  openfoam:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install packaged OpenFOAM and public tutorial
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          dpkg-query -W openfoam openfoam-examples
+      - name: Run public backward-facing-step tutorial
+        shell: bash
+        run: |
+          set -eo pipefail
+          mkdir -p evidence
+          dpkg-query -W openfoam openfoam-examples > evidence/version.txt
+          rc=$(find /usr/share/openfoam /usr/lib/openfoam /opt -path '*/etc/bashrc' -print 2>/dev/null | head -1 || true)
+          if [ -n "$rc" ]; then source "$rc"; fi
+          cp -r /usr/share/doc/openfoam-examples/examples/incompressible/simpleFoam/pitzDaily evidence/pitzDaily
+          cd evidence/pitzDaily
+          foamDictionary system/controlDict -entry endTime -set 500
+          foamDictionary system/controlDict -entry writeInterval -set 500
+          blockMesh > ../blockMesh.log 2>&1
+          checkMesh > ../checkMesh.log 2>&1
+          foamDictionary system/controlDict -entry runTimeModifiable -set false
+          simpleFoam -noFunctionObjects > ../simpleFoam.log 2>&1
+          tail -30 ../simpleFoam.log
+          grep -q 'Mesh OK' ../checkMesh.log
+          grep -q '^End' ../simpleFoam.log
+          cd ../..
+          grep 'continuity errors' evidence/simpleFoam.log | tail -1 > evidence/continuity.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-openfoam-pitzDaily
+          path: evidence
+          retention-days: 14
