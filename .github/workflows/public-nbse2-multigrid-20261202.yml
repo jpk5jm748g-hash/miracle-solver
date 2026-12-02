@@ -1,0 +1,33 @@
+name: Public NbSe2 multigrid PBE reference
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/nbse2_multigrid_20261202.py'
+      - '.github/workflows/public-nbse2-multigrid-20261202.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mesh: 48
+            basis: gth-szv-molopt-sr
+          - mesh: 64
+            basis: gth-szv-molopt-sr
+          - mesh: 64
+            basis: gth-dzvp-molopt-sr
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyscf==2.10.0
+      - run: python -u benchmarks/nbse2_multigrid_20261202.py ${{ matrix.mesh }} ${{ matrix.basis }}
