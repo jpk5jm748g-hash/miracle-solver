@@ -1,0 +1,34 @@
+name: Public thermoelastic endmember checks
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-thermoelastic-endmembers.yml']
+permissions:
+  contents: read
+jobs:
+  thermoelastic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'burnman==2.0.0' 'numpy==1.26.4' 'scipy==1.13.1'
+      - name: Nominal mineral EOS samples and thermodynamic identities
+        run: |
+          python - <<'PY'
+          import json,importlib.metadata as md
+          from burnman.minerals import SLB_2011 as mantle, SE_2015 as iron
+          cases=[(mantle,'albite',1,800),(mantle,'anorthite',1,800),(mantle,'forsterite',5,1500),(mantle,'fayalite',5,1500),(mantle,'mg_wadsleyite',15,1800),(mantle,'fe_wadsleyite',15,1800),(mantle,'mg_ringwoodite',20,1900),(mantle,'fe_ringwoodite',20,1900),(mantle,'mg_perovskite',80,2400),(mantle,'fe_perovskite',80,2400),(mantle,'periclase',80,2400),(mantle,'ca_perovskite',80,2400),(mantle,'mg_post_perovskite',130,3000),(iron,'hcp_iron',340,5500),(iron,'liquid_iron',200,4500)]
+          for db,name,p,t in cases:
+              try:
+                  m=getattr(db,name)();m.set_state(p*1e9,t)
+                  vals=dict(rho=float(m.density),K_T=float(m.K_T),K_S=float(m.K_S),G=float(m.G),vp=float(m.v_p),vs=float(m.v_s),Cp=float(m.C_p),Cv=float(m.C_v),alpha=float(m.alpha),V=float(m.V))
+                  vals['identity_relative_error']=abs(vals['K_S']/vals['K_T']-vals['Cp']/vals['Cv'])/(abs(vals['K_S']/vals['K_T']))
+                  h=1.0;m.set_state(p*1e9,t+h);plus=m.density;m.set_state(p*1e9,t-h);minus=m.density
+                  vals['density_T_derivative_relative_error']=abs((plus-minus)/(2*h)+vals['alpha']*vals['rho'])/max(1e-12,abs(vals['alpha']*vals['rho']))
+                  vals['stable_positive']=all(vals[k]>0 for k in ('rho','K_T','K_S','Cp','Cv')) and vals['G']>=0
+                  print('EOS_JSON',json.dumps(dict(phase=name,P_GPa=p,T_K=t,**vals),allow_nan=False))
+              except Exception as e: print('EOS_JSON',json.dumps(dict(phase=name,P_GPa=p,T_K=t,error=repr(e))))
+          print('VERSIONS',json.dumps({n:md.version(n) for n in ('burnman','numpy','scipy')}))
+          PY
