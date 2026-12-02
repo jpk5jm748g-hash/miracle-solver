@@ -1,4 +1,4 @@
-name: Public semiconductor convergence and PVT references
+name: Public Si basis conditioning and inverter sizing references
 on:
   pull_request:
     branches: [main]
@@ -13,10 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {k: 2, mesh: 32}
-          - {k: 3, mesh: 32}
-          - {k: 3, mesh: 40}
-          - {k: 4, mesh: 40}
+          - {k: 2, mesh: 32, basis: gth-dzvp, discard: '0.1'}
+          - {k: 3, mesh: 32, basis: gth-dzvp, discard: '0.1'}
+          - {k: 2, mesh: 32, basis: gth-tzvp, discard: '0.1'}
     steps:
       - run: python -m pip install -q pyscf==2.10.0
       - name: Periodic Si reference
@@ -25,6 +24,8 @@ jobs:
           OPENBLAS_NUM_THREADS: '1'
           KGRID: ${{ matrix.k }}
           MESH: ${{ matrix.mesh }}
+          BASIS: ${{ matrix.basis }}
+          DISCARD: ${{ matrix.discard }}
         run: |
           set -euo pipefail
           mkdir -p results
@@ -38,14 +39,14 @@ jobs:
           cell=gto.Cell()
           cell.a=np.array([[0,a/2,a/2],[a/2,0,a/2],[a/2,a/2,0]])
           cell.atom=[('Si',(0,0,0)),('Si',(a/4,a/4,a/4))]
-          cell.unit='Angstrom'; cell.basis='gth-dzvp';cell.pseudo='gth-pbe'
+          cell.unit='Angstrom'; cell.basis=os.environ['BASIS'];cell.exp_to_discard=float(os.environ['DISCARD']);cell.pseudo='gth-pbe'
           cell.mesh=[mesh]*3;cell.precision=1e-7;cell.verbose=3;cell.build()
           kpts=cell.make_kpts([k]*3)
           mf=dft.KRKS(cell,kpts);mf.xc='PBE';mf.conv_tol=1e-9;mf.max_cycle=60
           e=mf.kernel()
           mo=np.array(mf.mo_energy);occ=np.array(mf.mo_occ)
           smin=min(np.linalg.eigvalsh(s).min() for s in mf.get_ovlp())
-          r=dict(pyscf=pyscf.__version__,basis='gth-dzvp',k=k,mesh=mesh,energy_Ha=float(e),sampled_gap_eV=float((mo[occ==0].min()-mo[occ>0].max())*27.211386245988),overlap_min=float(smin),converged=bool(mf.converged))
+          r=dict(pyscf=pyscf.__version__,basis=cell.basis,discard=cell.exp_to_discard,k=k,mesh=mesh,energy_Ha=float(e),sampled_gap_eV=float((mo[occ==0].min()-mo[occ>0].max())*27.211386245988),overlap_min=float(smin),converged=bool(mf.converged))
           print('RESULT',json.dumps(r),flush=True)
           with open('results/result.json','w') as f:json.dump(r,f)
           assert mf.converged and smin>0
@@ -54,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: dft-${{ matrix.k }}-${{ matrix.mesh }}
+          name: v8-dft-${{ matrix.basis }}-${{ matrix.k }}
           path: results/
           retention-days: 7
   circuit:
@@ -63,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        corner: [tt, ss, ff]
+        corner: [ss, fs, sf]
     steps:
       - name: Install simulator and pinned public model
         run: |
@@ -71,7 +72,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ngspice
           git clone https://github.com/chrisklaus83188/sky130-ngspice-models.git pdk
           git -C pdk checkout 84a539fb024ab87ad9b46c9008c0deb298e250c0
-      - name: Inverter PVT sweep
+      - name: Inverter sizing and skew-corner sweep
         env:
           CORNER: ${{ matrix.corner }}
         run: |
@@ -85,17 +86,18 @@ jobs:
           from pathlib import Path
           corner=os.environ['CORNER']; lib=Path('pdk/libs.tech/ngspice/sky130.lib.spice').resolve()
           with open('results/pvt.csv','w') as f:
-              w=csv.writer(f);w.writerow(['corner','voltage_V','temperature_C','maxstep_ps','tphl_s','tplh_s','supply_energy_J'])
-              for v in (1.62,1.8,1.95):
-                  for t in (-40,27,85):
-                      for dt in (2,1):
-                          name=f'{corner}-{v}-{t}-{dt}'
+              w=csv.writer(f);w.writerow(['corner','voltage_V','temperature_C','width_n_um','tphl_s','tplh_s','supply_energy_J'])
+              for v in (1.8,):
+                  for t in (-40,85):
+                      for width in (0.8,1.0,1.5):
+                          dt=1
+                          name=f'{corner}-{v}-{t}-{width}'
                           deck=f"""Public inverter reference
           .lib {lib} {corner}
           VDD vdd 0 {v}
           VIN in 0 PULSE(0 {v} 1n 50p 50p 4n 10n)
-          XN out in 0 0 sky130_fd_pr__nfet_01v8 l=0.15 w=1 m=1
-          XP out in vdd vdd sky130_fd_pr__pfet_01v8 l=0.15 w=2 m=1
+          XN out in 0 0 sky130_fd_pr__nfet_01v8 l=0.15 w={width} m=1
+          XP out in vdd vdd sky130_fd_pr__pfet_01v8 l=0.15 w={2*width} m=1
           CL out 0 5f
           .temp {t}
           .tran {dt}p 15n 0 {dt}p
@@ -110,11 +112,11 @@ jobs:
                           if r.returncode: raise RuntimeError(name)
                           vals=[float(re.search(r'^'+key+r'\s*=\s*([-+0-9.eE]+)',r.stdout,re.M).group(1)) for key in ('tphl','tplh','supply_energy')]
                           assert min(vals)>0
-                          row=[corner,v,t,dt,*vals];w.writerow(row);f.flush();print('RESULT',row,flush=True)
+                          row=[corner,v,t,width,*vals];w.writerow(row);f.flush();print('RESULT',row,flush=True)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: circuit-${{ matrix.corner }}
+          name: v8-circuit-${{ matrix.corner }}
           path: results/
           retention-days: 7
