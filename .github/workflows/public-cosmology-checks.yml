@@ -1,0 +1,119 @@
+name: Public low multipole and growth checks
+on:
+  pull_request:
+    paths: ['.github/workflows/public-cosmology-checks.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+jobs:
+  sky:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install camb==2.0.5 numpy scipy healpy astropy
+      - name: WMAP ILC quadrupole diagnostic and orientation integration
+        run: |
+          python - <<'PY'
+          import camb,numpy as np,scipy,healpy as hp,astropy,hashlib,urllib.request,json,sys
+          from scipy.interpolate import CubicSpline
+          from scipy.spatial.transform import Rotation
+          from scipy.special import logsumexp
+          from astropy.io import fits
+          url='https://lambda.gsfc.nasa.gov/data/map/dr5/dfp/ilc/wmap_ilc_9yr_v5.fits'
+          raw=urllib.request.urlopen(url,timeout=90).read()
+          open('ilc.fits','wb').write(raw)
+          with fits.open('ilc.fits') as hd:
+              head=hd[1].header
+              print('MAP_METADATA',head.get('TUNIT1'),head.get('ORDERING'),head.get('NSIDE'),head.get('TTYPE1'))
+              assert 'mk' in str(head.get('TUNIT1','')).lower()
+          mp=hp.read_map('ilc.fits',field=0,nest=False,dtype=np.float64)
+          assert np.all(np.isfinite(mp)) and not np.any(hp.mask_bad(mp))
+          nside=hp.get_nside(mp)
+          al=hp.map2alm(mp,lmax=2,iter=3)
+          a20=al[hp.Alm.getidx(2,2,0)].real
+          a21=al[hp.Alm.getidx(2,2,1)]
+          a22=al[hp.Alm.getidx(2,2,2)]
+          a=np.array([a20,np.sqrt(2)*a22.real,-np.sqrt(2)*a22.imag,-np.sqrt(2)*a21.real,np.sqrt(2)*a21.imag])
+          B=hp.gauss_beam(np.deg2rad(1),lmax=2)[2]*hp.pixwin(nside,lmax=2)[2]
+          a=a/B/2725.5
+          p=camb.set_params(H0=67.36,ombh2=.02237,omch2=.12,mnu=.06,ns=.9649,As=2.1e-9,tau=.0544,lmax=100,DoLensing=False)
+          p.Accuracy.AccuracyBoost=2;p.Accuracy.lSampleBoost=2
+          b=camb.get_results(p)
+          ls,k,trans=b.get_cmb_transfer_data().get_transfer(0)
+          t=trans[np.flatnonzero(ls==2)[0]]
+          P=lambda k:2.1e-9*(k/.05)**(-.0351)
+          cl=4*np.pi*np.trapezoid(P(k)*t*t,np.log(k))
+          cambl=b.get_unlensed_scalar_cls(raw_cl=True)[2,0]
+          assert abs(cl/cambl-1)<.01
+          Q=np.diag([-1.,-1.,2.])*a[0]/np.sqrt(6)+np.diag([1.,-1.,0.])*a[1]/np.sqrt(2)
+          for val,(i,j) in zip(a[2:],[(0,1),(0,2),(1,2)]):Q[i,j]=Q[j,i]=val/np.sqrt(2)
+          Q/=np.sqrt(cl)
+          norm=float(np.sum(Q*Q))
+          assert np.isclose(norm,a@a/cl)
+          R=Rotation.random(65536,random_state=np.random.default_rng(1202)).as_matrix()
+          rot=R@Q@R.transpose(0,2,1)
+          D=np.sum(np.diagonal(rot,axis1=1,axis2=2)**2,axis=1)
+          T=norm-D
+          def shell(N):
+              v=np.arange(N+1,dtype=np.int64); y,z=np.meshgrid(v,v,indexing='ij')
+              yz=y*y+z*z; w=(1+(y>0).astype(np.int64))*(1+(z>0).astype(np.int64))
+              c=np.zeros(N*N+1,dtype=np.int64); m4=c.copy(); m22=c.copy()
+              for x in v:
+                  q=x*x+yz;m=q<=N*N;u=q[m];ww=w[m]*(1+int(x>0))
+                  c+=np.bincount(u,weights=ww,minlength=len(c)).astype(np.int64)
+                  m4+=np.bincount(u,weights=ww*x**4,minlength=len(c)).astype(np.int64)
+                  m22+=np.bincount(u,weights=ww*x*x*y[m]**2,minlength=len(c)).astype(np.int64)
+              s=np.arange(1,N*N+1)
+              assert np.array_equal(3*m4[1:]+6*m22[1:],s*s*c[1:])
+              return c,m4,m22
+          out=[]
+          for N in [128,256]:
+              c,m4,m22=shell(N); j=np.flatnonzero(c[1:])+1
+              for L in [24000,26000,28000,30000,32000,36000]:
+                  q=2*np.pi*np.sqrt(j)/L
+                  assert q.min()>=k[0] and q.max()<=k[-1]
+                  s=j.astype(float)**2;tt=CubicSpline(k,t)(q)
+                  wt=(4*np.pi)**2/L**3*2*np.pi**2*P(q)/q**3*tt**2/cl
+                  eg=float(wt@(5/(16*np.pi)*(9*m4[j]/s-c[j])))
+                  tg=float(wt@(15/(4*np.pi)*m22[j]/s))
+                  loglr=-.5*(2*np.log(eg)+3*np.log(tg)+(1/eg-1)*D+(1/tg-1)*T)
+                  lr=np.exp(loglr); batch=lr.reshape(32,-1).mean(1)
+                  out.append(dict(N=N,L=L,Eg=eg,T2g=tg,power=(2*eg+3*tg)/5,orientation_marginal_LR=float(lr.mean()),mc_se=float(batch.std(ddof=1)/np.sqrt(len(batch))),orientation_sample_max=float(lr.max())))
+          print('RESULT_JSON',json.dumps(dict(camb=camb.__version__,healpy=hp.__version__,numpy=np.__version__,scipy=scipy.__version__,astropy=astropy.__version__,python=sys.version,sha256=hashlib.sha256(raw).hexdigest(),map_bytes=len(raw),a2_dimensionless=a.tolist(),C2_observed_uK2=float(a@a/5*(2.7255e6)**2),C2_reference_uK2=float(cl*(2.7255e6)**2),continuum_ratio=float(cl/cambl),norm=norm,scans=out,scope='quadrupole only, full-sky ILC, no foreground covariance, no noise or polarization; orientation integrated, same sky as Planck'),separators=(',',':')))
+          PY
+  growth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install camb==2.0.5 cobaya==3.6.2 numpy scipy
+      - run: cobaya-install bao.sdss_dr12_consensus_final -p "$RUNNER_TEMP/cosmo" --skip camb
+      - name: BBN interpolation and observed BAO plus RSD checkpoints
+        run: |
+          python - <<'PY'
+          import camb,cobaya,numpy as np,scipy,os,sys,json
+          from cobaya.model import get_model
+          from camb.bbn import BBN_table_interpolator
+          # Generic flat LCDM and high-H0 fixed-density stress tests, not fitted here.
+          points=[('reference',67.36,.02237,.12,2.1e-9,.9649,.0544),('high_H0_fixed_density',73.04,.02237,.12,2.1e-9,.9649,.0544),('high_H0_fixed_shape',73.04,.02237,.135676,2.1e-9,.9649,.0544),('low_density_fit',68.37,.02254,.11776,2.0893e-9,.96986,.05532)]
+          tables=[BBN_table_interpolator('PRIMAT_Yp_DH_ErrorMC_2024.dat'),BBN_table_interpolator('PArthENoPE_880.2_standard.dat')]
+          info=dict(packages_path=os.environ['RUNNER_TEMP']+'/cosmo',theory={'camb':{'extra_args':{'mnu':.06,'omk':0}}},likelihood={'bao.sdss_dr12_consensus_final':None},params={k:{'prior':{'min':a,'max':b}} for k,a,b in [('H0',55,85),('ombh2',.018,.028),('omch2',.08,.18),('As',1e-9,4e-9),('ns',.85,1.15),('tau',.01,.15)]})
+          model=get_model(info);out=[]
+          for name,h,ob,oc,As,ns,tau in points:
+              p=camb.set_params(H0=h,ombh2=ob,omch2=oc,As=As,ns=ns,tau=tau,mnu=.06,lmax=50)
+              p.set_matter_power(redshifts=[.61,.51,.38,0.],kmax=2)
+              b=camb.get_results(p)
+              om=b.get_Omega('baryon')+b.get_Omega('cdm')+b.get_Omega('nu')
+              v=dict(H0=h,ombh2=ob,omch2=oc,As=As,ns=ns,tau=tau)
+              ll,_=model.loglikes(v)
+              out.append(dict(name=name,parameters=v,sigma8=float(b.get_sigma8_0()),S8=float(b.get_sigma8_0()*np.sqrt(om/.3)),fsigma8=b.get_fsigma8().tolist(),DR12_minus2loglike=float(-2*np.sum(ll)),Yp_mass=[float(t.Y_He(ob)) for t in tables],DH_1e5=[float(t.DH(ob)*1e5) for t in tables],rd=b.get_derived_params()['rdrag']))
+          print('RESULT_JSON',json.dumps(dict(camb=camb.__version__,cobaya=cobaya.__version__,python=sys.version,scipy=scipy.__version__,numpy=np.__version__,redshifts=[.61,.51,.38,0.],bbn_tables=['PRIMAT 2024','PArthENoPE 2017 standard'],results=out,scope='fixed-point diagnostics, not full nuclear network calculation or combined likelihood with overlapping DESI'),separators=(',',':')))
+          PY

@@ -1,0 +1,112 @@
+name: Public low multipole joint transfer covariance
+on:
+  pull_request:
+    paths: ['.github/workflows/public-joint-lowell.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+jobs:
+  covariance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install camb==2.0.5 numpy scipy healpy astropy
+      - name: Joint T E transfer covariance and observed ILC low multipoles
+        run: |
+          python - <<'PY'
+          import camb,numpy as np,scipy,healpy as hp,hashlib,urllib.request,json,sys
+          from scipy.interpolate import CubicSpline
+          from scipy.spatial.transform import Rotation
+          from scipy.special import sph_harm_y,gammaln
+          from scipy.linalg import cholesky,solve_triangular
+          from astropy.io import fits
+          url='https://lambda.gsfc.nasa.gov/data/map/dr5/dfp/ilc/wmap_ilc_9yr_v5.fits'
+          raw=urllib.request.urlopen(url,timeout=90).read();open('ilc.fits','wb').write(raw)
+          with fits.open('ilc.fits') as hd: assert 'mk' in str(hd[1].header.get('TUNIT1','')).lower()
+          mp=hp.read_map('ilc.fits',field=0,nest=False,dtype=np.float64)
+          assert np.all(np.isfinite(mp)) and not np.any(hp.mask_bad(mp))
+          lm=5
+          al=hp.map2alm(mp,lmax=lm,iter=3); bw=hp.gauss_beam(np.deg2rad(1),lmax=lm)*hp.pixwin(hp.get_nside(mp),lmax=lm)
+          al=hp.almxfl(al,1/bw/2725.5)
+          p=camb.set_params(H0=67.36,ombh2=.02237,omch2=.12,mnu=.06,ns=.9649,As=2.1e-9,tau=.0544,lmax=100,DoLensing=False)
+          p.Accuracy.AccuracyBoost=2;p.Accuracy.lSampleBoost=2
+          b=camb.get_results(p); transfer=b.get_cmb_transfer_data()
+          ls,k,tt=transfer.get_transfer(0); le,ke,ee=transfer.get_transfer(1)
+          assert np.array_equal(ls,le) and np.array_equal(k,ke)
+          ell=np.arange(2,lm+1); ix=[int(np.flatnonzero(ls==l)[0]) for l in ell]
+          t=tt[ix]; e=ee[ix]
+          P=lambda k:2.1e-9*(k/.05)**(-.0351)
+          cl=b.get_unlensed_scalar_cls(raw_cl=True)[ell]
+          def spec(x,y):return 4*np.pi*np.trapezoid(P(k)*x*y,np.log(k),axis=1)
+          # Determine the documented transfer normalization by comparing against CAMB output.
+          efac=np.sqrt(np.exp(gammaln(ell+3)-gammaln(ell-1)))
+          errs=[np.max(np.abs(spec(e*f[:,None],e*f[:,None])/cl[:,1]-1)) for f in [np.ones(len(ell)),efac,1/efac]]
+          f=[np.ones(len(ell)),efac,1/efac][int(np.argmin(errs))]
+          e=e*f[:,None]
+          if np.mean(spec(t,e)*cl[:,3])<0:e=-e
+          tt0=spec(t,t);ee0=spec(e,e);te0=spec(t,e)
+          cerr=float(np.max(np.abs(te0-cl[:,3])/np.sqrt(cl[:,0]*cl[:,1])))
+          assert np.max(np.abs(tt0/cl[:,0]-1))<.01 and np.max(np.abs(ee0/cl[:,1]-1))<.01 and cerr<.01, (errs,cerr)
+          # Real harmonic convention: Y_l0; sqrt(2) Re Y_lm; sqrt(2) Im Y_lm.
+          # Observed real coefficients are a_l0, sqrt(2) Re a_lm, -sqrt(2) Im a_lm.
+          entries=[(l,m,j) for l in ell for m in range(l+1) for j in (range(1) if m==0 else range(2))]
+          ls0=np.array([l for l,m,j in entries]); ii=ls0-2
+          d=len(entries)
+          def vec(alm):
+              return np.array([alm[hp.Alm.getidx(lm,l,m)].real if m==0 else np.sqrt(2)*(alm[hp.Alm.getidx(lm,l,m)].real if j==0 else -alm[hp.Alm.getidx(lm,l,m)].imag) for l,m,j in entries])
+          y0=vec(al)
+          # Normalize T and E separately to unit isotropic variance; retain TE covariance.
+          C0=np.eye(2*d)
+          C0[np.arange(d),np.arange(d)+d]=C0[np.arange(d)+d,np.arange(d)]=te0[ii]/np.sqrt(tt0[ii]*ee0[ii])
+          y0/=np.sqrt(tt0[ii])
+          R=Rotation.random(4096,random_state=np.random.default_rng(12025)).as_matrix()
+          ys=[]
+          for r in R:
+              aa=al.copy(); hp.rotate_alm(aa,matrix=r,lmax=lm,mmax=lm);ys.append(vec(aa)/np.sqrt(tt0[ii]))
+          Y=np.array(ys)
+          assert np.max(np.abs(np.sum(Y*Y,axis=1)-y0@y0))<1e-7
+          it=CubicSpline(k,t,axis=1);ie=CubicSpline(k,e,axis=1)
+          out=[]
+          for N in [32,64,96]:
+              grid=np.arange(-N,N+1,dtype=np.int64); yy,zz=np.meshgrid(grid,grid,indexing='ij');yz=yy*yy+zz*zz
+              # Accumulate real Gram matrices separately for even/odd parity.
+              B={0:np.zeros((2*d,2*d)),1:np.zeros((2*d,2*d))}
+              for x in grid:
+                  rr=x*x+yz;m=(rr>0)&(rr<=N*N);s=rr[m]
+                  if not len(s):continue
+                  nn=np.sqrt(s); th=np.arccos(zz[m]/nn);ph=np.arctan2(yy[m],x)
+                  harmon=[]
+                  for l,mm,j in entries:
+                      a=sph_harm_y(l,mm,th,ph)
+                      harmon.append(a.real if mm==0 else np.sqrt(2)*(a.real if j==0 else a.imag))
+                  harmon=np.array(harmon)
+                  for L in [24000,28000,36000]:
+                      if L not in B:B[L]=np.zeros((2*d,2*d))
+                      q=2*np.pi*nn/L; assert q.min()>=k[0] and q.max()<=k[-1]
+                      w=np.sqrt((4*np.pi)**2/L**3*2*np.pi**2*P(q)/q**3)
+                      sg=(-1.)**(ls0//2)
+                      X=np.concatenate([it(q)[ii]*harmon*sg[:,None]/np.sqrt(tt0[ii,None]),ie(q)[ii]*harmon*sg[:,None]/np.sqrt(ee0[ii,None])])*w
+                      # The phase i^l makes even--odd covariance zero in a real parity-symmetric lattice.
+                      even=np.tile(ls0%2==0,2);odd=~even
+                      B[L][np.ix_(even,even)]+=X[even]@X[even].T
+                      B[L][np.ix_(odd,odd)]+=X[odd]@X[odd].T
+              for L in [24000,28000,36000]:
+                  C=B[L]
+                  chol=cholesky(C,lower=True)
+                  # Joint T/E KL relative to simply connected covariance.
+                  kl=.5*(np.trace(np.linalg.solve(C0,C))-2*d+np.linalg.slogdet(C0)[1]-2*np.log(np.diag(chol)).sum())
+                  ct=C[:d,:d];lc=cholesky(ct,lower=True)
+                  zz=solve_triangular(lc,Y.T,lower=True)
+                  loglr=-np.log(np.diag(lc)).sum()-.5*(np.sum(zz*zz,axis=0)-np.sum(Y*Y,axis=1))
+                  lr=np.exp(loglr); batch=lr.reshape(16,-1).mean(1)
+                  # report cross multipole structure and full finite covariance eigenvalues
+                  off=ls0[:,None]!=ls0[None,:]
+                  out.append(dict(N=N,L=L,T_power=[float(np.mean(np.diag(ct)[ls0==l])) for l in ell],max_cross_l_T=float(np.max(np.abs(ct[off]))),joint_min_eig=float(np.linalg.eigvalsh(C)[0]),joint_KL_nats=float(kl),T_orientation_marginal_LR=float(lr.mean()),T_mc_se=float(batch.std(ddof=1)/4),max_T_LR=float(lr.max()),joint_covariance=C.tolist() if L==28000 and N==96 else None))
+          print('RESULT_JSON',json.dumps(dict(camb=camb.__version__,healpy=hp.__version__,scipy=scipy.__version__,numpy=np.__version__,python=sys.version,map_sha256=hashlib.sha256(raw).hexdigest(),ell=ell.tolist(),dimension_per_field=d,transfer_T_relative_error=float(np.max(np.abs(tt0/cl[:,0]-1))),transfer_E_relative_error=float(np.max(np.abs(ee0/cl[:,1]-1))),transfer_TE_normalized_error=cerr,E_normalization=f.tolist(),TE_corr=(te0/np.sqrt(tt0*ee0)).tolist(),observed_T_normalized=y0.tolist(),scans=out,scope='unlensed linear covariance T and E through l=5; WMAP ILC T-only likelihood ratio; no noise, foreground covariance or mask; no full-sky Planck or E data likelihood'),separators=(',',':')))
+          PY

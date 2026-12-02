@@ -1,0 +1,78 @@
+name: Public restarted extended cosmology profiles
+on:
+  pull_request:
+    paths: ['.github/workflows/public-restarted-profiles.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [wcdm, wcdm_local, ede_local, ede_free, ede_free_local]
+    env:
+      CASE: ${{ matrix.case }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install camb==2.0.5 cobaya==3.6.2 numpy scipy py-bobyqa
+      - run: cobaya-install planck_2018_highl_plik.TTTEEE_lite_native planck_2018_lowl.TT planck_2018_lowl.EE planck_2018_lensing.native bao.desi_dr2 -p "$RUNNER_TEMP/cosmo" --skip camb
+      - name: Reoptimize public spectra and BAO
+        run: |
+          python - <<'PY'
+          import os,sys,json,numpy as np,camb,cobaya,scipy,pybobyqa
+          from cobaya.model import get_model
+          case=os.environ['CASE']; local=case.endswith('_local'); typ=case.split('_')[0]; free='free' in case
+          keys=['H0','ombh2','omch2','As','ns','tau','A_planck']
+          mid=[67.7,.02237,.120,2.10e-9,.965,.054,1.]
+          scale=[5,.001,.012,.3e-9,.03,.03,.005]
+          low=[55,.019,.08,1.3e-9,.87,.015,.98]
+          high=[85,.027,.18,3e-9,1.12,.15,1.02]
+          extra={'mnu':.06,'omk':0}
+          if typ=='wcdm':
+              keys+=['w'];mid+=[-1.];scale+=[.2];low+=[-1.6];high+=[-.65]
+              extra['dark_energy_model']='ppf'
+          if typ=='ede':
+              keys+=['fde_zc'];mid+=[.06];scale+=[.06];low+=[.005];high+=[.18]
+              extra.update(dark_energy_model='EarlyQuintessence',n=3,theta_i=2.7,zc=3500,use_zc=True)
+          starts={
+            'wcdm':[68.81321288564969,.022520126374842422,.11783656391384141,2.1005970647429975e-9,.9698388064317615,.05790746685844419,.9996784818190018,-1.016328267081422],
+            'wcdm_local':[69.79541093380558,.022718961029437715,.11731264154171436,2.1049837414564343e-9,.9707048855847048,.0595933523711411,.9991856190912975,-1.0351821892630442],
+            'ede_local':[70.23940135014608,.02269369156209455,.12206255207435142,2.0968419934329194e-9,.9790191238903401,.05182209546715244,1.0011707654309732,.05264125471550772],
+            'ede_free':[69.61294052698122,.022610942726655862,.12229978718026449,2.0865636087056084e-9,.9760984696630709,.05389635537603137,.9966439159263119,.04539136757440635],
+            'ede_free_local':[70.23940135014608,.02269369156209455,.12206255207435142,2.0968419934329194e-9,.9790191238903401,.05182209546715244,1.0011707654309732,.05264125471550772]}
+          mid=starts[case].copy()
+          if free:
+              extra.pop('zc');extra.pop('theta_i')
+              keys+=['zc','theta_i'];mid+=[3500,2.7];scale+=[1000,.3];low+=[2000.,1.5];high+=[6000.,3.05]
+          mid,scale,low,high=map(np.array,(mid,scale,low,high))
+          info=dict(packages_path=os.environ['RUNNER_TEMP']+'/cosmo',theory={'camb':{'extra_args':extra}},
+              likelihood={k:None for k in ['planck_2018_highl_plik.TTTEEE_lite_native','planck_2018_lowl.TT','planck_2018_lowl.EE','planck_2018_lensing.native','bao.desi_dr2']},
+              params={k:{'prior':{'min':float(a),'max':float(b)}} for k,a,b in zip(keys,low,high)})
+          model=get_model(info)
+          print('sampled',list(model.parameterization.sampled_params()),flush=True)
+          def unpack(x): return dict(zip(keys,map(float,mid+scale*x)))
+          best=[float('inf'),None,None]; calls=[0]; failures=[0]
+          def objective(x):
+              v=unpack(x)
+              try: val,_=model.loglikes(v)
+              except Exception as e:
+                  failures[0]+=1
+                  if failures[0]<=3: print('evaluation_error',type(e).__name__,str(e)[:500],flush=True)
+                  return 1e12
+              terms=(-2*np.asarray(val)).tolist()+[((v['A_planck']-1)/.0025)**2]+([((v['H0']-73.04)/1.04)**2] if local else [])
+              f=float(sum(terms));calls[0]+=1
+              if np.isfinite(f) and f<best[0]:
+                  best[:]=[f,v,terms]
+              return f if np.isfinite(f) else 1e12
+          initial=objective(np.zeros(len(keys)))
+          fit=pybobyqa.solve(objective,np.zeros(len(keys)),bounds=((low-mid)/scale,(high-mid)/scale),rhobeg=.07,rhoend=.001,maxfun=220,seek_global_minimum=False)
+          print(json.dumps(dict(case=case,python=sys.version,camb=camb.__version__,cobaya=cobaya.__version__,numpy=np.__version__,scipy=scipy.__version__,likelihood_order=list(model.likelihood)+['A_planck prior']+(['local summary'] if local else []),initial=initial,best_objective=best[0],best_params=best[1],components=best[2],calls=calls[0],failures=failures[0],optimizer_flag=fit.flag,optimizer_msg=fit.msg,scope='restart from public best points; free cases vary zc and theta in stated box; local optimization, not global posterior'),indent=2))
+          assert best[1] is not None
+          PY
