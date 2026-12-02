@@ -1,0 +1,39 @@
+name: Public CHFClBr scalar-relativistic benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pyscf-chfclbr-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyscf==2.8.0'
+      - name: Calculate public geometry and its mirror
+        run: |
+          python - <<'PY'
+          import pyscf, numpy as np, json, platform
+          from pyscf import gto, scf
+          # Public NIST CCCBDB geometry, CAS 593-98-6, angstrom.
+          atoms = [('C',(-.5726,.4481,.4097)),('Br',(1.1957,-.1834,-.0279)),('Cl',(-1.8109,-.6845,-.0687)),('F',(-.7774,1.6418,-.2001)),('H',(-.6318,.5898,1.4868))]
+          out=[]
+          for mirror in (1,-1):
+              mol=gto.M(atom=[(s,(mirror*x,y,z)) for s,(x,y,z) in atoms],unit='Angstrom',basis='def2-svp',charge=0,spin=0,verbose=0)
+              mf=scf.RHF(mol).x2c()
+              mf.conv_tol=1e-10
+              e=mf.kernel()
+              assert mf.converged
+              out.append(dict(mirror=mirror,total_energy_hartree=float(e),nuclear_repulsion_hartree=float(mol.energy_nuc()),nao=mol.nao_nr(),electrons=mol.nelectron,orbital_gap_hartree=float(mf.mo_energy[mol.nelectron//2]-mf.mo_energy[mol.nelectron//2-1])))
+          assert abs(out[0]['total_energy_hartree']-out[1]['total_energy_hartree'])<1e-7
+          print('BENCHMARK_JSON='+json.dumps(dict(pyscf=pyscf.__version__,numpy=np.__version__,python=platform.python_version(),model='spin-free X2C RHF/def2-SVP, finite basis, isolated molecule',results=out)))
+          PY
