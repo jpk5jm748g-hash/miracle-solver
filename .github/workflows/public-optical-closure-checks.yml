@@ -1,0 +1,178 @@
+name: Public optical closure checks
+on:
+  push:
+    paths: ['.github/workflows/public-optical-closure-checks.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vacancy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Public charged hBN vacancy constrained breathing coordinate
+        run: |
+          pip install 'pyscf==2.8.0'
+          pip freeze
+          python - <<'PY'
+          import os,json,numpy as np,pyscf
+          from pyscf.pbc import gto,dft,scf
+          a=2.50; A=np.array([[2*a,0,0],[-a,a*np.sqrt(3),0],[0,0,15.]])
+          sy=[];f=[]
+          for i in range(2):
+              for j in range(2):
+                  if (i,j)!=(0,0): sy.append('B');f.append([i/2,j/2,.5])
+                  sy.append('N');f.append([(i+2/3)/2,(j+1/3)/2,.5])
+          f=np.array(f); xyz=f@A
+          # Minimum-image directions from vacancy at (0,0,1/2).
+          dirs=[]
+          for i,(s,fr) in enumerate(zip(sy,f)):
+              if s!='N':continue
+              ds=[(fr-np.array([j,k,.5]))@A for j in [-1,0,1] for k in [-1,0,1]]
+              d=min(ds,key=np.linalg.norm)
+              if np.linalg.norm(d)<1.5:dirs.append((i,d/np.linalg.norm(d)))
+          assert len(dirs)==3
+          rows=[]
+          dm=None
+          for h in [0.,-.04,.04]:
+              pos=xyz.copy()
+              for i,d in dirs:pos[i]+=h*d
+              cell=gto.M(atom=list(zip(sy,pos)),a=A,unit='Angstrom',pseudo='gth-pbe',basis='gth-szv',mesh=[61,61,131],charge=-1,spin=2,verbose=0)
+              mf=dft.UKS(cell);mf.xc='pbe';mf.conv_tol=1e-8;mf.max_cycle=80
+              mf=scf.addons.smearing_(mf,sigma=.01,method='fermi',fix_spin=True)
+              E=float(mf.kernel(dm0=dm));dm=mf.make_rdm1()
+              counts=[float(np.trace(d@mf.get_ovlp()).real) for d in dm]
+              row=dict(h_A=h,energy_Ha=E,free_energy_Ha=float(mf.e_free),converged=bool(mf.converged),spin_counts=counts,expected=list(cell.nelec))
+              print('ROW '+json.dumps(row),flush=True);rows.append(row)
+          E0,Em,Ep=[r['free_energy_Ha'] for r in rows]
+          out=dict(solver=pyscf.__version__,commit=os.environ['GITHUB_SHA'],rows=rows,derivative_Ha_A=(Ep-Em)/.08,curvature_Ha_A2=(Ep+Em-2*E0)/.04**2)
+          print('RESULT_JSON '+json.dumps(out),flush=True)
+          assert all(r['converged'] and np.max(abs(np.array(r['spin_counts'])-np.array(r['expected'])))<1e-5 for r in rows)
+          PY
+  optical:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Meep full-aperture reflection-subtracted 3D annulus scattering
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-meep python3-numpy python3-matplotlib python3-scipy python3-h5py
+          dpkg-query -W python3-meep
+          /usr/bin/python3 - <<'PY'
+          import meep as mp,numpy as np,json,os
+          mp.verbosity(0)
+          rows=[]
+          for res,dp,after in [(16,.7,45),(20,.7,70)]:
+              # Generic nondispersive symmetric slab cross section; full transverse aperture.
+              sx=5.6+2*dp; sy=4.4+2*dp; sz=2.2+2*dp; y=-1.20
+              data=None; inc=None; flux0=None
+              for ring in [False,True]:
+                  mat=mp.Medium(index=2.)
+                  geom=[mp.Block(size=mp.Vector3(mp.inf,.34,.30),center=mp.Vector3(0,y,0),material=mat)]
+                  if ring:geom.extend([mp.Cylinder(radius=.92,height=.30,material=mat),mp.Cylinder(radius=.62,height=.30,material=mp.air)])
+                  par=mp.EVEN_Z
+                  sim=mp.Simulation(cell_size=mp.Vector3(sx,sy,sz),geometry=geom,resolution=res,boundary_layers=[mp.PML(dp)],
+                    sources=[mp.EigenModeSource(src=mp.GaussianSource(1.45,fwidth=.35),center=mp.Vector3(-2.25,y,0),
+                    size=mp.Vector3(0,1.8,1.6),eig_band=1,eig_parity=par,eig_match_freq=True,direction=mp.X)],symmetries=[mp.Mirror(mp.Z,phase=1)])
+                  region=mp.Vector3(0,1.8,1.8)
+                  l=sim.add_mode_monitor(1.45,.2,3,mp.ModeRegion(center=mp.Vector3(-1.70,y,0),size=region))
+                  r=sim.add_mode_monitor(1.45,.2,3,mp.ModeRegion(center=mp.Vector3(1.70,y,0),size=region))
+                  if ring:sim.load_minus_flux_data(l,data)
+                  sim.run(until_after_sources=after)
+                  L=sim.get_eigenmode_coefficients(l,[1],eig_parity=par).alpha[0]
+                  R=sim.get_eigenmode_coefficients(r,[1],eig_parity=par).alpha[0]
+                  lf=np.asarray(mp.get_fluxes(l));rf=np.asarray(mp.get_fluxes(r))
+                  if not ring:
+                      inc=np.abs(L[:,0])**2; flux0=lf; data=sim.get_flux_data(l)
+                      straight=np.abs(R[:,0])**2/inc
+                  else:
+                      trans=np.abs(R[:,0])**2/inc;refl=np.abs(L[:,1])**2/inc
+                      row=dict(resolution=res,pml=dp,after=after,straight=straight.tolist(),T=trans.tolist(),R=refl.tolist(),modal_sum=(trans+refl).tolist(),flux_T=(rf/flux0).tolist(),flux_R=(-lf/flux0).tolist())
+                      print('ROW '+json.dumps(row),flush=True);rows.append(row)
+                      assert np.all(np.isfinite(trans)) and np.min(inc)>0
+                  sim.reset_meep()
+          print('RESULT_JSON '+json.dumps(dict(solver=mp.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          PY
+  quantum:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: QuTiP driven electrical-pump proxy with competing dark decay
+        run: |
+          pip install 'qutip==5.2.1'
+          pip freeze
+          python - <<'PY'
+          import numpy as np,qutip as q,json,os
+          from scipy.integrate import simpson
+          g,e,d=[q.basis(3,j) for j in range(3)]
+          Eg=e.proj();Dg=d.proj()
+          # Three-level Markov chain, not an actual semiconductor injection model.
+          rows=[]
+          for r in [.1,1.,10.]:
+              G=.8; nr=.2; shelf=.3; recovery=.4
+              cs=[np.sqrt(r)*e*g.dag(),np.sqrt(G)*g*e.dag(),np.sqrt(nr)*g*e.dag(),np.sqrt(shelf)*d*e.dag(),np.sqrt(recovery)*g*d.dag()]
+              H=0*Eg
+              ss=q.steadystate(H,cs)
+              pe=1/(1+(G+nr+shelf)/r+shelf/recovery)
+              pd=shelf*pe/recovery
+              err=max(abs(q.expect(Eg,ss)-pe),abs(q.expect(Dg,ss)-pd))
+              ts=np.linspace(0,20,401)
+              rr=q.mesolve(H,g,ts,cs,e_ops=[Eg],options={'rtol':1e-10,'atol':1e-11})
+              row=dict(pump=r,excited=float(q.expect(Eg,ss)),flux=float(G*q.expect(Eg,ss)),analytical_population=pe,max_population_error=float(err),g2_zero=0.,g2_late=float(rr.expect[0][-1]/pe))
+              print('ROW '+json.dumps(row),flush=True);rows.append(row)
+              assert err<1e-10
+          print('RESULT_JSON '+json.dumps(dict(solver=q.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          PY
+  layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: KLayout hierarchical annulus array GDS roundtrip
+        run: |
+          pip install 'klayout==0.30.4.post1'
+          pip freeze
+          python - <<'PY'
+          import klayout.db as k,klayout,math,os,json,hashlib
+          L=k.Layout();L.dbu=.001;top=L.create_cell('REFERENCE_ARRAY');unit=L.create_cell('RING_BUS')
+          layer=L.layer(1,0)
+          def disk(r):
+              return k.Region(k.Polygon([k.Point(round(r*math.cos(2*math.pi*j/128)),round(r*math.sin(2*math.pi*j/128))) for j in range(128)]))
+          unit.shapes(layer).insert(disk(2500)-disk(2000))
+          unit.shapes(layer).insert(k.Box(-3500,-3150,3500,-2700))
+          top.insert(k.CellInstArray(unit.cell_index(),k.Trans(),k.Vector(9000,0),k.Vector(0,9000),100,100))
+          R=k.Region(unit.begin_shapes_rec(layer));R.merge()
+          assert R.width_check(300).size()==0 and R.space_check(150).size()==0
+          # Bounding boxes are separated by at least 2 um between cells (9 um pitch).
+          box=unit.bbox();assert 9000-box.width()>=150 and 9000-box.height()>=150
+          L.write('reference.gds');check=k.Layout();check.read('reference.gds')
+          I=list(check.top_cell().each_inst());assert len(I)==1 and I[0].na*I[0].nb==10000
+          row=dict(solver=getattr(klayout,'__version__','unknown'),commit=os.environ['GITHUB_SHA'],tiles=I[0].na*I[0].nb,unit_width_violations=0,unit_spacing_violations=0,bbox_nm=[box.width(),box.height()],sha256=hashlib.sha256(open('reference.gds','rb').read()).hexdigest())
+          print('RESULT_JSON '+json.dumps(row),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-reference-array
+          path: reference.gds
+          retention-days: 3
