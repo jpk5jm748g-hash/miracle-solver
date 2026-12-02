@@ -33,11 +33,13 @@ jobs:
               src=[mp.Source(pulse,component=mp.Ex,center=mp.Vector3(z=-3),size=mp.Vector3(.1,.1,0),amplitude=1),
                    mp.Source(pulse,component=mp.Ey,center=mp.Vector3(z=-3),size=mp.Vector3(.1,.1,0),amplitude=1j*helicity)]
               geom=[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,mp.inf,thickness),material=mat)] if slab else []
-              sim=mp.Simulation(cell_size=mp.Vector3(.1,.1,10),dimensions=3,geometry=geom,
+              sim=mp.Simulation(cell_size=mp.Vector3(.1,.1,10),dimensions=3,k_point=mp.Vector3(),geometry=geom,
                   boundary_layers=[mp.PML(1.5,direction=mp.Z)],sources=src,resolution=res,force_complex_fields=True)
               mon=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(z=3),size=mp.Vector3(.1,.1,0),direction=mp.Z))
               sim.run(until_after_sources=160)
               val=mp.get_fluxes(mon)[0]
+              print('RAW_FLUX',res,helicity,slab,val)
+              assert math.isfinite(val) and val>0
               sim.reset_meep()
               return val
           expected=[]
