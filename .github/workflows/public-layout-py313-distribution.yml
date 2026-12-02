@@ -1,0 +1,23 @@
+name: Public Python 3.13 layout engine distribution
+on:
+  push:
+    paths: ['.github/workflows/public-layout-py313-distribution.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wheel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          mkdir wheels
+          cd wheels
+          python3 -m pip download --only-binary=:all: --no-deps --platform manylinux2014_x86_64 --python-version 313 --implementation cp --abi cp313 klayout==0.29.12
+          sha256sum *.whl > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klayout-cp313
+          path: wheels/
+          retention-days: 2
+          if-no-files-found: error
