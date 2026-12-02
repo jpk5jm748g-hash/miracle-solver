@@ -1,0 +1,61 @@
+name: Public molecular spin-resolved correlation benchmark
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-public-spin-correlation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy==2.4.6' 'scipy==1.17.1'
+      - name: Public molecular reference
+        run: |
+          python -u - <<'PY'
+          import json, platform, numpy as np, scipy, pyscf
+          from pyscf import gto, scf, mcscf, fci, cc, lib
+          lib.num_threads(2)
+          print("ENV",json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,platform=platform.platform())))
+          # Public geometries from earlier publicly accessible reference runs.
+          p=[('F',[-2.0553030732005277,2.3100895430453927,-0.035869507361543096]),('F',[-2.0202168739213726,-1.1361730148828142,2.0127283224455637]),('F',[-2.0093679331991017,-1.1831790690322075,-2.0032054149343828]),('O',[2.7538733210385677,2.1816131855001095,-0.005047550594857314]),('O',[2.8226816998687974,-1.9980554029433901,0.015872115469078393]),('C',[-1.1698640285042088,0.00801799947154576,-0.006772181855236731]),('C',[1.730999226441012,-0.0685121616416617,0.0023892963589872158]),('H',[4.544901322545431,2.0255578661068117,0.002330467504788892])]
+          r=list(zip(['F','F','O','O','C','C','H'],[[-2.207627215354337,0.606622075720463,1.60516262346205],[-1.9764714788701585,-2.491963377905261,-1.0181849357677593],[2.601117789569231,1.7801788457968721,0.9446167082229092],[3.0479559328617234,-1.5249612875621914,-1.5923050252989464],[-1.0157425971875025,-0.36224750833234876,-0.30318502237337663],[1.7740468812328944,-0.15479855590833108,-0.3795272717872414],[4.38358116523914,1.9024502757432737,0.7630760751279418]]))
+          for label,atoms,spin in [('parent',p,0),('radical',r,1),('F',[('F',[0.,0.,0.])],1)]:
+              m=gto.M(atom=atoms,unit='Bohr',spin=spin,basis='def2-svp',verbose=0,max_memory=1800)
+              mf=scf.ROHF(m) if spin else scf.RHF(m)
+              mf.conv_tol=1e-10;mf.kernel();assert mf.converged
+              print("REF",json.dumps(dict(label=label,HF=float(mf.e_tot),nao=m.nao_nr(),nelec=m.nelectron,spin=spin,geometry_bohr=atoms)))
+              # Frontier active-space diagnostics. Not a balanced dissociation CAS.
+              for ncas in [4,6]:
+                  ne=4 if spin==0 else 5
+                  if label=='F': ne=5
+                  mc=mcscf.CASCI(mf,ncas,ne)
+                  mc.fix_spin_(shift=0.5,ss=spin*(spin+2)/4)
+                  mc.fcisolver.conv_tol=1e-11
+                  mc.kernel()
+                  ss,mult=mc.fcisolver.spin_square(mc.ci,ncas,mc.nelecas)
+                  print("CAS",json.dumps(dict(label=label,ncas=ncas,nelecas=list(mc.nelecas),energy=float(mc.e_tot),S2=float(ss),multiplicity=float(mult),converged=bool(mc.fcisolver.converged),ncore=int(mc.ncore))))
+              # Correlated all-valence benchmark, independent of CAS; UCCSD is not spin-pure.
+              try:
+                  u=mf.to_uhf() if spin else mf
+                  t=cc.CCSD(u,frozen=sum(1 for s,_ in atoms if s!='H'))
+                  t.max_cycle=70;t.conv_tol=1e-8;t.kernel()
+                  print("CC",json.dumps(dict(label=label,CCSD=float(t.e_tot),converged=bool(t.converged),frozen=int(t.frozen),T1=float(t.get_t1_diagnostic()) if not spin else None)))
+                  if t.converged:
+                      et=t.ccsd_t()
+                      print("TRIPLES",json.dumps(dict(label=label,CCSD_T=float(t.e_tot+et),correction=float(et))))
+              except Exception as exc:
+                  print("CC_ERROR",label,type(exc).__name__,str(exc))
+          print("REFERENCE END")
+          PY
