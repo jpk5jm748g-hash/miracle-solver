@@ -1,0 +1,222 @@
+name: Public ngspice and VBIC smoke test
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ngspice-public-smoke.yml'
+  push:
+    branches: ['solver/ngspice-public-hbt-smoke']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install free solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Public compact-model fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          pdk=e73adb4045731ddec21634146d536380057f6a26
+          base=https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/$pdk/ihp-sg13g2/libs.tech/ngspice/models
+          echo "PDK_COMMIT=$pdk"
+          for f in cornerHBT.lib sg13g2_hbt_mod.lib sg13g2_hbt_stat.lib; do
+            curl -fsSL --retry 2 "$base/$f" -o "$f"
+            sha256sum "$f"
+          done
+          cat > rc.cir <<'EOF'
+          Public RC reference
+          V1 a 0 dc 1
+          R1 a b 1k
+          R2 b 0 1k
+          .control
+          op
+          print v(b)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b rc.cir | tee rc.log
+          grep -Eq 'v\(b\) = 5\.0+e-01' rc.log
+          cat > hbt.cir <<'EOF'
+          Public SG13G2 unit HBT benchmark
+          .lib cornerHBT.lib hbt_typ
+          .temp 27
+          VC c 0 1
+          VB b 0 dc 0.8 ac 1
+          XQ c b 0 0 npn13G2 Nx=1
+          .control
+          op
+          print i(VC) i(VB)
+          dc VB 0.65 0.9 0.01
+          print i(VC) i(VB)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b hbt.cir > hbt.log 2>&1 || { cat hbt.log; exit 1; }
+          cat hbt.log
+          grep -Eqi 'i\(vc\)|vc#branch' hbt.log
+          if grep -Eqi '(^error|fatal|simulation interrupted)' hbt.log; then exit 1; fi
+      - name: Public unit HBT terminal admittance and noise fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          for port in base collector; do
+            if [ "$port" = base ]; then ab=1; ac=0; else ab=0; ac=1; fi
+            cat > y.cir <<EOF
+          Public unit HBT terminal Y fixture
+          .lib cornerHBT.lib hbt_typ
+          .temp 27
+          VC c 0 dc 1 ac $ac
+          VB b 0 dc 0.8 ac $ab
+          XQ c b 0 0 npn13G2 Nx=1
+          .control
+          set numdgt=12
+          ac lin 2 1G 2G
+          print frequency real(i(vb)) imag(i(vb)) real(i(vc)) imag(i(vc))
+          quit
+          .endc
+          .end
+          EOF
+            echo "EXCITATION=$port"
+            ngspice -b y.cir | tee "y-$port.log"
+          done
+          for node in nb nc sum quad; do
+            cat > n.cir <<EOF
+          Public unit HBT current-noise fixture
+          .lib cornerHBT.lib hbt_typ
+          .temp 27
+          VC c 0 dc 1 ac 0
+          VB b 0 dc 0.8 ac 1
+          XQ c b 0 0 npn13G2 Nx=1
+          HB nb 0 VB 1
+          HC nc 0 VC 1
+          G1 p 0 p 0 1m
+          G2 0 p nc 0 1m
+          C1 p 0 159.154943091895f
+          B1 sum 0 V=v(nb)+v(nc)
+          B2 quad 0 V=v(nb)+2*v(p)-v(nc)
+          .control
+          set numdgt=12
+          noise v($node) VB lin 2 1G 2G
+          setplot noise1
+          print onoise_spectrum
+          quit
+          .endc
+          .end
+          EOF
+            echo "NOISE_NODE=$node"
+            ngspice -b n.cir 2>&1 | tee "n-$node.log"
+            grep -qi onoise_spectrum "n-$node.log"
+            if grep -Eqi '(^error|fatal|simulation interrupted)' "n-$node.log"; then exit 1; fi
+          done
+      - name: Public dense HBT grid
+        shell: bash
+        run: |
+          cat > dense_grid.py <<'PY'
+          import subprocess,re,math,itertools,json,csv
+          from pathlib import Path
+          def run(deck):
+              Path('dense.cir').write_text(deck)
+              p=subprocess.run(['ngspice','-b','dense.cir'],capture_output=True,text=True,timeout=20)
+              out=p.stdout+'\n'+p.stderr
+              if p.returncode or re.search(r'(?im)^error|fatal error|simulation interrupted',out): raise RuntimeError(out[-1800:])
+              return out
+          def scalar(s,key):
+              return float(re.search(re.escape(key)+r'\s*=\s*([-+0-9.eE]+)',s,re.I)[1])
+          def fixture(corner,T,V,nx,cmd,ab=1,ac=0,extra='',vc=1):
+              return f'''Public unit SG13G2 dense characterization
+          .lib cornerHBT.lib {corner}
+          .temp {T}
+          VC c 0 dc {vc} ac {ac}
+          VB b 0 dc {V:.14g} ac {ab}
+          XQ c b 0 0 npn13G2 Nx={nx}
+          {extra}
+          .control
+          set numdgt=15
+          set wr_singlescale
+          {cmd}
+          quit
+          .endc
+          .end
+          '''
+          mon='''HB nb 0 VB 1
+          HC nc 0 VC 1
+          G1 p 0 p 0 1m
+          G2 0 p nc 0 1m
+          C1 p 0 159.154943091895f
+          B1 sum 0 V=v(nb)+v(nc)
+          B2 quad 0 V=v(nb)+2*v(p)-v(nc)'''
+          def read_data(n):
+              r={}
+              for line in Path('dense.dat').read_text().splitlines():
+                  a=list(map(float,line.split()))
+                  assert len(a)==n+1,(n,a)
+                  ix=round((a[0]-1e9)/1e8)
+                  if 0<=ix<=50 and abs(a[0]-(1e9+ix*1e8))<10:
+                      r[ix]=a[1:]
+              assert len(r)==51,('grid length',len(r),list(r)[:5],list(r)[-5:])
+              return r
+          rows=[];errors=[];bias=[]
+          header=['corner','temp_C','nx','target_per_finger_A','vbe_V','ic_A','ib_A','f_GHz','y11_re','y11_im','y21_re','y21_im','y12_re','y12_im','y22_re','y22_im','nb','nc','sum','quad']
+          for corner,T in itertools.product(['hbt_typ','hbt_bcs','hbt_wcs'],[-40,-15,10,27,50,85,125]):
+              try:
+                  def op(v,vc=1):
+                      out=run(fixture(corner,T,v,1,'op\nprint i(vc) i(vb)',vc=vc))
+                      return -scalar(out,'i(vc)'),-scalar(out,'i(vb)')
+                  lo,hi=.65,.96
+                  assert op(lo)[0]<.001<op(hi)[0]
+                  for _ in range(26):
+                      v=(lo+hi)/2
+                      if op(v)[0]<.001:lo=v
+                      else:hi=v
+                  v=(lo+hi)/2;ic,ib=op(v)
+                  assert abs(ic/.001-1)<1e-5 and ib>0
+                  vals=[]
+                  for ab,ac in [(1,0),(0,1)]:
+                      Path('dense.dat').unlink(missing_ok=True)
+                      run(fixture(corner,T,v,1,'ac lin 52 1G 6.1G\nwrdata dense.dat real(i(vb)) imag(i(vb)) real(i(vc)) imag(i(vc))',ab,ac))
+                      vals.append(read_data(4))
+                  for node in ['nb','nc','sum','quad']:
+                      Path('dense.dat').unlink(missing_ok=True)
+                      run(fixture(corner,T,v,1,f'noise v({node}) VB lin 52 1G 6.1G\nsetplot noise1\nwrdata dense.dat onoise_spectrum',extra=mon))
+                      vals.append(read_data(1))
+                  for ix in range(51):
+                      row=[corner,T,1,.001,v,ic,ib,1+ix/10,*[-z for rr in vals[:2] for z in rr[ix]],*[rr[ix][0] for rr in vals[2:]]]
+                      assert all(math.isfinite(z) for z in row[1:])
+                      rows.append(row)
+                  # General-purpose public local DC sensitivities, all points separately evaluated.
+                  d=.0001
+                  ip,bp=op(v+d);im,bm=op(v-d)
+                  cp,dp=op(v,1+d);cm,dm=op(v,1-d)
+                  bias.append([corner,T,v,ic,ib,(ip-im)/(2*d),(bp-bm)/(2*d),(cp-cm)/(2*d),(dp-dm)/(2*d)])
+                  print('DENSE_PASS',corner,T,flush=True)
+              except Exception as e:
+                  errors.append([corner,T,str(e)]);print('DENSE_ERROR '+json.dumps(errors[-1]),flush=True)
+          with open('dense_grid.csv','w',newline='') as f:
+              w=csv.writer(f,lineterminator='\n');w.writerow(header);w.writerows(rows)
+          with open('dc_sensitivity.csv','w',newline='') as f:
+              w=csv.writer(f,lineterminator='\n');w.writerow(['corner','temp_C','vbe_V','ic_A','ib_A','dIc_dVbe','dIb_dVbe','dIc_dVce','dIb_dVce']);w.writerows(bias)
+          Path('dense_status.json').write_text(json.dumps({'rows':len(rows),'bias_rows':len(bias),'errors':errors},indent=2))
+          print('DENSE_TOTAL '+json.dumps({'rows':len(rows),'bias_rows':len(bias),'errors':len(errors)}),flush=True)
+          assert len(rows)>0 and not errors
+          
+          PY
+          python3 dense_grid.py
+          sha256sum dense_grid.csv dc_sensitivity.csv dense_status.json
+      - name: Archive public dense characterization
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-dense-hbt-grid
+          path: |
+            dense_grid.py
+            dense_grid.csv
+            dc_sensitivity.csv
+            dense_status.json
+          retention-days: 14
