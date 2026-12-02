@@ -1,0 +1,100 @@
+name: Public DFF aperture characterization
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-dff-aperture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {corner: tt, temp: 27, vdd: 1.8}
+          - {corner: ss, temp: 125, vdd: 1.62}
+          - {corner: fs, temp: 125, vdd: 1.8}
+    env:
+      CORNER: ${{ matrix.corner }}
+      TEMP_C: ${{ matrix.temp }}
+      VDD: ${{ matrix.vdd }}
+    steps:
+      - name: Install native SPICE and pinned public models
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice python3-venv
+          dpkg-query -W ngspice
+          python3 -m venv "$RUNNER_TEMP/volare-env"
+          "$RUNNER_TEMP/volare-env/bin/pip" install volare==0.20.6
+          export PDK_ROOT="$RUNNER_TEMP/pdk"
+          "$RUNNER_TEMP/volare-env/bin/volare" enable --pdk sky130 c6d73a35f524070e85faff4a6a9eef49553ebc2b
+          lib="$PDK_ROOT/sky130A/libs.tech/ngspice/sky130.lib.spice"
+          test -r "$lib"
+          sha256sum "$lib"
+          echo "PDK_LIB=$lib" >> "$GITHUB_ENV"
+      - name: Sample aperture and two transient step limits
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          python3 - <<'PY'
+          import os,pathlib,subprocess,re,hashlib,json,math
+          lib=os.environ['PDK_LIB']; corner=os.environ['CORNER']; temp=int(os.environ['TEMP_C'])
+          vdd=float(os.environ['VDD'])
+          h=f'''Public textbook transmission-gate DFF, complementary ideal clocks
+          .lib "{lib}" {corner}
+          .temp {temp}
+          Vdd vdd 0 {vdd}
+          Vphi phi 0 PWL(0 {vdd} 5n {vdd} 5.02n 0 10n 0)
+          Vphib phib 0 PWL(0 0 5n 0 5.02n {vdd} 10n {vdd})
+          .subckt iv in out vp vn
+          Xn out in vn vn sky130_fd_pr__nfet_01v8 W=1 L=0.15
+          Xp out in vp vp sky130_fd_pr__pfet_01v8 W=2 L=0.15
+          .ends iv
+          .subckt tg a b p pb vp vn
+          Xn b p a vn sky130_fd_pr__nfet_01v8 W=1 L=0.15
+          Xp b pb a vp sky130_fd_pr__pfet_01v8 W=2 L=0.15
+          .ends tg
+          .subckt dl d q p pb vp vn
+          Xt d x p pb vp vn tg
+          Xi x y vp vn iv
+          Xj y q vp vn iv
+          Xf q x pb p vp vn tg
+          Cx x vn 2f
+          Cq q vn 2f
+          .ends dl
+          Xm d m phi phib vdd 0 dl
+          Xs m q phib phi vdd 0 dl
+          Cl q 0 5f
+          .options reltol=1e-5 abstol=1e-12
+          '''
+          for old in (0,1):
+              for offset in (-300,-100,-40,0,40,100,300):
+                  for step in ((2,1) if corner=='tt' and offset in (-40,0,40) else (2,)):
+                      arrival=5+offset/1000
+                      d=h+f'Vdata d 0 PWL(0 {vdd*old} {arrival:.6f}n {vdd*old} {arrival+.02:.6f}n {vdd*(1-old)} 10n {vdd*(1-old)})\n.tran {step}p 9n 0 {step}p\n'
+                      for name,t in [('q20',5.02),('q100',5.1),('q250',5.25),('q500',5.5),('q1000',6),('q4000',9)]:
+                          d+=f'.measure tran {name} FIND v(q) AT={t}n\n'
+                      d+='.end\n'
+                      pathlib.Path('dff.cir').write_text(d)
+                      r=subprocess.run(['ngspice','-b','-o','dff.log','dff.cir'],timeout=50)
+                      s=pathlib.Path('dff.log').read_text(errors='replace')
+                      assert r.returncode==0 and 'simulation interrupted' not in s.lower(),s
+                      vals={}
+                      for name in ('q20','q100','q250','q500','q1000','q4000'):
+                          match=re.search(r'(?im)^'+name+r'\s*=\s*([-+0-9.eE]+)',s)
+                          assert match,s
+                          vals[name]=float(match[1]);assert math.isfinite(vals[name])
+                      def cls(v):return 'L' if v<=.2*vdd else 'H' if v>=.8*vdd else 'U'
+                      out={'corner':corner,'temp_C':temp,'vdd_V':vdd,'old':old,'offset_ps':offset,'maxstep_ps':step,**vals,'classes':{k:cls(v) for k,v in vals.items()},'deck_sha256':hashlib.sha256(d.encode()).hexdigest()}
+                      print('APERTURE_POINT',json.dumps(out),flush=True)
+                      if abs(offset)==300:
+                          target=1-old if offset<0 else old
+                          assert cls(vals['q4000'])==('H' if target else 'L'),out
+          print('APERTURE_BENCHMARK_PASS',corner,flush=True)
+          PY
