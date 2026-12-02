@@ -1,0 +1,109 @@
+name: Public LN raw Born-charge convergence study
+on:
+  push:
+    paths:
+      - '.github/workflows/public-ln-bulk-convergence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bulk:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: k3
+            nk: 3
+            ew: 55
+            er: 440
+          - label: cutoff
+            nk: 2
+            ew: 75
+            er: 600
+    env:
+      OMP_NUM_THREADS: '1'
+      NK: ${{ matrix.nk }}
+      EW: ${{ matrix.ew }}
+      ER: ${{ matrix.er }}
+      OPENBLAS_NUM_THREADS: '1'
+      OMPI_ALLOW_RUN_AS_ROOT: '1'
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: '1'
+    steps:
+      - name: Install and fetch public pseudopotentials
+        shell: bash
+        run: |
+          set -euxo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends quantum-espresso python3-ase curl ca-certificates
+          dpkg-query -W quantum-espresso python3-ase
+          mkdir -p evidence pseudo scratch
+          for p in Li.pbe-s-rrkjus_psl.0.2.1.UPF Nb.pbe-spn-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF; do
+            curl -fL --retry 2 --max-time 35 "https://pseudopotentials.quantum-espresso.org/upf_files/$p" -o "pseudo/$p"
+            grep -q '<UPF' "pseudo/$p"
+          done
+          sha256sum pseudo/* | tee evidence/pseudo-sha256.txt
+          echo 'd3ed199a3ede4587ad4a4df97348dc17346b150a274625bcc04505ddabe2684a  pseudo/Li.pbe-s-rrkjus_psl.0.2.1.UPF
+          c9eb0ef05d331f935436ed9793202cb4093f1204c72408b1ffcbcf4ba5781afb  pseudo/Nb.pbe-spn-kjpaw_psl.1.0.0.UPF
+          6d4f573d1f5d8fab1d334ed76fefbac21fdbb2c406af7f85ab8c6aab0e84ccc0  pseudo/O.pbe-n-kjpaw_psl.1.0.0.UPF' | sha256sum -c -
+      - name: Frozen public bulk R3c SCF and Gamma dielectric response
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from ase.spacegroup import Spacegroup
+          from ase import Atoms
+          import numpy as np
+          import os
+          from collections import Counter
+          from ase.io import write
+          # Rounded public room-temperature hexagonal lattice and asymmetric sites,
+          # COD 2101845 / Hsu et al., Acta Cryst. B 53, 420 (1997);
+          # https://lithium-niobate.com/crystal/lattice/
+          # Ideal ordered stoichiometric bulk surrogate; no relaxation or film.
+          hexcell=np.array([[5.148,0,0],[-5.148/2,5.148*np.sqrt(3)/2,0],[0,0,13.863]])
+          P=np.array([[2,1,1],[-1,1,1],[-1,-2,1]],float)/3
+          assert abs(np.linalg.det(P)-1/3)<1e-12
+          sym=Spacegroup(161).get_symop()
+          syms=[]; pos=[]
+          for el,site in [('Li',[0,0,.2806]),('Nb',[0,0,-.001]),('O',[.04751,.34301,.0625])]:
+            for rot,tr in sym:
+              v=(rot@site+tr)@np.linalg.inv(P); v-=np.floor(v)
+              if not any(el==e and np.max(np.abs(v-u-np.rint(v-u)))<1e-6 for e,u in zip(syms,pos)):
+                syms.append(el);pos.append(v)
+          print('primitive counts',Counter(syms), 'volume',np.linalg.det(P@hexcell),flush=True)
+          assert Counter(syms)=={'Li':2,'Nb':2,'O':6}
+          a=Atoms(syms,scaled_positions=pos,cell=P@hexcell,pbc=True)
+          write('evidence/bulk.cif',a)
+          write('evidence/scf.in',a,format='espresso-in',pseudopotentials={
+             'Li':'Li.pbe-s-rrkjus_psl.0.2.1.UPF','Nb':'Nb.pbe-spn-kjpaw_psl.1.0.0.UPF','O':'O.pbe-n-kjpaw_psl.1.0.0.UPF'},
+             input_data={'control':{'calculation':'scf','prefix':'ln','pseudo_dir':'./pseudo','outdir':'./scratch'},
+               'system':{'ecutwfc':int(os.environ['EW']),'ecutrho':int(os.environ['ER']),'occupations':'fixed','nbnd':52},
+               'electrons':{'conv_thr':1e-9,'mixing_beta':.3,'electron_maxstep':100}},kpts=(int(os.environ['NK']),)*3)
+          PY
+          cat evidence/scf.in
+          mpirun -np 2 pw.x -in evidence/scf.in > evidence/scf.log || { tail -80 evidence/scf.log; exit 1; }
+          tail -45 evidence/scf.log
+          grep -q 'convergence has been achieved' evidence/scf.log
+          grep -q 'JOB DONE' evidence/scf.log
+          cat > evidence/ph.in <<'EOF'
+          Frozen public bulk Gamma electronic dielectric response
+          &inputph
+            prefix='ln', outdir='./scratch', fildyn='evidence/ln.dyn',
+            tr2_ph=1.0d-12, trans=.false., epsil=.true.
+          /
+          0.0 0.0 0.0
+          EOF
+          mpirun -np 2 ph.x -in evidence/ph.in > evidence/ph.log || { tail -100 evidence/ph.log; exit 1; }
+          tail -120 evidence/ph.log
+          grep -i -A6 'dielectric constant in' evidence/ph.log || true
+          grep -qi 'dielectric constant' evidence/ph.log
+          grep -q 'JOB DONE' evidence/ph.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-ln-bulk-${{ matrix.label }}
+          path: evidence/
+          retention-days: 3
