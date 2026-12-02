@@ -21,7 +21,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y python3-meep python3-matplotlib
           dpkg-query -W python3-meep
-      - name: Separate mesh time and PML sensitivities using an azimuthal harmonic ring source
+      - name: Independent nested flux with regularized source and passive annulus
         env:
           OMP_NUM_THREADS: '1'
           OPENBLAS_NUM_THREADS: '1'
@@ -40,30 +40,33 @@ jobs:
           eps=(a+1j*b)**2; gamma=eps.imag/(1-eps.real); sigma=(1-eps.real)*(1+gamma**2)
           ag=mp.Medium(epsilon=1,E_susceptibilities=[mp.DrudeSusceptibility(frequency=1,gamma=gamma,sigma=sigma)])
           gan=mp.Medium(epsilon=n*n,D_conductivity=(20*l*1e-4)/n)
-          # Public nominal material data, illustrative cylinder. One m=1 Er ring, NOT a point-dipole ensemble.
-          # Fixed radial source coordinate r0=.125 lambda (Er half-grid points for 12,20,28).
-          # Meep LDOS source work normalization: -Re(F*conj(J))*2*pi*r0/res^2.
-          r0=.125; rr=r+.4; zz=h/2+t+.4
-          print("INPUT",json.dumps(dict(color=os.environ["COLOR"],wavelength_um=l,ng=n,eps_ag=[eps.real,eps.imag],source_r_over_lambda=r0,source_z_over_lambda=z0,version=mp.__version__)))
-          def run(res,pad,pml,duration):
+          # Smooth finite-support current in one azimuthal harmonic (not a point-dipole ensemble).
+          r0=.20; dr=.08; dz=.08; rr=r+.4; zz=h/2+t+.4
+          def amp(v):
+              u=v.x/dr; w=v.z/dz
+              return (1-u*u)**2*(1-w*w)**2 if abs(u)<1 and abs(w)<1 else 0
+          def reg(sim,ra,rb,za,zb):
+              a=[mp.FluxRegion(center=mp.Vector3((ra+rb)/2,0,zb),size=mp.Vector3(rb-ra,0,0)),
+                 mp.FluxRegion(center=mp.Vector3((ra+rb)/2,0,za),size=mp.Vector3(rb-ra,0,0),weight=-1),
+                 mp.FluxRegion(center=mp.Vector3(rb,0,(za+zb)/2),size=mp.Vector3(0,0,zb-za))]
+              if ra>0:a.append(mp.FluxRegion(center=mp.Vector3(ra,0,(za+zb)/2),size=mp.Vector3(0,0,zb-za),weight=-1))
+              return sim.add_flux(1,0,1,*a)
+          for res,duration in [(20,160),(28,160),(28,320)]:
+              pad=.8; pml=.8
               sim=mp.Simulation(dimensions=mp.CYLINDRICAL,m=1,force_complex_fields=True,
                 cell_size=mp.Vector3(rr+pad+pml,0,2*(zz+pad+pml)),
                 boundary_layers=[mp.PML(pml)],resolution=res,Courant=.25,
                 geometry=[mp.Block(center=mp.Vector3(r/2,0,0),size=mp.Vector3(r,mp.inf,h),material=gan),
                           mp.Block(center=mp.Vector3(r/2,0,-h/2-t/2),size=mp.Vector3(r,mp.inf,t),material=ag)],
-                sources=[mp.Source(mp.GaussianSource(1,fwidth=.35),component=mp.Er,center=mp.Vector3(r0,0,z0))])
+                sources=[mp.Source(mp.GaussianSource(1,fwidth=.35),component=mp.Er,center=mp.Vector3(r0,0,z0),size=mp.Vector3(2*dr,0,2*dz),amp_func=amp)])
+              # Solid inner cylinder wholly within GaN; source contained. Flux outer <= flux inner in continuum.
+              inner=reg(sim,0,.40,z0-.20,z0+.20)
+              outer=reg(sim,0,rr,-zz,zz)
               top=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(rr/2,0,zz),size=mp.Vector3(rr,0,0)))
-              bottom=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(rr/2,0,-zz),size=mp.Vector3(rr,0,0),weight=-1))
-              side=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(rr,0,0),size=mp.Vector3(0,0,2*zz)))
-              sim.run(mp.dft_ldos(1,0,1),until_after_sources=duration)
-              f,j=sim.ldos_Fdata[0],sim.ldos_Jdata[0]
-              source=float(-np.real(f*np.conj(j))*2*np.pi*r0/res**2)
-              p,q,s=[mp.get_fluxes(x)[0] for x in (top,bottom,side)]
-              assert np.isfinite([source,p,q,s]).all() and source>0
-              total=p+q+s
-              print("RESULT",json.dumps(dict(color=os.environ["COLOR"],res=res,pad=pad,pml=pml,time=duration,source_work=source,top=p,bottom=q,side=s,net_escape=total/source,top_source=p/source,absorption_by_difference=1-total/source)),flush=True)
+              sim.run(until_after_sources=duration)
+              pi,po,pt=[mp.get_fluxes(x)[0] for x in (inner,outer,top)]
+              assert np.isfinite([pi,po,pt]).all() and pi>0
+              print("NESTED",json.dumps(dict(color=os.environ["COLOR"],res=res,time=duration,inner=pi,outer=po,top=pt,ratio=po/pi,passivity_diagnostic=(0<=po<=pi))),flush=True)
               sim.reset_meep()
-          for args in [(12,.7,.6,80),(20,.7,.6,80),(28,.7,.6,80),(28,.7,.6,160),(28,.7,1.0,160),(28,1.1,1.0,160)]:
-              run(*args)
-          print("DONE numerical LDOS and sensitivity; no certified continuum errors; difference is not independent absorption.")
+          print("DONE: numerical nested flux only; inner absorption uncomputed; ratio is NOT source-normalized LEE.")
           PY
