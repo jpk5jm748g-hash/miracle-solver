@@ -1,4 +1,4 @@
-name: Public relief and magnetometer archive
+name: Public Earth conductivity and magnetic reference archive
 on:
   pull_request:
     branches: [main]
@@ -10,45 +10,45 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Retrieve public geophysical input data
+      - name: Retrieve public reference models
         run: |
           mkdir -p public_inputs
           python - <<'PY'
-          import urllib.request, urllib.parse, hashlib, json
+          import urllib.request, hashlib, json
           from pathlib import Path
           from concurrent.futures import ThreadPoolExecutor
-          base='https://generic-mapping-tools.iag.usp.br/gmtdata/server/earth/earth_relief/'
-          mirror='https://oceania.generic-mapping-tools.org/server/earth/earth_relief/'
-          usgs='https://geomag.usgs.gov/ws/data/?'
-          tasks={'relief_30m.grd':[base+'earth_relief_30m_p.grd',mirror+'earth_relief_30m_p.grd'],
-                 'relief_01d.grd':[base+'earth_relief_01d_p.grd',mirror+'earth_relief_01d_p.grd']}
-          for station in ('HON','SJG','BOU'):
-              for kind in ('definitive','quasi-definitive','variation'):
-                  q=urllib.parse.urlencode(dict(id=station,starttime='2024-05-10T00:00:00Z',endtime='2024-05-13T23:59:00Z',elements='X,Y,Z',sampling_period=60,type=kind,format='iaga2002'))
-                  tasks.setdefault(station+'.txt',[]).append(usgs+q)
+          tasks={
+            'GlobalEM-2015-02x02.nc':[
+              'https://ds.iris.edu/files/products/emc/emc-files/GlobalEM-2015-02x02.nc',
+              'https://data.earthscope.org/archive/seismology/products/emc/netcdf/GlobalEM-2015-02x02.r0.0-n4c.nc',
+              'https://data.dev.earthscope.org/archive/seismology/products/emc/netcdf/GlobalEM-2015-02x02.r0.0-n4c.nc'],
+            'igrf14coeffs.txt':[
+              'https://www.ngdc.noaa.gov/IAGA/vmod/coeffs/igrf14coeffs.txt',
+              'https://zenodo.org/records/14218973/files/igrf14coeffs.txt?download=1',
+              'https://raw.githubusercontent.com/NCAR/apex_fortran/master/igrf14coeffs.txt']
+          }
           def get(item):
-              name,urls=item;errors=[]
+              name,urls=item; errors=[]
               for url in urls:
                   try:
-                      with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Public-data-audit/1.0'}),timeout=35) as r: data=r.read(8000001)
-                      assert 0<len(data)<=8000000
-                      if name.endswith('.grd'): assert data[:3]==b'CDF' or data[:4]==b'\x89HDF',data[:60]
+                      with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Public-data-reference-audit/1.0'}),timeout=30) as r: b=r.read(24_000_001)
+                      assert 0<len(b)<=24_000_000
+                      if name.endswith('.nc'): assert b[:3]==b'CDF' or b[:4]==b'\x89HDF',b[:60]
                       else:
-                          lines=[s.split() for s in data.decode('ascii').splitlines() if s[:10].startswith('2024-05-')]
-                          assert len(lines)==5760 and all(len(s)>=6 for s in lines),len(lines)
-                          assert sum(all(abs(float(v))<90000 for v in s[3:6]) for s in lines)>5000
-                      Path('public_inputs',name).write_bytes(data)
-                      return dict(name=name,url=url,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),prior_errors=errors)
+                          rows=[l.split() for l in b.decode('ascii').splitlines() if l.startswith(('g ','h '))]
+                          assert len(rows)==195 and max(int(r[1]) for r in rows)==13
+                      Path('public_inputs',name).write_bytes(b)
+                      return dict(name=name,url=url,bytes=len(b),sha256=hashlib.sha256(b).hexdigest(),prior_errors=errors)
                   except Exception as ex: errors.append(dict(url=url,error=repr(ex)))
               return dict(name=name,errors=errors)
-          with ThreadPoolExecutor(max_workers=5) as pool: out=list(pool.map(get,tasks.items()))
+          with ThreadPoolExecutor(max_workers=2) as p: out=list(p.map(get,tasks.items()))
           Path('public_inputs/manifest.json').write_text(json.dumps(out,indent=2))
           print(json.dumps(out,indent=2))
-          assert any(x['name'].endswith('.grd') and 'sha256' in x for x in out)
+          assert all('sha256' in x for x in out)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: public-relief-magnetometer-inputs
+          name: public-earth-reference-models
           path: public_inputs
-          retention-days: 3
+          retention-days: 14
