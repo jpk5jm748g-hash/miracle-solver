@@ -1,0 +1,45 @@
+name: Public CDIP 430 spectral archive 2024
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/public-cdip-430-2024-spectrum.yml']
+permissions:
+  contents: read
+jobs:
+  resource:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install netCDF4==1.7.2 numpy==2.2.6
+      - name: Retrieve quality-controlled public spectral moments
+        run: |
+          python - <<'PY'
+          import netCDF4 as nc, numpy as np, datetime as dt, json, hashlib
+          u='https://thredds.cdip.ucsd.edu/thredds/dodsC/cdip/archive/430p1/430p1_historic.nc'
+          def a(x): return np.asarray(np.ma.filled(x.astype(float),np.nan))
+          with nc.Dataset(u) as ds:
+              t=a(ds['waveTime'][:]); f=a(ds['waveFrequency'][:]); bw=a(ds['waveBandwidth'][:])
+              start=dt.datetime(2024,1,1,tzinfo=dt.timezone.utc).timestamp(); end=dt.datetime(2025,1,1,tzinfo=dt.timezone.utc).timestamp()
+              ii=np.flatnonzero((t>=start)&(t<end)); assert len(ii)>1000
+              lo,hi=int(ii.min()),int(ii.max()+1)
+              t=t[lo:hi]; ix=np.argsort(t); t=t[ix]
+              flag=a(ds['waveFlagPrimary'][lo:hi])[ix]
+              s=a(ds['waveEnergyDensity'][lo:hi,:])[ix]
+              print('DATASET',getattr(ds,'title',''),len(t),len(f),ds['waveTime'].units)
+              valid=(flag==1)&(t>=start)&(t<end)&np.all(np.isfinite(s)&(s>=0),axis=1)
+              sec=np.clip(np.diff(np.r_[t,end]),0,1800)
+              w=np.where(valid,sec,0); assert w.sum()>0
+              integrated=np.sum(np.where(valid[:,None],s,0)*w[:,None],axis=0)
+              harmonics={}
+              for key in ['waveA1Value','waveB1Value','waveA2Value','waveB2Value']:
+                  z=a(ds[key][lo:hi,:])[ix]
+                  good=valid[:,None]&np.isfinite(z)&(abs(z)<=1)
+                  harmonics[key]=dict(integral=np.sum(np.where(good,s*z,0)*w[:,None],axis=0).tolist(),coverage=np.sum(np.where(good,s,0)*w[:,None],axis=0).tolist())
+              h=hashlib.sha256()
+              for v in [t,f,bw,flag,s]:h.update(np.asarray(v,dtype='<f8').tobytes())
+              out=dict(url=u,records=len(t),valid=int(valid.sum()),seconds=float(w.sum()),f=f.tolist(),bw=bw.tolist(),S_seconds=integrated.tolist(),harmonics=harmonics,source_subset_sha256=h.hexdigest(),rule='QC primary 1, complete nonnegative rows, capped forward hold; per-frequency directional moment coverage separately reported')
+              print('CDIP_JSON='+json.dumps(out,separators=(',',':')))
+          PY
