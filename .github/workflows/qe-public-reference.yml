@@ -9,17 +9,22 @@ permissions:
 jobs:
   ag-bulk-reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 12
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
-      - name: Install distribution packages
+      - name: Install pinned modern QE and distribution SSSP data
+        shell: bash
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends quantum-espresso quantum-espresso-data-sssp
-          dpkg-query -W quantum-espresso quantum-espresso-data-sssp
-          command -v pw.x
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          "$CONDA/bin/conda" create -y -p "$RUNNER_TEMP/qe-env" --override-channels -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          "$CONDA/bin/conda" list -p "$RUNNER_TEMP/qe-env" --explicit
+          echo "$RUNNER_TEMP/qe-env/bin" >> "$GITHUB_PATH"
+          dpkg-query -W quantum-espresso-data-sssp
+          test -x "$RUNNER_TEMP/qe-env/bin/pw.x"
       - name: Run public fcc Ag SCF smoke and cutoff comparison
         shell: bash
         run: |
@@ -50,7 +55,7 @@ jobs:
           K_POINTS automatic
           4 4 4 1 1 1
           EOF
-            timeout 240 pw.x -in ag-$cutoff.in | tee ag-$cutoff.out
+            timeout 180 pw.x -in ag-$cutoff.in | tee ag-$cutoff.out
             grep -q 'convergence has been achieved' ag-$cutoff.out
             grep -q 'JOB DONE' ag-$cutoff.out
           done
