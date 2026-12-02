@@ -1,0 +1,55 @@
+name: Generic all-electron H2 full-CI benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-h2-fci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  h2-fci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - name: Generic H2 electronic correlation and derivative diagnostics
+        run: |
+          python - <<'PY'
+          import numpy as np, pyscf, json, platform
+          from pyscf import gto, scf, fci, ao2mo
+          print('ENV',platform.platform(),pyscf.__version__,np.__version__,flush=True)
+          for basis in ['cc-pvdz','cc-pvtz']:
+              for R in [1.4,2.5,4.0]:
+                  rows={}
+                  for d in [-.01,-.005,0.,.005,.01]:
+                      r=R+d
+                      mol=gto.M(atom=[('H',(0,0,0)),('H',(0,0,r))],unit='Bohr',basis=basis,spin=0,charge=0,verbose=0)
+                      mf=scf.RHF(mol)
+                      mf.conv_tol=1e-12
+                      ehf=float(mf.kernel())
+                      assert mf.converged
+                      n=mf.mo_coeff.shape[1]
+                      h=mf.mo_coeff.T@mf.get_hcore()@mf.mo_coeff
+                      eri=ao2mo.kernel(mol,mf.mo_coeff)
+                      solver=fci.direct_spin1.FCI(mol)
+                      solver.conv_tol=1e-12
+                      solver.max_cycle=150
+                      e,ci=solver.kernel(h,eri,n,(1,1),ecore=mol.energy_nuc())
+                      hc=fci.direct_spin1.absorb_h1e(h,eri,n,(1,1),.5)
+                      res=np.linalg.norm(fci.direct_spin1.contract_2e(hc,ci,n,(1,1))-(e-mol.energy_nuc())*ci)
+                      s2=solver.spin_square(ci,n,(1,1))[0]
+                      assert solver.converged and np.isfinite(e) and e<=ehf+1e-9 and res<1e-5 and abs(s2)<1e-5
+                      rows[d]=float(e)
+                      print('RESULT',json.dumps(dict(basis=basis,R=R,offset=d,orbitals=n,rhf_Ha=ehf,fci_Ha=float(e),residual_Ha=float(res),S2=float(s2),converged=True)),flush=True)
+                  for hstep in [.01,.005]:
+                      force=(rows[hstep]-rows[-hstep])/(2*hstep)
+                      stiffness=(rows[hstep]+rows[-hstep]-2*rows[0.])/hstep**2
+                      print('DERIVATIVE',json.dumps(dict(basis=basis,R=R,h=hstep,dE_Ha_per_bohr=force,d2E_Ha_per_bohr2=stiffness)),flush=True)
+          PY
