@@ -1,0 +1,91 @@
+name: WinNet public strict output smoke tests
+on:
+  push:
+    branches: [public-ame2020-check-20261129]
+    paths: ['.github/workflows/public-winnet-output-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Build pinned public solver and check supported small upstream fixtures
+        shell: bash
+        run: |
+          set -eu
+          image=ghcr.io/nuc-astro/winnet@sha256:7bdb91095943fccaaabb27d83a7496b3e00760730ac96c9bb7a5fd83b9571042
+          docker pull "$image"
+          docker run -i --rm --network none --entrypoint bash "$image" -s <<'BASH'
+          set -eo pipefail
+          cd /home/winnet/WinNet
+          git rev-parse HEAD
+          python --version
+          if ! command -v ifx >/dev/null 2>&1; then source /opt/intel/oneapi/setvars.sh --force; fi
+          ifx --version
+          export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 WinNet_path="$PWD/"
+          make -j2 >/tmp/build.log 2>&1 || { tail -40 /tmp/build.log; exit 1; }
+          ulimit -s unlimited
+          python - <<'PY'
+          import os, sys, math, subprocess, traceback
+          from pathlib import Path
+          root=Path.cwd().resolve()
+          sys.path.insert(0,str(root/"bin"))
+          from testcase_class import testcase
+          def load(p):
+              if not p.is_file(): raise FileNotFoundError(str(p))
+              rows=[s.split() for line in p.read_text().splitlines() if (s:=line.strip()) and not s.startswith("#")]
+              if not rows: raise ValueError("Empty data: "+str(p))
+              return rows
+          def compare(ref,out,tol,lower):
+              a,b=load(ref),load(out)
+              if len(a)!=len(b): return False,("row count",len(a),len(b))
+              maxerr=0.0
+              for i,(aa,bb) in enumerate(zip(a,b),1):
+                  if len(aa)!=len(bb): return False,("field count",i)
+                  for j,(x,y) in enumerate(zip(aa,bb),1):
+                      try: f,g=float(x),float(y)
+                      except ValueError:
+                          if x!=y: return False,("text mismatch",i,j)
+                          continue
+                      if not math.isfinite(f) or not math.isfinite(g): return False,("nonfinite",i,j)
+                      if abs(f)<=lower and abs(g)<=lower: continue
+                      err=abs(g-f)/(abs(f)+1e-20)
+                      maxerr=max(maxerr,err)
+                      if err>tol: return False,("tolerance",i,j,err,tol)
+              return True,("rows",len(a),"max_relative_error",maxerr)
+          result={}
+          for name in ["gamma_eq","detailed_balance","nse","read_neutrino"]:
+              try:
+                  os.chdir(root)
+                  t=testcase(name,str(root))
+                  ns={"t":t}
+                  exec(compile((root/"test"/(name+".py")).read_text(),name+".py","exec"),ns)
+                  assert t.deploy()==0
+                  if hasattr(t,"prepare_function"): t.prepare_function()
+                  work=(Path(t.testdir)/"testrun").resolve()
+                  par=work/t.parfile_name
+                  if not par.is_file(): raise FileNotFoundError(str(par))
+                  r=subprocess.run([t.program,t.parfile_name],cwd=work,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=60)
+                  (work/"stdout.captured").write_text(r.stdout)
+                  (work/"stderr.captured").write_text(r.stderr)
+                  print("CASE",name,"return",r.returncode,"final", "Final time reached." in r.stdout,flush=True)
+                  print("STDERR",r.stderr[-1000:],flush=True)
+                  assert r.returncode==0 and "Final time reached." in r.stdout
+                  ok=True
+                  for fn,cfg in t.checklist.items():
+                      assert cfg["method"]=="default"
+                      ref=Path(t.testdir)/fn
+                      out=work/fn
+                      passed,detail=compare(ref,out,cfg["tolerance"],cfg.get("lowerlimit",0.0))
+                      print("COMPARE",name,fn,passed,detail,"tol",cfg["tolerance"],flush=True)
+                      ok=ok and passed
+                  result[name]=ok
+              except Exception:
+                  traceback.print_exc()
+                  result[name]=False
+          print("STRICT SUMMARY",result,flush=True)
+          sys.exit(0 if all(result.values()) else 1)
+          PY
+          BASH
