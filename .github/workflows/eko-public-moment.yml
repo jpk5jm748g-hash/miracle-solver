@@ -1,0 +1,50 @@
+name: Public EKO heavy flavor moment check
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['.github/workflows/eko-public-moment.yml']
+permissions:
+  contents: read
+jobs:
+  eko:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned public EKO release
+        run: |
+          python -m pip install 'eko==0.15.8'
+          python -m pip freeze > environment.txt
+          cat environment.txt
+      - name: Evaluate public N=2 matching coefficients
+        env:
+          NUMBA_DISABLE_JIT: '1'
+        run: |
+          cat > public_eko.py <<'PY'
+          import json, pathlib, importlib.metadata, numpy as np
+          from ekore.operator_matrix_elements.unpolarized.space_like import A_singlet
+          rows=[]
+          for nf in [3,4]:
+              for msbar,order in [(False,3),(True,2)]:
+                  for L in [0.,-1.,1.,2.]:
+                      C=A_singlet((order,0),2.+0j,nf,L,msbar)
+                      assert np.isfinite(C).all() and np.max(abs(C.imag))<1e-8
+                      # Upward matching of existing light and gluon components; library order (g, light, heavy).
+                      block=C.real[:,[1,2,0],:][:,:,[1,0]]
+                      sums=block.sum(axis=1)
+                      r={"nf":nf,"mass_scheme":"MSBAR" if msbar else "POLE","L":L,"coefficients":block.tolist(),"column_sums":sums.tolist()}
+                      rows.append(r)
+                      print("EKO_ROW",json.dumps(r))
+          pathlib.Path("eko_moments.json").write_text(json.dumps({"version":importlib.metadata.version("eko"),"convention":"alpha_s(nf+1)/(4*pi)","rows_order":["light","heavy","gluon"],"cols_order":["light","gluon"],"rows":rows},indent=2)+"\n")
+          PY
+          python public_eko.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-eko-moments
+          path: |
+            public_eko.py
+            eko_moments.json
+            environment.txt
