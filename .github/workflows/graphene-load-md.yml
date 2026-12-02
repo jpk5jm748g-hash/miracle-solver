@@ -1,0 +1,126 @@
+name: Public flexible graphene normal-load MD
+on:
+  push:
+    branches: [graphene-load-md-public-20261202]
+permissions:
+  contents: read
+jobs:
+  md:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: 1
+    steps:
+      - name: Install published potential files and LAMMPS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps-data libmpich-dev python3-venv
+          python3 -m venv "$HOME/md-venv"
+          "$HOME/md-venv/bin/pip" install --only-binary=:all: lammps==2025.7.22.4.0
+          "$HOME/md-venv/bin/pip" freeze
+          mkdir -p "$HOME/md-lib"
+          MP=$(find /usr/lib -name libmpich.so.12 -print -quit)
+          if [ -n "$MP" ]; then ln -sf "$MP" "$HOME/md-lib/libmpi.so.12"; fi
+          echo "LD_LIBRARY_PATH=$HOME/md-lib" >> "$GITHUB_ENV"
+      - name: Run finite flake trajectories
+        shell: bash
+        run: |
+          set -euo pipefail
+          for p in CC.KC CH.rebo; do P=$(find /usr/share -name "$p" -print -quit); test -n "$P"; cp "$P" .; done
+          sha256sum CC.KC CH.rebo
+          cat > md.py <<'PY'
+          import math, json, subprocess, sys, statistics
+          a=2.46
+          def layer(R,theta,z):
+              out=[]
+              c,s=math.cos(theta),math.sin(theta)
+              M=math.ceil(2*R/a)+3
+              for i in range(-M,M+1):
+                  for j in range(-M,M+1):
+                      for d in (0,1):
+                          x=a*(i+j/2+d/2); y=a*math.sqrt(3)*(j/2+d/6)
+                          if x*x+y*y<=R*R+1e-10:
+                              out.append((c*x-s*y,s*x+c*y,z))
+              return out
+          cases=[(0,100,.03,.0005,12345),(30,100,.03,.0005,12345),(0,300,.03,.0005,12345),(30,300,.03,.0005,12345),(30,300,.01,.0005,12345),(30,300,.03,.00025,54321)]
+          for idx,(theta,T,L,dt,seed) in enumerate(cases):
+              lo=layer(36,0,0); hi=layer(8,math.radians(theta),3.35); n=len(hi)
+              with open('flake.data','w') as f:
+                  f.write(f'graphite\n\n{len(lo)+n} atoms\n2 atom types\n\n-50 50 xlo xhi\n-50 50 ylo yhi\n-20 30 zlo zhi\n\nMasses\n\n1 12.011\n2 12.011\n\nAtoms # atomic\n\n')
+                  for i,(x,y,z) in enumerate(lo+hi,1):
+                      f.write(f'{i} {1 if i<=len(lo) else 2} {x:.12f} {y:.12f} {z:.12f}\n')
+              ne=round(2/dt); nd=round(8/dt); stride=round(.01/dt)
+              v=.5; k=1.
+              inp=f"""units metal
+          atom_style atomic
+          boundary f f f
+          read_data flake.data
+          pair_style hybrid/overlay rebo kolmogorov/crespi/z 16.0
+          pair_coeff * * none
+          pair_coeff * * rebo CH.rebo NULL C
+          pair_coeff 1 2 kolmogorov/crespi/z CC.KC C C
+          group top type 2
+          group bottom type 1
+          velocity all set 0 0 0
+          velocity top create {T} {seed} mom yes rot no dist gaussian
+          fix ref top store/state 0 x y
+          timestep {dt}
+          run 0
+          variable s equal 0.0
+          variable ex atom x-f_ref[1]-v_s
+          variable ey atom y-f_ref[2]
+          variable fx atom -{k}*v_ex
+          variable fy atom -{k}*v_ey
+          variable ue atom 0.5*{k}*(v_ex*v_ex+v_ey*v_ey)+{L}*z
+          fix drive top addforce v_fx v_fy -{L} energy v_ue
+          fix_modify drive energy yes
+          fix nve top nve
+          compute tint top temp/com
+          fix bath top langevin {T} {T} 0.2 {seed+1} tally yes zero yes
+          fix_modify bath temp tint
+          compute stage top reduce sum v_fx
+          variable zc equal xcm(top,z)
+          thermo {stride}
+          thermo_style custom step pe ke f_bath c_tint c_stage v_zc
+          thermo_modify norm no format float %.15g
+          run {ne}
+          variable s equal {v}*(step-{ne})*{dt}
+          run {nd}
+          """
+              open('in.md','w').write(inp)
+              runner='from lammps import lammps; m=lammps(cmdargs=["-log","none"]); assert m.has_style("pair","kolmogorov/crespi/z"); assert m.has_style("pair","rebo"); m.file("in.md"); m.close()'
+              p=subprocess.run([sys.executable,'-c',runner],capture_output=True,text=True)
+              if p.returncode:
+                  print(p.stdout[-10000:],p.stderr); raise SystemExit(p.returncode)
+              vals={}
+              for line in p.stdout.splitlines():
+                  t=line.split()
+                  if len(t)==7:
+                      try: r=[float(x) for x in t]
+                      except ValueError: continue
+                      if r[0]>=ne: vals[int(r[0])]=r
+              r=[vals[j] for j in sorted(vals)]
+              assert len(r)==round(8/.01)+1,(len(r),p.stdout[-2000:])
+              q=[x for x in r if x[0]>=ne+round(2/dt)]
+              W=sum(v*(b[0]-a[0])*dt*(a[5]+b[5])/2 for a,b in zip(q,q[1:]))
+              dE=(q[-1][1]+q[-1][2])-(q[0][1]+q[0][2])
+              Q=q[-1][3]-q[0][3]
+              zmin=min(x[6] for x in r); zmax=max(x[6] for x in r)
+              row=dict(case=idx,theta=theta,T=T,L=L,dt=dt,seed=seed,n=n,n_bottom=len(lo),v=v,window_ps=6,mean_force_eV_A=W/(6*v),mean_temp_K=statistics.mean(x[4] for x in q),mean_z_A=statistics.mean(x[6] for x in q),zmin_A=zmin,zmax_A=zmax,work_eV=W,deltaE_eV=dE,bath_eV=Q,ledger_eV=W-dE-Q)
+              assert all(math.isfinite(x) for x in row.values())
+              assert 2.0<zmin<zmax<6.0
+              print('MD_ROW',json.dumps(row),flush=True)
+              with open(f'trace_{idx}.csv','w') as f:
+                  f.write('step,pe,ke,bath,temp_internal,stage_force,z_com\n')
+                  for x in r: f.write(','.join(map(str,x))+'\n')
+          print('MD_COMPLETE',len(cases))
+          PY
+          "$HOME/md-venv/bin/python" md.py
+      - name: Archive traces
+        uses: actions/upload-artifact@v4
+        with:
+          name: graphene-load-md-traces
+          path: |
+            trace_*.csv
+            md.py
+          retention-days: 14
