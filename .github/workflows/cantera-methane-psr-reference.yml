@@ -1,0 +1,67 @@
+name: Public methane stirred-reactor reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cantera-methane-psr-reference.yml'
+permissions:
+  contents: read
+jobs:
+  psr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check 'cantera==3.1.0' 'numpy==1.26.4'
+      - name: Methane-air stirred-reactor continuation, public inputs
+        run: |
+          python -u - <<'PY'
+          import cantera as ct, numpy as np, json, os, platform
+          out=dict(cantera=ct.__version__,numpy=np.__version__,python=platform.python_version(),platform=platform.platform(),sha=os.environ['GITHUB_SHA'],volume_m3=.001,ambient_K=300,pressure_Pa=ct.one_atm,rows=[],errors=[])
+          def save():
+              with open('methane-psr.json','w') as f:json.dump(out,f,indent=2)
+          for phi in (.7,.9,1.):
+              for ua in (0.,.05):
+                  try:
+                      g=ct.Solution('gri30.yaml',transport_model=None)
+                      g.TP=300,ct.one_atm;g.set_equivalence_ratio(phi,'CH4','O2:1,N2:3.76')
+                      Yin=g.Y.copy();hin=g.enthalpy_mass;yin=float(g['CH4'].Y[0])
+                      lhv=802539.1697/(g.molecular_weights[g.species_index('CH4')]/1000)
+                      A=np.array([[g.n_atoms(k,m) for k in range(g.n_species)] for m in range(g.n_elements)])
+                      W=g.molecular_weights.copy()
+                      inlet=ct.Reservoir(g)
+                      b=ct.Solution('gri30.yaml',transport_model=None);b.TPY=g.TPY;b.equilibrate('HP')
+                      exhaust=ct.Reservoir(b)
+                      r=ct.IdealGasReactor(b);r.volume=.001
+                      envgas=ct.Solution('gri30.yaml',transport_model=None);envgas.TP=300,ct.one_atm
+                      env=ct.Reservoir(envgas);wall=ct.Wall(r,env,A=1.,U=ua)
+                      tau=.1
+                      mfc=ct.MassFlowController(inlet,r,mdot=lambda t:r.mass/tau)
+                      pc=ct.PressureController(r,exhaust,primary=mfc,K=.001)
+                      net=ct.ReactorNet([r]);net.rtol=1e-9;net.atol=1e-15
+                      for tau in np.geomspace(.1,1e-4,25):
+                          net.initial_time=0.;net.advance_to_steady_state(max_steps=50000,residual_threshold=1e-7)
+                          p=r.thermo;md=float(mfc.mass_flow_rate);mo=float(pc.mass_flow_rate);Q=ua*(p.T-300)
+                          T=float(p.T); P=float(p.P);Y=p.Y.copy();h=float(p.enthalpy_mass);s=float(p.entropy_mass)
+                          res=md*Yin-mo*Y+r.volume*W*p.net_production_rates
+                          cold=ct.Solution('gri30.yaml',transport_model=None);cold.TPY=300,P,Y
+                          eta=(h-cold.enthalpy_mass-300*(s-cold.entropy_mass))/(yin*lhv)
+                          row=dict(phi=phi,UA_WK=ua,tau_s=float(tau),T_K=T,p_Pa=P,mdot_kg_s=md,mdot_out_kg_s=mo,wall_W=Q,CH4_conversion=1-Y[g.species_index('CH4')]*mo/(yin*md),CO_g_per_kg_fuel=float(1000*Y[g.species_index('CO')]*mo/(yin*md)),NO_g_per_kg_fuel=float(1000*Y[g.species_index('NO')]*mo/(yin*md)),NO2_g_per_kg_fuel=float(1000*Y[g.species_index('NO2')]*mo/(yin*md)),sensible_exergy_per_LHV=float(eta),element_flux_residual_kmol_s=float(np.max(abs(A@((md*Yin-mo*Y)/W)))),species_flux_residual_kg_s=float(max(abs(res))),energy_flux_residual_W=float(md*hin-mo*h-Q),mass_residual_kg_s=md-mo)
+                          out['rows'].append(row);save();print(json.dumps(row),flush=True)
+                          if T<500:break
+                  except Exception as e:
+                      out['errors'].append(dict(phi=phi,UA_WK=ua,error=str(e)));save();print(str(e),flush=True)
+          save()
+          assert len(out['rows'])>=6 and not out['errors'],out['errors']
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: methane-psr
+          path: methane-psr.json
+          retention-days: 14
