@@ -1,0 +1,110 @@
+name: QCD CPU solver smoke tests
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/qcd-cpu-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lattice-analysis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install lattice analysis dependencies
+        run: |
+          python -m pip install 'latqcdtools==1.3.2' 'scipy==1.15.3' 'numpy==2.2.6'
+          python -m pip freeze
+      - name: Wilson operator inversion on a periodic test lattice
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          python - <<'PY'
+          import numpy as np
+          import scipy.sparse as sp
+          from scipy.sparse.linalg import spsolve
+          from importlib.metadata import version
+          import latqcdtools
+          print('latqcdtools',version('latqcdtools'))
+          print('scipy',version('scipy'))
+          # Generic synthetic gauge-covariance test, not a hadronic calculation.
+          rng=np.random.default_rng(42)
+          I2=np.eye(2,dtype=complex)
+          I4=np.eye(4,dtype=complex)
+          I3=np.eye(3,dtype=complex)
+          s=[np.array([[0,1],[1,0]],complex),np.array([[0,-1j],[1j,0]]),np.diag([1.,-1.])]
+          gamma=[np.block([[0*I2,-1j*p],[1j*p,0*I2]]) for p in s]+[np.block([[0*I2,I2],[I2,0*I2]])]
+          for i in range(4):
+              for j in range(4):
+                  np.testing.assert_allclose(gamma[i]@gamma[j]+gamma[j]@gamma[i],2*I4*(i==j),atol=1e-13)
+          L=2; shape=(L,)*4; V=L**4
+          def su3():
+              q,r=np.linalg.qr(rng.normal(size=(3,3))+1j*rng.normal(size=(3,3)))
+              q=q@np.diag(np.diag(r)/np.abs(np.diag(r)))
+              q[:,0]/=np.linalg.det(q)
+              return q
+          U=np.array([[su3() for _ in range(4)] for _ in range(V)])
+          G=np.array([su3() for _ in range(V)])
+          def neighbor(x,mu,step):
+              z=list(np.unravel_index(x,shape)); z[mu]=(z[mu]+step)%L
+              return np.ravel_multi_index(z,shape)
+          def wilson(U):
+              D=np.zeros((12*V,12*V),complex)
+              for x in range(V):
+                  a=slice(12*x,12*(x+1)); D[a,a]+=(4+.5)*np.eye(12)
+                  for mu in range(4):
+                      for sign in (1,-1):
+                          y=neighbor(x,mu,sign); b=slice(12*y,12*(y+1))
+                          link=U[x,mu] if sign==1 else U[y,mu].conj().T
+                          D[a,b]-=.5*np.kron(I4-sign*gamma[mu],link)
+              return sp.csr_matrix(D)
+          Up=np.array([[G[x]@U[x,mu]@G[neighbor(x,mu,1)].conj().T for mu in range(4)] for x in range(V)])
+          D=wilson(U); Dp=wilson(Up); B=sp.block_diag([np.kron(I4,g) for g in G],format='csr')
+          cov=np.max(np.abs((Dp-B@D@B.conj().T).toarray()))
+          b=rng.normal(size=12*V)+1j*rng.normal(size=12*V)
+          x=spsolve(D,b); xp=spsolve(Dp,B@b)
+          residual=np.linalg.norm(D@x-b)/np.linalg.norm(b)
+          inverse_cov=np.linalg.norm(xp-B@x)/np.linalg.norm(x)
+          print(dict(lattice=shape,covariance=float(cov),relative_residual=float(residual),inverse_covariance=float(inverse_cov)))
+          assert max(cov,residual,inverse_cov)<1e-11
+          PY
+  juliaqcd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      JULIA_NUM_THREADS: '2'
+    steps:
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.11'
+      - name: Install and load JuliaQCD solver
+        run: |
+          julia --project=. -e 'using Pkg; Pkg.add(PackageSpec(name="LatticeQCD",version="1.3.7")); Pkg.status(;mode=Pkg.PKGMODE_MANIFEST); using LatticeQCD, InteractiveUtils; println("JuliaQCD import OK"); versioninfo()'
+      - name: Repair test-only Enzyme declaration and run upstream tests
+        run: |
+          julia --project=. -e '
+            using Pkg, TOML
+            Pkg.add(PackageSpec(name="LatticeDiracOperators",version="0.6.4"))
+            Pkg.add(PackageSpec(name="Enzyme",version="0.13"))
+            source=dirname(dirname(Base.find_package("LatticeDiracOperators")))
+            @assert isfile(joinpath(source,"Project.toml"))
+            dest=joinpath(pwd(),"ldo-test-copy")
+            cp(source,dest;force=true)
+            p=joinpath(dest,"Project.toml")
+            chmod(dest,0o755)
+            chmod(p,0o644)
+            t=TOML.parsefile(p)
+            @assert t["version"]=="0.6.4"
+            extras=get!(t,"extras",Dict{String,Any}())
+            extras["Enzyme"]="7da242da-08ed-463a-9acd-ee780be4f1d9"
+            targets=get!(t,"targets",Dict{String,Any}())
+            targets["test"]=unique(vcat(get(targets,"test",String[]),["Enzyme"]))
+            open(io->TOML.print(io,t),p,"w")
+            Pkg.develop(path=dest)
+            Pkg.status(;mode=Pkg.PKGMODE_MANIFEST)
+            Pkg.test("LatticeDiracOperators";allow_reresolve=false)
+          '
