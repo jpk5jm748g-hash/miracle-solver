@@ -1,0 +1,63 @@
+name: Public Cantera two-point continuation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cantera-two-point-20261202.yml'
+permissions:
+  contents: read
+jobs:
+  public-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cantera==3.2.0 numpy==2.2.6
+      - name: Two-point continuation benchmark
+        run: |
+          python -u - <<'PY'
+          import cantera as ct, numpy as np, json, pathlib, hashlib, platform
+          g=ct.Solution('gri30.yaml')
+          m=next(pathlib.Path(d)/'gri30.yaml' for d in ct.get_data_directories() if (pathlib.Path(d)/'gri30.yaml').is_file())
+          print("ENV",json.dumps(dict(cantera=ct.__version__,numpy=np.__version__,python=platform.python_version(),mechanism_sha256=hashlib.sha256(m.read_bytes()).hexdigest())),flush=True)
+          g.TP=300,ct.one_atm
+          f=ct.CounterflowDiffusionFlame(g,width=.02)
+          f.fuel_inlet.T=300; f.fuel_inlet.X='CH4:1'
+          f.oxidizer_inlet.T=300; f.oxidizer_inlet.X='O2:1,N2:3.76'
+          f.set_refine_criteria(ratio=4,slope=.12,curve=.15)
+          def row(tag,i):
+              fuel=float(f.density[0]*f.velocity[0]); air=float(-f.density[-1]*f.velocity[-1])
+              d=dict(i=i,Tmax=float(max(f.T)),strain=float(f.strain_rate('max')),grid=len(f.grid),fuel_flux=fuel,air_flux=air,ratio=air/fuel if fuel else None,integrated_q=float(np.trapezoid(f.heat_release_rate,f.grid)))
+              print(tag,json.dumps(d),flush=True)
+              return d
+          for a in [1.,2.,4.,6.,8.,10.,12.,15.,18.,19.]:
+              f.fuel_inlet.mdot=.1*a; f.oxidizer_inlet.mdot=.2*a
+              f.solve(loglevel=0,auto=(a==1.))
+              row("BASE",a)
+          f.two_point_control_enabled=True
+          f.flame.set_bounds(spread_rate=(-1e-5,1e20))
+          f.max_time_step_count=100
+          delta=4.; errors=0; previous=float(max(f.T)); rows=[]
+          for i in range(45):
+              backup=f.to_array()
+              ctemp=float(min(f.T)+.75*(max(f.T)-min(f.T)))
+              f.set_left_control_point(ctemp); f.set_right_control_point(ctemp)
+              f.left_control_point_temperature-=delta
+              f.right_control_point_temperature-=delta
+              try:
+                  f.solve(loglevel=0)
+              except ct.CanteraError as e:
+                  f.from_array(backup); delta*=.5; errors+=1
+                  print("RETRY",json.dumps(dict(i=i,delta=delta,error=str(e)[:250])),flush=True)
+                  if errors>=4 or delta<.1: break
+                  continue
+              errors=0
+              r=row("BRANCH",i); rows.append(r)
+              change=abs(r['Tmax']-previous)
+              previous=r['Tmax']
+              if change>12: delta=max(.5,delta*8/change)
+              elif change<5: delta=min(6.,delta*1.2)
+              if r['Tmax']<1300: break
+          print("SUMMARY",json.dumps(dict(n=len(rows),peak_fuel=max((r['fuel_flux'] for r in rows),default=None),peak_strain=max((r['strain'] for r in rows),default=None),first=rows[0] if rows else None,last=rows[-1] if rows else None,scope="two-point control changes inlet fluxes independently; not a fixed-ratio fold certificate")),flush=True)
+          PY
