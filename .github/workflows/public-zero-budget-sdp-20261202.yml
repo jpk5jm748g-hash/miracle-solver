@@ -1,0 +1,52 @@
+name: Public zero-budget classical tester SDP
+on:
+  push:
+    branches: [public-zero-budget-sdp-20261202]
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-zero-budget-sdp-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  tester:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install open-source solver
+        run: python -m pip install cvxpy==1.6.5 scs==3.2.7 numpy==2.2.6 scipy==1.15.3
+      - name: Standard classical two-slot channels with three hypotheses
+        run: |
+          python - <<'PY'
+          import numpy as np, cvxpy as cp, scs, scipy, platform, json
+          I=np.eye(2); G=np.diag([0.,1.]); P0=np.diag([1.,0.]); P1=np.diag([0.,1.])
+          A=np.kron(P0,I); B=np.kron(P1,I); D=np.diag([1.,0.,0.,1.])
+          prefixes=[A,B,B]; C=[np.kron(A,A),np.kron(A,B),np.kron(D,B)]
+          L=[np.kron(G,a) for a in prefixes]; E=np.array([0.,.5,.5])
+          def pt(a,n): return a[:n,:n]+a[n:,n:]
+          for reduced in (False,True):
+              if reduced:
+                  x=cp.Constant(P0)
+                  V=np.eye(8)[:,[0,2,6]]
+                  U=np.kron(I,V)
+                  y0=cp.Variable((3,3),symmetric=True); t0=[cp.Variable((6,6),symmetric=True) for _ in C]
+                  y=V@y0@V.T; T=[U@z@U.T for z in t0]; pos=[y0>>0,*[z>>0 for z in t0]]
+              else:
+                  x=cp.Variable((2,2),symmetric=True); y=cp.Variable((8,8),symmetric=True)
+                  T=[cp.Variable((16,16),symmetric=True) for _ in C]
+                  pos=[x>>0,y>>0,*[z>>0 for z in T]]
+              cost=[cp.trace(G@x)+cp.trace(l@y) for l in L]
+              p=cp.Problem(cp.Maximize(sum(cp.trace(c@z)/3 for c,z in zip(C,T))),pos+[cp.trace(x)==1,cp.partial_trace(y,[2,4],axis=0)==cp.kron(I,x),sum(T)==cp.kron(I,y),*[cost[i]<=E[i] for i in range(3)]])
+              p.solve(solver='SCS',eps=1e-8,max_iters=100000)
+              assert p.status.startswith('optimal') and abs(p.value-5/6)<1e-5
+              print(json.dumps(dict(case='reduced' if reduced else 'unreduced',value=p.value,status=p.status,energy=[float(z.value) for z in cost],min_eig=min(float(np.linalg.eigvalsh(a.value).min()) for a in [x,y,*T]),normalization_residual=max(abs(np.trace(x.value)-1),np.max(abs(pt(y.value,4)-np.kron(I,x.value))),np.max(abs(sum(a.value for a in T)-np.kron(I,y.value)))))))
+          z=cp.Variable((16,16),symmetric=True); w=cp.Variable((4,4),symmetric=True); mu=cp.Variable(3,nonneg=True); t=cp.Variable()
+          d=cp.Problem(cp.Minimize(t+E@mu),[*[z-c/3>>0 for c in C],cp.kron(I,w)+sum(mu[i]*L[i] for i in range(3))-cp.partial_trace(z,[2,8],axis=0)>>0,t*I+cp.sum(mu)*G-cp.partial_trace(w,[2,2],axis=0)>>0])
+          d.solve(solver='SCS',eps=1e-8,max_iters=100000)
+          assert d.status.startswith('optimal') and abs(d.value-5/6)<1e-5
+          mats=[z.value-c/3 for c in C]+[np.kron(I,w.value)+sum(mu.value[i]*L[i] for i in range(3))-pt(z.value,8),t.value*I+sum(mu.value)*G-pt(w.value,2)]
+          print(json.dumps(dict(case='dual',value=d.value,status=d.status,min_eig=min(float(np.linalg.eigvalsh(a).min()) for a in mats),multipliers=mu.value.tolist())))
+          print(json.dumps(dict(python=platform.python_version(),cvxpy=cp.__version__,scs=scs.__version__,numpy=np.__version__,scipy=scipy.__version__)))
+          PY
