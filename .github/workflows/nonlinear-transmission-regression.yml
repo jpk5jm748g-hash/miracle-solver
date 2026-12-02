@@ -1,0 +1,104 @@
+name: Generic nonlinear elliptic FEM regression
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/nonlinear-transmission-regression.yml']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Monotone nonlinear scalar transmission test
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, skfem
+          from scipy.optimize import brentq
+          from scipy.sparse import bmat
+          from scipy.sparse.linalg import spsolve
+          from skfem import MeshTet, Basis, ElementTetP1, ElementTetRT0, ElementTetP0, BilinearForm, LinearForm, asm, condense, solve
+          from skfem.helpers import dot, grad, div
+          print("VERSIONS",np.__version__,scipy.__version__,skfem.__version__)
+          def law(g,k):
+              return g*(1+k/np.sqrt(1+dot(g,g)))
+          def density(g,k):
+              s=dot(g,g)
+              return .5*s+k*s/(np.sqrt(1+s)+1)
+          def run(N,case):
+              t=np.linspace(0,1,N+1)
+              mesh=MeshTet.init_tensor(t,t,t)
+              b=Basis(mesh,ElementTetP1(),intorder=2)
+              xyz=mesh.p[:,mesh.t]
+              mid=xyz.mean(axis=1)
+              if case=="layer":
+                  kl=ku=4.*(mid[0]>.5)
+              else:
+                  lo=xyz.min(axis=1); hi=xyz.max(axis=1)
+                  inner=np.zeros(mesh.nelements,dtype=bool)
+                  outer=inner.copy()
+                  for c in (np.array([.3,.5,.5]),np.array([.7,.5,.5])):
+                      inner |= np.max(np.sum((xyz-c[:,None,None])**2,axis=0),axis=0)<.18**2-1e-12
+                      d=np.maximum(np.maximum(lo-c[:,None],c[:,None]-hi),0)
+                      outer |= np.sum(d*d,axis=0)<=.18**2+1e-12
+                  kl=4.*inner; ku=4.*outer
+              D=b.get_dofs().all()
+              I=np.setdiff1d(np.arange(b.N),D)
+              def primal(k):
+                  k=k[:,None]; u=b.doflocs[0].copy()
+                  if case=="layer":
+                      # all-boundary data equal to exact piecewise-affine solution
+                      h2=brentq(lambda q: (2-q)-q-4*q/np.sqrt(1+q*q),0,1)
+                      h1=2-h2; x=b.doflocs[0]
+                      exact=np.where(x<=.5,h1*x,.5*h1+h2*(x-.5))
+                      u=exact.copy()
+                  else: exact=None
+                  def energy(v):return float(np.sum(density(b.interpolate(v).grad,k)*b.dx))
+                  for it in range(30):
+                      g=b.interpolate(u).grad
+                      @LinearForm
+                      def res(v,w):return dot(law(g,k),grad(v))
+                      r=asm(res,b)
+                      nr=np.linalg.norm(r[I])
+                      if nr<1e-11:break
+                      @BilinearForm
+                      def jac(p,v,w):
+                          a=np.sqrt(1+dot(g,g))
+                          return (1+k/a)*dot(grad(p),grad(v))-k/a**3*dot(g,grad(p))*dot(g,grad(v))
+                      A=asm(jac,b); d=solve(*condense(A,-r,D=D))
+                      E=energy(u); alpha=1.
+                      while energy(u+alpha*d)>E+1e-4*alpha*(r@d)+1e-14:
+                          alpha*=.5
+                          assert alpha>1e-8
+                      u+=alpha*d
+                  assert nr<1e-10
+                  return u,energy(u),nr,it,exact
+              u,U,nr,it,exact=primal(ku)
+              ul,El,_,_,_=primal(kl)
+              rt=Basis(mesh,ElementTetRT0(),intorder=2)
+              p0=Basis(mesh,ElementTetP0(),intorder=2)
+              gl=b.interpolate(ul).grad; target=law(gl,kl[:,None])
+              @BilinearForm
+              def mass(j,k,w):return dot(j,k)
+              @BilinearForm
+              def coupling(j,v,w):return div(j)*v
+              @LinearForm
+              def load(j,w):return dot(target,j)
+              M=asm(mass,rt); B=asm(coupling,rt,p0); l=asm(load,rt)
+              sol=spsolve(bmat([[M,B.T],[B,None]],format='csc'),np.r_[l,np.zeros(p0.N)])
+              j=sol[:rt.N]; jq=rt.interpolate(j).value
+              mis=float(np.sum(dot(jq-target,jq-target)*b.dx))
+              L=El-.5*mis
+              divres=float(np.max(np.abs(B@j)))
+              err=0. if exact is None else float(np.max(np.abs(u-exact)))
+              print("RESULT",case,N,b.N,rt.N,U,L,nr,divres,err,it)
+              assert divres<1e-9 and L<=U+1e-9 and err<1e-10
+              if case=="layer": assert U-L<1e-10
+          for N in (8,12,16):
+              for case in ("layer","spheres"):run(N,case)
+          print("PASS; discrete floating-point diagnostics, not interval certification")
+          PY
