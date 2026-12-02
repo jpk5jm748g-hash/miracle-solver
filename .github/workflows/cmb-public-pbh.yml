@@ -28,6 +28,16 @@ jobs:
           cd /tmp/class
           git checkout 1542f2c9bf5b7d3df598ab62ec7b3945e72f8525
           git rev-parse HEAD > /tmp/pbh-results/upstream.txt
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('external/heating/injection.c')
+          s=p.read_text()
+          old='loop_z = exp(lnz_ini-dlnz*(i_step+1))-1.;'
+          new='loop_z = (i_step+1 == pin->Nz_PBH-1) ? 0. : exp(lnz_ini-dlnz*(i_step+1))-1.;'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          git diff -- external/heating/injection.c | tee /tmp/pbh-results/endpoint.patch
           make -j2 class > /tmp/pbh-results/build.log 2>&1
           mkdir -p output
           cat > base.ini <<'EOF'
