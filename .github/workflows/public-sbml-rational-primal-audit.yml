@@ -1,0 +1,147 @@
+name: Public SBML parametric oxygen audit
+on:
+  pull_request:
+    paths: ['.github/workflows/public-sbml-rational-primal-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public solvers
+        run: |
+          python -m pip install cobra==0.29.1 swiglpk==5.0.12 sympy==1.14.0
+          python -m pip freeze
+      - name: Rational certificates for public bounded LP
+        run: |
+          git clone https://github.com/SizheQiu/PigMNet2025.git public-model
+          git -C public-model checkout --detach 09bd072c43eacdb4d3aa693b58c22e7aac6a44d7
+          git -C public-model rev-parse HEAD
+          echo '663477fd785cef863328478b4dfafbcbceabb7e50db449198ebc9ba24d8744b5  public-model/data/gems/pig_core.xml' | sha256sum -c -
+          python - <<'PY'
+          import cobra, sympy as sp, swiglpk, platform, json, hashlib
+          from fractions import Fraction as F
+          from sympy.polys.matrices import DomainMatrix
+          from cobra.io import read_sbml_model
+          from cobra.util.solver import linear_reaction_coefficients
+          m=read_sbml_model("public-model/data/gems/pig_core.xml")
+          m.solver="glpk"
+          R=lambda x:sp.Rational(str(float(x)))
+          mets=list(m.metabolites)
+          rxns=list(m.reactions)
+          mi={x.id:i for i,x in enumerate(mets)}
+          S=[{mi[x.id]:R(v) for x,v in r.metabolites.items()} for r in rxns]
+          obj=linear_reaction_coefficients(m)
+          d=[R(obj.get(r,0)) for r in rxns]
+          print(json.dumps({"python":platform.python_version(),"cobra":cobra.__version__,"sympy":sp.__version__,"glpk":swiglpk.glp_version(),"scope":"decimal-interpreted imported LP; generic exchange caps"}))
+          def solve_cap(cap):
+              with m:
+                  m.reactions.EX_o2_e.lower_bound=-float(cap)
+                  sol=m.optimize()
+                  if sol.status!="optimal":
+                      raise RuntimeError((str(cap),sol.status))
+                  l=[R(r.lower_bound) for r in rxns]; u=[R(r.upper_bound) for r in rxns]
+                  oxy=next(j for j,r in enumerate(rxns) if r.id=='EX_o2_e'); l[oxy]=-cap
+                  vf=[float(sol.fluxes[r.id]) for r in rxns]
+                  fixed={}; free=[]
+                  for j,v in enumerate(vf):
+                      if abs(v-float(l[j]))<1e-8: fixed[j]=l[j]
+                      elif abs(v-float(u[j]))<1e-8: fixed[j]=u[j]
+                      else: free.append(j)
+                  rhs=[sp.S(0)]*len(mets)
+                  for j,v in fixed.items():
+                      for i,a in S[j].items(): rhs[i]-=a*v
+                  data={(i,k):a for k,j in enumerate(free) for i,a in S[j].items()}
+                  data.update({(i,len(free)):v for i,v in enumerate(rhs) if v})
+                  A=sp.MutableSparseMatrix(len(mets),len(free)+1,data)
+                  E,piv=DomainMatrix.from_Matrix(A).convert_to(sp.QQ).rref()
+                  if len(free) in piv:
+                      raise RuntimeError(("exact reconstruction inconsistent",str(cap)))
+                  E=E.to_Matrix()
+                  z=[R(vf[j]).limit_denominator(10**9) for j in free]
+                  for i,k in reversed(list(enumerate(piv))):
+                      z[k]=E[i,len(free)]-sum(E[i,j]*z[j] for j in range(k+1,len(free)))
+                  v=[fixed.get(j,sp.S(0)) for j in range(len(rxns))]
+                  for k,j in enumerate(free):v[j]=z[k]
+                  balance=[sp.S(0)]*len(mets)
+                  for j,x in enumerate(v):
+                      for i,a in S[j].items(): balance[i]+=a*x
+                  if any(balance) or any(not (a<=x<=b) for a,x,b in zip(l,v,u)):
+                      raise RuntimeError(("exact primal infeasible",str(cap)))
+                  y=[R(sol.shadow_prices[t.id]) for t in mets]
+                  residual=[d[j]-sum(a*y[i] for i,a in S[j].items()) for j in range(len(rxns))]
+                  U=sum(max(r*a,r*b) for r,a,b in zip(residual,l,u))
+                  L=sum(c*x for c,x in zip(d,v))
+                  assert U>=L
+                  # Rational reconstruction of dual prices is optional; take tighter certified upper.
+                  yr=[x.limit_denominator(10**7) for x in y]
+                  rr=[d[j]-sum(a*yr[i] for i,a in S[j].items()) for j in range(len(rxns))]
+                  Ur=sum(max(r*a,r*b) for r,a,b in zip(rr,l,u))
+                  besty=y
+                  if Ur<U: U=Ur; besty=yr
+                  assert U>=L
+                  # Reconstruct an exact complementary dual, if possible.
+                  # The dual support bound is valid for every rational y.
+                  for tol in (1e-8,1e-10,None):
+                      active=[]
+                      for j,x in enumerate(v):
+                          if l[j]==u[j]: continue
+                          if l[j]<x<u[j] or (tol is not None and abs(float(residual[j]))<tol): active.append(j)
+                      dd={(i,k):a for i,j in enumerate(active) for k,a in S[j].items()}
+                      dd.update({(i,len(mets)):d[j] for i,j in enumerate(active) if d[j]})
+                      M=sp.MutableSparseMatrix(len(active),len(mets)+1,dd)
+                      T,pp=DomainMatrix.from_Matrix(M).convert_to(sp.QQ).rref()
+                      if len(mets) in pp: continue
+                      T=T.to_Matrix()
+                      yy=[x.limit_denominator(10**7) for x in y]
+                      for i,k in reversed(list(enumerate(pp))):
+                          yy[k]=T[i,len(mets)]-sum(T[i,j]*yy[j] for j in range(k+1,len(mets)))
+                      rrr=[d[j]-sum(a*yy[i] for i,a in S[j].items()) for j in range(len(rxns))]
+                      UU=sum(max(r*a,r*b) for r,a,b in zip(rrr,l,u))
+                      assert UU>=L
+                      if UU<U: U=UU; besty=yy
+                      if U==L: break
+                  if U!=L: raise RuntimeError(("nonzero exact gap",str(cap),str(U-L)))
+                  rr=d[oxy]-sum(a*besty[k] for k,a in S[oxy].items())
+                  slope=max(sp.S(0),-rr); intercept=U-slope*cap
+                  print(json.dumps({"point":str(cap),"value":str(L),"slope":str(slope),"intercept":str(intercept),"flux_sha256":hashlib.sha256(json.dumps([str(x) for x in v],separators=(",",":")).encode()).hexdigest()}))
+                  return (cap,L,slope,intercept)
+          # Each dual line bounds the entire q interval. Interpolated endpoint
+          # primals attain their chord. Equal chord and dual line certify all q.
+          cache={}
+          def solve(q):
+              if q not in cache:
+                  if len(cache)>=48: raise RuntimeError("point budget exhausted")
+                  cache[q]=solve_cap(q)
+              return cache[q]
+          def line(p,q): return p[2]*q+p[3]
+          segments=[]
+          def cover(a,b):
+              p,r=solve(a),solve(b)
+              if line(p,b)==r[1]:
+                  segments.append((a,b,p[2],p[3])); return
+              if line(r,a)==p[1]:
+                  segments.append((a,b,r[2],r[3])); return
+              assert p[2]>r[2]
+              x=(r[3]-p[3])/(p[2]-r[2])
+              assert a<x<b
+              t=solve(x)
+              if t[1]==line(p,x):
+                  segments.extend([(a,x,p[2],p[3]),(x,b,r[2],r[3])]); return
+              cover(a,x); cover(x,b)
+          nodes=list(map(sp.Rational,(0,1,10,100,1000)))
+          for a,b in zip(nodes,nodes[1:]): cover(a,b)
+          merged=[]
+          for a,b,m0,c0 in segments:
+              if merged and merged[-1][1]==a and merged[-1][2:]==(m0,c0):
+                  merged[-1]=(merged[-1][0],b,m0,c0)
+              else: merged.append((a,b,m0,c0))
+          assert merged[0][0]==0 and merged[-1][1]==1000
+          assert all(p[1]==q[0] and p[2]*p[1]+p[3]==q[2]*q[0]+q[3] for p,q in zip(merged,merged[1:]))
+          print(json.dumps({"coverage":"exact full interval","solves":len(cache),"segments":[list(map(str,z)) for z in merged]}))
+          PY
