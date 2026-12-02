@@ -1,0 +1,139 @@
+name: Public ferroic recovery probes
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-ferroic-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pw:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [soc-z, soc-x, bfo-u4, cr-relax]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            qe=7.6=mpi_openmpi_hdb26816_104
+            python=3.12
+          init-shell: bash
+      - name: Public DFT probes
+        env:
+          OMP_NUM_THREADS: 1
+          CASE: ${{ matrix.case }}
+        run: |
+          micromamba list > environment.txt
+          mkdir -p pseudo scratch
+          base=https://pseudopotentials.quantum-espresso.org/upf_files
+          case "$CASE" in
+            soc-*)
+              curl -fL --retry 2 "$base/Cr.rel-pbe-spn-rrkjus_psl.1.0.0.UPF" -o pseudo/Cr.UPF
+              curl -fL --retry 2 "$base/O.rel-pbe-n-rrkjus_psl.1.0.0.UPF" -o pseudo/O.UPF ;;
+            bfo-u4)
+              curl -fL --retry 2 "$base/Bi.pbe-dn-kjpaw_psl.1.0.0.UPF" -o pseudo/Bi.UPF
+              curl -fL --retry 2 "$base/Fe.pbe-spn-kjpaw_psl.1.0.0.UPF" -o pseudo/Fe.UPF
+              curl -fL --retry 2 "$base/O.pbe-n-kjpaw_psl.1.0.0.UPF" -o pseudo/O.UPF ;;
+            cr-relax)
+              curl -fL --retry 2 "$base/Cr.pbe-spn-kjpaw_psl.1.0.0.UPF" -o pseudo/Cr.UPF
+              curl -fL --retry 2 "$base/O.pbe-n-kjpaw_psl.1.0.0.UPF" -o pseudo/O.UPF ;;
+          esac
+          sha256sum pseudo/*.UPF | tee pseudo.sha256
+          python3 - <<'PY'
+          import math, os
+          case=os.environ['CASE']
+          soc=case.startswith('soc')
+          bfo=case=='bfo-u4'
+          relax=case=='cr-relax'
+          if bfo:
+              # Neaton et al. PRB 71, 014113 (2005), experimental R3c prototype.
+              a,ca=5.6343,math.cos(math.radians(59.348))
+              pos=[('Bi',(0,0,0)),('Bi',(.5,.5,.5)),('FeA',(.22077,)*3),('FeB',(.72077,)*3)]
+              o=(.5279,.9333,.3948)
+              for i in range(3):
+                  p=tuple(o[(i+j)%3] for j in range(3))
+                  pos.append(('O',p))
+                  pos.append(('O',tuple((v+.5)%1 for v in (p[1],p[0],p[2]))))
+              species='Bi 208.9804 Bi.UPF\nFeA 55.845 Fe.UPF\nFeB 55.845 Fe.UPF\nO 15.999 O.UPF'
+              mag="nspin=2, starting_magnetization(2)=0.4, starting_magnetization(3)=-0.4,"
+              mesh,cut,beta=2,50,.2
+              hub='HUBBARD (ortho-atomic)\nU FeA-3d 4.0\nU FeB-3d 4.0\n'
+          else:
+              ah,ch=4.9607,13.599
+              a=math.sqrt(ah*ah/3+ch*ch/9)
+              ca=(ch*ch/9-ah*ah/6)/(a*a)
+              u,v=.3476,.5556
+              if relax:
+                  a,ca,u,v=5.415,math.cos(math.radians(54.45)),.3459,.5597
+              pos=[(s,(z,z,z)) for z,s in zip([.5-u,u,1-u,.5+u],['CrA','CrB','CrA','CrB'])]
+              o=(v,.5-v,.25)
+              for sign in (1,-1):
+                  for i in range(3):
+                      pos.append(('O',tuple((sign*o[(i+j)%3])%1 for j in range(3))))
+              species='CrA 51.9961 Cr.UPF\nCrB 51.9961 Cr.UPF\nO 15.999 O.UPF'
+              if soc:
+                  angles=(0,180,0) if case=='soc-z' else (90,90,180)
+                  mag=("noncolin=.true., lspinorb=.true., starting_magnetization(1)=0.25, starting_magnetization(2)=0.25, angle1(1)=%d, angle1(2)=%d, angle2(2)=%d, report=5," % angles)
+                  mesh,cut,beta=1,60,.08
+              else:
+                  mag='nspin=2, starting_magnetization(1)=0.25, starting_magnetization(2)=-0.25,'
+                  mesh,cut,beta=2,50,.25
+              hub=''
+          mode='relax' if relax else 'scf'
+          ctl='nstep=8, forc_conv_thr=1.0d-3,' if relax else ''
+          ions="&IONS\n ion_dynamics='bfgs'\n/\n" if relax else ''
+          occ="occupations='smearing', smearing='mv', degauss=0.005,"
+          # Gamma-point SOC is a diagnostic, not a converged anisotropy calculation.
+          inp=f"""&CONTROL
+           calculation='{mode}', prefix='ferroic', pseudo_dir='./pseudo', outdir='./scratch',
+           tstress=.true., tprnfor=.true., {ctl}
+          /
+          &SYSTEM
+           ibrav=5, celldm(1)={a/0.529177210903:.12f}, celldm(4)={ca:.12f},
+           nat=10, ntyp={4 if bfo else 3}, ecutwfc={cut}, ecutrho={cut*10},
+           {mag}
+           {occ} nosym=.true.
+          /
+          &ELECTRONS
+           conv_thr=1.0d-8, mixing_beta={beta}, electron_maxstep=100
+          /
+          {ions}ATOMIC_SPECIES
+          {species}
+          ATOMIC_POSITIONS crystal
+          """
+          inp+=''.join(s+' '+' '.join(f'{x:.8f}' for x in p)+'\n' for s,p in pos)
+          inp+=f'K_POINTS automatic\n{mesh} {mesh} {mesh} 0 0 0\n'+hub
+          open('probe.in','w').write(inp)
+          PY
+          cat probe.in
+          set +e
+          timeout 780 mpirun -np 2 pw.x -in probe.in > probe.out 2> probe.stderr
+          rc=$?
+          set -e
+          echo "$rc" > exit-code.txt
+          tail -n 120 probe.out
+          tail -n 30 probe.stderr
+          test "$rc" = 0
+          grep -q 'convergence has been achieved' probe.out
+          grep -q 'JOB DONE' probe.out
+      - name: Archive actual results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qe-ferroic-${{ matrix.case }}
+          path: |
+            probe.in
+            probe.out
+            probe.stderr
+            exit-code.txt
+            environment.txt
+            pseudo.sha256
+            scratch/ferroic.save/data-file-schema.xml
+          if-no-files-found: warn
