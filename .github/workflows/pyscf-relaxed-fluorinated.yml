@@ -1,0 +1,95 @@
+name: Relaxed public fluorinated carboxylate benchmark
+on:
+  pull_request:
+    paths: ['.github/workflows/pyscf-relaxed-fluorinated.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [gas, water]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      PHASE: ${{ matrix.phase }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install specialist electronic and geometry solvers
+        run: |
+          python -m pip install 'pyscf==2.10.0' 'rdkit==2025.3.5' 'numpy==1.26.4' 'scipy==1.15.3' geometric
+          python -m pip freeze > versions.txt
+      - name: Relax standard public TFA anion and its separated radical fragment
+        shell: bash
+        run: |
+          set -o pipefail
+          python -u - <<'PY' | tee relaxed.log
+          import os, json, platform, numpy as np
+          from pyscf import gto,dft,lib
+          from pyscf.geomopt.geometric_solver import optimize
+          from rdkit import Chem
+          from rdkit.Chem import AllChem
+          lib.num_threads(2)
+          m=Chem.AddHs(Chem.MolFromSmiles('O=C(O)C(F)(F)F'))
+          assert AllChem.EmbedMolecule(m,randomSeed=2026)==0
+          assert AllChem.MMFFOptimizeMolecule(m,maxIters=1000)==0
+          xyz=[(a.GetSymbol(),tuple(m.GetConformer().GetAtomPosition(a.GetIdx()))) for a in m.GetAtoms() if a.GetSymbol()!='H']
+          cut=next(i for i,a in enumerate(xyz) if a[0]=='F')
+          phase=os.environ['PHASE']
+          out=dict(sha=os.getenv('GITHUB_SHA'),phase=phase,python=platform.python_version(),basis='def2-svpd',method='density-fitted PBE0',grid_level=2,cut=cut,geometry=xyz,states={})
+          def save():
+              with open('relaxed.json','w') as f: json.dump(out,f,indent=2)
+          def mf_for(mol):
+              mf=(dft.UKS(mol) if mol.spin else dft.RKS(mol)).density_fit()
+              mf.xc='pbe0';mf.grids.level=2;mf.conv_tol=1e-9;mf.max_cycle=100
+              if phase=='water':
+                  mf=mf.ddCOSMO()
+                  mf.with_solvent.eps=78.3553
+              return mf
+          def calc(mol):
+              mf=mf_for(mol)
+              e=mf.kernel()
+              if not mf.converged: raise RuntimeError('SCF failure')
+              g=mf.nuc_grad_method().kernel()
+              return mf,dict(energy_hartree=float(e),s2=float(mf.spin_square()[0]) if mol.spin else 0.,gradient_max=float(np.max(np.abs(g))),gradient_rms=float(np.sqrt(np.mean(g*g))),coords_angstrom=mol.atom_coords(unit='Angstrom').tolist(),nelectron=mol.nelectron)
+          systems=[('F_atom',[('F',(0,0,0))],0,1),('parent',xyz,-1,0),('radical',xyz[:cut]+xyz[cut+1:],-1,1)]
+          for name,atoms,charge,spin in systems:
+              row=dict(charge=charge,spin=spin)
+              out['states'][name]=row
+              try:
+                  mol=gto.M(atom=atoms,charge=charge,spin=spin,basis=out['basis'],unit='Angstrom',verbose=0)
+                  mf,row['initial']=calc(mol)
+                  save()
+                  if len(atoms)>1:
+                      eq=optimize(mf,maxsteps=40,assert_convergence=True)
+                      _,row['final']=calc(eq)
+                  else:
+                      row['final']=row['initial']
+                  row['gradient_pass']=row['final']['gradient_max']<=4.5e-4 and row['final']['gradient_rms']<=3e-4
+                  row['energy_nonincrease']=row['final']['energy_hartree']<=row['initial']['energy_hartree']+1e-6
+              except Exception as exc:
+                  row['error']=repr(exc)
+              print('RESULT',name,json.dumps(row),flush=True)
+              save()
+          assert all('final' in r and r['gradient_pass'] and r['energy_nonincrease'] for r in out['states'].values())
+          for key in ('initial','final'):
+              out[key+'_separated_electronic_kJ_mol']=2625.499639*(out['states']['radical'][key]['energy_hartree']+out['states']['F_atom'][key]['energy_hartree']-out['states']['parent'][key]['energy_hartree'])
+          save()
+          print('SUMMARY',json.dumps(out),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relaxed-${{ matrix.phase }}
+          path: |
+            relaxed.json
+            relaxed.log
+            versions.txt
+          retention-days: 7
