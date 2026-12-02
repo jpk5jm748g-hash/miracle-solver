@@ -1,0 +1,48 @@
+name: Public elastic loading reference verification
+on:
+  pull_request:
+    paths: ['.github/workflows/public-loading-love-check-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install published geodesy toolkit
+        run: pip install gravity-toolkit==1.2.7 requests==2.32.3
+      - name: Export reference elastic load Love numbers and public loading data
+        run: |
+          mkdir -p result
+          python - <<'PY'
+          import gravity_toolkit as gt, numpy as np, requests, pathlib, json, hashlib, concurrent.futures, importlib.metadata as md
+          p=pathlib.Path('result')
+          audit={'versions':{k:md.version(k) for k in ['gravity-toolkit','numpy','scipy','requests']},'files':{}}
+          for i in range(5):
+              h,k,l=gt.load_love_numbers(1024,LOVE_NUMBERS=i,REFERENCE='CM',FORMAT='tuple')
+              assert np.isfinite([h,k,l]).all()
+              np.savetxt(p/f'love_{i}.csv',np.column_stack([np.arange(len(h)),h,k,l]),delimiter=',',header='degree,h,k,l',comments='')
+          base='https://geodesy.unr.edu/'
+          urls={f'{s}_{typ}.txt':base+f'gps_timeseries/loadpredictions/{typ}.cm/{s.lower()}' for s in ['THU3','KULU'] for typ in ['ntal','ntol','mascon']}
+          urls['loading_readme.txt']=base+'gps_timeseries/readmes/README_loadpred.txt'
+          urls['steps.txt']=base+'NGLStationPages/steps.txt'
+          def get(item):
+              name,url=item
+              try:
+                  r=requests.get(url,timeout=25);r.raise_for_status()
+                  (p/name).write_bytes(r.content)
+                  return name,{'url':r.url,'bytes':len(r.content),'sha256':hashlib.sha256(r.content).hexdigest(),'head':r.content[:180].decode(errors='replace')}
+              except Exception as e:return name,{'url':url,'error':str(e)}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as e:audit['downloads']=dict(e.map(get,urls.items()))
+          for f in p.iterdir():audit['files'][f.name]=hashlib.sha256(f.read_bytes()).hexdigest()
+          (p/'audit.json').write_text(json.dumps(audit,indent=2))
+          print(json.dumps(audit,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-loading-reference
+          path: result/
+          retention-days: 14
