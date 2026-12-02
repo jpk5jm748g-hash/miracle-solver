@@ -1,0 +1,75 @@
+name: Public SKY130 inverter PVT reference
+on:
+  push:
+    paths:
+      - '.github/workflows/public-sky130-inverter-pvt.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install ngspice and retrieve fixed public model snapshot
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice unzip
+          ngspice --version
+          dpkg-query -W ngspice
+          echo "commit=$GITHUB_SHA"
+          curl --fail --location --silent --show-error --max-time 60 -o public-model.zip https://codeload.github.com/chrisklaus83188/sky130-ngspice-models/zip/84a539fb024ab87ad9b46c9008c0deb298e250c0
+          sha256sum public-model.zip
+          unzip -q public-model.zip
+      - name: Generic inverter static and dynamic tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          python3 - <<'PY'
+          import pathlib,subprocess,re,json,math,hashlib,itertools
+          lib=next(pathlib.Path('.').rglob('sky130.lib.spice')).resolve()
+          root=pathlib.Path('logs')
+          cases=[]
+          for corner,temp,V in itertools.product(['ss','tt','ff'],[-20,27,85],[1.2,1.8]):
+              name=f'{corner}_{temp}_{V}'
+              deck=f"""Generic public SKY130 inverter, not foundry signoff
+          .lib "{lib}" {corner}
+          .temp {temp}
+          VDD dd 0 {V}
+          VIN a 0 PULSE(0 {V} 2n 20p 20p 8n 20n)
+          XN y a 0 0 sky130_fd_pr__nfet_01v8_lvt W=1 L=0.16
+          XP y a dd dd sky130_fd_pr__pfet_01v8_lvt W=2 L=0.4
+          CL y 0 20f
+          .options reltol=1e-5 abstol=1e-14 vntol=1e-8
+          .tran 10p 40n 0 10p
+          .meas tran high FIND v(y) AT=1n
+          .meas tran low FIND v(y) AT=9n
+          .meas tran tphl TRIG v(a) VAL={V/2} RISE=1 TARG v(y) VAL={V/2} FALL=1
+          .meas tran tplh TRIG v(a) VAL={V/2} FALL=1 TARG v(y) VAL={V/2} RISE=1
+          .meas tran qdd INTEG i(VDD) FROM=0n TO=20n
+          .end
+          """
+              p=root/(name+'.cir');p.write_text(deck)
+              run=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=90)
+              log=run.stdout+run.stderr
+              (root/(name+'.log')).write_text(log)
+              vals={}
+              for k in ['high','low','tphl','tplh','qdd']:
+                  m=re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',log)
+                  if m: vals[k]=float(m[1])
+              ok=run.returncode==0 and len(vals)==5 and all(math.isfinite(x) for x in vals.values())
+              good=ok and vals['high']>.9*V and vals['low']<.1*V and vals['tphl']>0 and vals['tplh']>0 and vals['qdd']<0
+              rec=dict(corner=corner,temp_C=temp,V=V,executed=ok,logical_pass=good,values=vals,energy_J=(-V*vals['qdd'] if 'qdd' in vals else None),deck_sha256=hashlib.sha256(deck.encode()).hexdigest(),log_sha256=hashlib.sha256(log.encode()).hexdigest())
+              cases.append(rec)
+              print('PUBLIC_INVERTER_CASE',json.dumps(rec),flush=True)
+              if not ok:print(log[-2000:],flush=True)
+          (root/'results.json').write_text(json.dumps(cases,indent=2))
+          print('PUBLIC_INVERTER_TOTAL',sum(x['executed'] for x in cases),sum(x['logical_pass'] for x in cases),len(cases))
+          assert all(x['executed'] for x in cases)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-sky130-inverter-pvt
+          path: logs
