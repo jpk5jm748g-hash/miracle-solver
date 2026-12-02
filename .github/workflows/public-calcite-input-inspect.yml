@@ -1,0 +1,40 @@
+name: Inspect published calcite LAMMPS inputs
+on:
+  push:
+    paths:
+      - '.github/workflows/public-calcite-input-inspect.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify and inspect original archive without executing third-party scripts
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 https://raw.githubusercontent.com/marcodelapierre/plumed-nest-calcite-1ion/master/calcite-1ion.zip -o /tmp/calcite.zip
+          echo '901e584cb1e8136bf7c16d6ef28ac6bdb273ff9c332be04347665fe71f6f4ae7  /tmp/calcite.zip' | sha256sum -c -
+          mkdir -p evidence
+          python3 - <<'PY' | tee evidence/input-inspection.log
+          import zipfile, re
+          from pathlib import Path
+          with zipfile.ZipFile('/tmp/calcite.zip') as z:
+              print('ROOT', [n for n in z.namelist() if n.count('/')==1])
+              name='calcite-1ion/lammps.inp'
+              inp=z.read(name).decode()
+              print('LAMMPS_INPUT_BEGIN')
+              print(inp)
+              print('LAMMPS_INPUT_END')
+              name='calcite-1ion/Walker_0/coord.lmp'
+              head=z.read(name).decode().splitlines()[:60]
+              print('COORD_HEADER', '\n'.join(head))
+              Path('evidence/lammps.inp').write_text(inp)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-calcite-input-inspection
+          path: evidence/
+          retention-days: 3
