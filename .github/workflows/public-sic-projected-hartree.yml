@@ -1,0 +1,91 @@
+name: Public SiC projected Hartree response
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-sic-projected-hartree.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PySCF and test restricted longitudinal RPA
+        run: |
+          python -m pip install --disable-pip-version-check pyscf==2.8.0
+          python -m pip freeze
+          python - <<'PY'
+          import os,json,platform,numpy as np,pyscf
+          from pyscf.pbc import gto,dft
+          from pyscf.lib import param
+          from scipy.special import expit
+          from scipy.optimize import brentq
+          a=4.3581; L=a/np.sqrt(2); thick=L/2; gap=2.5
+          height=12.+2*thick+gap
+          def slab(z0):
+              out=[]
+              for j in [0,1]:
+                  u,v,w=(0.,0.,.75) if j==0 else (.5,.5,.25)
+                  z=z0+j*thick
+                  out += [('Si',(u*L,v*a,z)),('C',((.5-u)*L,w*a,z))]
+              return out
+          atoms=slab(6.)+slab(6.+thick+gap)
+          mesh=[33,37,189]
+          cell=gto.M(atom=atoms,a=np.diag([L,a,height]),unit='Angstrom',basis='gth-szv',pseudo='gth-pbe',mesh=mesh,verbose=3)
+          mf=dft.RKS(cell); mf.xc='pbe'; mf.conv_tol=1e-10
+          E=float(mf.kernel()); assert mf.converged
+          en=np.asarray(mf.mo_energy); C=np.asarray(mf.mo_coeff); order=np.argsort(en); en=en[order]; C=C[:,order]
+          grid=cell.gen_uniform_grids(); z=grid[:,2]; zz=z*param.BOHR; H=height/param.BOHR
+          probes=[sum(np.exp(-.5*((zz-c0+j*height)/1.)**2) for j in [-1,0,1]) for c0 in [6.+thick/2,6.+1.5*thick+gap]]
+          G=[]
+          for n in range(1,13):
+              k=2*np.pi*n/H
+              probes.extend([np.sqrt(2/cell.vol)*np.cos(k*z),np.sqrt(2/cell.vol)*np.sin(k*z)])
+              G.extend([k,k])
+          V=np.zeros((len(probes),len(en),len(en)),complex)
+          for start in range(0,len(grid),15000):
+              s=slice(start,min(start+15000,len(grid)))
+              mo=cell.pbc_eval_gto('GTOval_sph',grid[s],kpt=np.zeros(3))@C
+              for j,p in enumerate(probes):
+                  V[j]+=mo.conj().T@(p[s,None]*mo)*(cell.vol/len(grid))
+          assert np.max(abs(V.imag))<1e-8
+          i,j=np.triu_indices(len(en),1); D=en[j]-en[i]
+          V=V[:,i,j].real
+          rows=[]
+          for T in [300.,400.]:
+              kT=3.166811563e-6*T; occ=lambda mu:2*expit((mu-en)/kT)
+              mu=brentq(lambda mu:occ(mu).sum()-cell.nelectron,en[0]-1,en[-1]+1)
+              f=occ(mu); B=2*(f[i]-f[j])*D
+              assert B.min()>=-1e-14
+              keep=B>1e-20; d=D[keep]; W=V[:,keep]*np.sqrt(B[keep])
+              for m in [0,4,8,12]:
+                  U=W[2:2+2*m]*np.sqrt(4*np.pi/np.array(G[:2*m])**2)[:,None]
+                  A=np.diag(d*d)+U.T@U
+                  ev,O=np.linalg.eigh(A); P=W[:2]@O
+                  assert ev.min()>-1e-12
+                  samples=[]
+                  for w in [0.,.005,.02,.08]:
+                      zc=complex(w,.001)
+                      X=(P/(ev-zc**2))@P.T
+                      assert np.linalg.eigvalsh(X.imag).min()>-1e-8
+                      samples.append(dict(omega_Ha=w,real=X.real.tolist(),imag=X.imag.tolist()))
+                  row=dict(T_K=T,Gz_pairs=m,transition_count=len(d),mu_Ha=float(mu),min_squared_pole=float(ev.min()),samples=samples)
+                  rows.append(row)
+          out=dict(commit=os.environ['GITHUB_SHA'],python=platform.python_version(),pyscf=pyscf.__version__,mesh=mesh,E_Ha=E,eta_Ha=.001,rows=rows)
+          print('FINAL '+json.dumps(out),flush=True)
+          with open('sic_rpa.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sic-rpa
+          path: sic_rpa.json
+          retention-days: 3
