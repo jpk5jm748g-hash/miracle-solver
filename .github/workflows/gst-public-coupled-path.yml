@@ -1,0 +1,129 @@
+name: Public GST coupled modes and vacancy paths
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-coupled-path.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        model: [quench-slow, rocksalt-vacancies]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: gst-harmonic-${{ matrix.model }}
+          path: parent
+          run-id: ${{ matrix.model == 'quench-slow' && '46527092663' || '46527795451' }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch public solver and potential
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==2.2.6
+          mkdir -p evidence /tmp/lmpdist
+          curl -fsSL --retry 2 "https://github.com/lammps/lammps/releases/download/stable_30Sep2026/lammps-linux-x86_64-30Sep2026.tar.gz" -o /tmp/lmpdist.tar.gz
+          sha256sum /tmp/lmpdist.tar.gz > evidence/solver.sha256
+          tar -xf /tmp/lmpdist.tar.gz -C /tmp/lmpdist
+          echo "LMP_EXE=/tmp/lmpdist/lammps-static/bin/lmp" >> "$GITHUB_ENV"
+          cd evidence
+          curl -fsSL --retry 2 'https://zenodo.org/records/12173540/files/ACE-Indir2.yace?download=1' -o ACE-Indir2.yace
+          echo '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' | md5sum -c -
+          sha256sum ACE-Indir2.yace ../parent/relaxed.data ../parent/dyn1.dat.gz ../parent/start.data > inputs.sha256
+      - name: Coupled sections and frozen vacancy-path diagnostic
+        run: |
+          set -euo pipefail
+          cd evidence
+          python - <<'PY'
+          import numpy as np,gzip,json,subprocess,os,re,itertools
+          from pathlib import Path
+          def atoms(t):
+              a=t.split('Atoms # atomic',1)[1].split('Velocities',1)[0]
+              a=np.array([list(map(float,l.split()[:5])) for l in a.splitlines() if len(l.split()) in (5,8) and l.split()[0].isdigit()])
+              return a[np.argsort(a[:,0])]
+          t=open('../parent/relaxed.data').read(); header=t.split('Atoms # atomic',1)[0]
+          a=atoms(t);N=len(a);assert N==504
+          mass=np.array([72.63,121.76,127.60])[a[:,1].astype(int)-1]
+          n=3*N
+          with gzip.open('../parent/dyn1.dat.gz','rt') as f:D=np.loadtxt(f).reshape(n,n)
+          S=(D+D.T)/2;Q=np.zeros((n,3))
+          for j in range(3):Q[j::3,j]=np.sqrt(mass/mass.sum())
+          P=np.eye(n)-Q@Q.T
+          e,V=np.linalg.eigh(P@S@P+(2*np.linalg.norm(S,np.inf)+1)*Q@Q.T)
+          assert e[0]>0
+          kb=8.617333262145e-5;T=358
+          dr=[]
+          for j in (0,9):
+              w=V[:,j].copy();w*=1 if w[np.argmax(abs(w))]>0 else -1
+              dr.append(w.reshape(N,3)/np.sqrt(mass[:,None])*np.sqrt(kb*T/e[j]))
+          deck="""units metal
+          boundary p p p
+          atom_style atomic
+          read_data point.data
+          pair_style pace
+          pair_coeff * * ACE-Indir2.yace Ge Sb Te
+          thermo 1
+          thermo_style custom step pe
+          thermo_modify format float %.16g
+          run 0
+          variable u equal pe
+          print "SCAN_ENERGY_EV ${u}"
+          """
+          Path('point.in').write_text(deck)
+          def energy(xyz):
+              with open('point.data','w') as f:
+                  f.write(header+'Atoms # atomic\n\n')
+                  for row,x in zip(a,xyz):
+                      f.write(f'{int(row[0])} {int(row[1])} '+' '.join(f'{v:.16g}' for v in x)+'\n')
+              r=subprocess.run([os.environ['LMP_EXE'],'-in','point.in','-log','none'],capture_output=True,text=True,check=True)
+              m=re.findall(r'SCAN_ENERGY_EV\s+([-+0-9.eE]+)',r.stdout);assert len(m)==1
+              return float(m[0])
+          grid=[-3,-2,-1,0,1,2,3];out=[]
+          for x,y in itertools.product(grid,repeat=2):
+              out.append({'x':x,'y':y,'energy_eV':energy(a[:,2:5]+x*dr[0]+y*dr[1])})
+          paths=[]
+          if os.environ['MODEL']=='rocksalt-vacancies':
+              L=np.array([float(l.split()[1])-float(l.split()[0]) for l in header.splitlines() if len(l.split())==4 and l.split()[2] in ('xlo','ylo','zlo')])
+              reps=np.array([5,7,2]);lat=L/reps
+              fcc=np.array([[0,0,0],[0,.5,.5],[.5,0,.5],[.5,.5,0]])
+              sites=np.concatenate([(((fcc+[.5,0,0])%1)+j)*lat for j in np.ndindex(*reps)])
+              mi=lambda x:x-L*np.rint(x/L)
+              start=atoms(open('../parent/start.data').read());cat=start[start[:,1]!=3]
+              d=np.linalg.norm(mi(cat[:,None,2:5]-sites[None,:,:]),axis=2)
+              nearest=d.argmin(axis=1);assert len(set(nearest))==224 and d.min(axis=1).max()<.1
+              vac=sites[np.setdiff1d(np.arange(280),nearest)];assert len(vac)==56
+              for typ in (1,2):
+                  ids=np.where(a[:,1]==typ)[0]
+                  dist=np.linalg.norm(mi(a[ids,None,2:5]-vac[None,:,:]),axis=2)
+                  i,j=np.unravel_index(dist.argmin(),dist.shape);k=ids[i];dv=mi(vac[j]-a[k,2:5])
+                  vals=[]
+                  for s in np.linspace(0,1,17):
+                      xyz=a[:,2:5].copy();xyz[k]+=s*dv
+                      vals.append({'s':float(s),'energy_eV':energy(xyz)})
+                  paths.append({'species':int(typ),'atom_id':int(a[k,0]),'distance_A':float(np.linalg.norm(dv)),'endpoint_A':(a[k,2:5]+dv).tolist(),'samples':vals})
+          Path('result.json').write_text(json.dumps({'grid':out,'paths':paths,'eigenvalues':[float(e[0]),float(e[9])]},indent=2))
+          print('Completed',len(out),'coupled-mode points and',sum(len(p['samples']) for p in paths),'frozen-path points')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-coupled-${{ matrix.model }}
+          path: |
+            evidence/result.json
+            evidence/point.in
+            evidence/*.sha256
+          retention-days: 3
+          if-no-files-found: warn
