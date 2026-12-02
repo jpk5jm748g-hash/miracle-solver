@@ -28,7 +28,7 @@ jobs:
           from ekore.operator_matrix_elements.unpolarized.space_like import A_singlet
           rows=[]
           for nf in [3,4]:
-              for msbar,order in [(False,3),(True,2)]:
+              for msbar,order in [(False,2),(True,2)]:
                   for L in [0.,-1.,1.,2.]:
                       C=A_singlet((order,0),2.+0j,nf,L,msbar)
                       assert np.isfinite(C).all() and np.max(abs(C.imag))<1e-8
@@ -38,6 +38,22 @@ jobs:
                       r={"nf":nf,"mass_scheme":"MSBAR" if msbar else "POLE","L":L,"coefficients":block.tolist(),"column_sums":sums.tolist()}
                       rows.append(r)
                       print("EKO_ROW",json.dumps(r))
+          # Third-order representation has spurious N=2 denominators: contour diagnostics, not exact moments.
+          contour=[]
+          for nf in [3,4]:
+              for L in [0.,1.]:
+                  for radius in [.1,.2]:
+                      for count in [16,32]:
+                          z=radius*np.exp(2j*np.pi*np.arange(count)/count)
+                          samples=np.array([A_singlet((3,0),2.+zz,nf,L,False)[2] for zz in z])
+                          assert np.isfinite(samples).all()
+                          block=samples[:,[1,2,0],:][:,:,[1,0]]
+                          mean=block.mean(axis=0)
+                          neg=[np.max(abs((block*z[:,None,None]**k).mean(axis=0))) for k in [1,2,3]]
+                          item={"nf":nf,"L":L,"radius":radius,"count":count,"coefficient_real":mean.real.tolist(),"coefficient_imag_max":float(np.max(abs(mean.imag))),"column_sums_real":mean.real.sum(axis=0).tolist(),"negative_Laurent_coefficient_maxima":list(map(float,neg))}
+                          contour.append(item)
+                          print("EKO_CONTOUR",json.dumps(item))
+          pathlib.Path("eko_contour.json").write_text(json.dumps(contour,indent=2)+"\n")
           pathlib.Path("eko_moments.json").write_text(json.dumps({"version":importlib.metadata.version("eko"),"convention":"alpha_s(nf+1)/(4*pi)","rows_order":["light","heavy","gluon"],"cols_order":["light","gluon"],"rows":rows},indent=2)+"\n")
           PY
           python public_eko.py
@@ -47,4 +63,5 @@ jobs:
           path: |
             public_eko.py
             eko_moments.json
+            eko_contour.json
             environment.txt
