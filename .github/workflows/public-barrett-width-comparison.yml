@@ -1,0 +1,71 @@
+name: Public Barrett arithmetic and gate-count comparison
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-barrett-width-comparison.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install verification tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 iverilog yosys
+          z3 --version
+          iverilog -V 2>/dev/null | sed -n '1,2p'
+          yosys -V
+      - name: Verify generic modular reduction
+        run: |
+          cat > bounds.smt2 <<'EOF'
+          (set-logic QF_LIA)
+          (declare-const x Int)
+          (assert (and (<= 0 x) (<= x 11075584)))
+          (define-fun t () Int (div (* 5039 (div x 4096)) 4096))
+          (define-fun r () Int (- x (* 3329 t)))
+          (assert (or (< r 0) (>= r 9987)))
+          (check-sat)
+          EOF
+          test "$(z3 bounds.smt2)" = unsat
+          echo 'Truncated Barrett residue interval: UNSAT'
+          cat > mul.v <<'EOF'
+          module refmod(input [11:0] a,b,output [11:0] y);
+          wire [23:0] x=a*b;
+          assign y=x%24'd3329;
+          endmodule
+          module truncated(input [11:0] a,b,output [11:0] y);
+          wire [23:0] x=a*b;
+          wire [24:0] p=x[23:12]*13'd5039;
+          wire [12:0] t=p[24:12];
+          wire [23:0] r=x-t*24'd3329;
+          wire [23:0] z=(r >= 24'd6658) ? (r-24'd6658) : ((r >= 24'd3329) ? (r-24'd3329) : r);
+          assign y=z[11:0];
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+          reg [11:0] a,b; wire [11:0] y;
+          truncated dut(a,b,y);
+          integer i,j;
+          initial begin
+          for(i=0;i<3329;i=i+1) begin
+            for(j=0;j<3329;j=j+1) begin
+              a=i; b=j; #1;
+              if(y!==((i*j)%3329)) $fatal(1,"mismatch");
+            end
+          end
+          $display("Truncated Barrett: 11082241 canonical products PASS");
+          $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o sim mul.v tb.v
+          vvp sim
+          for top in refmod truncated; do
+            yosys -Q -p "read_verilog mul.v; synth -top $top; check; stat" > "$top.log"
+            echo "SYNTHESIS $top"
+            tail -n 30 "$top.log"
+          done
