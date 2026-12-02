@@ -1,4 +1,4 @@
-name: MOLSCAT public build smoke test
+name: MOLSCAT public build and reference smoke test
 on:
   workflow_dispatch:
   push:
@@ -19,10 +19,40 @@ jobs:
         run: |
           git clone https://github.com/molscat/molscat.git upstream
           git -C upstream checkout --detach 9d7047b278ec091c51352f20c90856dc7c67e14f
-          git -C upstream rev-parse HEAD
-          gfortran --version
-      - name: Compile documented example executable
+          mkdir -p evidence
+          git -C upstream rev-parse HEAD | tee evidence/upstream-sha.txt
+          gfortran --version | tee evidence/compiler.txt
+      - name: Compile public alkali atom reference executable
         run: |
-          make -C upstream/source_code molscat-H2_H2 Compiler=gfortran LIBS="-llapack -lblas" LIBUTILS=""
-          test -x upstream/source_code/molscat-H2_H2
-          sha256sum upstream/source_code/molscat-H2_H2
+          set -o pipefail
+          make -C upstream/source_code molscat-Rb2 Compiler=gfortran LIBS="-llapack -lblas" LIBUTILS="" 2>&1 | tee evidence/build.log
+          test -x upstream/source_code/bin/molscat-Rb2
+          sha256sum upstream/source_code/bin/molscat-Rb2 | tee evidence/binary-sha256.txt
+      - name: Run public Rb2 reference subset and compare
+        run: |
+          set -euo pipefail
+          sed 's/FLDMAX = 900.0/FLDMAX = 802.0/' upstream/examples/input/molscat-basic_Rb2.input > evidence/reference.input
+          upstream/source_code/bin/molscat-Rb2 < evidence/reference.input > evidence/reference.output
+          cp upstream/examples/output/molscat-basic_Rb2.output evidence/upstream-reference.output
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          def values(path):
+              s=Path(path).read_text()
+              # First s-wave channel of every reported low-energy scattering table.
+              return [float(x.replace('D','E')) for x in re.findall(r'^\s*1\s+0\s+1\s+\S+\s+([-+0-9.EDed]+)\s+\S+\s*$',s,re.M)]
+          x=values('evidence/reference.output'); y=values('evidence/upstream-reference.output')
+          assert len(x)==3 and len(y)>=3, (len(x),len(y))
+          err=max(abs(a-b)/max(1,abs(b)) for a,b in zip(x,y))
+          msg=f'public Rb2 reference: computed={x}, upstream={y[:3]}, max scaled error={err:.8g}'
+          print(msg)
+          Path('evidence/comparison.txt').write_text(msg+'\n')
+          assert err<1e-5, err
+          PY
+      - name: Preserve public reference evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: molscat-public-reference-evidence
+          path: evidence/
+          retention-days: 14
