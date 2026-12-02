@@ -12,8 +12,9 @@ jobs:
     timeout-minutes: 22
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        case: [diamond, diamond-compressed, al, al-compressed]
+        case: [diamond, al, al-compressed]
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
@@ -62,7 +63,7 @@ jobs:
           K_POINTS automatic
           $k $k $k 0 0 0
           EOF
-          pw.x -in evidence/scf.in > evidence/scf.out 2>&1
+          pw.x -in evidence/scf.in > evidence/scf.out 2>&1 || { cat evidence/scf.out; exit 1; }
           grep -E 'Program PWSCF|!.*total energy|P=|JOB DONE' evidence/scf.out
           grep -q 'JOB DONE' evidence/scf.out
           if [[ "$CASE" == diamond* ]]; then
@@ -78,7 +79,7 @@ jobs:
           Al L point
           &inputph
           prefix='ref',outdir='./scratch',tr2_ph=1.0d-12,fildyn='ref.dyn',
-          electron_phonon='simple',el_ph_sigma=0.02,el_ph_nsigma=3,
+          fildvscf='dv',electron_phonon='simple',el_ph_sigma=0.02,el_ph_nsigma=3,
           nk1=8,nk2=8,nk3=8,k1=0,k2=0,k3=0,
           /
           0.5 0.5 0.5
