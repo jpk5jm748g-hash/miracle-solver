@@ -115,30 +115,31 @@ jobs:
             grep -qi onoise_spectrum "n-$node.log"
             if grep -Eqi '(^error|fatal|simulation interrupted)' "n-$node.log"; then exit 1; fi
           done
-      - name: Public constant-current HBT grid
+      - name: Public dense HBT grid
         shell: bash
         run: |
-          cat > fixed_grid.py <<'PY'
+          cat > dense_grid.py <<'PY'
           import subprocess,re,math,itertools,json,csv
           from pathlib import Path
           def run(deck):
-              Path('grid.cir').write_text(deck)
-              p=subprocess.run(['ngspice','-b','grid.cir'],capture_output=True,text=True,timeout=20)
+              Path('dense.cir').write_text(deck)
+              p=subprocess.run(['ngspice','-b','dense.cir'],capture_output=True,text=True,timeout=20)
               out=p.stdout+'\n'+p.stderr
-              if p.returncode or re.search(r'(?im)^error|fatal error|simulation interrupted',out): raise RuntimeError(out[-1500:])
+              if p.returncode or re.search(r'(?im)^error|fatal error|simulation interrupted',out): raise RuntimeError(out[-1800:])
               return out
           def scalar(s,key):
               return float(re.search(re.escape(key)+r'\s*=\s*([-+0-9.eE]+)',s,re.I)[1])
-          def fixture(corner,T,V,nx,cmd,ab=1,ac=0,extra=''):
-              return f'''Public unit SG13G2 constant collector current grid
+          def fixture(corner,T,V,nx,cmd,ab=1,ac=0,extra='',vc=1):
+              return f'''Public unit SG13G2 dense characterization
           .lib cornerHBT.lib {corner}
           .temp {T}
-          VC c 0 dc 1 ac {ac}
+          VC c 0 dc {vc} ac {ac}
           VB b 0 dc {V:.14g} ac {ab}
           XQ c b 0 0 npn13G2 Nx={nx}
           {extra}
           .control
-          set numdgt=12
+          set numdgt=15
+          set wr_singlescale
           {cmd}
           quit
           .endc
@@ -151,58 +152,71 @@ jobs:
           C1 p 0 159.154943091895f
           B1 sum 0 V=v(nb)+v(nc)
           B2 quad 0 V=v(nb)+2*v(p)-v(nc)'''
+          def read_data(n):
+              r={}
+              for line in Path('dense.dat').read_text().splitlines():
+                  a=list(map(float,line.split()))
+                  assert len(a)==n+1,(n,a)
+                  ix=round((a[0]-1e9)/1e8)
+                  if 0<=ix<=50 and abs(a[0]-(1e9+ix*1e8))<10:
+                      r[ix]=a[1:]
+              assert len(r)==51,('grid length',len(r),list(r)[:5],list(r)[-5:])
+              return r
+          rows=[];errors=[];bias=[]
           header=['corner','temp_C','nx','target_per_finger_A','vbe_V','ic_A','ib_A','f_GHz','y11_re','y11_im','y21_re','y21_im','y12_re','y12_im','y22_re','y22_im','nb','nc','sum','quad']
-          rows=[]; skips=[]; errors=[]
-          for corner,T,nx,j in itertools.product(['hbt_typ','hbt_bcs','hbt_wcs'],[-40,27,125],[1,4],[.00025,.0005,.001]):
+          for corner,T in itertools.product(['hbt_typ','hbt_bcs','hbt_wcs'],[-40,-15,10,27,50,85,125]):
               try:
-                  def op(v):
-                      s=run(fixture(corner,T,v,nx,'op\nprint i(vc) i(vb)'))
-                      return -scalar(s,'i(vc)'),-scalar(s,'i(vb)')
-                  lo,hi=.65,.96; target=nx*j
-                  il,ih=op(lo)[0],op(hi)[0]
-                  if not il<=target<=ih:
-                      skips.append([corner,T,nx,j,il,ih]);print('BIAS_SKIP '+json.dumps(skips[-1]),flush=True);continue
-                  for _ in range(25):
+                  def op(v,vc=1):
+                      out=run(fixture(corner,T,v,1,'op\nprint i(vc) i(vb)',vc=vc))
+                      return -scalar(out,'i(vc)'),-scalar(out,'i(vb)')
+                  lo,hi=.65,.96
+                  assert op(lo)[0]<.001<op(hi)[0]
+                  for _ in range(26):
                       v=(lo+hi)/2
-                      if op(v)[0]<target:lo=v
+                      if op(v)[0]<.001:lo=v
                       else:hi=v
-                  V=(lo+hi)/2;ic,ib=op(V)
-                  assert abs(ic/target-1)<1e-5 and ib>0 and ic<.003*nx
-                  for f in range(1,7):
-                      hz=f*10**9; vals=[]
-                      for ab,ac in [(1,0),(0,1)]:
-                          cmd=f'ac lin 2 {hz} {hz+1000000}\nprint frequency real(i(vb)) imag(i(vb)) real(i(vc)) imag(i(vc))'
-                          out=run(fixture(corner,T,V,nx,cmd,ab,ac))
-                          assert abs(scalar(out,'frequency')-hz)<1
-                          vals.extend([-scalar(out,k) for k in ['real(i(vb))','imag(i(vb))','real(i(vc))','imag(i(vc))']])
-                      ns=[]
-                      for node in ['nb','nc','sum','quad']:
-                          cmd=f'noise v({node}) VB lin 2 {hz} {hz+1000000}\nsetplot noise1\nprint onoise_spectrum'
-                          out=run(fixture(corner,T,V,nx,cmd,extra=mon))
-                          line=re.search(r'(?m)^\s*0\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)',out)
-                          assert line and abs(float(line[1])-hz)<1
-                          ns.append(float(line[2]))
-                      assert all(math.isfinite(z) for z in vals+ns)
-                      row=[corner,T,nx,j,V,ic,ib,f,*vals,*ns];rows.append(row)
-                      print('FIXED_GRID '+json.dumps(row,separators=(',',':')),flush=True)
+                  v=(lo+hi)/2;ic,ib=op(v)
+                  assert abs(ic/.001-1)<1e-5 and ib>0
+                  vals=[]
+                  for ab,ac in [(1,0),(0,1)]:
+                      Path('dense.dat').unlink(missing_ok=True)
+                      run(fixture(corner,T,v,1,'ac lin 52 1G 6.1G\nwrdata dense.dat real(i(vb)) imag(i(vb)) real(i(vc)) imag(i(vc))',ab,ac))
+                      vals.append(read_data(4))
+                  for node in ['nb','nc','sum','quad']:
+                      Path('dense.dat').unlink(missing_ok=True)
+                      run(fixture(corner,T,v,1,f'noise v({node}) VB lin 52 1G 6.1G\nsetplot noise1\nwrdata dense.dat onoise_spectrum',extra=mon))
+                      vals.append(read_data(1))
+                  for ix in range(51):
+                      row=[corner,T,1,.001,v,ic,ib,1+ix/10,*[-z for rr in vals[:2] for z in rr[ix]],*[rr[ix][0] for rr in vals[2:]]]
+                      assert all(math.isfinite(z) for z in row[1:])
+                      rows.append(row)
+                  # General-purpose public local DC sensitivities, all points separately evaluated.
+                  d=.0001
+                  ip,bp=op(v+d);im,bm=op(v-d)
+                  cp,dp=op(v,1+d);cm,dm=op(v,1-d)
+                  bias.append([corner,T,v,ic,ib,(ip-im)/(2*d),(bp-bm)/(2*d),(cp-cm)/(2*d),(dp-dm)/(2*d)])
+                  print('DENSE_PASS',corner,T,flush=True)
               except Exception as e:
-                  errors.append([corner,T,nx,j,str(e)]);print('FIXED_ERROR '+json.dumps(errors[-1]),flush=True)
-          with open('fixed_current_grid.csv','w',newline='') as f:
+                  errors.append([corner,T,str(e)]);print('DENSE_ERROR '+json.dumps(errors[-1]),flush=True)
+          with open('dense_grid.csv','w',newline='') as f:
               w=csv.writer(f,lineterminator='\n');w.writerow(header);w.writerows(rows)
-          Path('fixed_current_status.json').write_text(json.dumps({'rows':len(rows),'skips':skips,'errors':errors},indent=2))
-          print('FIXED_TOTAL '+json.dumps({'rows':len(rows),'skips':len(skips),'errors':len(errors)}),flush=True)
+          with open('dc_sensitivity.csv','w',newline='') as f:
+              w=csv.writer(f,lineterminator='\n');w.writerow(['corner','temp_C','vbe_V','ic_A','ib_A','dIc_dVbe','dIb_dVbe','dIc_dVce','dIb_dVce']);w.writerows(bias)
+          Path('dense_status.json').write_text(json.dumps({'rows':len(rows),'bias_rows':len(bias),'errors':errors},indent=2))
+          print('DENSE_TOTAL '+json.dumps({'rows':len(rows),'bias_rows':len(bias),'errors':len(errors)}),flush=True)
           assert len(rows)>0 and not errors
           
           PY
-          python3 fixed_grid.py
-          sha256sum fixed_current_grid.csv fixed_current_status.json
-      - name: Archive public characterization
+          python3 dense_grid.py
+          sha256sum dense_grid.csv dc_sensitivity.csv dense_status.json
+      - name: Archive public dense characterization
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: public-fixed-current-grid
+          name: public-dense-hbt-grid
           path: |
-            fixed_grid.py
-            fixed_current_grid.csv
-            fixed_current_status.json
+            dense_grid.py
+            dense_grid.csv
+            dc_sensitivity.csv
+            dense_status.json
           retention-days: 14
