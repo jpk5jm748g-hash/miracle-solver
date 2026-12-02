@@ -1,0 +1,62 @@
+name: Generic open dielectric ring reference
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['solver-check/meep-fresnel-20261130']
+permissions:
+  contents: read
+jobs:
+  ring:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: ring-check
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+          init-shell: bash
+      - name: Open 2D and 3D add-drop ring reference
+        shell: micromamba-shell {0}
+        run: |
+          python - <<'PY'
+          import meep as mp
+          import numpy as np
+          print("Meep", getattr(mp,"__version__","unknown"),flush=True)
+          # Generic, dimensionless dielectric ring. Not a research device design.
+          # Report aperture flux ratios, not eigenmode-normalized S parameters.
+          # Straight bus reference includes the same source, monitors, and buses.
+          for dim,res in [(2,16),(2,24),(3,10),(3,14)]:
+              h=0.45 if dim==3 else mp.inf
+              zsize=3.2 if dim==3 else 0
+              cell=mp.Vector3(7,7.6,zsize)
+              mat=mp.Medium(index=3.0)
+              fc=0.72; df=0.24; nf=13
+              def simulate(ring,ref=None):
+                  geom=[mp.Block(mp.Vector3(mp.inf,0.45,h),center=mp.Vector3(y=y),material=mat) for y in (-2.05,2.05)]
+                  if ring:
+                      geom += [mp.Cylinder(radius=1.65,height=h,material=mat),
+                               mp.Cylinder(radius=1.20,height=h,material=mp.air)]
+                  pol=mp.Ey if dim==3 else mp.Ez
+                  sim=mp.Simulation(cell_size=cell,dimensions=dim,resolution=res,
+                      boundary_layers=[mp.PML(1.0)],geometry=geom,
+                      sources=[mp.Source(mp.GaussianSource(fc,fwidth=df),component=pol,
+                                center=mp.Vector3(-2.0,-2.05,0))])
+                  ap=mp.Vector3(0,1.2,1.2 if dim==3 else 0)
+                  th=sim.add_flux(fc,df,nf,mp.FluxRegion(center=mp.Vector3(2.0,-2.05),size=ap,direction=mp.X))
+                  dr=sim.add_flux(fc,df,nf,mp.FluxRegion(center=mp.Vector3(-2.0,2.05),size=ap,direction=mp.X))
+                  up=sim.add_flux(fc,df,nf,mp.FluxRegion(center=mp.Vector3(2.0,2.05),size=ap,direction=mp.X))
+                  sim.run(until_after_sources=55 if dim==3 else 100)
+                  fr=np.array(mp.get_flux_freqs(th))
+                  vals=np.array([mp.get_fluxes(m) for m in (th,dr,up)])
+                  sim.reset_meep()
+                  return fr,vals
+              fr,ref=simulate(False)
+              _,val=simulate(True)
+              assert np.all(np.isfinite(val)) and np.all(ref[0]>0)
+              for f,t,d,u,db,ub in zip(fr,val[0]/ref[0],-val[1]/ref[0],val[2]/ref[0],-ref[1]/ref[0],ref[2]/ref[0]):
+                  print(f"RINGCSV,{dim},{res},{f:.9g},{t:.9g},{d:.9g},{u:.9g},{db:.9g},{ub:.9g}",flush=True)
+              print(f"RING_DONE,{dim},{res}",flush=True)
+          PY
