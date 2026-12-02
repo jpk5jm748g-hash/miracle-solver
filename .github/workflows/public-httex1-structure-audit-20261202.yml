@@ -55,18 +55,31 @@ jobs:
                   assert len(response.read(2))==1
               with remotezip.RemoteZip(u,timeout=30) as z:
                   g=[i for i in z.infolist() if i.filename.lower().endswith('.gro') and '__MACOSX' not in i.filename and not i.filename.split('/')[-1].startswith('._')]
-                  print('GRO_INVENTORY',json.dumps([(i.filename,i.file_size,i.compress_size,i.CRC) for i in g]))
+                  print('GRO_INVENTORY',json.dumps([(i.filename,i.file_size,i.compress_size,i.CRC) for i in g if '/HTTEx1/' in i.filename or '/polyQ15/' in i.filename]))
                   for category in ['httex1','polyq15']:
-                      c=[i for i in g if category in i.filename.lower() and i.file_size<=80000000 and i.compress_size<=25000000]
+                      c=[i for i in g if category in i.filename.lower() and i.file_size<=200000000 and i.compress_size<=70000000]
                       if not c: print('NO_SNAPSHOT',category);continue
-                      i=sorted(c,key=lambda i:(not any(v in i.filename.lower().split('/')[-1] for v in ['final','prod','last']),i.compress_size))[0]
-                      raw=z.read(i);open('snapshot.gro','wb').write(raw)
+                      i=sorted(c,key=lambda i:(not any(v in i.filename.lower().split('/')[-1] for v in ['final','prod','last','part0203']),i.compress_size))[0]
+                      # Stream the original member, CRC-verify through EOF, and retain only amino-acid records before MDTraj loading.
+                  digest=hashlib.sha256(); aa=set('ALA ARG ASN ASP CYS GLU GLN GLY HIS ILE LEU LYS MET PHE PRO SER THR TRP TYR VAL HID HIE HIP CYX ASH GLH LYN'.split())
+                  with z.open(i) as h:
+                      title=h.readline(); count=h.readline(); digest.update(title);digest.update(count)
+                      n_orig=int(count); kept=[]
+                      for k in range(n_orig):
+                          line=h.readline();digest.update(line)
+                          if line[5:10].strip().decode('ascii') in aa: kept.append(line)
+                      box=h.readline();digest.update(box)
+                      rest=h.read();digest.update(rest)
+                  assert kept and box
+                  with open('snapshot.gro','wb') as h:
+                      h.write(title);h.write((str(len(kept))+'\n').encode());h.writelines(kept);h.write(box)
+                  original_sha=digest.hexdigest()
                       tr=mdtraj.load('snapshot.gro')
                       ca=tr.topology.select('protein and name CA')
                       prot=tr.atom_slice(tr.topology.select('protein'))
                       assert len(ca)>0
                       rg=mdtraj.compute_rg(tr.atom_slice(ca))[0]
-                      out=dict(category=category,path=i.filename,sha256=hashlib.sha256(raw).hexdigest(),atoms=tr.n_atoms,protein_atoms=prot.n_atoms,protein_residues=prot.n_residues,ca=len(ca),ca_rg_wrapped_nm=float(rg),box_nm=tr.unitcell_lengths.tolist() if tr.unitcell_lengths is not None else None)
+                      out=dict(category=category,path=i.filename,sha256=original_sha,atoms=n_orig,filtered_atoms=tr.n_atoms,protein_atoms=prot.n_atoms,protein_residues=prot.n_residues,ca=len(ca),ca_rg_wrapped_nm=float(rg),box_nm=tr.unitcell_lengths.tolist() if tr.unitcell_lengths is not None else None)
                       print('SNAPSHOT',json.dumps(out))
                       try:
                           ss=mdtraj.compute_dssp(prot,simplified=True)[0]
