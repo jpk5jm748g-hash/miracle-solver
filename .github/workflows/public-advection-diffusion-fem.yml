@@ -1,0 +1,71 @@
+name: Public 3D advection diffusion benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-advection-diffusion-fem.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install finite element solver
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+          .venv/bin/pip freeze
+      - name: Unit cube public transport benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          OPENBLAS_NUM_THREADS=1 .venv/bin/python - <<'PY' | tee fem.log
+          import numpy as np, scipy, skfem
+          from skfem import MeshTet, Basis, ElementTetP1, BilinearForm, asm, condense, solve, Functional
+          from skfem.helpers import dot, grad
+          print("scikit-fem",skfem.__version__,"scipy",scipy.__version__,"numpy",np.__version__)
+          previous=None
+          for n in (8,16,24):
+              grid=np.linspace(0.,1.,n+1)
+              mesh=MeshTet.init_tensor(grid,grid,grid)
+              basis=Basis(mesh,ElementTetP1(),intorder=5)
+              x=basis.doflocs[0]
+              left=np.flatnonzero(np.isclose(x,0.))
+              right=np.flatnonzero(np.isclose(x,1.))
+              D=np.concatenate((left,right))
+              bc=np.zeros(basis.N);bc[right]=1.
+              for kind in ("plug","shear"):
+                  @BilinearForm
+                  def op(u,v,w):
+                      speed=2. if kind=="plug" else 32.*w.x[1]*(1.-w.x[1])*w.x[2]*(1.-w.x[2])
+                      return dot(grad(u),grad(v))+speed*grad(u)[0]*v
+                  A=asm(op,basis)
+                  u=solve(*condense(A,np.zeros(basis.N),x=bc,D=D))
+                  r=A@u
+                  flux=-r[left].sum()
+                  interior=np.setdiff1d(np.arange(basis.N),D)
+                  residual=np.max(np.abs(r[interior]))
+                  assert residual<1.e-9
+                  print("mesh",n,"dofs",basis.N,"case",kind,"left flux",format(flux,'.12g'),"residual",residual,"nodal range",u.min(),u.max(),"max upper-envelope excess",np.max(u-x))
+                  assert 0.<flux<1.
+                  if kind=="plug":
+                      exact=2./np.expm1(2.)
+                      @Functional
+                      def err(w):
+                          return (w.u-np.expm1(2.*w.x[0])/np.expm1(2.))**2
+                      error=np.sqrt(asm(err,basis,u=basis.interpolate(u)))
+                      print("plug exact flux",exact,"absolute flux error",abs(flux-exact),"L2 error",error)
+                      if previous is not None: assert error<previous
+                      previous=error
+                      if n==24: assert abs(flux-exact)<.003 and error<.002
+          print("PASS: numerical public 3D scalar transport benchmark; not interval-certified")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-advection-diffusion-fem
+          path: fem.log
+          retention-days: 14
