@@ -1,0 +1,65 @@
+name: Public Sommerfeld threshold remainder benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-sommerfeld-arb.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check python-flint==0.8.0
+      - name: Bound the standard point Coulomb phase-space integral
+        run: |
+          python - <<'PY'
+          # Public Sommerfeld partial-fraction series, arXiv:2508.05741,
+          # small-velocity analysis. This is not the complete QED amplitude.
+          import flint, platform, os
+          from flint import arb, ctx
+          ctx.prec=192
+          m=arb("0.51099895069")
+          D=arb("939.56542052")-arb("938.27208816")
+          a=1/arb("137.035999177")
+          pi=arb.pi()
+          W=D/m
+          N=m**5*((W*W-1).sqrt()*(2*W**4-9*W**2-8)+15*W*(W+(W*W-1).sqrt()).log())/60
+          B=(1-(m/D)**2).sqrt()
+          peak=(1-(7*m/(5*D))**2).sqrt()
+          assert 0<peak<B and N>0
+          def weight(b):
+              g=1/(1-b*b).sqrt()
+              return m**3*g**5*(D-m*g)**2
+          # Monotone weight on each side of its unique maximum.
+          # Split the interval at the maximum and integrate each positive
+          # rational kernel term exactly with atan. Bound the omitted sum
+          # by the integral test sum_{n>M} n^-3 <= 1/(2M^2).
+          M=256; K=1024
+          edges=[B*arb(k)**2/K**2 for k in range(K+1)]
+          edges.append(peak)
+          edges.sort(key=float)
+          assert all(x<y for x,y in zip(edges,edges[1:]))
+          kernels=[(arb(n)/a,2*a**3/arb(n)**3) for n in range(1,M+1)]
+          lo=arb(0); hi=arb(0)
+          for l,r in zip(edges,edges[1:]):
+              wl,wr=weight(l),weight(r)
+              kl=sum((c*((r-l)*t/(1+r*l*t*t)).atan() for t,c in kernels),arb(0))
+              assert kl>0
+              lo+=min(wl.lower(),wr.lower())*kl
+              hi+=max(wl.upper(),wr.upper())*kl
+          lower=(lo/N).lower()
+          upper=((hi+pi*a**3*weight(peak)/(2*M*M))/N).upper()
+          bound=lower.union(upper)
+          assert lower>arb("0.00000211447") and upper<arb("0.00000211480")
+          assert bound.rad()<arb("1.7e-10")
+          print("ENV",platform.python_version(),flint.__version__,os.environ["GITHUB_SHA"])
+          print("COULOMB_LOWER",lower)
+          print("COULOMB_UPPER",upper)
+          print("COULOMB_ENCLOSURE",bound)
+          print("PASS: all higher orders of the specified Sommerfeld factor enclosed")
+          PY
