@@ -1,0 +1,60 @@
+name: Public diatomic thermochemistry reference
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-public-diatomic-thermo.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy==2.4.6' 'scipy==1.17.1'
+      - name: Linear molecule projection
+        run: |
+          python -u - <<'PY'
+          import json,platform,numpy as np, scipy,pyscf
+          from pyscf import gto,scf,mp,lib
+          from pyscf.hessian import thermo
+          lib.num_threads(2)
+          print("ENV",json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,platform=platform.platform())))
+          R=1.7715060784544569
+          m=gto.M(atom=[('H',(0,0,0)),('F',(0,0,R))],unit='Bohr',basis='3-21g',verbose=0)
+          a=scf.RHF(m);a.conv_tol=1e-12;a.kernel();assert a.converged
+          g=a.nuc_grad_method().kernel()
+          h=a.Hessian().kernel().transpose(0,2,1,3).reshape(6,6)
+          masses=np.array(m.atom_mass_list(isotope_avg=True))
+          sm=np.repeat(np.sqrt(masses),3)
+          H=(h+h.T)/2/(sm[:,None]*sm[None,:])
+          v=np.array([0,0,-1/sm[2],0,0,1/sm[5]]);v/=np.linalg.norm(v)
+          curv=float(v@H@v);assert curv>0
+          freq_au=np.array([np.sqrt(curv)])
+          # Direct mass-weighted bond stretch, one vibrational mode.
+          wavenum=float(freq_au[0]*np.sqrt(lib.param.HARTREE2J/(lib.param.ATOMIC_MASS*lib.param.BOHR_SI**2))/(2*np.pi*lib.param.LIGHT_SPEED_SI*100)) if all(hasattr(lib.param,k) for k in ['HARTREE2J','ATOMIC_MASS','BOHR_SI','LIGHT_SPEED_SI']) else None
+          # Independent standard physical constant expression (amu-weighted atomic units).
+          import scipy.constants as cs
+          wn=float(freq_au[0]*np.sqrt(cs.physical_constants['Hartree energy'][0]/(cs.atomic_mass*cs.physical_constants['Bohr radius'][0]**2))/(2*np.pi*cs.c*100))
+          print("GEOM",json.dumps(dict(label='HF',basis='3-21g',R_bohr=R,maxgrad=float(np.max(abs(g))),HF=float(a.e_tot),masses_amu=masses.tolist(),hessian_symmetry_error=float(np.max(abs(h-h.T))))))
+          print("FREQ",json.dumps(dict(label='HF',real=[wn],imag=[0.],freq_au=freq_au.tolist(),projected_curvature=curv,residual=float(np.linalg.norm(H@v-curv*v)))))
+          th=thermo.thermo(a,freq_au,temperature=298.15,pressure=101325)
+          b=gto.M(atom=m.atom,unit='Bohr',basis='def2-svp',verbose=0)
+          mf=scf.RHF(b);mf.conv_tol=1e-12;mf.kernel();assert mf.converged
+          e=float(mf.e_tot+mp.MP2(mf).kernel()[0])
+          row=dict(label='HF',HF_321=float(a.e_tot),MP2_SVP=e,maxgrad=float(np.max(abs(g))),real_positive=True)
+          for k in ['ZPE','H_tot','G_tot','E0']:
+              row[k]=float(th[k][0])
+          row['composite_G_Eh']=e+row['G_tot']-float(a.e_tot)
+          print("THERMO",json.dumps(row))
+          print("REFERENCE END")
+          PY
