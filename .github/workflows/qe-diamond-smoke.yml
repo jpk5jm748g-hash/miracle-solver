@@ -1,4 +1,4 @@
-name: QE diamond smoke test
+name: QE diamond convergence and optical displacement test
 on:
   pull_request:
     paths:
@@ -9,7 +9,7 @@ permissions:
 jobs:
   diamond:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
@@ -71,14 +71,68 @@ jobs:
           ph.x -in gamma.in | tee gamma.out
           grep -q 'JOB DONE' gamma.out
           grep -A 4 'Dielectric constant in cartesian axis' gamma.out || true
+      - name: Cutoff, mesh and frozen optical displacement checks
+        run: |
+          cd qe-results
+          for spec in '6 80 0' '8 80 0' '10 80 0' '8 80 0.005' '8 80 -0.005' '8 80 0.0025' '8 80 -0.0025'; do
+            read -r k cut d <<< "$spec"
+            tag="k${k}_c${cut}_d${d}"
+            python - "$k" "$cut" "$d" "$tag" <<'PY'
+          import sys
+          k,cut,d,tag=sys.argv[1:]
+          k,cut,d=int(k),int(cut),float(d)
+          a=6.741*0.529177210903
+          # fcc QE ibrav=2: a1=(-1,0,1)a/2,a2=(0,1,1)a/2,a3=(-1,1,0)a/2
+          # Cartesian second atom (-a/4,a/4,a/4); relative x-displacement d Angstrom
+          s=f"""&CONTROL
+            calculation='scf', prefix='{tag}', outdir='./scratch', pseudo_dir='./pseudo',
+            verbosity='high', tprnfor=.true.
+          /
+          &SYSTEM
+            ibrav=2, celldm(1)=6.741, nat=2, ntyp=1,
+            ecutwfc={cut}, ecutrho={8*cut}, nbnd=16, occupations='fixed'
+          /
+          &ELECTRONS
+            conv_thr=1.0d-11
+          /
+          ATOMIC_SPECIES
+          C 12.011 C.UPF
+          ATOMIC_POSITIONS angstrom
+          C 0.0 0.0 0.0
+          C {-a/4+d:.12f} {a/4:.12f} {a/4:.12f}
+          K_POINTS automatic
+          {k} {k} {k} 0 0 0
+          """
+          open(tag+'.in','w').write(s)
+          PY
+            pw.x -in "$tag.in" > "$tag.out"
+            grep -q 'JOB DONE' "$tag.out"
+            grep -E 'highest occupied|convergence has been achieved|!    total energy' "$tag.out"
+          done
+      - name: Finite q phonon and response potential
+        run: |
+          cd qe-results
+          cat > xpoint.in <<'EOF'
+          Diamond finite q (0,1,0) in 2pi/a
+          &inputph
+            prefix='k8_c80_d0', outdir='./scratch', tr2_ph=1.0d-12,
+            epsil=.false., fildyn='xpoint.dyn', fildvscf='dvscf'
+          /
+          0.0 1.0 0.0
+          EOF
+          ph.x -in xpoint.in > xpoint.out
+          grep -q 'JOB DONE' xpoint.out
+          grep 'freq (' xpoint.out
+          find scratch -type f -name '*dvscf*' -exec sha256sum '{}' + > response.sha256
+          cat response.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qe-diamond-public-smoke
+          name: qe-diamond-convergence
           path: |
             qe-results/*.in
             qe-results/*.out
             qe-results/*.dyn
             qe-results/*.sha256
             qe-results/conda-lock.txt
-          retention-days: 7
+          retention-days: 14
