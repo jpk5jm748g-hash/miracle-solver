@@ -1,0 +1,103 @@
+name: Public SpECTRE CCE release regression
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['.github/workflows/public-spectre-release-check-20261202.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect official release and run bundled CCE example
+        run: |
+          python -m pip install requests h5py numpy pyyaml
+          python - <<'PY'
+          import pathlib, requests, json, tarfile, hashlib, subprocess, re, os, traceback, shutil
+          import h5py
+          root=pathlib.Path.cwd(); output=root/'public-release-result.json'
+          report={'scope':'official release example only; not archived SXS simulation rerun','release':'v2026.09.05'}
+          try:
+              api='https://api.github.com/repos/sxs-collaboration/spectre/releases/tags/'+report['release']
+              r=requests.get(api,timeout=30);r.raise_for_status()
+              assets=r.json()['assets']
+              report['assets']=[{'name':a['name'],'size':a['size']} for a in assets]
+              print('ASSETS',json.dumps(report['assets']),flush=True)
+              cand=[a for a in assets if ('cce' in a['name'].lower() or 'characteristic' in a['name'].lower()) and a['name'].lower().endswith(('.tar.gz','.tgz','.tar.xz')) and not any(s in a['name'].lower() for s in ('arm64','aarch64','darwin','macos'))]
+              if len(cand)>1:
+                  pref=[a for a in cand if any(s in a['name'].lower() for s in ('x86','amd64','linux'))]
+                  if len(pref)==1:cand=pref
+              if len(cand)!=1:raise RuntimeError('unique compatible CCE asset not identified')
+              a=cand[0];report['asset']=a['name']
+              if a['size']>450_000_000:raise RuntimeError('release asset exceeds cap')
+              arc=root/'release.tar'; total=0
+              with requests.get(a['browser_download_url'],stream=True,timeout=(15,90)) as rr:
+                  rr.raise_for_status()
+                  with arc.open('wb') as f:
+                      for b in rr.iter_content(2**20):
+                          total+=len(b)
+                          if total>450_000_000:raise RuntimeError('transfer cap')
+                          f.write(b)
+              report['sha256']=hashlib.file_digest(arc.open('rb'),'sha256').hexdigest()
+              if a.get('digest') and a['digest']!='sha256:'+report['sha256']:raise RuntimeError('release digest mismatch')
+              target=root/'release';target.mkdir()
+              with tarfile.open(arc,'r:*') as t:
+                  if sum(m.size for m in t.getmembers())>1_800_000_000:raise RuntimeError('unpacked size cap')
+                  t.extractall(target,filter='data')
+              bins=list(target.rglob('CharacteristicExtract'))
+              cfgs=[p for p in target.rglob('CharacteristicExtract.yaml') if 'Tests' not in p.parts]
+              if len(bins)!=1 or len(cfgs)!=1:raise RuntimeError('example executable/config not unique')
+              exe=bins[0].resolve();cfg=cfgs[0].resolve();cwd=cfg.parent
+              report['yaml_original']=cfg.read_text()
+              report['h5_inputs']=[str(p.relative_to(target)) for p in target.rglob('*.h5')]
+              print('CONFIG',report['yaml_original'],flush=True)
+              # Exercise the publisher-provided example with no change of initial-data scheme.
+              # Bound runtime; never count an interrupted run as complete.
+              cmd=[str(exe),'--input-file',cfg.name,'+p2']
+              report['command']=cmd
+              with (root/'cce-run.log').open('w') as log:
+                  try:
+                      q=subprocess.run(cmd,cwd=cwd,stdout=log,stderr=subprocess.STDOUT,timeout=135)
+                      report['returncode']=q.returncode
+                  except subprocess.TimeoutExpired:
+                      report['returncode']=124
+              report['log_tail']=(root/'cce-run.log').read_text(errors='replace')[-12000:]
+              report['outputs']=[]
+              for p in cwd.glob('*Reduction*.h5'):
+                  row={'path':p.name,'bytes':p.stat().st_size}
+                  try:
+                      with h5py.File(p) as f:
+                          ds={}
+                          def visit(n,o):
+                              if isinstance(o,h5py.Dataset):ds[n]=list(o.shape)
+                          f.visititems(visit);row['datasets']=ds
+                  except Exception as e:row['read_error']=str(e)
+                  report['outputs'].append(row)
+              checker=cwd/'CheckCceOutput.py'
+              if report['returncode']==0 and checker.exists():
+                  q=subprocess.run(['python',str(checker)],cwd=cwd,capture_output=True,text=True,timeout=45)
+                  report['checker_returncode']=q.returncode
+                  report['checker_output']=(q.stdout+q.stderr)[-8000:]
+              report['status']='completed' if report['returncode']==0 else 'incomplete'
+          except Exception as e:
+              report['status']='blocked';report['error']=str(e);report['traceback']=traceback.format_exc()[-5000:]
+          output.write_text(json.dumps(report,indent=2))
+          print('PUBLIC_RELEASE_RESULT',json.dumps({k:v for k,v in report.items() if k not in ['yaml_original','log_tail','traceback']}),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-spectre-release-regression
+          path: |
+            public-release-result.json
+            cce-run.log
+          retention-days: 14
+          if-no-files-found: warn
