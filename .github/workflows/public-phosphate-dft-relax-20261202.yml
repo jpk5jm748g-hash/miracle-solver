@@ -1,0 +1,84 @@
+name: Public continuum-solvated DFT endpoint relaxation
+on:
+  push:
+    branches: [public-phosphate-benchmark-20261130]
+    paths: ['.github/workflows/public-phosphate-dft-relax-20261202.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  endpoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        species: [water, dihydrogen_phosphate, trimetaphosphate]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      SPECIES: ${{ matrix.species }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned solvers
+        run: |
+          python -m pip install --disable-pip-version-check pyscf==2.9.0 geometric==1.1 numpy==1.26.4 scipy==1.14.1
+          python -m pip freeze
+      - name: Relax public inorganic endpoint and inspect gradients
+        run: |
+          python - <<'PY'
+          import json, os, platform, time, traceback
+          import numpy as np, pyscf, geometric
+          from pyscf import gto,dft,lib
+          from pyscf.geomopt.geometric_solver import kernel
+          lib.num_threads(2)
+          systems={
+          'water':(0, 'O 0.00496 0.38102 0; H -0.77678 -0.18044 0; H 0.77181 -0.20058 0'),
+          'dihydrogen_phosphate':(-1, 'O 0.06928877 -0.93893215 1.49544058; P 0.03071006 -0.49033558 0.07291137; O 0.15077414 -1.47428592 -1.04224114; O 1.17285574 0.66072563 -0.12277495; O -1.33503794 0.37390906 -0.16359041; H 1.30583344 0.77586076 -1.06761690; H -1.53023602 0.83222162 0.65829038'),
+          'trimetaphosphate':(-3, 'O -1.20096065 -1.52543990 -1.39089644; P -0.89353755 -1.40231037 0.05338994; O -1.39994382 -2.42358123 1.00145056; O -1.38768059 0.03728462 0.63607273; P -0.75169642 1.47120050 0.19391037; O -1.16086796 2.44037616 1.23904137; O -1.03778440 1.76363667 -1.23042894; O 0.83898633 1.20195759 0.42775031; P 1.65273522 -0.07246802 -0.18107095; O 1.72123403 -0.00255107 -1.65951112; O 2.90465025 -0.17362645 0.60704801; O 0.71486455 -1.31447849 0.30324317')
+          }
+          species=os.environ['SPECIES']; q,atoms=systems[species]
+          report={'species':species,'charge':q,'scope':'public inorganic DFT/continuum endpoint screen only, not TS/IRC or solution Gibbs energy','python':platform.python_version(),'pyscf':pyscf.__version__,'xc':'PBE','basis':'6-31+g*','solvent':'C-PCM','eps':78.3553,'density_fitted':True,'grid_level':1}
+          def save():
+              open('endpoint.json','w').write(json.dumps(report,indent=2))
+          def calc(m):
+              mf=dft.RKS(m).density_fit().PCM();mf.xc='PBE';mf.grids.level=1;mf.conv_tol=1e-9;mf.max_cycle=100
+              mf.with_solvent.method='C-PCM';mf.with_solvent.eps=78.3553
+              return mf
+          try:
+              mol=gto.M(atom=atoms,unit='Angstrom',basis=report['basis'],charge=q,spin=0,verbose=0)
+              mf=calc(mol); E=float(mf.kernel());assert mf.converged
+              G=mf.nuc_grad_method().kernel()
+              report.update(initial_energy_Eh=E,initial_max_gradient_Eh_bohr=float(np.linalg.norm(G,axis=1).max()));save()
+              print('INITIAL',json.dumps(report),flush=True)
+              conv,optmol=kernel(mf,maxsteps=25)
+              mf2=calc(optmol);E2=float(mf2.kernel());assert mf2.converged
+              G2=mf2.nuc_grad_method().kernel()
+              report.update(optimizer_converged=bool(conv),final_energy_Eh=E2,final_max_gradient_Eh_bohr=float(np.linalg.norm(G2,axis=1).max()),optimized_atoms=[(optmol.atom_symbol(i),optmol.atom_coord(i,unit='Angstrom').tolist()) for i in range(optmol.natm)])
+              save();print('RELAXATION',json.dumps(report),flush=True)
+              # A projected Hessian calculation for the small endpoints only.
+              # Attempt the PCM Hessian; if unavailable, report the exact failure.
+              if species!='trimetaphosphate' and conv:
+                  try:
+                      h=mf2.Hessian().kernel().transpose(0,2,1,3).reshape(3*optmol.natm,-1)
+                      r=optmol.atom_coords();r=r-r.mean(axis=0)
+                      rigid=np.stack([np.tile(e,(len(r),1)).ravel() for e in np.eye(3)]+[np.cross(np.tile(e,(len(r),1)),r).ravel() for e in np.eye(3)],axis=1)
+                      u,s,v=np.linalg.svd(rigid,full_matrices=True);rank=int(sum(s>1e-8));Q=u[:,rank:]
+                      ev=np.linalg.eigvalsh(Q.T@((h+h.T)/2)@Q)
+                      report['hessian']={'projected_curvatures_Eh_bohr2':ev.tolist(),'max_asymmetry':float(np.max(abs(h-h.T))),'rigid_rank':rank,'positive':bool(min(ev)>0)}
+                  except Exception as e:report['hessian_error']=repr(e)
+              save();print('FINAL',json.dumps(report),flush=True)
+              assert conv and report['final_max_gradient_Eh_bohr']<0.001
+          except Exception as e:
+              report['error']=repr(e);report['traceback']=traceback.format_exc()[-4000:];save();print('ERROR',json.dumps(report),flush=True);raise
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phosphate-dft-${{ matrix.species }}
+          path: endpoint.json
+          if-no-files-found: warn
+          retention-days: 3
