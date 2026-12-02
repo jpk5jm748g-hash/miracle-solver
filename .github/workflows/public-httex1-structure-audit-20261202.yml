@@ -61,19 +61,19 @@ jobs:
                       if not c: print('NO_SNAPSHOT',category);continue
                       i=sorted(c,key=lambda i:(not any(v in i.filename.lower().split('/')[-1] for v in ['final','prod','last','part0203']),i.compress_size))[0]
                       # Stream the original member, CRC-verify through EOF, and retain only amino-acid records before MDTraj loading.
-                  digest=hashlib.sha256(); aa=set('ALA ARG ASN ASP CYS GLU GLN GLY HIS ILE LEU LYS MET PHE PRO SER THR TRP TYR VAL HID HIE HIP CYX ASH GLH LYN'.split())
-                  with z.open(i) as h:
-                      title=h.readline(); count=h.readline(); digest.update(title);digest.update(count)
-                      n_orig=int(count); kept=[]
-                      for k in range(n_orig):
-                          line=h.readline();digest.update(line)
-                          if line[5:10].strip().decode('ascii') in aa: kept.append(line)
-                      box=h.readline();digest.update(box)
-                      rest=h.read();digest.update(rest)
-                  assert kept and box
-                  with open('snapshot.gro','wb') as h:
-                      h.write(title);h.write((str(len(kept))+'\n').encode());h.writelines(kept);h.write(box)
-                  original_sha=digest.hexdigest()
+                      digest=hashlib.sha256(); aa=set('ALA ARG ASN ASP CYS GLU GLN GLY HIS ILE LEU LYS MET PHE PRO SER THR TRP TYR VAL HID HIE HIP CYX ASH GLH LYN'.split())
+                      with z.open(i) as h:
+                          title=h.readline(); count=h.readline(); digest.update(title);digest.update(count)
+                          n_orig=int(count); kept=[]
+                          for k in range(n_orig):
+                              line=h.readline();digest.update(line)
+                              if line[5:10].strip().decode('ascii') in aa: kept.append(line)
+                          box=h.readline();digest.update(box)
+                          rest=h.read();digest.update(rest)
+                      assert kept and box
+                      with open('snapshot.gro','wb') as h:
+                          h.write(title);h.write((str(len(kept))+'\n').encode());h.writelines(kept);h.write(box)
+                      original_sha=digest.hexdigest()
                       tr=mdtraj.load('snapshot.gro')
                       ca=tr.topology.select('protein and name CA')
                       prot=tr.atom_slice(tr.topology.select('protein'))
