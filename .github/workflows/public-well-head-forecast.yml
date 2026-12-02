@@ -1,0 +1,64 @@
+name: Public well-head forecasting benchmark
+on:
+  push:
+    branches: [solver-bootstrap-hydrology-20261201]
+    paths: ['.github/workflows/public-well-head-forecast.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3
+      - run: |
+          python -u - <<'PY'
+          import numpy as np,pandas as pd, scipy,sys,json,urllib.request as u,io,hashlib,re
+          from scipy.optimize import lsq_linear
+          root="https://catalogue.ceh.ac.uk/datastore/eidchub/9a46d428-958f-4ac1-86eb-94eee70c0955/"
+          def get(path):
+              with u.urlopen(root+path,timeout=60) as f:b=f.read()
+              print("SOURCE",root+path,len(b),hashlib.sha256(b).hexdigest())
+              return b
+          a=pd.read_csv(io.BytesIO(get("Catchment_Timeseries/hydro-meteorological/daily/camels_gb_v2_hydromet_daily_timeseries_39001_19701001-20220930.csv")))
+          a.index=pd.to_datetime(a.date)
+          met=a[["precipitation_haduk","pet_hydrope"]].resample("MS").sum(min_count=1)
+          met.columns=["P","PET"]
+          assert np.isfinite(met).all().all()
+          # Prespecified recharge proxy: monthly positive climatic balance; not measured recharge.
+          met["R"]=(met.P-met.PET).clip(lower=0)/100
+          path="Catchment_Timeseries/groundwater/monthly/"
+          directory=get(path).decode()
+          links=re.findall(r'href="([^"]+)"',directory)
+          def metrics(y,z):
+              return {"n":len(y),"rmse":float(np.sqrt(np.mean((y-z)**2))),"nse":float(1-np.sum((y-z)**2)/np.sum((y-y.mean())**2)),"bias":float(np.mean(z-y))}
+          print("ENV",sys.version,np.__version__,pd.__version__,scipy.__version__)
+          for well in ["su76_46","su57_159"]:
+              files=[v.rsplit("/",1)[-1] for v in links if well in v.lower() and v.lower().endswith(".csv")]
+              assert len(files)==1,files
+              h=pd.read_csv(io.BytesIO(get(path+files[0])));print("HEAD_SCHEMA",well,h.columns.tolist(),h.head(3).to_json(orient="records"))
+              h.index=pd.to_datetime(h.date).to_period("M").to_timestamp()
+              z=met.join(h[["groundwater_level"]],how="left").loc["1975":"2022-09-01"].rename(columns={"groundwater_level":"h"})
+              # Use only completed preceding months; do not use target-month rainfall.
+              z["prev"]=z.h.shift(1);z["rain"]=z.R.shift(1);z["rain2"]=z.R.shift(2)
+              f=z.dropna(subset=["h","prev","rain","rain2"])
+              train=f.loc[:"2013-12"];test=f.loc["2014-01":]
+              assert len(train)>100 and len(test)>50
+              def design(d):return np.column_stack([np.ones(len(d)),d.prev,d.rain,d.rain2])
+              fit=lsq_linear(design(train),train.h,bounds=([-np.inf,0,0,0],[np.inf,.9999,np.inf,np.inf]),tol=1e-12)
+              p=fit.x;assert fit.success
+              # Chronological rolling one-month forecast using observed prior head.
+              obs=test.h.to_numpy()
+              print("HEAD_ROLL",well,json.dumps({"train_n":len(train),"fit":p.tolist(),"persistence":metrics(obs,test.prev.to_numpy()),"model":metrics(obs,design(test)@p)}))
+              # Open-loop forced reconstruction with one initial observed head, no updates.
+              v=z.loc["2014-01":].copy();prev=z.loc["2013-12-01","h"]
+              if not np.isfinite(prev):print("OPEN_LOOP_BLOCKED",well);continue
+              predictions=[]
+              for row in v.itertuples():
+                  prev=p[0]+p[1]*prev+p[2]*row.rain+p[3]*row.rain2;predictions.append(prev)
+              ok=v.h.notna().to_numpy();print("HEAD_OPEN",well,json.dumps(metrics(v.h.to_numpy()[ok],np.array(predictions)[ok])))
+          PY
