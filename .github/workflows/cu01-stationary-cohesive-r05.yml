@@ -1,0 +1,113 @@
+name: Public Cu01 stationary band and cohesive diagnostics
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cu01-stationary-cohesive-r05.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stationary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - name: Fetch public refined band and install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps python3-numpy
+          dpkg-query -W lammps
+          gh run download 46835619163 --repo jpk5jm748g-hash/miracle-solver -n public-cu01-band-5 -D old
+          curl -fL --retry 2 'https://www.ctcms.nist.gov/potentials/Download/2001--Mishin-Y-Mehl-M-J-Papaconstantopoulos-D-A-et-al--Cu-1/2/Cu01.eam.alloy' -o Cu01.eam.alloy
+          echo '5e374260448eea5c26de59432d75e702c1778cc6999d2527a789e5387ce9dc9e  Cu01.eam.alloy' | sha256sum -c
+      - name: Full free-coordinate matrices at endpoints and climbing image
+        run: |
+          cat > stationary.py <<'PY'
+          import pathlib as P,subprocess as S,json,re,numpy as np
+          old=json.loads(P.Path('old/band.json').read_text())
+          peak=1+max(range(len(old['images'])),key=lambda i:old['images'][i][1])
+          assert peak not in (1,len(old['images']))
+          pre=P.Path('old/in.neb').read_text().split('fix spring')[0]
+          n=924; rows=[]
+          for idx in sorted({1,peak,3}):
+              s=pre.replace('read_data nebstart.data',f'read_data old/band.{idx}.data')
+              for h in ([1e-4,5e-5] if idx==peak else [5e-5]):
+                  tag=f'img{idx}_{h}'
+                  P.Path(tag+'.in').write_text(s+f'run 0\nprint "PEF $(pe) $(fmax)"\ndynamical_matrix mobile regular {h} file {tag}.txt\n')
+                  with open(tag+'.log','w') as f:S.run(['lmp','-in',tag+'.in','-log','none'],stdout=f,stderr=S.STDOUT,check=True)
+                  pe,fmax=map(float,re.search(r'^PEF (.*)$',P.Path(tag+'.log').read_text(),re.M).group(1).split())
+                  A=np.loadtxt(tag+'.txt').reshape(3*n,3*n)
+                  P.Path(tag+'.txt').unlink()
+                  B=(A+A.T)/2
+                  eig=np.linalg.eigvalsh(B)
+                  res={'image':idx,'h_A':h,'dof':3*n,'energy_eV':pe,'fmax_eV_A':fmax,'negative':int(np.sum(eig<0)),'first5_native':eig[:5].tolist(),'max_native':float(eig[-1]),'symmetry_frobenius_native':float(np.linalg.norm(A-A.T))}
+                  # Save raw entries losslessly; this is finite-difference data, not intervals.
+                  np.savez_compressed(tag+'.npz',raw=A,eigenvalues=eig)
+                  rows.append(res);print('STATIONARY_JSON',json.dumps(res),flush=True)
+          P.Path('stationary.json').write_text(json.dumps({'peak_image':peak,'rows':rows},indent=2))
+          PY
+          python3 stationary.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu01-stationary-band
+          path: |
+            stationary.py
+            *.in
+            *.log
+            *.json
+            *.npz
+            Cu01.eam.alloy
+  cohesive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Fetch public slab and install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps
+          gh run download 46781472313 --repo jpk5jm748g-hash/miracle-solver -n public-cu01-relaxed-defects -D old
+          curl -fL --retry 2 'https://www.ctcms.nist.gov/potentials/Download/2001--Mishin-Y-Mehl-M-J-Papaconstantopoulos-D-A-et-al--Cu-1/2/Cu01.eam.alloy' -o Cu01.eam.alloy
+          echo '5e374260448eea5c26de59432d75e702c1778cc6999d2527a789e5387ce9dc9e  Cu01.eam.alloy' | sha256sum -c
+      - name: Rigid normal opening after initial normal relaxation
+        run: |
+          cat > cohesive.py <<'PY'
+          import pathlib as P,math,re,json,subprocess as S
+          a=3.615;C=a*math.sqrt(3);zcut=11.5*C/3
+          s=P.Path('old/gsf00.in').read_text().split('run 0')[0].replace('read_data gsf00.data','read_data old/gsf00.data')
+          s+=f'''min_style cg
+          minimize 1e-15 1e-9 3000 30000
+          unfix normal
+          region top block INF INF INF INF {zcut} INF units box
+          group upper region top
+          compute tf upper reduce sum fz
+          run 0
+          variable e0 equal $(pe)
+          variable area equal lx*ly
+          print "OPEN 0 0 $(-c_tf/v_area*160.2176634)"
+          '''
+          for n in range(1,81):
+              s+=f'displace_atoms upper move 0 0 0.1 units box\nrun 0\nprint "OPEN {n/10} $((pe-v_e0)/v_area*16.02176634) $(-c_tf/v_area*160.2176634)"\n'
+          P.Path('cohesive.in').write_text(s)
+          with open('cohesive.log','w') as f:S.run(['lmp','-in','cohesive.in','-log','none'],stdout=f,stderr=S.STDOUT,check=True)
+          rows=[list(map(float,p)) for p in re.findall(r'^OPEN ([-+0-9.eE]+) ([-+0-9.eE]+) ([-+0-9.eE]+)$',P.Path('cohesive.log').read_text(),re.M)]
+          assert len(rows)==81
+          result={'opening_A_energy_J_m2_traction_GPa':rows,'maximum_sample_GPa':max(p[2] for p in rows),'terminal_energy_J_m2':rows[-1][1]}
+          P.Path('cohesive.json').write_text(json.dumps(result,indent=2));print('COHESIVE_JSON',json.dumps(result),flush=True)
+          PY
+          python3 cohesive.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu01-cohesive
+          path: |
+            cohesive.py
+            cohesive.in
+            cohesive.log
+            cohesive.json
