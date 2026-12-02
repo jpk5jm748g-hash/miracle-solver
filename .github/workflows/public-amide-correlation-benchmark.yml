@@ -1,0 +1,72 @@
+name: Public amide electronic correlation benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/public-amide-correlation-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  electronic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyscf==2.8.0 numpy==1.26.4 scipy==1.14.1 rdkit==2024.9.6
+      - name: N-methylacetamide gradient and basis sensitivity
+        run: |
+          mkdir -p output
+          python - <<'PY'
+          import json, sys, platform
+          from pathlib import Path
+          import numpy as np
+          from rdkit import Chem, rdBase
+          from rdkit.Chem import AllChem
+          import pyscf
+          from pyscf import gto, scf, mp, cc, lib
+          lib.num_threads(2)
+          m=Chem.AddHs(Chem.MolFromSmiles('CC(=O)NC'))
+          assert AllChem.EmbedMolecule(m,randomSeed=314159)==0
+          assert AllChem.MMFFOptimizeMolecule(m,maxIters=500)==0
+          xyz=m.GetConformer().GetPositions()
+          atoms=[a.GetSymbol() for a in m.GetAtoms()]
+          carbonyl_O=atoms.index('O')
+          carbonyl_C=[a.GetIdx() for a in m.GetAtomWithIdx(carbonyl_O).GetNeighbors()][0]
+          axis=xyz[carbonyl_O]-xyz[carbonyl_C]; axis/=np.linalg.norm(axis)
+          results=[]
+          def solve(x,basis,method,grad=False):
+              mol=gto.M(atom=list(zip(atoms,x)),unit='Angstrom',basis=basis,verbose=0)
+              mf=scf.RHF(mol); mf.conv_tol=1.e-11
+              e=mf.kernel(); assert mf.converged
+              obj=mf
+              if method=='MP2':
+                  obj=mp.MP2(mf); obj.kernel(); e=obj.e_tot
+              if method=='CCSD':
+                  obj=cc.CCSD(mf); obj.conv_tol=1.e-10; obj.conv_tol_normt=1.e-8
+                  obj.kernel(); assert obj.converged; e=obj.e_tot
+              if not grad: return float(e)
+              g=obj.nuc_grad_method().kernel()
+              return float(e),g
+          for basis,method in [('6-31g','RHF'),('6-31g','MP2'),('6-31g','CCSD'),('6-31g*','RHF'),('6-31g*','MP2')]:
+              e,g=solve(xyz,basis,method,True)
+              h=1.e-4
+              xp=xyz.copy(); xm=xyz.copy(); xp[carbonyl_O]+=h*axis; xm[carbonyl_O]-=h*axis
+              fd=(solve(xp,basis,method)-solve(xm,basis,method))/(2*h)*0.529177210903
+              analytic=float(g[carbonyl_O]@axis)
+              assert np.isfinite(g).all()
+              row={'basis':basis,'method':method,'energy_Eh':e,'gradient_Eh_per_bohr':g.tolist(),'carbonyl_directional_gradient':analytic,'fd_gradient':fd,'fd_abs_error':abs(fd-analytic),'translation_gradient_norm':float(np.linalg.norm(g.sum(0)))}
+              results.append(row); print('BENCHMARK',json.dumps(row),flush=True)
+              Path('output/result.json').write_text(json.dumps({'scope':'isolated generic N-methylacetamide at one MMFF geometry; correlation and basis sensitivity, not certified physical reference','smiles':'CC(=O)NC','atoms':atoms,'coordinates_A':xyz.tolist(),'carbonyl_O':carbonyl_O,'carbonyl_C':carbonyl_C,'axis':axis.tolist(),'pyscf':pyscf.__version__,'rdkit':rdBase.rdkitVersion,'python':sys.version,'platform':platform.platform(),'results':results},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-amide-correlation-benchmark
+          path: output/
+          retention-days: 14
