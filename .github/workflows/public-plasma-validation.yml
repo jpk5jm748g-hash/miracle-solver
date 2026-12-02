@@ -1,4 +1,4 @@
-name: Public plasma data and numerical solver smoke test
+name: Public MMS native CDF quality inspection
 on:
   pull_request:
     paths:
@@ -14,63 +14,48 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install pinned standard numerical libraries
-        run: python -m pip install numpy==2.2.6 scipy==1.15.3 mpmath==1.3.0
-      - name: Public numerical and HAPI data smoke tests
+      - name: Install native CDF reader
+        run: python -m pip install numpy==2.2.6 cdflib==1.3.6
+      - name: Inspect native FPI quality flags
         run: |
           python - <<'PY'
-          import numpy as np, scipy, mpmath, sys, urllib.request, urllib.parse, json, csv, hashlib, pathlib
-          from scipy.special import roots_hermite
-          from scipy.integrate import quad
-          print(sys.version, np.__version__, scipy.__version__, mpmath.__version__)
-          x,w=roots_hermite(16)
-          assert abs(sum(w*x*x)/np.sqrt(np.pi)-0.5)<1e-12
-          print("PASS Gaussian moment smoke test")
-          base='https://cdaweb.gsfc.nasa.gov/hapi/'
-          path=pathlib.Path('public-data');path.mkdir(exist_ok=True)
-          with urllib.request.urlopen(base+'catalog',timeout=30) as r: catalog=json.load(r)
-          ids=[d['id'] for d in catalog['catalog'] if 'MMS3' in d['id'] and 'FGM' in d['id'] and 'BRST' in d['id']]
-          print('FGM candidates',ids)
-          for dataset in ids+['MMS3_EDP_BRST_L2_DCE']:
+          import cdflib,numpy as np,urllib.request,re,hashlib,json,pathlib,datetime,concurrent.futures
+          print('cdflib',cdflib.__version__,'numpy',np.__version__)
+          out=pathlib.Path('public-data');out.mkdir(exist_ok=True)
+          def get(url):
+              with urllib.request.urlopen(url,timeout=35) as r: return r.read()
+          start=np.datetime64('2017-07-11T22:34:00')
+          stop=np.datetime64('2017-07-11T22:34:06')
+          def inspect(item):
+              sc,species=item
+              tag=f'mms{sc}_{species}'
               try:
-                  def get(endpoint,params):
-                      with urllib.request.urlopen(base+endpoint+'?'+urllib.parse.urlencode(params),timeout=30) as r:return r.read()
-                  info=get('info',{'id':dataset})
-                  params=json.loads(info)['parameters']
-                  print(dataset,[(p['name'],p.get('size'),p.get('units')) for p in params])
-                  if 'EDP' in dataset:
-                      param='mms3_edp_dce_gse_brst_l2,mms3_edp_quality_brst_l2'
-                  else:
-                      names=[p['name'] for p in params if 'gse' in p['name'].lower() and 'b_' in p['name'].lower()]
-                      assert names, 'no GSE field parameter'
-                      flags=[p['name'] for p in params if 'flag' in p['name'].lower() or 'quality' in p['name'].lower()]
-                      param=','.join([names[0]]+flags[:1])
-                  print('Selected',param)
-                  data=get('data',{'id':dataset,'parameters':param,'time.min':'2017-07-11T22:34:00Z','time.max':'2017-07-11T22:34:06Z','format':'csv'})
-                  rows=list(csv.reader(data.decode().splitlines()))
-                  assert rows and len(rows[0])>=4 and rows[0][0].startswith('2017-07-11')
-                  (path/(dataset+'_info.json')).write_bytes(info)
-                  (path/(dataset+'.csv')).write_bytes(data)
-                  print(dataset,len(rows),hashlib.sha256(data).hexdigest())
-              except Exception as e: print(dataset,'ACQUISITION_FAILED',repr(e),getattr(e,'read',lambda:b'')()[:1000])
-          # Public particle moment acquisition for the published MMS event.
-          for dataset in [d['id'] for d in catalog['catalog'] if d['id'].startswith('MMS3_FPI_BRST_L2') and ('DES-MOMS' in d['id'] or 'DIS-MOMS' in d['id'] or 'DES_MOMS' in d['id'] or 'DIS_MOMS' in d['id'])]:
-              try:
-                  info=get('info',{'id':dataset}); params=json.loads(info)['parameters']
-                  names=[p['name'] for p in params if ('numberdensity' in p['name'].lower() or 'bulkv_gse' in p['name'].lower() or 'errorflags' in p['name'].lower() or 'prestensor_gse' in p['name'].lower()) and 'err' not in p['name'].lower().replace('errorflags','')]
-                  print('FPI',dataset,[(p['name'],p.get('size'),p.get('units')) for p in params])
-                  if not names: continue
-                  data=get('data',{'id':dataset,'parameters':','.join(names),'time.min':'2017-07-11T22:34:00Z','time.max':'2017-07-11T22:34:06Z','format':'csv'})
-                  rows=list(csv.reader(data.decode().splitlines()))
-                  assert rows and rows[0][0].startswith('2017-07-11')
-                  (path/(dataset+'_info.json')).write_bytes(info)
-                  (path/(dataset+'.csv')).write_bytes(data)
-                  (path/(dataset+'_selection.json')).write_text(json.dumps(names))
-                  print('FPI_DOWNLOAD',dataset,len(rows),hashlib.sha256(data).hexdigest())
-              except Exception as e: print('FPI_ACQUISITION_FAILED',dataset,repr(e))
+                  base=f'https://spdf.gsfc.nasa.gov/pub/data/mms/mms{sc}/fpi/brst/l2/{species}-moms/2017/07/'
+                  matches=re.findall(r'(?i)mms'+str(sc)+r'_fpi_brst_l2_'+species+r'-moms_(20170711\d{6})_v(\d+)\.(\d+)\.(\d+)\.cdf',get(base).decode())
+                  candidates=sorted(set(t for t in matches if t[0]<='20170711223400'),key=lambda t:(t[0],*[int(x) for x in t[1:]]),reverse=True)
+                  assert candidates,'no candidate in listing'
+                  t,a,b,c=candidates[0];name=f'mms{sc}_fpi_brst_l2_{species}-moms_{t}_v{a}.{b}.{c}.cdf'
+                  url=base+name;blob=get(url);p=out/name;p.write_bytes(blob)
+                  cdf=cdflib.CDF(p);ep=cdf.varget('Epoch');times=cdflib.cdfepoch.to_datetime(ep)
+                  mask=(times>=start)&(times<stop)
+                  prefix=f'mms{sc}_{species}_';flagname=prefix+'errorflags_brst'
+                  flags=cdf.varget(flagname)[mask];attrs=cdf.varattsget(flagname)
+                  summary={'url':url,'sha256':hashlib.sha256(blob).hexdigest(),'records':int(mask.sum()),'flag_histogram':{str(k):int(v) for k,v in zip(*np.unique(flags,return_counts=True))},'attributes':attrs}
+                  assert summary['records']>0,'candidate does not overlap'
+                  fields={'time':times[mask].astype(str),'flags':flags}
+                  for field in ['numberdensity','bulkv_gse','prestensor_gse']:
+                      fields[field]=cdf.varget(prefix+field+'_brst')[mask]
+                  np.savez_compressed(out/(tag+'.npz'),**fields)
+                  (out/(tag+'.json')).write_text(json.dumps(summary,default=str,indent=2))
+                  p.unlink()
+                  print('CDF_OK',tag,json.dumps(summary,default=str),flush=True)
+              except Exception as e: print('CDF_FAILED',tag,repr(e),flush=True)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(inspect,[(i,s) for i in range(1,5) for s in ['des','dis']]))
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: public-hapi-data
+          name: public-native-cdf-quality
           path: public-data/
-          if-no-files-found: warn
+          retention-days: 14
+          if-no-files-found: error
