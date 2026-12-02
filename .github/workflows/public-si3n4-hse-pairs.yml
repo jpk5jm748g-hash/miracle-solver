@@ -1,0 +1,71 @@
+name: Public amorphous Si3N4 HSE charge-pair metadata
+on:
+  push:
+    paths:
+      - '.github/workflows/public-si3n4-hse-pairs.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install atomistic parser
+        run: |
+          python -m pip install numpy==1.26.4 ase==3.30.0
+      - name: Verify archived public reference files
+        run: |
+          curl -fL --retry 1 --connect-timeout 15 --max-time 60 'https://zenodo.org/records/18887677/files/HSE_struc.tar.gz?download=1' -o HSE_struc.tar.gz
+          echo 'c02864f57e03b1441ff94b75084402e1  HSE_struc.tar.gz' | md5sum -c -
+          sha256sum HSE_struc.tar.gz
+          if curl -fL --retry 1 --connect-timeout 15 --max-time 30 'https://zenodo.org/records/18887677/files/CP2K_Build_Input_Data?download=1' -o CP2K_Build_Input_Data; then
+            echo 'a2635f16fe0e31f897b4577596a0f145  CP2K_Build_Input_Data' | md5sum -c -
+            sha256sum CP2K_Build_Input_Data
+            cat CP2K_Build_Input_Data
+          else
+            echo 'CP2K metadata download unavailable'
+          fi
+      - name: Match charge labels and structure IDs
+        run: |
+          python - <<'PY'
+          import io, tarfile, re, collections, json, pathlib, numpy as np
+          from ase.io import read
+          groups=collections.defaultdict(dict)
+          comments={}
+          with tarfile.open('HSE_struc.tar.gz','r:gz') as ar:
+              for m in ar.getmembers():
+                  if not m.isfile() or not m.name.endswith('.xyz'): continue
+                  p=pathlib.PurePosixPath(m.name)
+                  tag=p.parent.name
+                  match=re.search(r'(\d+)\.xyz$',p.name)
+                  assert match
+                  idx=int(match.group(1))
+                  raw=ar.extractfile(m).read().decode()
+                  a=read(io.StringIO(raw),format='extxyz',index=-1)
+                  assert len(a)==280 and np.count_nonzero(a.numbers==14)==120 and np.count_nonzero(a.numbers==7)==160
+                  assert idx not in groups[tag]
+                  groups[tag][idx]=a
+                  comments.setdefault(tag,raw.splitlines()[1])
+          ids=set.intersection(*(set(v) for v in groups.values()))
+          print(json.dumps({'groups':{k:len(v) for k,v in groups.items()},'matched_ids':len(ids),'comments':comments,'all_periodic':sum(all(a.pbc) for v in groups.values() for a in v.values()),'info_keys':sorted({k for v in groups.values() for a in v.values() for k in a.info})},sort_keys=True))
+          assert len(groups)==3 and len(ids)==100 and 'q0' in groups
+          def summary(x):
+              return dict(min=float(np.min(x)),median=float(np.median(x)),max=float(np.max(x)))
+          for k in groups:
+              if k=='q0': continue
+              rms=[];peak=[];aligned=0;direct=[]
+              for i in sorted(ids):
+                  a,b=groups['q0'][i],groups[k][i]
+                  if not np.array_equal(a.numbers,b.numbers): continue
+                  aligned+=1
+                  d=b.positions-a.positions
+                  direct.append(float(np.sqrt(np.mean(np.sum(d*d,axis=1)))))
+                  d-=d.mean(axis=0)
+                  rms.append(float(np.sqrt(np.mean(np.sum(d*d,axis=1)))))
+                  peak.append(float(np.max(np.linalg.norm(d,axis=1))))
+              print(json.dumps({'scope':'same file-index coordinate differences, not minimum-image relaxation or proof of identity mapping; no cell inferred','tag':k,'same_species_order':aligned,'raw_RMS_A':summary(direct),'translation_removed_RMS_A':summary(rms),'translation_removed_max_A':summary(peak)},sort_keys=True))
+          PY
