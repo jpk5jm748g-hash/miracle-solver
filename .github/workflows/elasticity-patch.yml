@@ -1,0 +1,59 @@
+name: Classical 3D elasticity manufactured shear
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/elasticity-patch.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  manufactured:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install scikit-fem==11.0.0 numpy==2.2.6 scipy==1.15.3
+      - name: Unit cube quadratic displacement manufactured solution
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, skfem, sys
+          from skfem import MeshTet, Basis, FacetBasis, ElementVector, ElementTetP1, ElementTetP2, LinearForm, asm, condense, solve
+          from skfem.models.elasticity import linear_elasticity
+          # Public generic linear elasticity verification only.
+          # u=(z^2,0,0), lambda=mu=1, body force=(-2,0,0);
+          # exact traction on natural boundary, clamped at z=0.
+          @LinearForm
+          def body(v,w): return -2*v[0]
+          @LinearForm
+          def traction(v,w): return 2*w.x[2]*(w.n[2]*v[0]+w.n[0]*v[2])
+          errs=[]
+          for n,element in [(2,ElementTetP1()),(4,ElementTetP1()),(8,ElementTetP1()),(3,ElementTetP2())]:
+              x=np.linspace(0,1,n+1)
+              m=MeshTet.init_tensor(x,x,x)
+              el=ElementVector(element)
+              b=Basis(m,el,intorder=5)
+              fb=FacetBasis(m,el,facets=m.boundary_facets(),intorder=5)
+              K=asm(linear_elasticity(1.,1.),b)
+              f=asm(body,b)+asm(traction,fb)
+              D=b.get_dofs(lambda x:np.isclose(x[2],0)).all()
+              u=solve(*condense(K,f,D=D))
+              I=np.setdiff1d(np.arange(b.N),D)
+              r=np.linalg.norm((K@u-f)[I])
+              e=float(u@K@u)
+              err=4/3-e
+              print('case',n,type(element).__name__,'dofs',b.N,'energy',e,'energy_error_sq',err,'residual',r)
+              assert r<1e-9
+              if isinstance(element,ElementTetP1):
+                  assert err>0
+                  errs.append(err)
+              else:
+                  exact=np.zeros(b.N)
+                  idx=b.split_indices()[0]
+                  exact[idx]=b.doflocs[2,idx]**2
+                  assert np.max(np.abs(u-exact))<1e-9 and abs(err)<1e-9
+          assert errs[2]<errs[1]<errs[0]
+          print(sys.version,skfem.__version__,np.__version__,scipy.__version__)
+          print('PASS: 3D shear manufactured-solution convergence and quadratic reproduction')
+          PY
