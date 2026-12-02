@@ -1,0 +1,119 @@
+name: Public monthly gravity and EOP archive reference data
+on:
+  pull_request:
+    paths: ['.github/workflows/public-gravity-archive-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pyshtools==4.13.1 requests==2.32.3
+      - name: Public GRACE-FO spectral synthesis and vintage retrieval
+        run: |
+          python - <<'PY'
+          import numpy as np,pyshtools as sh,requests,hashlib,json,re,gzip
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import datetime,date
+          from urllib.parse import quote
+          def get(u):
+              r=requests.get(u,timeout=45);r.raise_for_status();return r.content
+          def emit(tag,d):print(tag,json.dumps(d,separators=(',',':')),flush=True)
+          root='https://isdc-data.gfz.de/grace-fo/Level-2/GFZ/RL06.3/'
+          spans=[(1,31),(32,60),(61,91),(92,121),(122,152),(153,182),(183,213),(214,244),(245,274),(275,305),(306,335),(336,366)]
+          def field(ab):
+              a,b=ab;name=f'GSM-2_2024{a:03d}-2024{b:03d}_GRFO_GFZOP_BA01_0603.gz';raw=get(root+name)
+              txt=gzip.decompress(raw).decode('ascii','replace');assert 'GRCOF2' in txt
+              c=np.zeros((2,61,61));n=0
+              for line in txt.splitlines():
+                  v=line.split()
+                  if v and v[0] in ('gfc','GRCOF2'):
+                      l,m=map(int,v[1:3]);c[:,l,m]=[float(x.replace('D','E')) for x in v[3:5]];n+=1
+              assert n==1891,n
+              return name,hashlib.sha256(raw).hexdigest(),c
+          def safe_field(ab):
+              try:return field(ab)
+              except Exception as e:return (ab,str(e))
+          with ThreadPoolExecutor(max_workers=2) as ex:raw_fields=list(ex.map(safe_field,spans))
+          fields=[v for v in raw_fields if len(v)==3]
+          emit('GRAVITY_FETCH',dict(ok=len(fields),failed=[v for v in raw_fields if len(v)!=3]))
+          rad=6378136.46; M=3.986004415e14/6.67430e-11
+          mean=np.mean([x[2] for x in fields],axis=0) if fields else np.zeros((2,61,61))
+          # A band-limited equivalent rigid shell, NOT a physical GRACE mass inversion.
+          for name,sha,c in fields:
+              d=c-mean; d[:,:2,:]=0
+              coeff=d*(M/(4*np.pi*rad**2))*(2*np.arange(61)[None,:,None]+1)
+              # Gaussian angular heat kernel 300 km smoothing, defined by spectral multiplier.
+              l=np.arange(61);coeff*=np.exp(-.5*(300000/rad)**2*l*(l+1))[None,:,None]
+              grid=sh.SHCoeffs.from_array(coeff,normalization='4pi',csphase=1).expand(grid='GLQ')
+              back=grid.expand(normalization='4pi',csphase=1,lmax_calc=60).coeffs
+              emit('GRAVITY',dict(name=name,sha256=sha,degree2=[c[0,2,0],c[0,2,1],c[1,2,1],c[0,2,2],c[1,2,2]],shell_minmax_kgm2=[float(grid.data.min()),float(grid.data.max())],spectral_rms_kgm2=float(np.sqrt(np.sum(coeff**2))),roundtrip_max=float(np.max(abs(back-coeff)))))
+          # Retrieval only: compact public archive observations, no forecasting algorithm here.
+          epoch=date(1858,11,17)
+          def mjd(s):
+              for fmt in ['%d %B %Y','%d %b %Y']:
+                  try:return (datetime.strptime(s,fmt).date()-epoch).days
+                  except ValueError:pass
+              raise ValueError(s)
+          def date_from(t):
+              q=re.search(r'\b(\d{1,2}\s+[A-Za-z]+\s+20\d\d)\b',t[:2000]);assert q
+              return mjd(q.group(1))
+          def bulletin_b(j):
+              try:
+                  raw=get(f'https://datacenter.iers.org/products/eop/bulletinb/format_2009/bulletinb-{j}.txt')
+                  t=raw.decode('ascii','replace');pub=date_from(t)
+                  part=re.split(r'Preliminary extension',t,flags=re.I)[0];v={}
+                  for l in part.splitlines():
+                      a=l.split()
+                      try:
+                          if len(a)==14 and 2023<=int(a[0])<=2026:
+                              d=int(a[3]);assert d<pub
+                              v[d]=[float(x) for x in a[4:7]]
+                      except ValueError:pass
+                  assert 27<=len(v)<=32,(j,len(v))
+                  return (j,pub,v,hashlib.sha256(raw).hexdigest())
+              except Exception as e:return(j,str(e))
+          def bulletin_a(j):
+              try:
+                  y,i=j;rom={2024:'xxxvii',2025:'xxxviii',2026:'xxxix'}[y]
+                  raw=get(f'https://datacenter.iers.org/products/eop/rapid/bulletina/{y-1987}-volume-{rom}/bulletina-{rom}-{i:03d}.txt')
+                  t=raw.decode('ascii','replace');pub=date_from(t);q=[];f={}
+                  for l in t.splitlines():
+                      a=l.split()
+                      try:
+                          if len(a)==10 and a[0] in [str(y%100),str(y%100-1)] and 60290<=int(a[3])<=61430:q.append([int(a[3]),float(a[4])*1000,float(a[6])*1000,float(a[8])*1000])
+                          if len(a)==7 and a[0] in [str(y),str(y+1)] and 60290<=int(a[3])<=61800:f[int(a[3])]=[float(x)*1000 for x in a[4:7]]
+                      except ValueError:pass
+                  q=np.array(q);o=int(q[-1,0]);assert len(q)==7 and np.all(np.diff(q[:,0])==1) and o<=pub and min(f)==o+1
+                  w=np.exp(-.5*(np.arange(6)/2)**2);w/=w.sum()
+                  # Store issue-time level and slopes; compact rounded inputs preserve source resolution.
+                  return (y,i,pub,o,q[-1,1:].tolist(),(q[-1,1:]-q[-2,1:]).tolist(),(w@np.diff(q[:,1:],axis=0)[::-1]).tolist(),{h:f[o+h] for h in (1,7,30)},hashlib.sha256(raw).hexdigest())
+              except Exception as e:return(j,str(e))
+          with ThreadPoolExecutor(max_workers=2) as ex:
+              bs=list(ex.map(bulletin_b,range(432,465)))
+          final={}
+          for a in bs:
+              if len(a)==4:
+                  j,pub,v,sha=a
+                  for d,x in v.items():
+                      if d not in final or pub<final[d][0]:final[d]=(pub,x)
+          emit('B_METADATA',dict(ok=[(a[0],a[1],a[3]) for a in bs if len(a)==4],failed=[a for a in bs if len(a)!=4],days=len(final)))
+          with ThreadPoolExecutor(max_workers=2) as ex:
+              aa=list(ex.map(bulletin_a,[(2024,i) for i in range(1,53)]+[(2025,i) for i in range(1,53)]+[(2026,i) for i in range(1,44)]))
+          emit('A_METADATA',dict(ok=sum(len(a)==9 for a in aa),failed=[a for a in aa if len(a)!=9]))
+          for a in aa:
+              if len(a)!=9:continue
+              y,i,pub,o,lev,slope,gs,f,sha=a
+              # Raw archived target and predictor values; local scoring will only reveal target on later release date.
+              vals=[]
+              for h in (1,7,30):
+                  d=o+h
+                  if d in final:
+                      release,v=final[d];vals.append([h,release,*v,*f[h]])
+              emit('VINTAGE_ROW',[y,i,pub,o,[round(v,8) for v in lev],[round(v,8) for v in slope],[round(v,8) for v in gs],vals,sha])
+          PY
