@@ -1,0 +1,68 @@
+name: Public SKY130 MIM primitive smoke
+on:
+  push:
+    paths:
+      - '.github/workflows/sky130-mim-public-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install simulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Upstream deterministic primitive test
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import urllib.request, re, math, subprocess, pathlib, hashlib
+          base='https://raw.githubusercontent.com/google/skywater-pdk-libs-sky130_fd_pr/f62031a1be9aefe902d6d54cddd6f59b57627436/'
+          def fetch(path):
+              b=urllib.request.urlopen(base+path,timeout=20).read()
+              print(path,'SHA256',hashlib.sha256(b).hexdigest(),flush=True)
+              return b.decode()
+          model=fetch('cells/cap_mim_m3/sky130_fd_pr__cap_mim_m3_1.model.spice')
+          common=fetch('models/sky130_fd_pr__model__r+c.model.spice')
+          def value(text,key):
+              m=re.search(r'\b'+re.escape(key)+r'\s*=\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)(u?)\b',text,re.I)
+              assert m,key
+              return float(m.group(1))*(1e-6 if m.group(2) else 1)
+          # Disable random mismatch explicitly; only translate quoted expressions to braces.
+          primitive=re.sub(r"\s+dev/gauss='[^']*'","",model,flags=re.I)
+          assert 'dev/gauss' not in primitive.lower()
+          primitive=re.sub(r"'([^']*)'",r'{\1}',primitive)
+          results=[]
+          for corner in ('res_typical__cap_typical','res_low__cap_low','res_high__cap_high','res_high__cap_low','res_low__cap_high'):
+              r=fetch('models/r+c/'+corner+'.spice')
+              c=fetch('models/r+c/'+corner+'__lin.spice')
+              params={k:value(r,k) for k in ('tol_m3','rm3','rcvia3')}
+              params.update({k:value(c,k) for k in ('camimc','cpmimc')})
+              params.update({k:value(common,k) for k in ('m3_dw','tc1rm3','tc2rm3','tc1rvia3','tc2rvia3')})
+              # Default 1 um square geometry, 1 kohm source resistor; public generic test only.
+              d=1+(params['m3_dw']+params['tol_m3'])*1e6
+              C=params['camimc']*d*d+4*params['cpmimc']*d
+              R=1000+params['rm3']+params['rcvia3']*.56**2/d**2
+              tau=R*C
+              deck='Public deterministic MIM primitive\n.options tnom=30\n.temp 30\n'
+              deck+='\n'.join('.param '+k+'='+str(v) for k,v in params.items())+'\n'
+              deck+=primitive+'\nVsrc in 0 DC 1\nRext in out 1k\nX1 out 0 sky130_fd_pr__cap_mim_m3_1 w=1 l=1 mf=1\n'
+              deck+=f'.tran {tau/500:.14g} {4*tau:.14g} 0 {tau/500:.14g} UIC\n.meas tran current FIND i(Vsrc) AT={tau:.14g}\n.end\n'
+              p=pathlib.Path(corner+'.cir');p.write_text(deck)
+              q=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=30)
+              print(q.stdout,q.stderr,flush=True)
+              assert q.returncode==0
+              m=re.search(r'^current\s*=\s*([-+\d.eE]+)',q.stdout,re.M|re.I)
+              assert m,corner
+              predicted=-math.exp(-1)/R
+              error=abs(float(m.group(1))-predicted)/abs(predicted)
+              print(corner,'C_F',C,'R_ohm',R,'tau_s',tau,'relative_sample_error',error,flush=True)
+              assert error<0.002
+              results.append(corner)
+          print('PUBLIC_SKY130_MIM_PASS',len(results),flush=True)
+          PY
