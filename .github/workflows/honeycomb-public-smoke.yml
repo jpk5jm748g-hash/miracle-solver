@@ -1,0 +1,158 @@
+name: Public QCD solver smoke and PDF moments
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+    paths: ['.github/workflows/honeycomb-public-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  honeycomb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install public build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-13 make git
+          gcc-13 --version
+      - name: Build public upstream library
+        run: |
+          set -euo pipefail
+          git clone https://github.com/QCDatHT/honeycomb.git
+          cd honeycomb
+          git checkout 1b510b7e93d10e487c74c3ffbf962b9050ece1ca
+          git rev-parse HEAD
+          chmod +x configure.sh
+          ./configure.sh gcc-13
+          make -j2
+          make -j2 test
+          test -s lib/libtw3ev.a
+          sha256sum lib/libtw3ev.a
+      - name: Public model time-step convergence
+        run: |
+          set -euo pipefail
+          cd honeycomb
+          for steps in 100 200 400; do
+            sed -i -E "s/^nstep[[:space:]]+.*/nstep $steps/; s/^n_thread[[:space:]]+.*/n_thread 2/" tests/config_*.in
+            (cd tests/bin && timeout 240 ./generic_tests.out) > "test-$steps.log" 2>&1
+            grep -F 'end fifth test' "test-$steps.log"
+            mv dat/results "results-$steps"
+          done
+          cat > audit_public_models.py <<'PY'
+          import pathlib, math, json
+          def load(p):
+              rows=[list(map(float,l.split())) for l in p.read_text().splitlines() if l.strip()]
+              assert rows and all(len(r)==6 and all(math.isfinite(x) for x in r) for r in rows), p
+              return [r[:5] for r in rows],[r[5] for r in rows]
+          def diff(a,b):
+              x,u=load(a); y,v=load(b)
+              assert x==y,(a,b)
+              d=[x-y for x,y in zip(u,v)]
+              return {"max_abs":max(map(abs,d)), "l2_rel":math.sqrt(sum(x*x for x in d)/max(sum(x*x for x in u),1e-300)), "points":len(d)}
+          output={"roundtrip":{},"step_difference":{}}
+          for n in [100,200,400]:
+              folder=pathlib.Path(f"results-{n}/back_and_forth_evolution")
+              out={}
+              for p in sorted(folder.glob("initial*")):
+                  if p.name.endswith("card.txt"): continue
+                  q=folder/p.name.replace("initial","BandF",1)
+                  if q.is_file(): out[p.name]=diff(p,q)
+              assert len(out)>=8, list(folder.iterdir())
+              output["roundtrip"][str(n)]=out
+          for n,m in [(100,200),(200,400)]:
+              f=pathlib.Path(f"results-{n}/no_charm_no_bottom_1_to_10")
+              g=pathlib.Path(f"results-{m}/no_charm_no_bottom_1_to_10")
+              out={}
+              for p in sorted(f.glob("result*")):
+                  if p.name.endswith("card.txt"): continue
+                  out[p.name]=diff(p,g/p.name)
+              assert len(out)>=8
+              output["step_difference"][f"{n}-{m}"]=out
+          pathlib.Path("honeycomb_convergence.json").write_text(json.dumps(output,indent=2)+"\n")
+          for kind, data in output.items():
+              for n, v in data.items():
+                  print("HC_SUMMARY",kind,n,len(v),max(x["max_abs"] for x in v.values()),max(x["l2_rel"] for x in v.values()))
+          PY
+          python3 audit_public_models.py
+      - name: Retain public convergence output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-honeycomb-convergence
+          path: |
+            honeycomb/test-*.log
+            honeycomb/audit_public_models.py
+            honeycomb/honeycomb_convergence.json
+            honeycomb/results-*/back_and_forth_evolution/
+            honeycomb/results-*/no_charm_no_bottom_1_to_10/
+  lhapdf-public:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Install LHAPDF
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 -o miniforge.sh https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
+          sha256sum miniforge.sh
+          bash miniforge.sh -b -p "$RUNNER_TEMP/miniforge"
+          "$RUNNER_TEMP/miniforge/bin/conda" create -y -n public-pdf --override-channels -c conda-forge python=3.12 lhapdf numpy
+          "$RUNNER_TEMP/miniforge/bin/conda" list -n public-pdf
+      - name: Download official public set
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pdfsets
+          curl --fail --location --retry 2 --output public-pdf.tar.gz https://lhapdfsets.web.cern.ch/current/NNPDFpol20_nnlo_as_01180_mhou.tar.gz
+          sha256sum public-pdf.tar.gz
+          tar -xzf public-pdf.tar.gz -C pdfsets
+      - name: Compute public endpoint bins and covariance
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > public_endpoint.py <<'PY'
+          import hashlib, json, pathlib, platform
+          import lhapdf, numpy as np
+          name="NNPDFpol20_nnlo_as_01180_mhou"
+          lhapdf.pathsPrepend(str(pathlib.Path("pdfsets").resolve()))
+          pdfs=lhapdf.mkPDFs(name)
+          assert len(pdfs)==101
+          xmin=max(p.xMin for p in pdfs)
+          lower=sorted(set([xmin]+[x for x in [1e-6,1e-5,1e-4,1e-3,.05,1.] if x>xmin]))
+          assert lower[-1]==1. and all(p.xMax>=1. for p in pdfs)
+          print("PDF_XMIN",xmin,lower)
+          def moment(p,q,lo,hi,order):
+              assert p.q2Min<=q*q<=p.q2Max
+              z,w=np.polynomial.legendre.leggauss(order)
+              edges=np.linspace(np.log(lo),np.log(hi),max(2,int(np.ceil(np.log(hi/lo)*12))+1))
+              f=set(p.flavors())
+              light=[i for i in [-3,-2,-1,1,2,3] if i in f]
+              allq=[i for i in f if 1<=abs(i)<=6]
+              v=np.zeros(3)
+              for a,b in zip(edges[:-1],edges[1:]):
+                  for zz,ww in zip(z,w):
+                      x=np.exp((a+b+(b-a)*zz)/2)
+                      v+=np.array([p.xfxQ(21,x,q),sum(p.xfxQ(i,x,q) for i in light),sum(p.xfxQ(i,x,q) for i in allq)])*ww*(b-a)/2
+              return v
+          result={"set":name,"lhapdf":lhapdf.version(),"numpy":np.__version__,"python":platform.python_version(),"archive_sha256":hashlib.sha256(pathlib.Path("public-pdf.tar.gz").read_bytes()).hexdigest(),"xmin":xmin,"edges":lower,"scales":[2.,10.],"labels":["G","Sigma_light","Sigma_all"],"orders":{}}
+          for order in [12,24]:
+              data=np.array([[moment(p,q,a,b,order) for q in result["scales"] for a,b in zip(lower[:-1],lower[1:])] for p in pdfs]).reshape(101,2,len(lower)-1,3)
+              assert np.isfinite(data).all()
+              cumulative=np.cumsum(data[:,:,::-1,:],axis=2)[:,:,::-1,:]
+              result["orders"][str(order)]={"bin_values":data.tolist(),"cumulative_values":cumulative.tolist()}
+              for k,q in enumerate(result["scales"]):
+                  for j,x in enumerate(lower[:-1]):
+                      a=cumulative[1:,k,j]
+                      print("PDF_SUMMARY",order,q,x,*a.mean(axis=0),*a.std(axis=0,ddof=1))
+          pathlib.Path("public_endpoint.json").write_text(json.dumps(result,indent=2)+"\n")
+          PY
+          "$RUNNER_TEMP/miniforge/bin/conda" run --no-capture-output -n public-pdf python public_endpoint.py
+      - name: Retain endpoint output
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-lhapdf-endpoint
+          path: |
+            public_endpoint.py
+            public_endpoint.json
