@@ -1,0 +1,80 @@
+name: Public fcc Au phonon reference
+on:
+  pull_request:
+    paths: ['.github/workflows/au-phonon-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe-ref
+          create-args: >-
+            qe=7.4
+            -c conda-forge
+          init-shell: bash
+          cache-environment: false
+      - name: Bulk reference DFPT
+        shell: bash -el {0}
+        run: |
+          set -eu
+          micromamba list
+          mkdir -p pseudo tmp
+          curl -fL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Au.pbe-n-rrkjus_psl.1.0.0.UPF -o pseudo/Au.UPF
+          echo '5c3328067d73e0429a82cbd3080c8922393cd023380930a368751f604b9ca060  pseudo/Au.UPF' | sha256sum -c -
+          cat > scf.in <<'EOF'
+          &CONTROL
+            calculation='scf', prefix='au', pseudo_dir='./pseudo', outdir='./tmp'
+          /
+          &SYSTEM
+            ibrav=2, celldm(1)=7.706, nat=1, ntyp=1,
+            ecutwfc=45, ecutrho=400, nbnd=12,
+            occupations='smearing', smearing='mv', degauss=0.02
+          /
+          &ELECTRONS
+            conv_thr=1.0d-10, mixing_beta=0.5
+          /
+          ATOMIC_SPECIES
+          Au 196.96657 Au.UPF
+          ATOMIC_POSITIONS crystal
+          Au 0 0 0
+          K_POINTS automatic
+          6 6 6 0 0 0
+          EOF
+          pw.x -in scf.in > scf.out || { tail -80 scf.out; exit 1; }
+          grep -E 'total energy|convergence has been achieved|JOB DONE' scf.out | tail -5
+          grep -q 'convergence has been achieved' scf.out
+          for q in '0 0 0' '0.5 0 0'; do
+            tag=$(echo "$q" | tr ' ' '_')
+            cat > ph.in <<EOF
+          Public fcc Au DFPT
+          &inputph
+            tr2_ph=1.0d-12, prefix='au', outdir='./tmp',
+            fildyn='dyn-${tag}', ldisp=.false.
+          /
+          ${q}
+          EOF
+            echo "QPOINT ${q}"
+            ph.x -in ph.in > "ph-${tag}.out" || { tail -100 "ph-${tag}.out"; exit 1; }
+            grep -E 'Program PHONON|freq \(|convergence|JOB DONE' "ph-${tag}.out" | tail -20
+            grep -q 'JOB DONE' "ph-${tag}.out"
+            test -s "dyn-${tag}"
+            sha256sum "dyn-${tag}"
+          done
+          echo 'PASS: two DFPT q points; not electron-phonon scattering or interface kinetics.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: au-reference-outputs
+          path: |
+            *.in
+            *.out
+            dyn-*
+          retention-days: 14
