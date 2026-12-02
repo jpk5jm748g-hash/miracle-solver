@@ -1,0 +1,49 @@
+name: Public CHFClBr one-electron spin-orbit benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pyscf-chfclbr-soc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyscf==2.8.0'
+      - name: Extract finite-basis spin-dependent X2C core
+        run: |
+          python - <<'PY'
+          import pyscf,numpy as np,json,platform
+          from pyscf import gto,scf
+          atoms=[('C',(-.5726,.4481,.4097)),('Br',(1.1957,-.1834,-.0279)),('Cl',(-1.8109,-.6845,-.0687)),('F',(-.7774,1.6418,-.2001)),('H',(-.6318,.5898,1.4868))]
+          rows=[]
+          for m in (1,-1):
+              mol=gto.M(atom=[(s,(m*x,y,z)) for s,(x,y,z) in atoms],unit='Angstrom',basis='def2-svp',charge=0,spin=0,verbose=0)
+              mf=scf.RHF(mol).x2c(); mf.conv_tol=1e-10; mf.kernel(); assert mf.converged
+              ghf=scf.GHF(mol).x2c()
+              h=ghf.get_hcore(); n=mol.nao_nr(); s=mf.get_ovlp(); ev,u=np.linalg.eigh(s); L=(u/np.sqrt(ev))@u.T
+              Z=np.zeros_like(L); L2=np.block([[L,Z],[Z,L]]); h=L2@h@L2
+              I=np.eye(n); O=np.zeros_like(I); J=np.block([[O,I],[-I,O]])
+              scalar=(h[:n,:n]+h[n:,n:])/2; z=np.zeros_like(scalar)
+              soc=h-np.block([[scalar,z],[z,scalar]])
+              e=np.linalg.eigvalsh(h); es=np.linalg.eigvalsh(soc)
+              tr=np.linalg.norm(h-J@h.conj()@J.T,2); pair=np.max(abs(e[::2]-e[1::2]))
+              assert tr<1e-7 and pair<1e-7
+              idx=list(range(mol.nelectron//2-2,mol.nelectron//2+2))
+              C=mf.mo_coeff[:,idx]; sh=ghf.get_hcore(); sc=(sh[:n,:n]+sh[n:,n:])/2; ZZ=np.zeros_like(sc)
+              so=sh-np.block([[sc,ZZ],[ZZ,sc]]); c0=np.zeros_like(C); C2=np.block([[C,c0],[c0,C]])
+              f=C2.conj().T@so@C2
+              rows.append(dict(mirror=m,nao=n,core_TR=float(tr),core_Kramers=float(pair),SOC_norm_hartree=float(np.max(abs(es))),frontier_SOC_norm_hartree=float(np.linalg.norm(f,2)),frontier_indices_zero_based=idx,frontier_SOC_real=f.real.tolist(),frontier_SOC_imag=f.imag.tolist(),core_spectrum=e.tolist()))
+          delta=max(abs(np.array(rows[0]['core_spectrum'])-np.array(rows[1]['core_spectrum'])))
+          assert delta<1e-7
+          print('SOC_JSON='+json.dumps(dict(pyscf=pyscf.__version__,numpy=np.__version__,python=platform.python_version(),core_mirror_spectral_error=float(delta),results=rows)))
+          PY
