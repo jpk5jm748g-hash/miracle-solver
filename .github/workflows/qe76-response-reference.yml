@@ -1,0 +1,117 @@
+name: Public QE 7.6 response reference
+on:
+  push:
+    paths:
+      - '.github/workflows/qe76-response-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  response:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [diamond, diamond-compressed, al, al-compressed]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      CASE: ${{ matrix.case }}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            -c conda-forge
+            qe=7.6=mpi_mpich_he3edec4_4
+          init-shell: bash
+      - name: Run public response reference with alternate package
+        shell: bash -el {0}
+        run: |
+          micromamba list
+          command -v pw.x ph.x q2r.x matdyn.x
+          mkdir -p evidence scratch
+          if [[ "$CASE" == diamond* ]]; then
+            elem=C; mass=12.011; pp=C.pbe-n-kjpaw_psl.1.0.0.UPF
+            a=3.5668; [[ "$CASE" == *compressed ]] && a=3.21012
+            nat=2; cut=50; rho=400; k=4; occ="occupations='fixed',"
+            pos=$'C 0 0 0\nC 0.25 0.25 0.25'
+          else
+            elem=Al; mass=26.9815385; pp=Al.pz-vbc.UPF
+            a=3.96882908; [[ "$CASE" == *compressed ]] && a=3.57194617
+            nat=1; cut=25; rho=100; k=8; occ="occupations='smearing', smearing='gaussian', degauss=0.02,"
+            pos="Al 0 0 0"
+          fi
+          curl -fL --retry 2 "https://pseudopotentials.quantum-espresso.org/upf_files/$pp" -o "$pp"
+          sha256sum "$pp" | tee evidence/pseudo.sha256
+          cat > evidence/scf.in <<EOF
+          &control
+          calculation='scf', prefix='ref', outdir='./scratch', pseudo_dir='./', tstress=.true.,
+          /
+          &system
+          ibrav=2,A=$a,nat=$nat,ntyp=1,ecutwfc=$cut,ecutrho=$rho,$occ
+          /
+          &electrons
+          conv_thr=1.0d-10,mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          $elem $mass $pp
+          ATOMIC_POSITIONS crystal
+          $pos
+          K_POINTS automatic
+          $k $k $k 0 0 0
+          EOF
+          pw.x -in evidence/scf.in > evidence/scf.out 2>&1
+          grep -E 'Program PWSCF|!.*total energy|P=|JOB DONE' evidence/scf.out
+          grep -q 'JOB DONE' evidence/scf.out
+          if [[ "$CASE" == diamond* ]]; then
+            cat > evidence/ph.in <<EOF
+          Diamond coarse q-mesh
+          &inputph
+          prefix='ref',outdir='./scratch',tr2_ph=1.0d-12,ldisp=.true.,
+          nq1=2,nq2=2,nq3=2,fildyn='ref.dyn',
+          /
+          EOF
+          else
+            cat > evidence/ph.in <<EOF
+          Al L point
+          &inputph
+          prefix='ref',outdir='./scratch',tr2_ph=1.0d-12,fildyn='ref.dyn',
+          electron_phonon='simple',el_ph_sigma=0.02,el_ph_nsigma=3,
+          nk1=8,nk2=8,nk3=8,k1=0,k2=0,k3=0,
+          /
+          0.5 0.5 0.5
+          EOF
+          fi
+          set +e
+          ph.x -in evidence/ph.in > evidence/ph.out 2>&1
+          rc=$?
+          set -e
+          cat evidence/ph.out
+          test "$rc" = 0
+          grep -q 'JOB DONE' evidence/ph.out
+          cp ref.dyn* evidence/
+          if [[ "$CASE" == diamond* ]]; then
+            echo "&input fildyn='ref.dyn',flfrc='ref.fc',zasr='crystal' /" > evidence/q2r.in
+            q2r.x -in evidence/q2r.in > evidence/q2r.out 2>&1
+            cat evidence/q2r.out
+            cat > evidence/matdyn.in <<EOF
+          &input flfrc='ref.fc',asr='crystal',flfrq='ref.freq',q_in_cryst_coord=.true. /
+          4
+          0 0 0
+          0.25 0 0
+          0.5 0 0
+          0.5 0.5 0.5
+          EOF
+            matdyn.x -in evidence/matdyn.in > evidence/matdyn.out 2>&1
+            cat evidence/matdyn.out
+            cat ref.freq
+            cp ref.fc ref.freq evidence/
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe76-${{ matrix.case }}
+          path: evidence
+          retention-days: 7
