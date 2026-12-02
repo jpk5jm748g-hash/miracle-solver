@@ -1,0 +1,61 @@
+name: Public MMS native CDF quality inspection
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-plasma-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install native CDF reader
+        run: python -m pip install numpy==2.2.6 cdflib==1.3.6
+      - name: Inspect native FPI quality flags
+        run: |
+          python - <<'PY'
+          import cdflib,numpy as np,urllib.request,re,hashlib,json,pathlib,datetime,concurrent.futures
+          print('cdflib',cdflib.__version__,'numpy',np.__version__)
+          out=pathlib.Path('public-data');out.mkdir(exist_ok=True)
+          def get(url):
+              with urllib.request.urlopen(url,timeout=35) as r: return r.read()
+          start=np.datetime64('2017-07-11T22:34:00')
+          stop=np.datetime64('2017-07-11T22:34:06')
+          def inspect(item):
+              sc,species=item
+              tag=f'mms{sc}_{species}'
+              try:
+                  base=f'https://spdf.gsfc.nasa.gov/pub/data/mms/mms{sc}/fpi/brst/l2/{species}-moms/2017/07/'
+                  matches=re.findall(r'(?i)mms'+str(sc)+r'_fpi_brst_l2_'+species+r'-moms_(20170711\d{6})_v(\d+)\.(\d+)\.(\d+)\.cdf',get(base).decode())
+                  candidates=sorted(set(t for t in matches if t[0]<='20170711223400'),key=lambda t:(t[0],*[int(x) for x in t[1:]]),reverse=True)
+                  assert candidates,'no candidate in listing'
+                  t,a,b,c=candidates[0];name=f'mms{sc}_fpi_brst_l2_{species}-moms_{t}_v{a}.{b}.{c}.cdf'
+                  url=base+name;blob=get(url);p=out/name;p.write_bytes(blob)
+                  cdf=cdflib.CDF(p);ep=cdf.varget('Epoch');times=cdflib.cdfepoch.to_datetime(ep)
+                  mask=(times>=start)&(times<stop)
+                  prefix=f'mms{sc}_{species}_';flagname=prefix+'errorflags_brst'
+                  flags=cdf.varget(flagname)[mask];attrs=cdf.varattsget(flagname)
+                  summary={'url':url,'sha256':hashlib.sha256(blob).hexdigest(),'records':int(mask.sum()),'flag_histogram':{str(k):int(v) for k,v in zip(*np.unique(flags,return_counts=True))},'attributes':attrs}
+                  assert summary['records']>0,'candidate does not overlap'
+                  fields={'time':times[mask].astype(str),'flags':flags}
+                  for field in ['numberdensity','bulkv_gse','prestensor_gse']:
+                      fields[field]=cdf.varget(prefix+field+'_brst')[mask]
+                  np.savez_compressed(out/(tag+'.npz'),**fields)
+                  (out/(tag+'.json')).write_text(json.dumps(summary,default=str,indent=2))
+                  p.unlink()
+                  print('CDF_OK',tag,json.dumps(summary,default=str),flush=True)
+              except Exception as e: print('CDF_FAILED',tag,repr(e),flush=True)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(inspect,[(i,s) for i in range(1,5) for s in ['des','dis']]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-native-cdf-quality
+          path: public-data/
+          retention-days: 14
+          if-no-files-found: error
