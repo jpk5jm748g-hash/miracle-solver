@@ -1,0 +1,86 @@
+name: Public CLASS PBH deposition benchmark
+on:
+  push:
+    branches: [cmb-public-pbh-20261202]
+    paths: ['.github/workflows/cmb-public-pbh.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cmb-public-pbh.yml']
+permissions:
+  contents: read
+jobs:
+  class:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile pinned CLASS and compare public injection models
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/pbh-results
+          python -m pip install numpy scipy
+          git clone https://github.com/lesgourg/class_public.git /tmp/class
+          cd /tmp/class
+          git checkout 1542f2c9bf5b7d3df598ab62ec7b3945e72f8525
+          git rev-parse HEAD > /tmp/pbh-results/upstream.txt
+          make -j2 class > /tmp/pbh-results/build.log 2>&1
+          mkdir -p output
+          cat > base.ini <<'EOF'
+          h = 0.6736
+          omega_b = 0.02237
+          omega_cdm = 0.1200
+          YHe = 0.2454
+          T_cmb = 2.7255
+          N_ur = 3.046
+          output = sd,mPk
+          P_k_max_h/Mpc = 1.
+          sd_branching_approx = exact
+          sd_detector_name = PIXIE
+          sd_PCA_size = 2
+          sd_include_g_distortion = no
+          sd_only_exotic = no
+          write_distortions = yes
+          write_exotic_injection = yes
+          distortions_verbose = 2
+          write_parameters = yes
+          EOF
+          for case in base m12 m13 m14 m15; do
+            cp base.ini case.ini
+            echo "root = output/${case}_" >> case.ini
+            if [ "$case" != base ]; then
+              printf 'PBH_evaporation_mass = 1.e%s\nPBH_evaporation_fraction = 1.e-10\n' "${case#m}" >> case.ini
+            fi
+            cp case.ini /tmp/pbh-results/${case}.ini
+            if ./class case.ini > /tmp/pbh-results/${case}.log 2>&1; then
+              echo "$case SUCCESS"
+              cp output/${case}_* /tmp/pbh-results/
+              grep -E 'mu-parameter|y-parameter|energy release|epsilon|energy injection' /tmp/pbh-results/${case}.log || true
+            else
+              echo "$case FAILED"
+              tail -25 /tmp/pbh-results/${case}.log
+            fi
+          done
+          python - <<'PY'
+          import pathlib,numpy as np,json
+          p=pathlib.Path('/tmp/pbh-results')
+          b=np.loadtxt(next(p.glob('base_*sd_distortions.dat')))
+          out={}
+          for name in ['m12','m13','m14','m15']:
+              f=list(p.glob(name+'_*sd_distortions.dat'))
+              if not f: continue
+              a=np.loadtxt(f[0])
+              assert np.allclose(a[:,1],b[:,1])
+              out[name]={'rows':len(a),'max_abs_delta_Jy_sr':float(np.max(abs(a[:,2]-b[:,2]))),'delta_L2':float(np.linalg.norm(a[:,2]-b[:,2]))}
+          print(json.dumps(out)); (p/'summary.json').write_text(json.dumps(out,indent=2))
+          assert out,'No PBH spectrum generated'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-class-pbh-benchmark
+          path: /tmp/pbh-results/
