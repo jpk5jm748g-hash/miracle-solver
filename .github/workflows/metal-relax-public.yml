@@ -1,0 +1,92 @@
+name: Public metal constrained relaxation check
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/metal-relax-public.yml']
+permissions:
+  contents: read
+jobs:
+  qe:
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [Cu-mid, Ru-start, Ru-mid, Co-mid]
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      CASE: ${{ matrix.case }}
+    steps:
+      - name: Install solver and public UPF
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+          dpkg-query -W quantum-espresso
+          mkdir -p /tmp/metal-relax
+          cd /tmp/metal-relax
+          case "$CASE" in
+            Cu*) pseudo=Cu.pbe-dn-rrkjus_psl.1.0.0.UPF; hash=ced7a7020b8bc4565d599466918a99e7b4183300cb1882086c642fa4e138178a;;
+            Co*) pseudo=Co.pbe-spn-rrkjus_psl.0.3.1.UPF; hash=285d50d0695c93e4b163ade5c6f04a43acc7cf374e9c3fbdc971720a5a252cb5;;
+            Ru*) pseudo=Ru.pbe-spn-rrkjus_psl.1.0.0.UPF; hash=cfb1f1bee0a17d36ca2b46d25074034c76bee8789042febfef5e7a43cdfd6cac;;
+          esac
+          curl -fL --retry 2 --max-time 45 "https://pseudopotentials.quantum-espresso.org/upf_files/$pseudo" -o metal.UPF
+          echo "$hash  metal.UPF" | sha256sum -c -
+      - name: Calculate public fixed-cell configuration
+        run: |
+          cd /tmp/metal-relax
+          python -u - <<'PY'
+          import itertools, subprocess, pathlib, re, json, os, math
+          case=os.environ['CASE']; el,loc=case.split('-')
+          if el=='Cu':
+              a=3.615; mass=63.546; cut=50
+              prim=[(0,a/2,a/2),(a/2,0,a/2),(a/2,a/2,0)]
+              basis=[(0,0,0)]; sizes=(2,2,2)
+          else:
+              a,c,mass=(2.507,4.069,58.933) if el=='Co' else (2.706,4.282,101.07)
+              prim=[(a,0,0),(-a/2,a*math.sqrt(3)/2,0),(0,0,c)]
+              basis=[(0,0,0),(2/3,1/3,1/2)]; sizes=(2,2,1); cut=60
+          cell=[tuple(sizes[i]*v for v in prim[i]) for i in range(3)]
+          frac=[tuple(v[i]+b[i] for i in range(3)) for v in itertools.product(*(range(s) for s in sizes)) for b in basis]
+          def xyz(v):return tuple(sum(v[i]*prim[i][j] for i in range(3)) for j in range(3))
+          pos=[xyz(v) for v in frac[1:]]
+          cand=[]
+          for j,v in enumerate(frac[1:]):
+              for shift in itertools.product([-1,0,1],repeat=3):
+                  x=xyz([v[i]+sizes[i]*shift[i] for i in range(3)])
+                  cand.append((sum(z*z for z in x),j,x))
+          _,j,x=min(cand); pos[j]=tuple(v/2 for v in x) if loc=='mid' else x
+          # Co completes the previously timed-out frozen midpoint, no relaxation.
+          relax=el!='Co'; calc='relax' if relax else 'scf'
+          fixed={j} if loc=='mid' and relax else set()
+          spin=', nspin=2, starting_magnetization(1)=0.5' if el=='Co' else ''
+          inp="&CONTROL\n calculation='"+calc+"', prefix='metal', pseudo_dir='./', outdir='./', disk_io='low', tprnfor=.true., nstep=12, etot_conv_thr=1d-5, forc_conv_thr=2d-3\n/\n&SYSTEM\n ibrav=0, nat="+str(len(pos))+", ntyp=1, ecutwfc="+str(cut)+", ecutrho="+str(8*cut)+", occupations='smearing', smearing='mv', degauss=0.02"+spin+"\n/\n&ELECTRONS\n conv_thr=1d-7, mixing_beta=0.3, electron_maxstep=100\n/\n"
+          if relax: inp+="&IONS\n ion_dynamics='bfgs'\n/\n"
+          inp+="ATOMIC_SPECIES\n"+el+" "+str(mass)+" metal.UPF\nCELL_PARAMETERS angstrom\n"+"\n".join(" ".join(map(str,v)) for v in cell)+"\nATOMIC_POSITIONS angstrom\n"+"\n".join(el+" "+" ".join(map(str,v))+(" 0 0 0" if i in fixed else " 1 1 1") for i,v in enumerate(pos))+"\nK_POINTS automatic\n2 2 2 0 0 0\n"
+          pathlib.Path('metal.in').write_text(inp); print('INPUT\n'+inp,flush=True)
+          ranks=min(4,len(os.sched_getaffinity(0)))
+          ranks=4 if ranks>=4 else 2 if ranks>=2 else 1
+          cmd=['mpirun','-np',str(ranks),'pw.x','-nk',str(ranks),'-in','metal.in'] if ranks>1 else ['pw.x','-in','metal.in']
+          print('COMMAND',cmd,flush=True)
+          timed=False
+          with open('metal.out','w') as f:
+              try:r=subprocess.run(cmd,stdout=f,stderr=subprocess.STDOUT,timeout=390)
+              except subprocess.TimeoutExpired:timed=True
+          txt=pathlib.Path('metal.out').read_text()
+          print(txt[-16000:],flush=True)
+          energies=re.findall(r'!\s+total energy\s+=\s+([-\d.]+)\s+Ry',txt)
+          forces=re.findall(r'atom\s+(\d+)\s+type\s+\d+\s+force\s+=\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)',txt)
+          last=forces[-len(pos):]
+          maxfree=max((math.sqrt(sum(float(v)**2 for v in row[1:]))*13.605693122994/0.529177210903 for row in last if int(row[0])-1 not in fixed),default=None)
+          converged='bfgs converged' in txt.lower()
+          result=dict(case=case,cut_Ry=cut,kmesh=2,ranks=ranks,timed_out=timed,ionic_converged=converged,scf_steps=len(energies),energies_Ry=list(map(float,energies)),last_free_force_eV_A=maxfree,job_done='JOB DONE' in txt,fixed_indices=sorted(fixed))
+          print('RESULT '+json.dumps(result),flush=True)
+          assert not timed and r.returncode==0 and result['job_done'] and energies and (converged if relax else 'convergence has been achieved' in txt)
+          PY
+      - name: Archive raw input and output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-metal-${{ matrix.case }}
+          path: /tmp/metal-relax/metal.*
+          retention-days: 14
