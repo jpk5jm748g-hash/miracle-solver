@@ -1,0 +1,117 @@
+name: Public GST band-edge density benchmark
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-density.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  density:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {seed: 12345, model: start}
+          - {seed: 12345, model: final}
+          - {seed: 23456, model: final}
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'self,sm,tcp'
+      MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gst-smallcell-${{ matrix.seed }}
+          path: parent
+          run-id: 46759043874
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            qe=7.6=mpi_mpich_he3edec4_4
+            python=3.11
+            numpy
+          init-shell: bash
+          cache-environment: false
+      - name: Prepare identical public input
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/pseudo evidence/scratch
+          micromamba list > evidence/version.txt
+          cd evidence
+          for e in Ge Sb Te; do
+            p="$e.pbe-n-rrkjus_psl.1.0.0.UPF"
+            curl -fsSL --retry 2 --max-time 60 "https://pseudopotentials.quantum-espresso.org/upf_files/$p" -o "pseudo/$p"
+          done
+          sha256sum pseudo/* > pseudo.sha256
+          cp "../parent/$MODEL.in" parent.in
+          sha256sum parent.in > parent.sha256
+          sed "s/disk_io='low'/disk_io='medium'/" parent.in > scf.in
+      - name: SCF and band-resolved pseudo charge
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          cd evidence
+          mpiexec -n 2 pw.x -in scf.in > scf.out 2> scf.stderr
+          grep -q 'convergence has been achieved' scf.out
+          grep -q 'JOB DONE' scf.out
+          cp scratch/gst.save/data-file-schema.xml scf.xml
+          for band in 95 96 97 98; do
+            cat > "band-$band.in" <<EOF
+          &INPUTPP
+            prefix='gst', outdir='./scratch', filplot='field-$band.dat',
+            plot_num=7, kpoint=1, kband=$band,
+          /
+          &PLOT
+            nfile=1, filepp(1)='field-$band.dat', weight(1)=1.0,
+            iflag=3, output_format=6, fileout='band-$band.cube',
+          /
+          EOF
+            mpiexec -n 2 pp.x -in "band-$band.in" > "band-$band.out" 2> "band-$band.stderr"
+            test -s "band-$band.cube"
+            gzip -f "band-$band.cube"
+          done
+          python - <<'PY' | tee result.json
+          import gzip,numpy as np,json
+          def cube(b):
+              with gzip.open(f'band-{b}.cube','rt') as f:
+                  f.readline();f.readline()
+                  a=f.readline().split();n=int(a[0]);assert n==36
+                  grid=[f.readline().split() for _ in range(3)]
+                  shape=[int(x[0]) for x in grid]; v=abs(np.linalg.det(np.array([list(map(float,x[1:4])) for x in grid])))
+                  for _ in range(n):f.readline()
+                  z=np.array([float(x) for l in f for x in l.split()])
+                  assert len(z)==np.prod(shape) and np.isfinite(z).all()
+              return z,v,shape
+          out={}; arr=[]
+          for b in (95,96,97,98):
+              z,v,shape=cube(b);arr.append(z)
+              out[str(b)]={'shape':shape,'integral':float(z.sum()*v),'normalized_second_moment':float(len(z)*np.dot(z,z)/z.sum()**2),'min':float(z.min()),'max':float(z.max())}
+          for s,idx in [('valence_pair',(0,1)),('conduction_pair',(2,3))]:
+              z=arr[idx[0]]+arr[idx[1]]
+              out[s]={'normalized_second_moment':float(len(z)*np.dot(z,z)/z.sum()**2)}
+          print(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-density-${{ matrix.seed }}-${{ matrix.model }}
+          path: |
+            evidence/*.in
+            evidence/*.out
+            evidence/*.stderr
+            evidence/*.xml
+            evidence/*.sha256
+            evidence/*.cube.gz
+            evidence/result.json
+            evidence/version.txt
+          retention-days: 3
+          if-no-files-found: warn
