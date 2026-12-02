@@ -1,0 +1,72 @@
+name: Cylindrical source-normalized optical benchmark
+on:
+  pull_request:
+    paths: ['.github/workflows/cylindrical-ldos-rgb-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  optical:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {color: B, wavelength: '0.450', ng: '2.444', na: '0.15', ka: '2.4', depth: '0.120'}
+          - {color: G, wavelength: '0.530', ng: '2.381', na: '0.125', ka: '3.2', depth: '0.140'}
+          - {color: R, wavelength: '0.630', ng: '2.344', na: '0.135', ka: '4.0', depth: '0.180'}
+    steps:
+      - name: Install Meep standard package
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep python3-matplotlib
+          dpkg-query -W python3-meep
+      - name: Independent nested flux with regularized source and passive annulus
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          COLOR: ${{ matrix.color }}
+          L: ${{ matrix.wavelength }}
+          NG: ${{ matrix.ng }}
+          NA: ${{ matrix.na }}
+          KA: ${{ matrix.ka }}
+          DEPTH: ${{ matrix.depth }}
+        run: |
+          /usr/bin/python3 -u - <<'PY'
+          import meep as mp, numpy as np, os, json
+          mp.verbosity(0)
+          l,n,a,b,d=[float(os.environ[k]) for k in ("L","NG","NA","KA","DEPTH")]
+          h=3/l; r=.5/l; t=.15/l; z0=-h/2+d/l
+          eps=(a+1j*b)**2; gamma=eps.imag/(1-eps.real); sigma=(1-eps.real)*(1+gamma**2)
+          ag=mp.Medium(epsilon=1,E_susceptibilities=[mp.DrudeSusceptibility(frequency=1,gamma=gamma,sigma=sigma)])
+          gan=mp.Medium(epsilon=n*n,D_conductivity=(20*l*1e-4)/n)
+          # Smooth finite-support current in one azimuthal harmonic (not a point-dipole ensemble).
+          r0=.20; dr=.08; dz=.08; rr=r+.4; zz=h/2+t+.4
+          def amp(v):
+              u=v.x/dr; w=v.z/dz
+              return (1-u*u)**2*(1-w*w)**2 if abs(u)<1 and abs(w)<1 else 0
+          def reg(sim,ra,rb,za,zb):
+              a=[mp.FluxRegion(center=mp.Vector3((ra+rb)/2,0,zb),size=mp.Vector3(rb-ra,0,0)),
+                 mp.FluxRegion(center=mp.Vector3((ra+rb)/2,0,za),size=mp.Vector3(rb-ra,0,0),weight=-1),
+                 mp.FluxRegion(center=mp.Vector3(rb,0,(za+zb)/2),size=mp.Vector3(0,0,zb-za))]
+              if ra>0:a.append(mp.FluxRegion(center=mp.Vector3(ra,0,(za+zb)/2),size=mp.Vector3(0,0,zb-za),weight=-1))
+              return sim.add_flux(1,0,1,*a)
+          for res,duration in [(20,160),(28,160),(28,320)]:
+              pad=.8; pml=.8
+              sim=mp.Simulation(dimensions=mp.CYLINDRICAL,m=1,force_complex_fields=True,
+                cell_size=mp.Vector3(rr+pad+pml,0,2*(zz+pad+pml)),
+                boundary_layers=[mp.PML(pml)],resolution=res,Courant=.25,
+                geometry=[mp.Block(center=mp.Vector3(r/2,0,0),size=mp.Vector3(r,mp.inf,h),material=gan),
+                          mp.Block(center=mp.Vector3(r/2,0,-h/2-t/2),size=mp.Vector3(r,mp.inf,t),material=ag)],
+                sources=[mp.Source(mp.GaussianSource(1,fwidth=.35),component=mp.Er,center=mp.Vector3(r0,0,z0),size=mp.Vector3(2*dr,0,2*dz),amp_func=amp)])
+              # Solid inner cylinder wholly within GaN; source contained. Flux outer <= flux inner in continuum.
+              inner=reg(sim,0,.40,z0-.20,z0+.20)
+              outer=reg(sim,0,rr,-zz,zz)
+              top=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(rr/2,0,zz),size=mp.Vector3(rr,0,0)))
+              sim.run(until_after_sources=duration)
+              pi,po,pt=[mp.get_fluxes(x)[0] for x in (inner,outer,top)]
+              assert np.isfinite([pi,po,pt]).all() and pi>0
+              print("NESTED",json.dumps(dict(color=os.environ["COLOR"],res=res,time=duration,inner=pi,outer=po,top=pt,ratio=po/pi,passivity_diagnostic=(0<=po<=pi))),flush=True)
+              sim.reset_meep()
+          print("DONE: numerical nested flux only; inner absorption uncomputed; ratio is NOT source-normalized LEE.")
+          PY
