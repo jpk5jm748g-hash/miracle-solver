@@ -1,0 +1,69 @@
+name: Cylindrical source-normalized optical benchmark
+on:
+  pull_request:
+    paths: ['.github/workflows/cylindrical-ldos-rgb-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  optical:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {color: B, wavelength: '0.450', ng: '2.444', na: '0.15', ka: '2.4', depth: '0.120'}
+          - {color: G, wavelength: '0.530', ng: '2.381', na: '0.125', ka: '3.2', depth: '0.140'}
+          - {color: R, wavelength: '0.630', ng: '2.344', na: '0.135', ka: '4.0', depth: '0.180'}
+    steps:
+      - name: Install Meep standard package
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep python3-matplotlib
+          dpkg-query -W python3-meep
+      - name: Separate mesh time and PML sensitivities using an azimuthal harmonic ring source
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          COLOR: ${{ matrix.color }}
+          L: ${{ matrix.wavelength }}
+          NG: ${{ matrix.ng }}
+          NA: ${{ matrix.na }}
+          KA: ${{ matrix.ka }}
+          DEPTH: ${{ matrix.depth }}
+        run: |
+          /usr/bin/python3 -u - <<'PY'
+          import meep as mp, numpy as np, os, json
+          mp.verbosity(0)
+          l,n,a,b,d=[float(os.environ[k]) for k in ("L","NG","NA","KA","DEPTH")]
+          h=3/l; r=.5/l; t=.15/l; z0=-h/2+d/l
+          eps=(a+1j*b)**2; gamma=eps.imag/(1-eps.real); sigma=(1-eps.real)*(1+gamma**2)
+          ag=mp.Medium(epsilon=1,E_susceptibilities=[mp.DrudeSusceptibility(frequency=1,gamma=gamma,sigma=sigma)])
+          gan=mp.Medium(epsilon=n*n,D_conductivity=(20*l*1e-4)/n)
+          # Public nominal material data, illustrative cylinder. One m=1 Er ring, NOT a point-dipole ensemble.
+          # Fixed radial source coordinate r0=.125 lambda (Er half-grid points for 12,20,28).
+          # Meep LDOS source work normalization: -Re(F*conj(J))*2*pi*r0/res^2.
+          r0=.125; rr=r+.4; zz=h/2+t+.4
+          print("INPUT",json.dumps(dict(color=os.environ["COLOR"],wavelength_um=l,ng=n,eps_ag=[eps.real,eps.imag],source_r_over_lambda=r0,source_z_over_lambda=z0,version=mp.__version__)))
+          def run(res,pad,pml,duration):
+              sim=mp.Simulation(dimensions=mp.CYLINDRICAL,m=1,force_complex_fields=True,
+                cell_size=mp.Vector3(rr+pad+pml,0,2*(zz+pad+pml)),
+                boundary_layers=[mp.PML(pml)],resolution=res,Courant=.25,
+                geometry=[mp.Block(center=mp.Vector3(r/2,0,0),size=mp.Vector3(r,mp.inf,h),material=gan),
+                          mp.Block(center=mp.Vector3(r/2,0,-h/2-t/2),size=mp.Vector3(r,mp.inf,t),material=ag)],
+                sources=[mp.Source(mp.GaussianSource(1,fwidth=.35),component=mp.Er,center=mp.Vector3(r0,0,z0))])
+              top=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(rr/2,0,zz),size=mp.Vector3(rr,0,0)))
+              bottom=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(rr/2,0,-zz),size=mp.Vector3(rr,0,0),weight=-1))
+              side=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(rr,0,0),size=mp.Vector3(0,0,2*zz)))
+              sim.run(mp.dft_ldos(1,0,1),until_after_sources=duration)
+              f,j=sim.ldos_Fdata[0],sim.ldos_Jdata[0]
+              source=float(-np.real(f*np.conj(j))*2*np.pi*r0/res**2)
+              p,q,s=[mp.get_fluxes(x)[0] for x in (top,bottom,side)]
+              assert np.isfinite([source,p,q,s]).all() and source>0
+              total=p+q+s
+              print("RESULT",json.dumps(dict(color=os.environ["COLOR"],res=res,pad=pad,pml=pml,time=duration,source_work=source,top=p,bottom=q,side=s,net_escape=total/source,top_source=p/source,absorption_by_difference=1-total/source)),flush=True)
+              sim.reset_meep()
+          for args in [(12,.7,.6,80),(20,.7,.6,80),(28,.7,.6,80),(28,.7,.6,160),(28,.7,1.0,160),(28,1.1,1.0,160)]:
+              run(*args)
+          print("DONE numerical LDOS and sensitivity; no certified continuum errors; difference is not independent absorption.")
+          PY
