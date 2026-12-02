@@ -1,0 +1,133 @@
+name: Public CO2 H2 mixture benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/loki-co2-h2-public.yml'
+permissions:
+  contents: read
+jobs:
+  mixed-co2-h2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '2'
+    steps:
+      - name: Obtain pinned official solver and public input catalogue
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libeigen3-dev nlohmann-json3-dev
+          git clone https://github.com/LoKI-Suite/LoKI-B-cpp.git loki
+          git -C loki checkout add55181430adec223efcf56233c7139ed40b8d2
+          git clone https://github.com/LoKI-Suite/LoKI-GM.git data
+          git -C data checkout b93c971df78f7c9fd30aed1cf7a8308773e4c4fa
+          git -C data hash-object Code/Input/CO2/CO2_LXCat.txt
+          sha256sum data/Code/Input/CO2/CO2_LXCat.txt
+          grep -E '^(Generated on|DATABASE:|PROCESS:|UPDATED:)' data/Code/Input/CO2/CO2_LXCat.txt
+      - name: Test a conservative interior-face transport correction (DC temporal only)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('loki/source/ElectronKinetics.cpp')
+          s=p.read_text()
+          old='''    const Vector D0Nodes = grid().getNodes().array() / (3. * totalCS).array();'''
+          new='''    Vector D0Nodes = Vector::Zero(grid().getNodes().size());
+              const bool dcTemporal = growthModelType == GrowthModelType::temporal && m_workingConditions->reducedExcFreqSI()==0.0;
+              if (dcTemporal) {
+                  std::cerr << "R16_ENDPOINT " << totalCS[0] << " " << totalCS[totalCS.size()-1] << std::endl;
+                  for (Grid::Index j=1;j<grid().nCells();++j) {
+                      if (!std::isfinite(totalCS[j]) || totalCS[j]<=0.)
+                          throw std::runtime_error("Nonpositive or nonfinite interior collision denominator");
+                      D0Nodes[j]=grid().getNode(j)/(3.*totalCS[j]);
+                  }
+              } else {
+                  D0Nodes = grid().getNodes().array() / (3. * totalCS).array();
+              }'''
+          assert s.count(old)==1
+          s=s.replace(old,new)
+          old='''    swarmParameters.redMobCoeff = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),D0Nodes,eedf);
+              swarmParameters.redMobilityEnergy = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),grid().getNodes().cwiseProduct(D0Nodes),eedf);'''
+          new='''    if (dcTemporal) {
+                  double m0=0., m1=0.;
+                  for (Grid::Index j=1;j<grid().nCells();++j) {
+                      const double face=D0Nodes[j]*(eedf[j-1]-eedf[j]);
+                      m0+=face;
+                      m1+=grid().getNode(j)*face;
+                  }
+                  swarmParameters.redMobCoeff=SI::gamma*m0;
+                  swarmParameters.redMobilityEnergy=SI::gamma*m1;
+                  const double EN=m_workingConditions->reducedFieldSI();
+                  const double predicted=swarmParameters.redMobCoeff*EN*EN;
+                  std::cerr << "R16_FACE_POWER " << predicted << " " << power.field << std::endl;
+              } else {
+                  swarmParameters.redMobCoeff = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),D0Nodes,eedf);
+                  swarmParameters.redMobilityEnergy = -SI::gamma*fNodegPrimeEnergyIntegral(grid(),grid().getNodes().cwiseProduct(D0Nodes),eedf);
+              }'''
+          assert s.count(old)==1
+          s=s.replace(old,new)
+          if '#include <iostream>' not in s: s=s.replace('#include <cmath>','#include <cmath>\n#include <iostream>')
+          p.write_text(s)
+          PY
+          git -C loki diff -- source/ElectronKinetics.cpp > transport-correction.patch
+          sha256sum transport-correction.patch
+      - name: Compile LoKI-B++
+        run: |
+          cmake -S loki -B loki-build -DCMAKE_BUILD_TYPE=Release -Dwith-tests=OFF
+          cmake --build loki-build --target loki --parallel 2
+      - name: Run public CO2 swarm cases
+        run: |
+          set -euo pipefail
+          mkdir -p loki/input/CO2
+          cp -r data/Code/Input/CO2/. loki/input/CO2/
+
+
+          cp data/Code/Input/Hydrogen/H2_LXCat.txt loki/input/CO2/
+          sha256sum loki/input/CO2/H2_LXCat.txt
+          cd loki
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('input/CO2/CO2_swarm_setup.in')
+          s=p.read_text().replace('    - CO2/CO2_LXCat.txt','    - CO2/CO2_LXCat.txt\n    - H2_LXCat.txt').replace('CO2 = 1.0','CO2 = 0.2\n      - H2 = 0.8').replace('      - CO2(X) = 1.0','      - H2(X) = 1.0\n      - CO2(X) = 1.0')
+          assert 'H2 = 0.8' in s and 'H2_LXCat.txt' in s
+          p.write_text(s)
+          PY
+          for cells in 1000 2000; do
+          for td in 15 50 100; do
+            sed -E "s@^  reducedField:.*@  reducedField: $td@; s@^  electronTemperature:.*@  electronTemperature: 1@; s@^      maxEnergy:.*@      maxEnergy: 30@; s@^      cellNumber:.*@      cellNumber: $cells@; s@CO2/CO2_LXCat.txt@CO2_LXCat.txt@; s@([[:space:]])Databases/@\1../Databases/@; s@^  folder:.*@  folder: CO2H2_public_${td}_${cells}@; s@^  dataFormat:.*@@; s@^  dataSets:@  dataFiles:@; s@lookUpTables@lookUpTable@" input/CO2/CO2_swarm_setup.in > input/CO2/public_${td}_${cells}.in
+            sed -i '/^gui:/,/^output:/ s/isOn: true/isOn: false/' input/CO2/public_${td}_${cells}.in
+            echo "PUBLIC_SWARM_EOVER_N_TD=$td"
+            timeout 100 ../loki-build/app/loki input/CO2/public_${td}_${cells}.in > "eedf_${td}_${cells}.txt" 2> "solver_${td}_${cells}.log" || { cat "solver_${td}_${cells}.log"; exit 1; }
+            tail -30 "solver_${td}_${cells}.log"
+            sha256sum "eedf_${td}_${cells}.txt"
+          done
+          done
+          python3 - <<'PY'
+          import pathlib,re,math,json
+          rows=[]
+          for p in sorted(pathlib.Path('output').glob('CO2H2_public_*/*/swarmParameters.txt')):
+              s=p.read_text(); t=p.with_name('powerBalance.txt').read_text()
+              def val(text,label):
+                  return float(re.search(r'^\s*'+re.escape(label)+r'\s*=\s*([^\s]+)',text,re.M).group(1))
+              E=val(s,'Reduced electric field'); mu=val(s,'Reduced mobility coefficient'); v=val(s,'Drift velocity'); mean=val(s,'Mean energy'); power=val(t,'Field'); rel=val(t,'Relative Power Balance')
+              assert all(math.isfinite(a) for a in [mu,v,mean,power,rel]) and mu>0 and v>0 and mean>0 and power>0
+              assert abs(v-mu*E*1e-21)/v<1e-10
+              err=abs(mu*(E*1e-21)**2-power)/power
+              assert err<1e-6, (str(p),err)
+              row=dict(case=str(p.parent.parent.name),Td=E,mean_eV=mean,mobility_N=mu,drift_m_s=v,power_coeff=power,relative_balance_percent=rel,face_power_relative_error=err)
+              rows.append(row); print('R17_RESULT',json.dumps(row))
+          assert len(rows)==6, len(rows)
+          pathlib.Path('r17_public_transport.json').write_text(json.dumps(rows,indent=2))
+          PY
+          find output -type f | sort | head -80
+          find output -type f \( -iname '*swarm*' -o -iname '*powerBalance*' \) -print -exec head -60 {} \;
+      - name: Preserve public benchmark output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-co2-h2-swarm
+          path: |
+            loki/eedf_*.txt
+            loki/solver_*.log
+            loki/output/
+            loki/r17_public_transport.json
+            transport-correction.patch
