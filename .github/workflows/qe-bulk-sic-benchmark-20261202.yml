@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           cd evidence
-          for setting in "40 320 4" "60 480 6" "80 640 8"; do
+          for setting in "100 800 10" "120 960 12"; do
             read -r cut rho mesh <<< "$setting"
             dir="cut-${cut}-k-${mesh}"
             mkdir -p "$dir"
@@ -88,6 +88,24 @@ jobs:
             grep 'JOB DONE' scf.out
             mpirun -np 2 ph.x -in ph.in > ph.out 2>&1 || { tail -80 ph.out; exit 1; }
             grep 'JOB DONE' ph.out
+            cat > dynmat.in <<EOF
+          &INPUT
+            fildyn='sic.dyn', asr='crystal', q(1)=1.0, q(2)=0.0, q(3)=0.0,
+            filout='gamma-asr.modes',
+          /
+          EOF
+            dynmat.x -in dynmat.in > dynmat.log 2>&1 || { tail -80 dynmat.log; exit 1; }
+            for q in 0.05 0.10; do
+              cat > "q-$q.in" <<EOF
+          &INPUTPH
+            prefix='sic', outdir='./tmp', tr2_ph=1.0d-13,
+            ldisp=.false., epsil=.false., fildyn='q-$q.dyn',
+          /
+          $q 0.0 0.0
+          EOF
+              mpirun -np 2 ph.x -in "q-$q.in" > "q-$q.out" 2>&1 || { tail -80 "q-$q.out"; exit 1; }
+              grep 'JOB DONE' "q-$q.out"
+            done
             rm -rf tmp
             cd ..
           done
@@ -102,5 +120,7 @@ jobs:
             evidence/pseudo-SHA256.txt
             evidence/cut-*/*.in
             evidence/cut-*/*.out
-            evidence/cut-*/sic.dyn
+            evidence/cut-*/*.dyn
+            evidence/cut-*/*.log
+            evidence/cut-*/*.modes
           retention-days: 14
