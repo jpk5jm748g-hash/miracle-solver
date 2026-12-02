@@ -1,0 +1,52 @@
+name: Generic 3D half-twisted dielectric ring
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['solver-check/meep-fresnel-20261130']
+permissions:
+  contents: read
+jobs:
+  twist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: twist-check
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+          init-shell: bash
+      - name: Compare generic untwisted and half-twisted dielectric loops
+        shell: micromamba-shell {0}
+        run: |
+          python - <<'PY'
+          import math
+          import meep as mp
+          import numpy as np
+          print("TWIST_MEEP",getattr(mp,"__version__","unknown"),flush=True)
+          # Generic centered rectangular cross section, half-turn along circumference.
+          # No original research geometry or claimed polarizer design.
+          # n=3, R=1.5, half widths 0.30 and 0.20, open PML exterior.
+          cell=mp.Vector3(6,6,3.6)
+          R=1.5; a=0.30; b=0.20; fc=0.8; df=0.3
+          for res in (10,14):
+              for twist in (0,1):
+                  def eps(p):
+                      phi=math.atan2(p.y,p.x); d=math.hypot(p.x,p.y)-R
+                      c=math.cos(twist*phi/2); s=math.sin(twist*phi/2)
+                      u=d*c+p.z*s; v=-d*s+p.z*c
+                      return 9.0 if abs(u)<=a and abs(v)<=b else 1.0
+                  src=mp.Vector3(R,0,0)
+                  sim=mp.Simulation(cell_size=cell,dimensions=3,resolution=res,
+                      boundary_layers=[mp.PML(1)],epsilon_func=eps,eps_averaging=False,
+                      sources=[mp.Source(mp.GaussianSource(fc,fwidth=df),component=mp.Ex,center=src)])
+                  h=mp.Harminv(mp.Ex,src,fc,df)
+                  sim.run(mp.after_sources(h),until_after_sources=70)
+                  modes=[m for m in h.modes if m.decay<0 and np.isfinite(m.Q)]
+                  for m in modes:
+                      print(f"TWISTCSV,{res},{twist},{m.freq:.10g},{m.decay:.10g},{m.Q:.10g},{abs(m.amp):.10g},{m.err:.10g}",flush=True)
+                  print(f"TWIST_DONE,{res},{twist},{len(modes)}",flush=True)
+                  sim.reset_meep()
+          PY
