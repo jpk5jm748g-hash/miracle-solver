@@ -1,0 +1,71 @@
+name: Generic Maxwell Hcurl coupon
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-maxwell-hcurl.yml'
+permissions:
+  contents: read
+jobs:
+  manufactured:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Solve manufactured mixed-loss Hcurl cube
+        run: |
+          cat > generic_maxwell_fem.py <<'PY'
+          import json, platform
+          import numpy as np
+          import scipy
+          import skfem
+          from skfem import MeshTet, Basis, ElementTetN1, BilinearForm, LinearForm, asm, condense, solve, Functional
+          from skfem.helpers import dot,curl
+          from numpy import pi
+          def exact(x):
+              y,z=x[1],x[2]
+              return np.array([np.sin(pi*y)*np.sin(pi*z),0*y,0*y])
+          def coef(x):
+              return -1.+2j*(x[0]<.5)
+          @BilinearForm(dtype=complex)
+          def a(u,v,w):
+              return dot(curl(u),curl(v))+coef(w.x)*dot(u,v)
+          @LinearForm(dtype=complex)
+          def rhs(v,w):
+              return (2*pi*pi+coef(w.x))*dot(exact(w.x),v)
+          @Functional
+          def err(w):
+              return np.sum(np.abs(w['u']-exact(w.x))**2,axis=0)
+          rows=[]
+          for n in (4,8,12):
+              t=np.linspace(0,1,n+1)
+              m=MeshTet.init_tensor(t,t,t)
+              b=Basis(m,ElementTetN1(),intorder=5)
+              A=asm(a,b); F=asm(rhs,b)
+              D=b.get_dofs().all(); u=solve(*condense(A,F,D=D))
+              I=np.setdiff1d(np.arange(b.N),D)
+              residual=np.linalg.norm((A@u-F)[I])/np.linalg.norm(F[I])
+              e=np.sqrt(err.assemble(b,u=b.interpolate(u)))/.5
+              lhs=np.vdot(u,A@u).imag; rhsval=np.vdot(u,F).imag
+              energy=abs(lhs-rhsval)/max(abs(lhs),abs(rhsval),1e-30)
+              rows.append(dict(n=n,dofs=int(b.N),relative_L2=float(e),linear_residual=float(residual),imag_balance=float(energy)))
+          print(json.dumps(dict(python=platform.python_version(),numpy=np.__version__,scipy=scipy.__version__,skfem=skfem.__version__,rows=rows),indent=2))
+          assert rows[-1]['relative_L2'] < rows[0]['relative_L2'] and rows[-1]['relative_L2']<.2
+          assert max(x['linear_residual'] for x in rows)<1e-7
+          assert max(x['imag_balance'] for x in rows)<1e-7
+          PY
+          set -o pipefail
+          python generic_maxwell_fem.py | tee generic_maxwell_fem.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-maxwell-hcurl
+          path: |
+            generic_maxwell_fem.py
+            generic_maxwell_fem.json
+          retention-days: 14
