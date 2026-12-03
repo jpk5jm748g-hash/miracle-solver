@@ -50,12 +50,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y python3-meep python3-numpy
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-test
+          create-args: >-
+            python=3.11 pymeep numpy -c conda-forge
+          cache-environment: true
       - name: Generic closed PEC rectangular cavity 3D FDTD reference
+        shell: bash -el {0}
         run: |
-          /usr/bin/python3 - <<'PY'
+          python - <<'PY'
           import meep as mp, math, json
           print('Meep',mp.__version__,flush=True)
           # Air box 2 x 1.5 x 1; metal shell; Ez mode has f=sqrt((1/2)^2+(1/1.5)^2)/2.
