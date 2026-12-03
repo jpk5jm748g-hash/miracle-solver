@@ -1,0 +1,58 @@
+name: Public constant-volume viscous shear thermochemistry
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cantera-viscous-shear-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check cantera==3.1.0 numpy==1.26.4 scipy==1.13.1
+      - name: Public methane-air thermochemistry with decaying periodic shear
+        run: |
+          python -u - <<'PY'
+          import cantera as ct,numpy as np,scipy,json,os,platform
+          from scipy.integrate import solve_ivp
+          g=ct.Solution('gri30.yaml')
+          g.TP=1500.,ct.one_atm;g.set_equivalence_ratio(.6,'CH4','O2:1,N2:3.76')
+          rho=g.density;Y0=g.Y.copy();W=g.molecular_weights.copy()
+          B=np.array([[g.n_atoms(k,m)/W[k] for k in range(g.n_species)] for m in range(g.n_elements)])
+          E0=B@Y0;u0=g.int_energy_mass;L=.01;k=2*np.pi/L;A0=10.;T0=g.T
+          out=dict(cantera=ct.__version__,numpy=np.__version__,scipy=scipy.__version__,sha=os.environ['GITHUB_SHA'],python=platform.python_version(),rho_kgm3=rho,L_m=L,A0_ms=A0,phi=.6,T0_K=T0,initial_pressure_Pa=g.P,results=[])
+          def state(v):
+              g.set_unnormalized_mass_fractions(v[:g.n_species]);g.TD=v[-2],rho
+          def rhs(t,v):
+              state(v);A=v[-1];dY=W*g.net_production_rates/rho
+              dA=-g.viscosity/rho*k*k*A
+              dT=(-A*dA-(g.partial_molar_int_energies/W)@dY)/g.cv_mass
+              return np.r_[dY,dT,dA]
+          def save():
+              with open('viscous-shear-reference.json','w') as f:json.dump(out,f,indent=2)
+          t=np.r_[0,np.geomspace(1e-7,.04,320)]
+          for tol in (1e-8,1e-10,1e-11):
+              sol=solve_ivp(rhs,(0,.04),np.r_[Y0,T0,A0],method='BDF',rtol=tol,atol=np.r_[np.full(g.n_species,tol*1e-6),tol*1e-1,tol*1e-2],t_eval=t)
+              assert sol.success,sol.message
+              rows=[]
+              for tt,v in zip(sol.t,sol.y.T):
+                  state(v);A=v[-1]
+                  rows.append(dict(t_s=float(tt),T_K=g.T,p_Pa=g.P,A_ms=float(A),mu_Pas=g.viscosity,total_energy_error_Jkg=float(g.int_energy_mass+A*A/2-u0-A0*A0/2),element_error_kmolkg=float(max(abs(B@v[:g.n_species]-E0))),mass_fraction_sum_error=float(abs(sum(v[:g.n_species])-1)),minimum_mass_fraction=float(min(v[:g.n_species])),CH4_Y=float(v[g.species_index('CH4')]),CO_Y=float(v[g.species_index('CO')])))
+              out['results'].append(dict(rtol=tol,rows=rows,nfev=sol.nfev,max_energy_error_Jkg=max(abs(r['total_energy_error_Jkg']) for r in rows),max_element_error=max(r['element_error_kmolkg'] for r in rows),min_T_K=min(r['T_K'] for r in rows),max_T_K=max(r['T_K'] for r in rows),min_Y=min(r['minimum_mass_fraction'] for r in rows)))
+              save();print(json.dumps({k:v for k,v in out['results'][-1].items() if k!='rows'}),flush=True)
+          assert all(r['min_T_K']>1478 and r['max_T_K']<3000 and r['max_energy_error_Jkg']<1 for r in out['results'])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: viscous-shear-reference
+          path: viscous-shear-reference.json
+          retention-days: 14
