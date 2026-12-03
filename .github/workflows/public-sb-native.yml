@@ -1,0 +1,84 @@
+name: Public native store-buffering litmus with full fences
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/public-sb-native.yml']
+permissions:
+  contents: read
+jobs:
+  sb:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 3
+    steps:
+      - name: Run public two-thread store buffering test
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m
+          gcc --version | head -1
+          cat > public_sb.c <<'SRC'
+          #define _GNU_SOURCE
+          #include <stdint.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <pthread.h>
+          #include <stdatomic.h>
+          #include <inttypes.h>
+          enum { N=20000 };
+          static _Alignas(64) _Atomic uint32_t x[2];
+          static uint32_t r[2];
+          static pthread_barrier_t b;
+          static unsigned policy;
+          static void *worker(void *arg) {
+           unsigned i=(unsigned)(uintptr_t)arg;
+           for(unsigned k=0;k<N;k++){
+            uint32_t got,one=1;
+            pthread_barrier_wait(&b);
+          #if defined(__aarch64__)
+            if(policy&(1u<<i)) {
+             __asm__ volatile("str %w[v], [%[x]]\n\tdmb sy\n\tldr %w[r], [%[y]]" : [r]"=&r"(got) : [x]"r"(&x[i]),[y]"r"(&x[1-i]),[v]"r"(one) : "memory");
+            } else {
+             __asm__ volatile("str %w[v], [%[x]]\n\tldr %w[r], [%[y]]" : [r]"=&r"(got) : [x]"r"(&x[i]),[y]"r"(&x[1-i]),[v]"r"(one) : "memory");
+            }
+          #elif defined(__x86_64__)
+            if(policy&(1u<<i)) {
+             __asm__ volatile("movl %[v], (%[x])\n\tmfence\n\tmovl (%[y]), %[r]" : [r]"=&r"(got) : [x]"r"(&x[i]),[y]"r"(&x[1-i]),[v]"r"(one) : "memory");
+            } else {
+             __asm__ volatile("movl %[v], (%[x])\n\tmovl (%[y]), %[r]" : [r]"=&r"(got) : [x]"r"(&x[i]),[y]"r"(&x[1-i]),[v]"r"(one) : "memory");
+            }
+          #else
+          #error Unsupported architecture
+          #endif
+            r[i]=got;
+            pthread_barrier_wait(&b);
+           }
+           return NULL;
+          }
+          int main(void) {
+           for(policy=0;policy<4;policy++){
+            unsigned hist[4]={0};pthread_t t[2];
+            if(pthread_barrier_init(&b,NULL,3))abort();
+            for(unsigned i=0;i<2;i++)if(pthread_create(&t[i],NULL,worker,(void*)(uintptr_t)i))abort();
+            for(unsigned k=0;k<N;k++){
+             atomic_store_explicit(&x[0],0,memory_order_relaxed);
+             atomic_store_explicit(&x[1],0,memory_order_relaxed);
+             pthread_barrier_wait(&b);
+             pthread_barrier_wait(&b);
+             if(r[0]>1||r[1]>1)abort();
+             hist[2*r[0]+r[1]]++;
+            }
+            for(unsigned i=0;i<2;i++)if(pthread_join(t[i],NULL))abort();
+            pthread_barrier_destroy(&b);
+            printf("SB_HIST policy=%u counts00_01_10_11=%u,%u,%u,%u trials=%u\n",policy,hist[0],hist[1],hist[2],hist[3],N);
+            if(policy==3 && hist[0])abort();
+           }
+           puts("SB_FENCED_PASS");
+          }
+          SRC
+          sha256sum public_sb.c
+          gcc -O2 -Wall -Wextra -pthread public_sb.c -o public_sb
+          ./public_sb
