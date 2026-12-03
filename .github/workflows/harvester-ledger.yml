@@ -1,0 +1,59 @@
+name: Generic energy-harvester averaged port verification
+on:
+  push:
+    branches: [solver-harvester-ledger-20261203]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'solver-harvester-ledger-20261203' || github.ref == 'refs/heads/solver-harvester-ledger-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Execute generic complete averaged chain and energy ledger
+        run: |
+          cat > chain.cir <<'EOF'
+          * Generic synthetic Norton source, lossy averaged converter, storage and service.
+          * Control signals are mathematical, not a commercial PMIC macromodel.
+          Iph 0 pv PULSE(0 2m 0 1m 1m 99.998 200)
+          Rsh pv 0 1k
+          Rmp pv 0 1k
+          Bimon imon 0 V=min(0.4m,0.7*v(pv)*v(pv)/1000/max(v(bus),0.2))*max(0,min(1,(4.2-v(bus))/0.01))
+          Bchg 0 bus I=v(imon)
+          Rser bus cap 2
+          Cstore cap 0 10m IC=0
+          Bkmon kmon 0 V=50u*max(0,min(1,v(bus)/0.1))
+          Bleak bus 0 I=v(kmon)
+          Bloadmon lmon 0 V=100u/max(v(bus),0.2)*max(0,min(1,(v(bus)-2.4)/0.02))*max(0,min(1,(time-200)/0.01))
+          Bload bus 0 I=v(lmon)
+          .tran 0.02 600 uic
+          .measure tran epv INTEG par('v(pv)*v(pv)/1000') FROM=0 TO=600
+          .measure tran echg INTEG par('v(bus)*v(imon)') FROM=0 TO=600
+          .measure tran eload INTEG par('v(bus)*v(lmon)') FROM=0 TO=600
+          .measure tran eleak INTEG par('v(bus)*v(kmon)') FROM=0 TO=600
+          .measure tran eesr INTEG par('(v(bus)-v(cap))*(v(bus)-v(cap))/2') FROM=0 TO=600
+          .measure tran vfinal FIND v(cap) AT=600
+          .measure tran vmax MAX v(cap)
+          .measure tran vminpost MIN v(bus) FROM=200 TO=600
+          .end
+          EOF
+          ngspice -b chain.cir | tee chain.log
+          python3 - <<'PY'
+          import re,json
+          s=open('chain.log').read()
+          def val(k): return float(re.search(r'(?m)^'+k+r'\s*=\s*([\d.eE+-]+)',s).group(1))
+          d={k:val(k) for k in ('epv','echg','eload','eleak','eesr','vfinal','vmax','vminpost')}
+          d['stored_J']=.005*d['vfinal']**2
+          d['ledger_J']=d['echg']-d['eload']-d['eleak']-d['eesr']-d['stored_J']
+          print(json.dumps(d,sort_keys=True))
+          assert 0<d['echg']<=.7*d['epv']+1e-5
+          assert abs(d['ledger_J'])<1e-4
+          assert 0<d['eload']<=.0401 and d['vmax']<4.21
+          PY
