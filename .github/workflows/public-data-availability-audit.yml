@@ -1,4 +1,4 @@
-name: Public storm electrodynamics data archive
+name: Public ground magnetometer archive
 on:
   pull_request:
     branches: [main]
@@ -8,70 +8,41 @@ permissions:
 jobs:
   archive:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 6
     steps:
-      - name: Install public data reader
-        run: |
-          python -m venv /tmp/geo-archive
-          /tmp/geo-archive/bin/pip -q install numpy netCDF4
-      - name: Retrieve and preserve public source subsets
+      - name: Archive public observatory records
         run: |
           mkdir -p public_inputs
-          /tmp/geo-archive/bin/python - <<'PY'
-          import urllib.request, urllib.parse, hashlib, json, pathlib
-          import numpy as np, netCDF4 as nc
+          python - <<'PY'
+          import urllib.request, urllib.parse, hashlib, json, pathlib, datetime
           from concurrent.futures import ThreadPoolExecutor
           P=pathlib.Path('public_inputs')
-          tasks=[
-            (21303271,'AMPERE_20240510_north_2min_s2_sm.nc','6fd47c86449944c659746a570b9d1782'),
-            (21303271,'AMPERE_20240510_south_2min_s2_sm.nc','cd8e17c36c3c1f8045e4f59b002bf0c3'),
-            (22712718,'ampere.202405.v2.k060_m08.itot.zip','343b4af1d0e3400e063bd4eafa569f3c'),
-            (19228897,'QJOULE_INTEG_TIEGCM.nc','ecdb6b05e94a709a4da0c22de3d7c126')]
-          def fetch(t):
-              rec,name,md=t; tmp=pathlib.Path('/tmp')/name
-              url=f'https://zenodo.org/records/{rec}/files/{urllib.parse.quote(name)}?download=1'
-              try:
-                  h=hashlib.sha256(); d=hashlib.md5(); size=0
-                  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Public-geophysical-data-archive/1.0'}),timeout=80) as r, tmp.open('wb') as f:
-                      while True:
-                          b=r.read(2**20)
-                          if not b:break
-                          size+=len(b); assert size<=120_000_000
-                          f.write(b);h.update(b);d.update(b)
-                  assert d.hexdigest()==md,(d.hexdigest(),md)
-                  return dict(name=name,url=url,md5=md,sha256=h.hexdigest(),bytes=size)
-              except Exception as ex:return dict(name=name,url=url,error=repr(ex))
-          with ThreadPoolExecutor(max_workers=3) as ex: results=list(ex.map(fetch,tasks))
-          for a in results:
-              if 'sha256' not in a:continue
-              name=a['name']; tmp=pathlib.Path('/tmp')/name
-              try:
-                  if name.endswith('.zip'):
-                      dest=P/name;dest.write_bytes(tmp.read_bytes())
-                  else:
-                      with nc.Dataset(tmp) as ds:
-                          dims={k:len(v) for k,v in ds.dimensions.items()}
-                          times=[k for k in dims if 'time' in k.lower() or k.lower() in ('ut','nt','t')]
-                          data={}; meta={}
-                          for k,v in ds.variables.items():
-                              idx=tuple(slice(None,None,15) if dim in times else slice(None) for dim in v.dimensions)
-                              val=v[idx] if idx else v[...]
-                              if np.issubdtype(val.dtype,np.number):
-                                  if np.ma.isMaskedArray(val):val=val.astype('float64').filled(np.nan)
-                                  data[k]=np.asarray(val)
-                              elif val.dtype.kind in 'SU':data[k]=np.asarray(val)
-                              meta[k]={'dimensions':list(v.dimensions),'shape':list(v.shape),'attrs':{x:str(v.getncattr(x)) for x in v.ncattrs()}}
-                          dest=P/(name+'.npz');np.savez_compressed(dest,**data)
-                          a.update(dimensions=dims,time_stride=15,time_dimensions=times,variables=meta,global_attrs={x:str(ds.getncattr(x)) for x in ds.ncattrs()})
-                  a.update(subset_file=dest.name,subset_sha256=hashlib.sha256(dest.read_bytes()).hexdigest(),subset_bytes=dest.stat().st_size)
-              except Exception as ex:a['parse_error']=repr(ex)
-          (P/'manifest.json').write_text(json.dumps(results,indent=2))
-          print(json.dumps([{k:v for k,v in x.items() if k not in ('variables','global_attrs')} for x in results],indent=2))
-          assert any('subset_sha256' in x for x in results)
+          stations='BOU BRW BSL CMO DED FRD FRN GUA HON NEW SHU SIT SJG TUC'.split()
+          def fetch(s):
+              errs=[]
+              for qual in ('definitive','quasi-definitive','adjusted','variation'):
+                  url='https://geomag.usgs.gov/ws/data/?'+urllib.parse.urlencode(dict(id=s,starttime='2024-05-10T00:00:00Z',endtime='2024-05-10T23:59:00Z',elements='X,Y,Z',sampling_period=60,type=qual,format='iaga2002'))
+                  try:
+                      with urllib.request.urlopen(url,timeout=15) as r: b=r.read(2000001)
+                      assert 0<len(b)<=2000000
+                      lines=[l.split() for l in b.decode('ascii').splitlines() if l.startswith('2024-05-10')]
+                      assert len(lines)==1440
+                      times=[datetime.datetime.fromisoformat('T'.join(a[:2])) for a in lines]
+                      assert all(t==datetime.datetime(2024,5,10)+datetime.timedelta(minutes=i) for i,t in enumerate(times))
+                      n=sum(all(abs(float(x))<90000 for x in a[3:6]) for a in lines)
+                      assert n>=1200, n
+                      (P/(s+'.txt')).write_bytes(b)
+                      return dict(station=s,quality=qual,url=url,bytes=len(b),sha256=hashlib.sha256(b).hexdigest(),valid=n,prior_errors=errs)
+                  except Exception as e:errs.append(dict(quality=qual,error=repr(e)))
+              return dict(station=s,errors=errs)
+          with ThreadPoolExecutor(max_workers=4) as pool: out=list(pool.map(fetch,stations))
+          (P/'manifest.json').write_text(json.dumps(out,indent=2))
+          print(json.dumps(out,indent=2))
+          assert sum('sha256' in x for x in out)>=5
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: public-storm-electrodynamics-inputs
+          name: public-ground-magnetometers
           path: public_inputs
           retention-days: 14
