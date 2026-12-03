@@ -1,0 +1,60 @@
+name: Generic ngspice charge-capacitor smoke test
+on:
+  push:
+    branches: [solver-ngspice-capacitor-smoke-20261203]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Install free open-source solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Independent analytic RC comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > generic.cir <<'EOF'
+          * Generic nonlinear-capacitor syntax regression, no research data
+          V1 in 0 PULSE(0 1 0 1n 1n 10m 20m)
+          R1 in out 1000
+          C1 out 0 Q='1u*V(out)+0.1u*V(out)*V(out)'
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          tran 1u 6m 0 1u
+          wrdata generic.txt v(out)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b generic.cir | tee generic.log
+          python3 - <<'PY'
+          import math
+          rows=[]
+          with open('generic.txt') as f:
+              next(f)
+              for l in f:
+                  t,v=map(float,l.split())
+                  if 0.0001<t<0.005 and 0<v<1:
+                      rows.append(abs(t-1e-3*(-1.2*math.log(1-v)-0.2*v)))
+          assert rows
+          err=max(rows)
+          print('GENERIC_CHARGE_RC_MAX_TIME_RESIDUAL_S=',err)
+          assert err < 2e-6
+          print('GENERIC_CHARGE_RC_PASS')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-charge-rc
+          path: |
+            generic.cir
+            generic.txt
+            generic.log
+          retention-days: 14
