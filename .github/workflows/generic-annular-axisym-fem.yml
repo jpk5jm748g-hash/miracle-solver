@@ -1,0 +1,47 @@
+name: Generic axisymmetric annular Laplace FEM
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-annular-axisym-fem.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install scikit-fem==11.0.0 numpy==2.2.6 scipy==1.15.3
+      - name: Standard rotationally symmetric annulus in polar coordinates
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, skfem
+          from skfem import MeshTri, Basis, ElementTriP2, BilinearForm, asm, condense, solve
+          from skfem.helpers import grad
+          R, a, b = 4., 1., 1.5
+          @BilinearForm
+          def form(u,v,w):
+              rho,theta=w.x
+              h=R+rho*np.cos(theta)
+              return h*(rho*grad(u)[0]*grad(v)[0]+grad(u)[1]*grad(v)[1]/rho)
+          print('versions',skfem.__version__,np.__version__,scipy.__version__)
+          previous=None
+          for n in (8,16,32,64):
+              mesh=MeshTri.init_tensor(np.linspace(a,b,n+1),np.linspace(0,np.pi,2*n+1))
+              basis=Basis(mesh,ElementTriP2(),intorder=8)
+              A=asm(form,basis)
+              low=basis.get_dofs(lambda x: np.isclose(x[0],a)).all()
+              high=basis.get_dofs(lambda x: np.isclose(x[0],b)).all()
+              x=np.zeros(basis.N);x[high]=1.
+              u=solve(*condense(A,np.zeros(basis.N),x=x,D=np.r_[low,high]))
+              energy=float(u@(A@u))
+              ratio=energy*np.log(b/a)/(np.pi*R)
+              print('n',n,'dofs',basis.N,'ratio',format(ratio,'.12g'),'boundary_residual',np.max(abs(u[high]-1)))
+              assert (1-b/R)-1e-8 < ratio < (1+b/R)+1e-8
+              if previous is not None: assert ratio <= previous+1e-8
+              previous=ratio
+          assert abs(ratio-1)<.02
+          PY
