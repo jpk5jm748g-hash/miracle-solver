@@ -1,0 +1,27 @@
+name: Public mlkem-native ACVP qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-mlkem-native-acvp.yml'
+permissions:
+  contents: read
+jobs:
+  acvp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Acquire public upstream C implementation
+        run: |
+          set -eu
+          git clone --depth 1 https://github.com/pq-code-package/mlkem-native.git upstream
+          cd upstream
+          git rev-parse HEAD
+          gcc --version | sed -n '1p'
+          python3 --version
+      - name: Build and run upstream ACVP validation suite
+        working-directory: upstream
+        run: |
+          set -eu
+          make -j2 acvp
+          python3 test/acvp/acvp_client.py --version v1.1.0.43
