@@ -1,0 +1,97 @@
+name: Public QE residual refinement
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/metal-residual-refinement.yml']
+permissions:
+  contents: read
+jobs:
+  qe:
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [Ru-mid, Cu-mid-fine, Cu-start-fine]
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      CASE: ${{ matrix.case }}
+    steps:
+      - name: Install QE and verify public UPF
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+          dpkg-query -W quantum-espresso
+          mkdir -p /tmp/metal
+          cd /tmp/metal
+          case "$CASE" in
+            Cu*) pseudo=Cu.pbe-dn-rrkjus_psl.1.0.0.UPF; hash=ced7a7020b8bc4565d599466918a99e7b4183300cb1882086c642fa4e138178a;;
+            Ru*) pseudo=Ru.pbe-spn-rrkjus_psl.1.0.0.UPF; hash=cfb1f1bee0a17d36ca2b46d25074034c76bee8789042febfef5e7a43cdfd6cac;;
+          esac
+          curl -fL --retry 2 --max-time 45 "https://pseudopotentials.quantum-espresso.org/upf_files/$pseudo" -o metal.UPF
+          echo "$hash  metal.UPF" | sha256sum -c -
+      - name: Fixed cell residual and relaxation
+        run: |
+          cd /tmp/metal
+          python -u - <<'PY'
+          import os, pathlib, subprocess, re, math, json
+          case=os.environ['CASE']
+          if case=='Ru-mid':
+              el,mass,cut,kmesh,calc='Ru',101.07,60,2,'relax'
+              cell='5.412 0 0\n-2.706 4.686929485281381 0\n0 0 4.282'
+              coords='''Ru 0.6765000000 0.3905774571 -1.0705000000 0 0 0
+          Ru -1.3285552883 2.3575779035 -0.0588797523 1 1 1
+          Ru -0.0244447117 3.1105064960 2.1998797523 1 1 1
+          Ru 2.8514095209 0.0532520254 0.0088726409 1 1 1
+          Ru 3.9135904791 0.7279028888 2.1321273591 1 1 1
+          Ru 1.4718223672 2.4427670690 0.0088726409 1 1 1
+          Ru 2.5871776328 3.0253173305 2.1321273591 1 1 1'''
+          else:
+              el,mass,cut,kmesh,calc='Cu',63.546,65,3,'scf'
+              cell='0 3.615 3.615\n3.615 0 3.615\n3.615 3.615 0'
+              if case=='Cu-mid-fine':
+                  coords='''Cu -0.9037500000 -0.9037500000 0.0000000000
+          Cu 1.7559448383 0.0515551617 1.5649716306
+          Cu 3.6665551617 1.7559448383 2.0500283694
+          Cu 0.0515551617 1.7559448383 1.5649716306
+          Cu 1.7559448383 3.6665551617 2.0500283694
+          Cu 1.7462558460 1.7462558460 3.6150000000
+          Cu 3.6762441540 3.6762441540 3.6150000000'''
+              else:
+                  coords='''Cu -1.8075 -1.8075 0
+          Cu 1.8075 0 1.8075
+          Cu 3.615 1.8075 1.8075
+          Cu 0 1.8075 1.8075
+          Cu 1.8075 3.615 1.8075
+          Cu 1.8075 1.8075 3.615
+          Cu 3.615 3.615 3.615'''
+          inp=f"&CONTROL\n calculation='{calc}', prefix='metal', pseudo_dir='./', outdir='./', disk_io='low', tprnfor=.true., nstep=12, etot_conv_thr=1d-5, forc_conv_thr=2d-3\n/\n&SYSTEM\n ibrav=0, nat=7, ntyp=1, ecutwfc={cut}, ecutrho={8*cut}, occupations='smearing', smearing='mv', degauss=0.02\n/\n&ELECTRONS\n conv_thr=1d-7, mixing_beta=0.3, electron_maxstep=100\n/\n"
+          if calc=='relax':inp+="&IONS\n ion_dynamics='bfgs'\n/\n"
+          inp+=f"ATOMIC_SPECIES\n{el} {mass} metal.UPF\nCELL_PARAMETERS angstrom\n{cell}\nATOMIC_POSITIONS angstrom\n{coords}\nK_POINTS automatic\n{kmesh} {kmesh} {kmesh} 0 0 0\n"
+          pathlib.Path('metal.in').write_text(inp)
+          print(inp,flush=True)
+          ranks=2
+          cmd=['mpirun','--oversubscribe','--bind-to','none','-np','2','pw.x','-nk','2','-in','metal.in']
+          timed=False; rc=None
+          with open('metal.out','w') as f:
+              try:rc=subprocess.run(cmd,stdout=f,stderr=subprocess.STDOUT,timeout=390).returncode
+              except subprocess.TimeoutExpired:timed=True
+          txt=pathlib.Path('metal.out').read_text()
+          energies=re.findall(r'!\s+total energy\s+=\s+([-\d.]+)\s+Ry',txt)
+          forces=re.findall(r'atom\s+(\d+)\s+type\s+\d+\s+force\s+=\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)',txt)
+          vals=[math.sqrt(sum(float(v)**2 for v in row[1:]))*13.605693122994/0.529177210903 for row in forces[-7:] if calc=='scf' or int(row[0])!=1]
+          print(txt[-14000:])
+          result=dict(case=case,ecut_Ry=cut,kmesh=kmesh,returncode=rc,timeout=timed,job_done='JOB DONE' in txt,ionic_converged='bfgs converged' in txt.lower(),scf_steps=len(energies),energies_Ry=list(map(float,energies)),max_free_force_eV_A=max(vals,default=None))
+          print('RESULT '+json.dumps(result))
+          assert not timed and rc==0 and result['job_done'] and energies and (result['ionic_converged'] if calc=='relax' else 'convergence has been achieved' in txt)
+          PY
+      - name: Archive exact raw files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-metal-refinement-${{ matrix.case }}
+          path: |
+            /tmp/metal/metal.in
+            /tmp/metal/metal.out
+          retention-days: 14
