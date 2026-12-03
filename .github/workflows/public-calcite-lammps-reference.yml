@@ -48,75 +48,7 @@ jobs:
                       for ln in src.splitlines():
                           if 'gulp' in ln or 'taper' in ln or 'tail' in ln: print('ORIGINAL',ln)
                       src=src.replace('lj/gulp','lj/mdf').replace('lennard/gulp','lennard/mdf').replace('buck/gulp','buck/mdf')
-                      # MDF styles have no tail correction; preserve the ordinary lj/cut tail only.
-                      src=re.sub(r'(?m)^([ \t]*)pair_modify\s+tail\s+yes\s*
-          for dt,steps,tag in [('0.001',20,'1fs'),('0.0005',40,'half_fs')]:
-              inp=f"""units metal
-          boundary p p p
-          atom_style full
-          read_data coord.lmp
-          include ../ff-minerals.lmp
-          kspace_style pppm 1.0e-5
-          group CaC type VAR_CA VAR_C4
-          region 1 block INF INF INF INF 0.0 3.0 units box
-          group bottom region 1
-          group frozen intersect bottom CaC
-          group free subtract all frozen
-          velocity free create 300.0 314159 mom yes rot no dist gaussian
-          velocity frozen set 0.0 0.0 0.0
-          fix hold frozen setforce 0.0 0.0 0.0
-          fix integrate free nve
-          timestep {dt}
-          thermo_style custom step atoms temp pe ke etotal
-          thermo_modify format float %.16g flush yes
-          thermo 1
-          run {steps}
-          """
-              # Source variables use literal LAMMPS syntax; no published shell script executed.
-              Path('calcite/Walker_0/'+tag+'.in').write_text(inp.replace('VAR_CA',chr(36)+'{Ca}').replace('VAR_C4',chr(36)+'{C4}'))
-          PY
-      - name: Execute two unbiased short NVE trajectories
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd calcite/Walker_0
-          for tag in 1fs half_fs; do
-            lmp -in "$tag.in" -log "../../evidence/$tag.log" > "../../evidence/$tag.stdout" 2>&1 || { tail -n 30 "../../evidence/$tag.stdout"; exit 1; }
-            cp "$tag.in" ../../evidence/
-          done
-          cd ../..
-          python3 - <<'PY' | tee evidence/summary.log
-          import re,json,math
-          from pathlib import Path
-          out=[]
-          for tag,steps in [('1fs',20),('half_fs',40)]:
-              rows=[]
-              active=False
-              for line in Path('evidence/'+tag+'.log').read_text().splitlines():
-                  if line.strip().startswith('Step Atoms Temp PotEng KinEng TotEng'):
-                      active=True
-                      continue
-                  if active:
-                      if line.strip().startswith('Loop time'):break
-                      a=line.split()
-                      if len(a)==6:
-                          try: rows.append([float(x) for x in a])
-                          except ValueError:pass
-              assert len(rows)==steps+1 and rows[-1][0]==steps
-              assert all(math.isfinite(v) for row in rows for v in row)
-              e0=rows[0][-1];maxdiff=max(abs(row[-1]-e0) for row in rows)
-              out.append({'case':tag,'atoms':int(rows[0][1]),'steps':steps,'duration_ps':0.02,'initial_total_eV':e0,'max_energy_deviation_eV':maxdiff,'max_deviation_eV_per_atom':maxdiff/rows[0][1],'initial_PE_eV':rows[0][3],'last_temperature_K':rows[-1][2]})
-          Path('evidence/result.json').write_text(json.dumps(out,indent=2))
-          print('MD_RESULT_JSON',json.dumps(out))
-          print('PASS: finite short unbiased NVE trajectories using published coordinates and MDF-translated force-field input; no old-binary identity or rate inference')
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: public-calcite-lammps-nve
-          path: evidence/
-          retention-days: 3
-,r'\1pair_modify pair lj/cut tail yes',src)
+                      src=re.sub(r'(?m)^([ \t]*)pair_modify\s+tail\s+yes[ \t]*$',r'\1pair_modify pair lj/cut tail yes',src)
                       data=src.encode()
                       Path('evidence/ff-minerals.mdf.lmp').write_bytes(data)
                   Path(dst).write_bytes(data)
@@ -178,7 +110,7 @@ jobs:
               out.append({'case':tag,'atoms':int(rows[0][1]),'steps':steps,'duration_ps':0.02,'initial_total_eV':e0,'max_energy_deviation_eV':maxdiff,'max_deviation_eV_per_atom':maxdiff/rows[0][1],'initial_PE_eV':rows[0][3],'last_temperature_K':rows[-1][2]})
           Path('evidence/result.json').write_text(json.dumps(out,indent=2))
           print('MD_RESULT_JSON',json.dumps(out))
-          print('PASS: finite short unbiased NVE trajectories using published coordinates and force-field file; no rate inference')
+          print('PASS: finite short unbiased NVE trajectories using published coordinates and MDF-translated force-field input; no old-binary identity or rate inference')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
