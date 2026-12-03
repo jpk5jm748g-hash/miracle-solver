@@ -1,0 +1,89 @@
+name: Public WarpX ion-scale wall diagnostics
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/warpx-public-ion-scale-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: warpx
+          channels: conda-forge
+          channel-priority: strict
+      - name: Install pinned CPU solver
+        run: |
+          mkdir -p results
+          conda install -y -c conda-forge --override-channels warpx=26.10
+          conda list --explicit > results/conda-explicit.txt
+          echo "$GITHUB_SHA" > results/commit.txt
+          uname -a > results/environment.txt
+      - name: Generate and execute standard wall references
+        run: |
+          cat > results/generate.py <<'PY'
+          from pathlib import Path
+          import subprocess, os, json
+          base=Path("results")
+          cases=[
+            ("wall_long_2d",2,[64,512],[.128,1.024],1800,2,False),
+            ("wall_wider_3d",3,[24,24,128],[.048,.048,.256],450,2,False),
+          ]
+          out=[]
+          for name,dim,n,L,steps,ppc,flux in cases:
+            d=base/name
+            d.mkdir(exist_ok=True)
+            s=lambda a:" ".join(map(str,a))
+            p="periodic "*(dim-1)
+            a=[f"max_step = {steps}",f"amr.n_cell = {s(n)}","amr.max_level = 0","amr.max_grid_size = 64",f"geometry.dims = {dim}",f"geometry.prob_lo = {s([0]*dim)}",f"geometry.prob_hi = {s(L)}",f"boundary.field_lo = {p}absorbing_silver_mueller",f"boundary.field_hi = {p}pec",f"boundary.particle_lo = {p}absorbing",f"boundary.particle_hi = {p}reflecting","algo.maxwell_solver = yee","algo.particle_shape = 2","algo.current_deposition = esirkepov","warpx.cfl = 0.6","warpx.random_seed = 12345","particles.species_names = electrons ions"]
+            for sp,kind,th in [("electrons","electron",.03),("ions","proton",.0007)]:
+              a += [f"{sp}.species_type = {kind}"]
+              if flux:
+                a += [f"{sp}.injection_style = NFluxPerCell",f"{sp}.flux_profile = constant",f"{sp}.flux = 5.079393e27",f"{sp}.surface_flux_pos = 0",f"{sp}.flux_normal_axis = z",f"{sp}.flux_direction = 1",f"{sp}.num_particles_per_cell = {ppc**(dim-1)}",f"{sp}.momentum_distribution_type = gaussianflux"]
+              else:
+                a += [f"{sp}.injection_style = NUniformPerCell",f"{sp}.num_particles_per_cell_each_dim = {s([ppc]*dim)}",f"{sp}.profile = constant",f"{sp}.density = 2.8239587e19",f"{sp}.momentum_distribution_type = gaussian"]
+              a += [f"{sp}.uz_m = 0.75"]+[f"{sp}.u{j}_th = {th}" for j in "xyz"]
+            a += ["warpx.reduced_diags_names = kinetic field densityi densitye taili taile negi hoti hote negHotI",
+                  "kinetic.type = ParticleEnergy","field.type = FieldEnergy",
+                  f"reduced_diags.intervals = {steps//20}","reduced_diags.path = diagnostics/"]
+            for name2,sp,expr,bins,lo,hi in [
+              ("densityi","ions","z",128,0,L[-1]),("densitye","electrons","z",128,0,L[-1]),
+              ("taili","ions","sqrt(1+ux*ux+uy*uy+uz*uz)-1",100,0,5),
+              ("taile","electrons","sqrt(1+ux*ux+uy*uy+uz*uz)-1",100,0,5),
+              ("negi","ions","z",128,0,L[-1]),
+              ("hoti","ions","z",128,0,L[-1]),
+              ("hote","electrons","z",128,0,L[-1]),
+              ("negHotI","ions","z",128,0,L[-1])]:
+              a += [f"{name2}.type = ParticleHistogram",f"{name2}.species = {sp}",f"{name2}.histogram_function(t,x,y,z,ux,uy,uz) = {expr}",f"{name2}.bin_number = {bins}",f"{name2}.bin_min = {lo}",f"{name2}.bin_max = {hi}"]
+            a += ["negi.filter_function(t,x,y,z,ux,uy,uz) = uz<0",
+                  "hoti.filter_function(t,x,y,z,ux,uy,uz) = ux*ux+uy*uy+uz*uz>=1.25",
+                  "hote.filter_function(t,x,y,z,ux,uy,uz) = ux*ux+uy*uy+uz*uz>=1.25",
+                  "negHotI.filter_function(t,x,y,z,ux,uy,uz) = (uz<0)*(ux*ux+uy*uy+uz*uz>=1.25)"]
+            (d/"inputs").write_text("\n".join(a)+"\n")
+            with (d/"warpx.log").open("w") as log:
+              try:
+                r=subprocess.run([f"warpx.{dim}d","inputs"],cwd=d,stdout=log,stderr=subprocess.STDOUT,env=dict(os.environ,OMP_NUM_THREADS="2"),timeout=210)
+                rc=r.returncode
+              except subprocess.TimeoutExpired:
+                rc=124
+            out.append(dict(case=name,dim=dim,n=n,L=L,steps=steps,ppc=ppc,flux=flux,returncode=rc))
+            (base/"cases.json").write_text(json.dumps(out,indent=2))
+            print(out[-1],flush=True)
+            if rc: print((d/"warpx.log").read_text(errors="replace")[-5000:],flush=True)
+          if any(x["returncode"] for x in out): raise SystemExit(1)
+          PY
+          python results/generate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: warpx-ion-scale-reference
+          path: results/
+          retention-days: 14
