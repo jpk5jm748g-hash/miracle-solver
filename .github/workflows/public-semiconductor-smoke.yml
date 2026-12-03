@@ -1,0 +1,80 @@
+name: Public SKY130 matched inverter reference
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-semiconductor-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        corner: [tt, ss, ff, fs, sf]
+    steps:
+      - name: Install standard solver and public models
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice
+          git clone https://github.com/chrisklaus83188/sky130-ngspice-models.git pdk
+          git -C pdk checkout 84a539fb024ab87ad9b46c9008c0deb298e250c0
+          mkdir -p results
+          curl --fail --location --silent --show-error https://raw.githubusercontent.com/google/skywater-pdk-libs-sky130_fd_sc_hd/main/cells/inv/sky130_fd_sc_hd__inv_1.spice -o results/inv_1.spice
+          test "$(git hash-object results/inv_1.spice)" = 97f46d97e149159f705f09317dc5f948e332993d
+          git -C pdk rev-parse HEAD > results/pdk-commit.txt
+          sha256sum pdk/libs.tech/ngspice/sky130.lib.spice results/inv_1.spice > results/source.sha256
+          dpkg-query -W ngspice > results/version.txt
+      - name: Equal-load equal-slew bench
+        env:
+          CORNER: ${{ matrix.corner }}
+        run: |
+          set -euo pipefail
+          cat > results/bench.py <<'PY'
+          from pathlib import Path
+          import os, subprocess, re, csv
+          corner=os.environ['CORNER']; lib=Path('pdk/libs.tech/ngspice/sky130.lib.spice').resolve()
+          std=Path('results/inv_1.spice').resolve()
+          variants={
+            'hd_inv_1':f'.include {std}\nXcell in 0 0 vdd vdd out sky130_fd_sc_hd__inv_1',
+            'generic': 'XN out in 0 0 sky130_fd_pr__nfet_01v8 l=0.15 w=0.8 m=1\nXP out in vdd vdd sky130_fd_pr__pfet_01v8 l=0.15 w=1.6 m=1'
+          }
+          with open('results/matched.csv','w') as f:
+              w=csv.writer(f);w.writerow(['corner','temp_C','variant','tphl_s','tplh_s','supply_J','input_J','out_low_V','out_high_V','leak0_A','leak1_A'])
+              for t in (-40,27,85):
+                  for name,cell in variants.items():
+                      p=Path('results')/f'{corner}-{t}-{name}.cir'
+                      p.write_text(f"""Public matched inverter reference
+          .lib {lib} {corner}
+          VDD vdd 0 1.8
+          VIN in 0 PULSE(0 1.8 1n 50p 50p 4n 10n)
+          {cell}
+          CL out 0 5f
+          .temp {t}
+          .tran 1p 15n 0 1p
+          .measure tran tphl TRIG v(in) VAL=0.9 RISE=1 TARG v(out) VAL=0.9 FALL=1
+          .measure tran tplh TRIG v(in) VAL=0.9 FALL=1 TARG v(out) VAL=0.9 RISE=1
+          .measure tran supply_J INTEG par('-v(vdd)*i(VDD)') FROM=1n TO=11n
+          .measure tran input_J INTEG par('-v(in)*i(VIN)') FROM=1n TO=11n
+          .measure tran out_low_V FIND v(out) AT=4n
+          .measure tran out_high_V FIND v(out) AT=9n
+          .measure tran leak0_A FIND par('-i(VDD)') AT=9n
+          .measure tran leak1_A FIND par('-i(VDD)') AT=4n
+          .end
+          """)
+                      r=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True)
+                      p.with_suffix('.log').write_text(r.stdout+r.stderr)
+                      if r.returncode: raise RuntimeError(r.stderr)
+                      keys=('tphl','tplh','supply_j','input_j','out_low_v','out_high_v','leak0_a','leak1_a')
+                      vals=[float(re.search(r'^'+key+r'\s*=\s*([-+0-9.eE]+)',r.stdout,re.M|re.I).group(1)) for key in keys]
+                      assert min(vals[:3])>0 and vals[4]<0.18 and vals[5]>1.62
+                      row=[corner,t,name,*vals];w.writerow(row);f.flush();print('RESULT',row,flush=True)
+          PY
+          python -u results/bench.py | tee results/bench.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v9-matched-${{ matrix.corner }}
+          path: results/
+          retention-days: 14
