@@ -1,0 +1,103 @@
+name: Public Al electron phonon mesh reference
+on:
+  push:
+    paths:
+      - '.github/workflows/qe76-al-mesh-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {a: '7.5', q: '2', k: '8', dense: '16'}
+          - {a: '6.75', q: '2', k: '8', dense: '16'}
+          - {a: '7.5', q: '4', k: '8', dense: '16'}
+          - {a: '6.75', q: '4', k: '8', dense: '16'}
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      ALAT: ${{ matrix.a }}
+      Q: ${{ matrix.q }}
+      K: ${{ matrix.k }}
+      DENSE: ${{ matrix.dense }}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            -c conda-forge
+            qe=7.6=mpi_mpich_he3edec4_4
+          init-shell: bash
+      - name: Documented interpolated aluminum mesh reference
+        shell: bash -el {0}
+        run: |
+          mkdir -p evidence scratch
+          micromamba list > evidence/environment.txt
+          curl -fL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Al.pz-vbc.UPF -o Al.pz-vbc.UPF
+          sha256sum Al.pz-vbc.UPF | tee evidence/pseudo.sha256
+          for stage in dense coarse; do
+            if [ "$stage" = dense ]; then n=$DENSE; flag=".true."; else n=$K; flag=".false."; fi
+            cat > evidence/$stage.in <<EOF
+          &control
+          calculation='scf',prefix='al',outdir='./scratch',pseudo_dir='./',tstress=.true.,
+          /
+          &system
+          ibrav=2,celldm(1)=$ALAT,nat=1,ntyp=1,ecutwfc=25,ecutrho=100,
+          occupations='smearing',smearing='gaussian',degauss=0.02,la2f=$flag,
+          /
+          &electrons
+          conv_thr=1.0d-10,mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          Al 26.9815385 Al.pz-vbc.UPF
+          ATOMIC_POSITIONS crystal
+          Al 0 0 0
+          K_POINTS automatic
+          $n $n $n 0 0 0
+          EOF
+            pw.x -in evidence/$stage.in > evidence/$stage.out 2>&1 || { tail -80 evidence/$stage.out; exit 1; }
+            grep -E 'Program PWSCF|!.*total energy|P=|JOB DONE' evidence/$stage.out
+            grep -q 'JOB DONE' evidence/$stage.out
+          done
+          cat > evidence/ph.in <<EOF
+          Al interpolated electron phonon mesh
+          &inputph
+          prefix='al',outdir='./scratch',tr2_ph=1.0d-12,fildyn='al.dyn',fildvscf='dv',
+          electron_phonon='interpolated',el_ph_sigma=0.01,el_ph_nsigma=4,
+          ldisp=.true.,nq1=$Q,nq2=$Q,nq3=$Q,
+          /
+          EOF
+          ph.x -in evidence/ph.in > evidence/ph.out 2>&1 || { tail -100 evidence/ph.out; exit 1; }
+          grep -E 'Program PHONON|Gaussian Broadening|lambda\(|DOS =|freq \(|JOB DONE' evidence/ph.out | tail -250
+          grep -q 'JOB DONE' evidence/ph.out
+          cp al.dyn* evidence/
+          find . -name 'elph.inp_lambda*' -exec cp {} evidence/ \;
+          cat > evidence/q2r.in <<EOF
+          &input fildyn='al.dyn',flfrc='al.fc',zasr='simple',la2f=.true. /
+          EOF
+          q2r.x -in evidence/q2r.in > evidence/q2r.out 2>&1 || { cat evidence/q2r.out; exit 1; }
+          cat evidence/q2r.out
+          cat > evidence/matdyn.in <<EOF
+          &input flfrc='al.fc',asr='simple',la2f=.true.,dos=.true.,nk1=12,nk2=12,nk3=12,ndos=400,fldos='al.dos' /
+          EOF
+          matdyn.x -in evidence/matdyn.in > evidence/matdyn.out 2>&1 || { cat evidence/matdyn.out; exit 1; }
+          cat evidence/matdyn.out
+          grep -q 'JOB DONE' evidence/matdyn.out
+          for f in lambda lambda.* a2F* al.fc al.dos; do
+            if [ -f "$f" ]; then cp "$f" evidence/; fi
+          done
+          ls -l evidence
+          if [ -f lambda ]; then echo 'LAMBDA_FILE'; cat lambda; fi
+          for f in evidence/elph.inp_lambda*; do if [ -f "$f" ]; then echo "MODE_FILE $f"; cat "$f"; fi; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: al-mesh-${{ matrix.a }}-q${{ matrix.q }}
+          path: evidence
+          retention-days: 7
