@@ -22,7 +22,7 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None):
     offset=STEP*trim
     vin=F(2,5)+F(2*code+1,8192)+offset
     lines=["Generic closed-loop 12-bit SAR / split-capacitor DAC",f".temp {temp}",
-        ".options reltol=2e-6 abstol=1e-13 vntol=1e-8",
+        (".options method=gear maxord=2 reltol=1e-4 abstol=1e-12 vntol=1e-7" if mos else ".options reltol=2e-6 abstol=1e-13 vntol=1e-8"),
         "Vcm cm 0 0.4", "Vone one 0 1", "Vmid mid 0 0.5",
         f"Vreference src_ref 0 {num(REF)}","Rreference src_ref ref 0.05","Creference ref 0 100p",
         "Vfine src_trim 0 1","Rtrimref src_trim tr 0.05","Ctrimref tr 0 100p",
@@ -42,8 +42,8 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None):
     if mos:
         lines.append(f'.lib "{lib}" {corner}')
         lines += [f"Vdd dd 0 {dd}", "Vlo vl 0 .05",f"Vhi vh 0 {dd-.08}",
-                  "Btgclk tgclk 0 V=v(dd)*v(track)","Btgclkb tgclkb 0 V=v(dd)-v(tgclk)"]
-        ports += [("dd","Vdd"),("vl","Vlo"),("vh","Vhi"),("tgclk","Btgclk"),("tgclkb","Btgclkb")]
+                  f"Vtgclk tg_src 0 PWL(0 {dd} 20n {dd} 20.1n 0)",f"Vtgclkb tgb_src 0 PWL(0 0 20n 0 20.1n {dd})","Rtgc tg_src tgclk 10","Rtgcb tgb_src tgclkb 10"]
+        ports += [("dd","Vdd"),("vl","Vlo"),("vh","Vhi"),("tg_src","Vtgclk"),("tgb_src","Vtgclkb")]
         # Ordinary low-Vt transmission-gate bank and complementary dummy bank.
         for j in range(16):
             lines += [f"Xsn{j} vin tgclk sh 0 sky130_fd_pr__nfet_01v8_lvt W=10 L=.16",
@@ -71,8 +71,8 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None):
     else:
         lines += ["Ssample vin sh track 0 SWX","Bdiff diff 0 V=v(sh)-v(th)"]
         ports += [("diff","Bdiff")]
-    lines += ["Bdecision decision 0 V=0.5*(1+tanh(v(diff)/0.000001))",
-              "Rdecision decision cmp 20","Cdecision cmp 0 1f"]
+    lines += [("Bdecision decision 0 V=0.5*(1+tanh(v(diff)/0.01))" if mos else "Bdecision decision 0 V=0.5*(1+tanh(v(diff)/0.000001))"),
+              "Rdecision decision cmp 100","Cdecision cmp 0 10f"]
     ports.append(("decision","Bdecision"))
     # C weights at main th/mf: 6-bit binary groups per segment, equivalent to 64*100 fF.
     # In the ADC loop each trial is decided by the current analog threshold. DAC mode bypasses it.
@@ -140,7 +140,7 @@ def run_case(case,lib):
         got=None if kind=="dac" or any(f"bit{j}" not in vals for j in range(12)) else sum((1<<j) for j in range(12) if vals[f"bit{j}"]>.5)
         err=vals.get("output",math.nan)-target
         min_margin=None if kind=="dac" else min([abs(vals.get(f"margin{j}",math.nan)) for j in range(12)])
-        return dict(case=case,target=target,vin=vin,rc=p.returncode,values=vals,missing=missing,code=got,dac_error_V=err,min_decision_margin_V=min_margin,code_pass=got==code if kind!="dac" else None,output_pass=abs(err)<=1/8192,deck_sha256=hashlib.sha256(f.read_bytes()).hexdigest(),log_sha256=hashlib.sha256(s.encode()).hexdigest(),diagnostics=[x[:300] for x in s.splitlines() if re.search(r"\b(error|failed|fatal)\b",x,re.I)][:12])
+        return dict(case=case,target=target,vin=vin,rc=p.returncode,values=vals,missing=missing,code=got,dac_error_V=err,min_decision_margin_V=min_margin,code_pass=got==code if kind!="dac" else None,output_pass=abs(err)<=1/8192,deck_sha256=hashlib.sha256(f.read_bytes()).hexdigest(),log_sha256=hashlib.sha256(s.encode()).hexdigest(),diagnostics=[x[:300] for x in s.splitlines() if re.search(r"\b(error|failed|fatal|aborted|timestep too small)\b",x,re.I)][:40])
     except Exception as e:
         return dict(case=case,error=repr(e))
 def main():
