@@ -15,9 +15,9 @@ B=CT*CF/DEN
 REF=1/A
 STEP=B/8192
 def num(x):return f"{float(x):.16g}"
-def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None):
+def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None,cal=None):
     # codes are only input stimuli/expectations, never passed to ADC decisions.
-    dacmode=kind=="dac"; mos=kind=="mos"
+    dacmode=kind=="dac"; mos=kind in ("mos","calmos")
     T=14; start=30; end=start+12*T+12; final=end-2
     offset=STEP*trim
     vin=F(2,5)+F(2*code+1,8192)+offset
@@ -54,8 +54,8 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None):
         lines += [f"Veval ev 0 PULSE(0 {dd} {start+5}n 0.1n 0.1n 4n {T}n)",
                   f"Vpre pr 0 PULSE(0 {dd} {start+4}n 0.5n 0.5n 5.3n {T}n)",
                   "Xtail tail ev vl 0 sky130_fd_pr__nfet_01v8 W=16 L=.15",
-                  "Xin1 x sh tail 0 sky130_fd_pr__nfet_01v8 W=8 L=.15",
-                  "Xin2 y th tail 0 sky130_fd_pr__nfet_01v8 W=8 L=.15",
+                  "Xin1 x "+("shbuf" if cal else "sh")+" tail 0 sky130_fd_pr__nfet_01v8 W=8 L=.15",
+                  "Xin2 y "+("thbuf" if cal else "th")+" tail 0 sky130_fd_pr__nfet_01v8 W=8 L=.15",
                   "Xn1 op on x 0 sky130_fd_pr__nfet_01v8 W=8 L=.15",
                   "Xn2 on op y 0 sky130_fd_pr__nfet_01v8 W=8 L=.15",
                   "Xp1 op on vh dd sky130_fd_pr__pfet_01v8 W=16 L=.15",
@@ -68,6 +68,9 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None):
         for n in ["x","y","op","on"]:lines += [f"Ru{n} {n} vh 150k",f"Rd{n} {n} vl 150k"]
         lines += ["Bdiff diff 0 V=v(on)-v(op)"]
         ports += [("ev","Veval"),("pr","Vpre"),("diff","Bdiff")]
+        if cal:
+            lines += ["Eisosh shbuf 0 sh 0 1","Eisoth thbuf 0 th 0 1"]
+            ports += [("shbuf","Eisosh"),("thbuf","Eisoth")]
     else:
         lines += ["Ssample vin sh track 0 SWX","Bdiff diff 0 V=v(sh)-v(th)"]
         ports += [("diff","Bdiff")]
@@ -95,11 +98,17 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None):
         ports.append((f"nctl{j}",f"Bnot{j}"))
     # Centered 6+7 trim; independent input calibration command.
     d=4096+trim; assert 0<=d<8192
+    if cal:
+        cmd="+".join(f"{2**j}*v(ctl{j})" for j in range(12))
+        points=",".join(f"{k},{e:.12g}" for k,e in cal)
+        lines += [f"Bcode rawcode 0 V={cmd}",f"Bcorr corr 0 V=pwl(v(rawcode),{points})",f"Bword word 0 V=min(8191,max(0,floor(4096.5+v(corr)/{num(STEP)})))"]
+        ports += [("rawcode","Bcode"),("corr","Bcorr"),("word","Bword")]
     for j in range(14):
         w=1<<(j%7) if j<7 else 1<<(j-7) if j<13 else 1
         n="tg" if j<7 or j==13 else "tf"
         bit=(d>>j)&1 if j<13 else 0
-        lines += [f"Btr{j} tc{j} 0 V={bit}*v(ts)",f"Btn{j} tn{j} 0 V={1-bit}*v(ts)",
+        expr=(f"(floor(v(word)/{2**j})-2*floor(v(word)/{2**(j+1)}))" if cal and j<13 else str(bit))
+        lines += [f"Btr{j} tc{j} 0 V={expr}*v(ts)",f"Btn{j} tn{j} 0 V=(1-{expr})*v(ts)",
                   f"Stmid{j} tb{j} mid clear 0 SWX", f"Sth{j} tb{j} tr tc{j} 0 SWX",
                   f"Stl{j} tb{j} 0 tn{j} 0 SWX",f"Ct{j} {n} tb{j} {20*w}f"]
         ports += [(f"tc{j}",f"Btr{j}"),(f"tn{j}",f"Btn{j}")]
@@ -123,9 +132,9 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None):
     lines += [f"meas tran gross INTEG grossvec FROM=0 TO={end}n",
               f"meas tran signed INTEG signvec FROM=0 TO={end}n","print "+" ".join(metrics),"quit",".endc",".end"]
     return "\n".join(lines)+"\n",metrics, float(F(2,5)+F(code,4096)+offset),float(vin)
-def run_case(case,lib):
+def run_case(case,lib,cal=None):
     kind,code,trim,*extra=case
-    deck,metrics,target,vin=generate(kind,code,trim,*extra,lib=lib)
+    deck,metrics,target,vin=generate(kind,code,trim,*extra,lib=lib,cal=cal)
     name=kind+"_"+str(code)+"_"+str(trim)+("_"+str(extra[0]) if extra else "")
     folder=OUT/name;folder.mkdir(exist_ok=True)
     f=folder/"test.cir";f.write_text(deck)
@@ -143,10 +152,44 @@ def run_case(case,lib):
         return dict(case=case,target=target,vin=vin,rc=p.returncode,values=vals,missing=missing,code=got,dac_error_V=err,min_decision_margin_V=min_margin,code_pass=got==code if kind!="dac" else None,output_pass=abs(err)<=1/8192,deck_sha256=hashlib.sha256(f.read_bytes()).hexdigest(),log_sha256=hashlib.sha256(s.encode()).hexdigest(),diagnostics=[x[:300] for x in s.splitlines() if re.search(r"\b(error|failed|fatal|aborted|timestep too small)\b",x,re.I)][:40])
     except Exception as e:
         return dict(case=case,error=repr(e))
+def calibrate(c,t,dd,lib):
+    cal=[]; records=[]
+    for k in range(0,4097,512):
+        x=.4+k/4096
+        lines=["Public isolated sampler calibration",f'.lib "{lib}" {c}',f".temp {t}",".options method=gear reltol=1e-5 abstol=1e-13 vntol=1e-8",
+        f"Vdd dd 0 {dd}",f"Vin src 0 PWL(0 .4 1n .4 1.05n {x})","Rin src vin 50",
+        f"Vtgclk tg_src 0 PWL(0 {dd} 20n {dd} 20.1n 0)",f"Vtgclkb tgb_src 0 PWL(0 0 20n 0 20.1n {dd})","Rtgc tg_src tgclk 10","Rtgcb tgb_src tgclkb 10","Chold sh 0 10p","Rhold sh 0 1e15"]
+        for j in range(16):
+            lines += [f"Xsn{j} vin tgclk sh 0 sky130_fd_pr__nfet_01v8_lvt W=10 L=.16",
+                      f"Xsp{j} vin tgclkb sh dd sky130_fd_pr__pfet_01v8_lvt W=20 L=.4",
+                      f"Xdn{j} sh tgclkb sh 0 sky130_fd_pr__nfet_01v8_lvt W=5.6 L=.16",
+                      f"Xdp{j} sh tgclk sh dd sky130_fd_pr__pfet_01v8_lvt W=11.2 L=.4"]
+        lines += [".control","set numdgt=12","tran 20p 210n 0 20p","meas tran early FIND v(sh) AT=25n","meas tran held FIND v(sh) AT=208n","print early held","quit",".endc",".end"]
+        folder=OUT/("cal_"+c+"_"+str(k));folder.mkdir(exist_ok=True);p=folder/"test.cir";p.write_text("\n".join(lines)+"\n")
+        r=subprocess.run(["ngspice","-b",str(p)],cwd=folder,capture_output=True,text=True,timeout=120)
+        z=r.stdout+r.stderr;(folder/"test.log").write_text(z)
+        vals={}
+        for key in ["early","held"]:
+            ms=re.findall(r"^\s*"+key+r"\s*=\s*([-+0-9.eE]+)",z,re.M|re.I)
+            if ms:vals[key]=float(ms[-1])
+        records.append(dict(code=k,corner=c,vin=x,rc=r.returncode,vals=vals,deck_sha256=hashlib.sha256(p.read_bytes()).hexdigest(),log_sha256=hashlib.sha256(z.encode()).hexdigest()))
+        print("CAL",records[-1],flush=True)
+        if len(vals)!=2:break
+        cal.append((k,vals["held"]-x))
+    (OUT/"calibration.json").write_text(json.dumps(records,indent=2))
+    return cal if len(cal)==9 else None
 def main():
     mode=sys.argv[1]
     lib=next(pathlib.Path(".").rglob("sky130.lib.spice"),None)
     if lib:lib=lib.resolve()
+    if mode.startswith("cal"):
+        c,t,v={"cal0":("ss",0,1.62),"cal1":("tt",27,1.8),"cal2":("ff",85,1.95)}[mode]
+        cal=calibrate(c,t,v,lib)
+        if not cal:print("CALIBRATION FAILED");return
+        results=[]
+        for k in [683,2047,3412]:
+            r=run_case(("calmos",k,0,c,t,v),lib,cal);results.append(r);print("RESULT",json.dumps(r),flush=True);(OUT/"results.json").write_text(json.dumps(results,indent=2))
+        return
     cases={
       "linear":[("linear",k,t) for k,t in [(0,0),(1,0),(511,256),(2047,-256),(2048,0),(2730,128),(4094,0),(4095,0)]],
       "dac":[("dac",k,t) for k,t in [(0,0),(1,0),(2047,-512),(2048,512),(2730,0),(4095,0)]],
