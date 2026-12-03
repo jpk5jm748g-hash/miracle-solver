@@ -30,3 +30,13 @@ for i in range(51):
     grid.append(dict(T_K=T,p_Pa=p,rho_l=rho_l,rho_v=rho_v,h_fg=hfg,k_l=PropsSI("L","T",T,"Q",0,"Water"),mu_l=PropsSI("V","T",T,"Q",0,"Water"),sigma=PropsSI("surface_tension","T",T,"Q",0,"Water"),clapeyron_relative_error=abs(dp/clap-1)))
 assert max(r["clapeyron_relative_error"] for r in grid)<1e-5
 print("WATER_GRID_JSON "+json.dumps({"grid":grid,"extrema":{k:[min(r[k] for r in grid),max(r[k] for r in grid)] for k in grid[0]}},sort_keys=True))
+
+# Saturated water internal-energy reference, with no proprietary device inputs.
+sat=[]
+for i in range(41):
+    T=332.95+i*.01
+    row=[T,PropsSI("P","T",T,"Q",0,"Water")]
+    for Q in (0,1):
+        row.extend(PropsSI(k,"T",T,"Q",Q,"Water") for k in ("D","U","H"))
+    sat.append(row)
+print("SAT_ENERGY_JSON "+json.dumps(sat))
