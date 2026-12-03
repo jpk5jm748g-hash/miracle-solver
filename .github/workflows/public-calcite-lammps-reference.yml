@@ -95,7 +95,7 @@ jobs:
               rows=[]
               active=False
               for line in Path('evidence/'+tag+'.log').read_text().splitlines():
-                  if line.strip().startswith('Step Atoms Temp PotEng KinEng TotEng'):
+                  if line.split()==['Step','Atoms','Temp','PotEng','KinEng','TotEng']:
                       active=True
                       continue
                   if active:
@@ -104,7 +104,7 @@ jobs:
                       if len(a)==6:
                           try: rows.append([float(x) for x in a])
                           except ValueError:pass
-              assert len(rows)==steps+1 and rows[-1][0]==steps
+              assert len(rows)==steps+1 and [v[0] for v in rows]==list(range(steps+1))
               assert all(math.isfinite(v) for row in rows for v in row)
               e0=rows[0][-1];maxdiff=max(abs(row[-1]-e0) for row in rows)
               out.append({'case':tag,'atoms':int(rows[0][1]),'steps':steps,'duration_ps':0.02,'initial_total_eV':e0,'max_energy_deviation_eV':maxdiff,'max_deviation_eV_per_atom':maxdiff/rows[0][1],'initial_PE_eV':rows[0][3],'last_temperature_K':rows[-1][2]})
