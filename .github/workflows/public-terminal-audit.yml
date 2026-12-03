@@ -1,0 +1,88 @@
+name: Public nuclear birth-terminal reconciliation
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-terminal-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reconciliation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: crcheck
+          python-version: '3.11'
+          channels: conda-forge,crpropa
+          channel-priority: strict
+          auto-activate-base: false
+      - name: Audit nuclear creation and terminal states
+        shell: bash -el {0}
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          conda install -y -c conda-forge crpropa::crpropa=3.3.1
+          conda list --explicit > environment.txt
+          mkdir -p output
+          cat > reconcile.py <<'PY'
+          import crpropa as cp
+          import csv,json
+          cp.Random.instance().seed(3122026)
+          def B(pid):
+              p=int(pid)
+              return ((abs(p)//10)%1000)*(1 if p>0 else -1) if abs(p)>1000000000 else (1 if p in (2212,2112) else -1 if p in (-2212,-2112) else 0)
+          births={};terminal={};primary={};trans=[]
+          class Wrap(cp.Module):
+              def __init__(self,m,label):
+                  cp.Module.__init__(self);self.m=m;self.label=label
+              def process(self,c):
+                  if not c.isActive(): return
+                  sn=int(c.getSerialNumber());p0=B(c.current.getId())
+                  old={int(x.getSerialNumber()) for x in c.secondaries}
+                  self.m.process(c)
+                  new=[x for x in c.secondaries if int(x.getSerialNumber()) not in old]
+                  daughters=[]
+                  for x in new:
+                      k=int(x.getSerialNumber())
+                      if k in births: raise RuntimeError("duplicate birth")
+                      births[k]=[int(c.getSourceSerialNumber()),sn,int(x.current.getId()),float(x.current.getEnergy()/cp.EeV),float(x.getWeight()),self.label]
+                      daughters.append(B(x.current.getId()))
+                  p1=B(c.current.getId())
+                  if p0 or p1 or any(daughters):
+                      if p0!=p1 or any(daughters):
+                          trans.append([int(c.getSourceSerialNumber()),sn,self.label,p0,p1,sum(daughters),p0-p1-sum(daughters)])
+          class End(cp.Module):
+              def __init__(self):cp.Module.__init__(self)
+              def process(self,c):
+                  if c.isActive():return
+                  k=int(c.getSerialNumber())
+                  if k in terminal:raise RuntimeError("duplicate terminal")
+                  terminal[k]=[int(c.getSourceSerialNumber()),int(c.current.getId()),float(c.current.getEnergy()/cp.EeV),float(c.getWeight())]
+          for flag in (False,True):
+              sim=cp.ModuleList();sim.add(cp.SimplePropagation(.001*cp.Mpc,.05*cp.Mpc));keep=[]
+              for j,bg in enumerate([cp.CMB(),cp.IRB_Finke22()]):
+                  for mod,label in [(cp.PhotoDisintegration(bg,True),"disintegration"),(cp.PhotoPionProduction(bg,True,True,True,flag),"pion"),(cp.ElectronPairProduction(bg,True),"pair")]:
+                      w=Wrap(mod,label+str(j));keep.append(w);sim.add(w)
+              w=Wrap(cp.NuclearDecay(True,True,True),"decay");keep.append(w);sim.add(w)
+              sim.add(cp.MinimumEnergy(1e18*cp.eV));sim.add(cp.MaximumTrajectoryLength(8*cp.Mpc));obs=cp.Observer();obs.add(cp.Observer1D());obs.add(cp.ObserverInactiveVeto());obs.setDeactivateOnDetection(True);sim.add(obs);end=End();sim.add(end)
+              for A,Z in [(1,1),(4,2),(14,7),(56,26)]:
+                  for E in [40.,100.,200.]:
+                      for j in range(4):
+                          source=cp.Source();source.add(cp.SourcePosition(3.68*cp.Mpc));source.add(cp.SourceParticleType(cp.nucleusId(A,Z)));source.add(cp.SourceEnergy(E*cp.EeV));c=source.getCandidate();sn=int(c.getSerialNumber());primary[sn]=[A,Z,E,flag];sim.run(c,True)
+                      print(flag,A,E,len(births),len(terminal),flush=True)
+          out=dict(primary=primary,births=births,terminal=terminal,transitions=trans)
+          with open("output/reconciliation.json","w") as f:json.dump(out,f)
+          print("SUMMARY",len(primary),len(births),len(terminal),"missing",len((set(primary)|set(births))-set(terminal)),"transition deficits",sum(t[-1]!=0 for t in trans),flush=True)
+          PY
+          python -u reconcile.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-nuclear-reconciliation
+          path: |
+            output/
+            reconcile.py
+            environment.txt
+          retention-days: 14
