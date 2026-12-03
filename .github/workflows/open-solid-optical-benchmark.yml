@@ -74,7 +74,7 @@ jobs:
               assert compliance>0 and min(frequencies)>0 and rel<1e-3 and average>0
               print('FEM_RESULT',json.dumps(result),flush=True)
               return result
-          rows=[run(n) for n in (1,2,3)]
+          rows=[run(n) for n in (1,2,3,4)]
           for k in ['compliance_m_per_N','thermal_K_per_W_at_80W_mK']:
               print('MESH_CHANGE',k,abs(rows[-1][k]/rows[-2][k]-1))
           # Independent transfer-matrix library: passive planar layers at oblique incidence.
@@ -90,5 +90,35 @@ jobs:
                           worst=max(worst,max(0.,-A))
                           count+=1
           print('OPTICS_RESULT',json.dumps({'cases':count,'max_negative_absorption':worst,'scope':'planar transfer matrix, not finite 3D optical geometry'}))
+          # 3D Laplace electrostatics: generic guarded finite patch against a grounded plane.
+          # No design-specific values; insulated annular gap, reflecting side walls.
+          eps0=8.8541878128e-12
+          def electro(n,gap):
+              X=grid([-120,-60,-50,50,60,120],n)
+              Y=grid([-70,-30,-20,20,30,70],n)
+              Z=np.linspace(0,gap,2*n+1)
+              m=MeshTet.init_tensor(X,Y,Z)
+              b=Basis(m,ElementTetP2(),intorder=4)
+              K=asm(laplace,b)
+              hot=b.get_dofs(lambda q: np.isclose(q[2],0)&(abs(q[0])<50+1e-8)&(abs(q[1])<20+1e-8)).all()
+              cold=b.get_dofs(lambda q: np.isclose(q[2],gap)|(np.isclose(q[2],0)&((abs(q[0])>60-1e-8)|(abs(q[1])>30-1e-8)))).all()
+              assert not np.intersect1d(hot,cold).size
+              prescribed=b.zeros()
+              prescribed[hot]=1.
+              u=solve(*condense(K,x=prescribed,D=np.union1d(hot,cold)))
+              C=float(u@K@u)*eps0*1e-6
+              top=m.facets_satisfying(lambda q:np.isclose(q[2],gap),boundaries_only=True)
+              fb=FacetBasis(m,b.elem,facets=top,intorder=4)
+              Ez=fb.interpolate(u).grad[2]
+              force=eps0/2*float(np.sum(Ez**2*fb.dx))
+              return C,force
+          for n in (2,3,4):
+              C,F=electro(n,20.)
+              Cm,_=electro(n,19.9)
+              Cp,_=electro(n,20.1)
+              Fd=(Cm-Cp)/(2*.2e-6)
+              pp=eps0*(100*40)/(2*20**2)
+              assert C>0 and F>0 and Fd>0
+              print('ELECTRO_RESULT',json.dumps({'mesh':n,'capacitance_F':C,'stress_force_N_per_V2':F,'energy_force_N_per_V2':Fd,'parallel_plate_N_per_V2':pp,'stress_to_energy_relative':abs(F/Fd-1),'stress_to_parallel_plate':F/pp}))
           print('BENCHMARK_COMPLETE')
           PY
