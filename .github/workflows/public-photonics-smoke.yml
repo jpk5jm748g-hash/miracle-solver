@@ -1,0 +1,71 @@
+name: Public photonics solver smoke tests
+on:
+  push:
+    branches: [solver-benchmarks-photonics-20261203]
+    paths: ['.github/workflows/public-photonics-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  mpb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install MPB
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mpb
+          dpkg-query -W mpb
+      - name: Standard oxide-clad dielectric strip eigenmodes
+        run: |
+          set -euo pipefail
+          for r in 24 48 72; do
+            cat > strip.ctl <<EOF
+          (set! geometry-lattice (make lattice (size 3 3 no-size)))
+          (set! default-material (make dielectric (index 1.444)))
+          (set! geometry (list (make block (center 0 0 0) (size 0.5 0.22 infinity) (material (make dielectric (index 3.473))))))
+          (set! resolution $r)
+          (set! num-bands 1)
+          (set! tolerance 1e-9)
+          (define ks (find-k NO-PARITY (/ 1 1.55) 1 1 (vector3 0 0 1) 1e-6 1.5 0.94 2.25))
+          (print "BENCHMARK resolution=" $r " n_eff=" (* 1.55 (car ks)) "\n")
+          EOF
+            mpb strip.ctl | tee mpb-$r.log
+            grep BENCHMARK mpb-$r.log
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpb-public-benchmark
+          path: mpb-*.log
+          retention-days: 14
+  ngspice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          dpkg-query -W ngspice
+      - name: Public two buffered RC pole step benchmark
+        run: |
+          cat > rc.cir <<'EOF'
+          Two identical isolated RC stages
+          V1 in 0 PULSE(0 1 0 0.01p 0.01p 200p 400p)
+          R1 in a 1k
+          C1 a 0 4f
+          E1 b 0 a 0 1
+          R2 b out 1k
+          C2 out 0 4f
+          .tran 0.05p 100p
+          .meas tran v20 FIND v(out) AT=20p
+          .meas tran v40 FIND v(out) AT=40p
+          .end
+          EOF
+          ngspice -b rc.cir | tee rc.log
+          grep v20 rc.log
+          grep v40 rc.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ngspice-public-benchmark
+          path: rc.log
+          retention-days: 14
