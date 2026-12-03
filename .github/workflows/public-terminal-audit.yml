@@ -1,4 +1,4 @@
-name: Public terminal accounting and direction release check
+name: Public nuclear birth-terminal reconciliation
 on:
   pull_request:
     branches: [main]
@@ -7,9 +7,9 @@ on:
 permissions:
   contents: read
 jobs:
-  terminal:
+  reconciliation:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - uses: conda-incubator/setup-miniconda@v3
         with:
@@ -18,7 +18,7 @@ jobs:
           channels: conda-forge,crpropa
           channel-priority: strict
           auto-activate-base: false
-      - name: Run public library terminal-state benchmark
+      - name: Audit nuclear creation and terminal states
         shell: bash -el {0}
         env:
           OMP_NUM_THREADS: '1'
@@ -26,136 +26,63 @@ jobs:
           conda install -y -c conda-forge crpropa::crpropa=3.3.1
           conda list --explicit > environment.txt
           mkdir -p output
-          cat > terminal.py <<'PY'
+          cat > reconcile.py <<'PY'
           import crpropa as cp
-          import csv,json,math
-          from pathlib import Path
+          import csv,json
           cp.Random.instance().seed(3122026)
-          print("CRPropa",getattr(cp,"__version__","3.3.1 (Conda package pin)"),flush=True)
-          f=open("output/terminal.csv","w",newline="")
-          writer=csv.writer(f)
-          writer.writerow(["mode","case","primary","serial","source_serial","reason","pid","energy_EeV","weight","length_Mpc"])
-          inj=open("output/injection.csv","w",newline="")
-          iw=csv.writer(inj);iw.writerow(["mode","case","primary","pid","E_EeV","serial"])
-          class Audit(cp.Module):
-              def __init__(self):
-                  cp.Module.__init__(self)
-                  self.mode="";self.case=0;self.primary=0;self.seen=set();self.rows=0;self.reasons={}
-              def process(self,c):
-                  if c.isActive(): return
-                  sn=int(c.getSerialNumber())
-                  if sn in self.seen: raise RuntimeError("duplicate terminal serial")
-                  self.seen.add(sn)
-                  reason="other"
-                  for tag in ("energy_cut","length_cut","observer_hit"):
-                      if c.hasProperty(tag):
-                          reason=tag;break
-                  writer.writerow([self.mode,self.case,self.primary,sn,c.getSourceSerialNumber(),reason,c.current.getId(),c.current.getEnergy()/cp.EeV,c.getWeight(),c.getTrajectoryLength()/cp.Mpc])
-                  self.rows+=1;self.reasons[reason]=self.reasons.get(reason,0)+1
-          audit=Audit()
-          for mode in ("rectilinear","sphere3d"):
-              audit.mode=mode
-              sim=cp.ModuleList()
-              if mode=="rectilinear":
-                  sim.add(cp.SimplePropagation(.001*cp.Mpc,.05*cp.Mpc))
-              else:
-                  field=cp.UniformMagneticField(cp.Vector3d(0.,0.,1.*cp.nG))
-                  sim.add(cp.PropagationCK(field,1e-5,.001*cp.kpc,.02*cp.Mpc))
-              fields=[cp.CMB(),cp.IRB_Finke22()]
-              for bg in fields:
-                  sim.add(cp.PhotoDisintegration(bg,True))
-                  sim.add(cp.PhotoPionProduction(bg,True,True,True))
-                  sim.add(cp.ElectronPairProduction(bg,True))
-              if mode=="rectilinear":
-                  for bg in fields+[cp.URB_Protheroe96()]:
-                      sim.add(cp.EMPairProduction(bg,True,0.95))
-                      sim.add(cp.EMInverseComptonScattering(bg,True,0.95))
-                  for bg in fields:
-                      sim.add(cp.EMDoublePairProduction(bg,True,0.95))
-                      sim.add(cp.EMTripletPairProduction(bg,True,0.95))
-                  syn=cp.SynchrotronRadiation(1.*cp.nG,True,0.95,20)
-                  syn.setSecondaryThreshold(1e12*cp.eV);sim.add(syn)
-              sim.add(cp.NuclearDecay(True,True,True))
-              cut=cp.MinimumEnergy((1e12 if mode=="rectilinear" else 1e18)*cp.eV)
-              cut.setRejectFlag("energy_cut","1");sim.add(cut)
-              length=cp.MaximumTrajectoryLength(8*cp.Mpc)
-              length.setRejectFlag("length_cut","1");sim.add(length)
-              obs=cp.Observer()
-              obs.add(cp.Observer1D() if mode=="rectilinear" else cp.ObserverSurface(cp.Sphere(cp.Vector3d(0.,0.,0.),.25*cp.Mpc)))
-              obs.add(cp.ObserverInactiveVeto());obs.setFlag("observer_hit","1")
-              obs.setDeactivateOnDetection(True);sim.add(obs);sim.add(audit)
-              for k,(A,Z,E) in enumerate((a,z,e) for a,z in [(1,1),(4,2),(14,7),(56,26)] for e in [40.,100.,200.]):
-                  audit.case=k
-                  for j in range(12):
-                      audit.primary=j
-                      source=cp.Source()
-                      source.add(cp.SourcePosition(cp.Vector3d(3.68*cp.Mpc,0.,0.)))
-                      source.add(cp.SourceDirection(cp.Vector3d(-1.,0.,0.)))
-                      source.add(cp.SourceParticleType(cp.nucleusId(A,Z)))
-                      source.add(cp.SourceEnergy(E*cp.EeV))
-                      c=source.getCandidate()
-                      iw.writerow([mode,k,j,cp.nucleusId(A,Z),E,c.getSerialNumber()])
-                      sim.run(c,True)
-                  f.flush();inj.flush()
-                  print("CASE",mode,k,"terminal rows",audit.rows,flush=True)
-          f.close();inj.close()
-          rows=list(csv.DictReader(open("output/terminal.csv")))
-          injections=list(csv.DictReader(open("output/injection.csv")))
-          groups={}
-          for r in rows:
-              key=(r["mode"],r["case"],r["primary"])
-              groups.setdefault(key,[]).append(r)
-          assert len(injections)==288
-          assert len(groups)==288
-          for r in injections:
-              key=(r["mode"],r["case"],r["primary"])
-              assert any(t["serial"]==r["serial"] for t in groups[key])
-              assert all(t["source_serial"]==r["serial"] for t in groups[key])
-          def baryon(pid):
+          def B(pid):
               p=int(pid)
               return ((abs(p)//10)%1000)*(1 if p>0 else -1) if abs(p)>1000000000 else (1 if p in (2212,2112) else -1 if p in (-2212,-2112) else 0)
-          out=[]
-          for r in injections:
-              q=groups[(r["mode"],r["case"],r["primary"])]
-              out.append(dict(mode=r["mode"],case=r["case"],primary=r["primary"],input_A=baryon(r["pid"]),terminal_A=sum(baryon(t["pid"])*float(t["weight"]) for t in q),energy_ratio=sum(float(t["energy_EeV"])*float(t["weight"]) for t in q)/float(r["E_EeV"]),n=len(q)))
-          with open("output/ledger.json","w") as o: json.dump(dict(n=len(rows),primaries=len(injections),reasons=audit.reasons,ledger=out),o)
-          print("SUMMARY",len(rows),len(injections),audit.reasons,flush=True)
+          births={};terminal={};primary={};trans=[]
+          class Wrap(cp.Module):
+              def __init__(self,m,label):
+                  cp.Module.__init__(self);self.m=m;self.label=label
+              def process(self,c):
+                  if not c.isActive(): return
+                  sn=int(c.getSerialNumber());p0=B(c.current.getId())
+                  old={int(x.getSerialNumber()) for x in c.secondaries}
+                  self.m.process(c)
+                  new=[x for x in c.secondaries if int(x.getSerialNumber()) not in old]
+                  daughters=[]
+                  for x in new:
+                      k=int(x.getSerialNumber())
+                      if k in births: raise RuntimeError("duplicate birth")
+                      births[k]=[int(c.getSourceSerialNumber()),sn,int(x.current.getId()),float(x.current.getEnergy()/cp.EeV),float(x.getWeight()),self.label]
+                      daughters.append(B(x.current.getId()))
+                  p1=B(c.current.getId())
+                  if p0 or p1 or any(daughters):
+                      if p0!=p1 or any(daughters):
+                          trans.append([int(c.getSourceSerialNumber()),sn,self.label,p0,p1,sum(daughters),p0-p1-sum(daughters)])
+          class End(cp.Module):
+              def __init__(self):cp.Module.__init__(self)
+              def process(self,c):
+                  if c.isActive():return
+                  k=int(c.getSerialNumber())
+                  if k in terminal:raise RuntimeError("duplicate terminal")
+                  terminal[k]=[int(c.getSourceSerialNumber()),int(c.current.getId()),float(c.current.getEnergy()/cp.EeV),float(c.getWeight())]
+          for flag in (False,True):
+              sim=cp.ModuleList();sim.add(cp.SimplePropagation(.001*cp.Mpc,.05*cp.Mpc));keep=[]
+              for j,bg in enumerate([cp.CMB(),cp.IRB_Finke22()]):
+                  for mod,label in [(cp.PhotoDisintegration(bg,True),"disintegration"),(cp.PhotoPionProduction(bg,True,True,True,flag),"pion"),(cp.ElectronPairProduction(bg,True),"pair")]:
+                      w=Wrap(mod,label+str(j));keep.append(w);sim.add(w)
+              w=Wrap(cp.NuclearDecay(True,True,True),"decay");keep.append(w);sim.add(w)
+              sim.add(cp.MinimumEnergy(1e18*cp.eV));sim.add(cp.MaximumTrajectoryLength(8*cp.Mpc));obs=cp.Observer();obs.add(cp.Observer1D());obs.add(cp.ObserverInactiveVeto());obs.setDeactivateOnDetection(True);sim.add(obs);end=End();sim.add(end)
+              for A,Z in [(1,1),(4,2),(14,7),(56,26)]:
+                  for E in [40.,100.,200.]:
+                      for j in range(4):
+                          source=cp.Source();source.add(cp.SourcePosition(3.68*cp.Mpc));source.add(cp.SourceParticleType(cp.nucleusId(A,Z)));source.add(cp.SourceEnergy(E*cp.EeV));c=source.getCandidate();sn=int(c.getSerialNumber());primary[sn]=[A,Z,E,flag];sim.run(c,True)
+                      print(flag,A,E,len(births),len(terminal),flush=True)
+          out=dict(primary=primary,births=births,terminal=terminal,transitions=trans)
+          with open("output/reconciliation.json","w") as f:json.dump(out,f)
+          print("SUMMARY",len(primary),len(births),len(terminal),"missing",len((set(primary)|set(births))-set(terminal)),"transition deficits",sum(t[-1]!=0 for t in trans),flush=True)
           PY
-          python -u terminal.py
+          python -u reconcile.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: public-terminal-ledger
+          name: public-nuclear-reconciliation
           path: |
             output/
-            terminal.py
+            reconcile.py
             environment.txt
-          retention-days: 14
-  data:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Retrieve public arrival-direction record
-        run: |
-          mkdir -p public-data
-          python - <<'PY'
-          import urllib.request,json,pathlib,hashlib
-          p=pathlib.Path("public-data")
-          u="https://zenodo.org/api/records/6504276"
-          req=urllib.request.Request(u,headers={"User-Agent":"public-data-reproducibility/1.0"})
-          with urllib.request.urlopen(req,timeout=45) as r: meta=json.load(r)
-          (p/"metadata.json").write_text(json.dumps(meta,indent=2))
-          for f in meta.get("files",[]):
-              if f["size"]>100000000: continue
-              dest=p/pathlib.Path(f["key"]).name
-              with urllib.request.urlopen(f["links"]["self"],timeout=60) as r: dest.write_bytes(r.read())
-              alg,exp=f["checksum"].split(":")
-              assert hashlib.new(alg,dest.read_bytes()).hexdigest()==exp
-              print(dest.name,dest.stat().st_size,hashlib.sha256(dest.read_bytes()).hexdigest())
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: public-direction-release
-          path: public-data/
           retention-days: 14
