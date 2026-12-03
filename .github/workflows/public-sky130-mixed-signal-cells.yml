@@ -1,0 +1,118 @@
+name: Public SKY130 mixed-signal cell reference
+on:
+  push:
+    paths:
+      - '.github/workflows/public-sky130-mixed-signal-cells.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install ngspice and retrieve fixed public model
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice unzip
+          ngspice --version
+          dpkg-query -W ngspice
+          echo "commit=$GITHUB_SHA"
+          curl --fail --location --silent --show-error --max-time 60 -o model.zip https://codeload.github.com/chrisklaus83188/sky130-ngspice-models/zip/84a539fb024ab87ad9b46c9008c0deb298e250c0
+          sha256sum model.zip
+          unzip -q model.zip
+      - name: Standard NAND, transmission gate and differential transconductor
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          python3 - <<'PY'
+          import pathlib,subprocess,re,json,math,hashlib
+          lib=next(pathlib.Path('.').rglob('sky130.lib.spice')).resolve()
+          root=pathlib.Path('logs')
+          N='sky130_fd_pr__nfet_01v8_lvt'
+          P='sky130_fd_pr__pfet_01v8_lvt'
+          cases=[]
+          for corner,temp in [('ss',85),('tt',27),('ff',-20)]:
+              head=f'.lib "{lib}" {corner}\n.temp {temp}\n.options reltol=1e-5 abstol=1e-14 vntol=1e-8\n'
+              decks={
+              'nand':f"""Public textbook CMOS NAND
+          {head}
+          VDD d 0 1.8
+          VA a 0 PWL(0 0 10n 0 10.1n 1.8 30n 1.8)
+          VB b 0 PWL(0 0 5n 0 5.1n 1.8 15n 1.8 15.1n 0 30n 0)
+          XP1 y a d d {P} W=2 L=0.4
+          XP2 y b d d {P} W=2 L=0.4
+          XN1 y a z 0 {N} W=2 L=0.16
+          XN2 z b 0 0 {N} W=2 L=0.16
+          CL y 0 20f
+          .tran 20p 25n 0 20p
+          .meas tran v00 FIND v(y) AT=3n
+          .meas tran v01 FIND v(y) AT=8n
+          .meas tran v11 FIND v(y) AT=13n
+          .meas tran v10 FIND v(y) AT=18n
+          .meas tran qdd INTEG i(VDD) FROM=0n TO=20n
+          .end
+          """,
+              'tg':f"""Public textbook transmission gate
+          {head}
+          VDD d 0 1.8
+          VS s 0 0
+          VC c 0 1.8
+          VCB cb 0 0
+          XN y c s 0 {N} W=2 L=0.16
+          XP y cb s d {P} W=4 L=0.4
+          RL y 0 1Meg
+          .dc VS 0 1.8 0.05
+          .meas dc v0 FIND v(y) AT=0
+          .meas dc v9 FIND v(y) AT=0.9
+          .meas dc v18 FIND v(y) AT=1.8
+          .end
+          """,
+              'diff':f"""Public textbook NMOS differential pair with ideal tail bias
+          {head}
+          VC1 a 0 1.2
+          VC2 b 0 1.2
+          VCM g 0 0.9
+          VD p g 0
+          XN1 a p e 0 {N} W=4 L=0.5
+          XN2 b g e 0 {N} W=4 L=0.5
+          IT e 0 20u
+          .dc VD -0.1 0.1 0.01
+          .meas dc i1m FIND i(VC1) AT=-0.05
+          .meas dc i2m FIND i(VC2) AT=-0.05
+          .meas dc i1z FIND i(VC1) AT=0
+          .meas dc i2z FIND i(VC2) AT=0
+          .meas dc i1p FIND i(VC1) AT=0.05
+          .meas dc i2p FIND i(VC2) AT=0.05
+          .end
+          """}
+              keys={'nand':['v00','v01','v11','v10','qdd'],'tg':['v0','v9','v18'],'diff':['i1m','i2m','i1z','i2z','i1p','i2p']}
+              for typ,deck in decks.items():
+                  name=f'{typ}_{corner}_{temp}'
+                  p=root/(name+'.cir');p.write_text(deck)
+                  run=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=100)
+                  log=run.stdout+run.stderr
+                  (root/(name+'.log')).write_text(log)
+                  vals={}
+                  for k in keys[typ]:
+                      m=re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',log)
+                      if m:vals[k]=float(m[1])
+                  ok=run.returncode==0 and len(vals)==len(keys[typ]) and all(math.isfinite(v) for v in vals.values())
+                  good=False
+                  if ok and typ=='nand':good=min(vals[k] for k in ['v00','v01','v10'])>1.62 and vals['v11']<.18 and vals['qdd']<0
+                  if ok and typ=='tg':good=max(abs(vals[k]-v) for k,v in [('v0',0),('v9',.9),('v18',1.8)])<.03
+                  if ok and typ=='diff':good=vals['i1m']>vals['i2m'] and vals['i1p']<vals['i2p'] and abs(vals['i1z']-vals['i2z'])<1e-8 and all(abs(vals['i1'+s]+vals['i2'+s]+20e-6)<2e-7 for s in ['m','z','p'])
+                  rec=dict(cell=typ,corner=corner,temp_C=temp,executed=ok,logical_pass=good,values=vals,deck_sha256=hashlib.sha256(deck.encode()).hexdigest(),log_sha256=hashlib.sha256(log.encode()).hexdigest())
+                  cases.append(rec)
+                  print('PUBLIC_CELL_CASE',json.dumps(rec),flush=True)
+                  if not ok: print(log[-1500:],flush=True)
+          (root/'results.json').write_text(json.dumps(cases,indent=2))
+          print('PUBLIC_CELL_TOTAL',sum(x['executed'] for x in cases),sum(x['logical_pass'] for x in cases),len(cases))
+          assert all(x['executed'] for x in cases)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-sky130-mixed-signal-cells
+          path: logs
