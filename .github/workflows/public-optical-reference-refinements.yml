@@ -1,0 +1,177 @@
+name: Public optical reference refinements
+on:
+  push:
+    paths: ['.github/workflows/public-optical-reference-refinements.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quantum:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: QuTiP textbook resonant lossy swap
+        run: |
+          pip install 'qutip==5.2.1'
+          pip freeze
+          python - <<'PY'
+          import qutip as q, numpy as np, json, os
+          s=q.tensor(q.destroy(2),q.qeye(2)); a=q.tensor(q.qeye(2),q.destroy(2))
+          e=s.dag()*s; n=a.dag()*a
+          rows=[]
+          for g,G,k in [(1.,.1,.1),(1.,.3,.1),(1.,.1,.6),(1.,3.,.1)]:
+              v=np.sqrt(g*g-(G-k)**2/16+0j)
+              t=np.linspace(0,5,201)
+              H=g*(s.dag()*a+s*a.dag())
+              r=q.mesolve(H,q.tensor(q.basis(2,1),q.basis(2,0)),t,[np.sqrt(G)*s,np.sqrt(k)*a],e_ops=[n],options={'rtol':1e-10,'atol':1e-12})
+              exact=g*g*np.abs(np.sin(v*t)/v)**2*np.exp(-(G+k)*t/2)
+              err=float(np.max(np.abs(r.expect[0]-exact)))
+              row=dict(g=g,G=G,k=k,max_error=err,peak=float(np.max(r.expect[0])))
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+              assert err<1e-7
+          print('RESULT_JSON '+json.dumps(dict(solver=q.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          PY
+  vacancy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Public hBN vacancy coordinate refinement
+        run: |
+          pip install 'pyscf==2.8.0'
+          pip freeze
+          python - <<'PY'
+          import numpy as np,json,os,pyscf
+          from pyscf.pbc import gto,dft,scf
+          a=2.5; A=np.array([[2*a,0,0],[-a,a*np.sqrt(3),0],[0,0,15.]])
+          sy=[];f=[]
+          for i in range(2):
+              for j in range(2):
+                  if (i,j)!=(0,0):sy.append('B');f.append([i/2,j/2,.5])
+                  sy.append('N');f.append([(i+2/3)/2,(j+1/3)/2,.5])
+          f=np.array(f);xyz=f@A
+          dirs=[]
+          for i,(s,fr) in enumerate(zip(sy,f)):
+              if s!='N':continue
+              d=min([(fr-np.array([j,k,.5]))@A for j in [-1,0,1] for k in [-1,0,1]],key=np.linalg.norm)
+              if np.linalg.norm(d)<1.5:dirs.append((i,d/np.linalg.norm(d)))
+          assert len(dirs)==3
+          rows=[]
+          dm=None
+          for h in [.01,.03,.05]:
+              pos=xyz.copy()
+              for i,d in dirs:pos[i]+=h*d
+              cell=gto.M(atom=list(zip(sy,pos)),a=A,unit='Angstrom',pseudo='gth-pbe',basis='gth-szv',mesh=[61,61,131],charge=-1,spin=2,verbose=0)
+              mf=dft.UKS(cell);mf.xc='pbe';mf.conv_tol=1e-9;mf.max_cycle=80
+              mf=scf.addons.smearing_(mf,sigma=.01,method='fermi',fix_spin=True)
+              E=float(mf.kernel(dm0=dm));dm=mf.make_rdm1()
+              row=dict(h_A=h,free_energy_Ha=float(mf.e_free),energy_Ha=E,converged=bool(mf.converged),spin_counts=[float(np.trace(d@mf.get_ovlp()).real) for d in dm],expected=list(cell.nelec))
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+          y=np.array([r['free_energy_Ha'] for r in rows]);grad=(y[2]-y[0])/.04;curv=(y[0]-2*y[1]+y[2])/.02**2
+          print('RESULT_JSON '+json.dumps(dict(solver=pyscf.__version__,commit=os.environ['GITHUB_SHA'],rows=rows,derivative_Ha_A=float(grad),curvature_Ha_A2=float(curv),quadratic_minimum_A=float(.03-grad/curv))),flush=True)
+          assert all(r['converged'] and np.max(abs(np.array(r['spin_counts'])-np.array(r['expected'])))<1e-5 for r in rows)
+          PY
+  optics:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Meep closed surface dipole flux in generic 3D bus and ring
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-meep python3-numpy python3-matplotlib python3-scipy python3-h5py
+          dpkg-query -W python3-meep
+          /usr/bin/python3 - <<'PY'
+          import meep as mp,numpy as np,json,os
+          mp.verbosity(0);rows=[]
+          for res in [14,20]:
+              for ring in [False,True]:
+                  # Nondispersive generic ring, same dipole on upper branch,
+                  # versus straight upper guide. No material-specific claim.
+                  mat=mp.Medium(index=2.)
+                  geom=[mp.Block(size=mp.Vector3(mp.inf,.30,.28),center=mp.Vector3(0,-1.25,0),material=mat)]
+                  if ring:
+                      geom.extend([mp.Cylinder(radius=.95,height=.28,material=mat),mp.Cylinder(radius=.65,height=.28,material=mp.air)])
+                  else:geom.append(mp.Block(size=mp.Vector3(mp.inf,.30,.28),center=mp.Vector3(0,.80,0),material=mat))
+                  sim=mp.Simulation(cell_size=mp.Vector3(5.8,5.6,3.0),boundary_layers=[mp.PML(.6)],resolution=res,geometry=geom,
+                      sources=[mp.Source(mp.GaussianSource(1.45,fwidth=.4),component=mp.Ey,center=mp.Vector3(0,.80,0))],
+                      symmetries=[mp.Mirror(mp.Z,phase=1)])
+                  x=2.12;y=2.;z=.78
+                  faces=[mp.FluxRegion(center=mp.Vector3(x,0,0),size=mp.Vector3(0,2*y,2*z),direction=mp.X),
+                    mp.FluxRegion(center=mp.Vector3(-x,0,0),size=mp.Vector3(0,2*y,2*z),direction=mp.X,weight=-1),
+                    mp.FluxRegion(center=mp.Vector3(0,y,0),size=mp.Vector3(2*x,0,2*z),direction=mp.Y),
+                    mp.FluxRegion(center=mp.Vector3(0,-y,0),size=mp.Vector3(2*x,0,2*z),direction=mp.Y,weight=-1),
+                    mp.FluxRegion(center=mp.Vector3(0,0,z),size=mp.Vector3(2*x,2*y,0),direction=mp.Z),
+                    mp.FluxRegion(center=mp.Vector3(0,0,-z),size=mp.Vector3(2*x,2*y,0),direction=mp.Z,weight=-1)]
+                  total=sim.add_flux(1.45,.2,3,*faces)
+                  yy=-1.25 if ring else .80
+                  right=sim.add_mode_monitor(1.45,.2,3,mp.ModeRegion(center=mp.Vector3(x,yy,0),size=mp.Vector3(0,1.15,1.45)))
+                  left=sim.add_mode_monitor(1.45,.2,3,mp.ModeRegion(center=mp.Vector3(-x,yy,0),size=mp.Vector3(0,1.15,1.45)))
+                  sim.run(until_after_sources=55)
+                  P=np.array(mp.get_fluxes(total));R=sim.get_eigenmode_coefficients(right,[1],eig_parity=mp.EVEN_Z).alpha[0];L=sim.get_eigenmode_coefficients(left,[1],eig_parity=mp.EVEN_Z).alpha[0]
+                  pr=np.abs(R[:,0])**2;pl=np.abs(L[:,1])**2
+                  row=dict(res=res,ring=ring,frequency=mp.get_flux_freqs(total),total=P.tolist(),right=pr.tolist(),left=pl.tolist(),guided_fraction=((pr+pl)/P).tolist())
+                  rows.append(row);print('ROW '+json.dumps(row),flush=True)
+                  assert np.isfinite(P).all() and np.min(P)>0 and np.isfinite(pr+pl).all()
+                  sim.reset_meep()
+          print('RESULT_JSON '+json.dumps(dict(solver=mp.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          PY
+  thermal:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 6
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: FEniCSx multilayer thermal benchmark against exact series resistance
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-dolfinx
+          dpkg-query -W python3-dolfinx
+          /usr/bin/python3 - <<'PY'
+          import numpy as np,json,os,dolfinx,ufl
+          from dolfinx import mesh,fem
+          from dolfinx.fem.petsc import LinearProblem
+          from mpi4py import MPI
+          from petsc4py import PETSc
+          # Unit slab; layers of thickness 1/2, conductivities 2 and 5,
+          # bottom fixed at 0, top applied flux 3 and Robin cooling h=4.
+          h=4.;q=3.;R=.5/2+.5/5;flux=q/(1+h*R)
+          rows=[]
+          for n in [4,8,16]:
+              domain=mesh.create_unit_cube(MPI.COMM_WORLD,n,n,n)
+              V=fem.FunctionSpace(domain,('CG',1));u=ufl.TrialFunction(V);v=ufl.TestFunction(V)
+              d=domain.topology.dim-1
+              top=np.sort(mesh.locate_entities_boundary(domain,d,lambda x:np.isclose(x[2],1)))
+              bot=mesh.locate_entities_boundary(domain,d,lambda x:np.isclose(x[2],0))
+              tags=mesh.meshtags(domain,d,top,np.ones(len(top),dtype=np.int32));ds=ufl.Measure('ds',domain=domain,subdomain_data=tags)
+              bc=fem.dirichletbc(PETSc.ScalarType(0),fem.locate_dofs_topological(V,d,bot),V)
+              z=ufl.SpatialCoordinate(domain)[2];k=ufl.conditional(ufl.lt(z,.5),2.,5.)
+              problem=LinearProblem(k*ufl.inner(ufl.grad(u),ufl.grad(v))*ufl.dx+h*u*v*ds(1),q*v*ds(1),bcs=[bc],petsc_options={'ksp_type':'preonly','pc_type':'lu'})
+              uh=problem.solve();zz=V.tabulate_dof_coordinates()[:,2];exact=flux*(np.minimum(zz,.5)/2+np.maximum(zz-.5,0)/5)
+              err=float(np.max(abs(uh.x.array-exact)))
+              row=dict(n=n,nodes=len(zz),error=err,top=float(np.max(uh.x.array)),exact_top=flux*R)
+              print('ROW '+json.dumps(row),flush=True);rows.append(row)
+              assert err<1e-8
+          print('RESULT_JSON '+json.dumps(dict(solver=dolfinx.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          PY
