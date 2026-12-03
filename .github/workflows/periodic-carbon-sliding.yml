@@ -1,0 +1,147 @@
+name: Public periodic carbon sliding ensemble
+on:
+  push:
+    branches: [periodic-carbon-sliding-public-20261203]
+permissions:
+  contents: read
+jobs:
+  md:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [12345, 23456, 34567, 45678]
+    env:
+      OMP_NUM_THREADS: 1
+    steps:
+      - name: Install LAMMPS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps-data libmpich-dev python3-venv
+          python3 -m venv "$HOME/md-venv"
+          "$HOME/md-venv/bin/pip" install --only-binary=:all: lammps==2025.7.22.4.0
+          "$HOME/md-venv/bin/pip" freeze
+          mkdir -p "$HOME/md-lib"
+          MP=$(find /usr/lib -name libmpich.so.12 -print -quit)
+          if [ -n "$MP" ]; then ln -sf "$MP" "$HOME/md-lib/libmpi.so.12"; fi
+          echo "LD_LIBRARY_PATH=$HOME/md-lib" >> "$GITHUB_ENV"
+      - name: Phase-aligned periodic sliding
+        shell: bash
+        run: |
+          set -euo pipefail
+          for p in CC.KC CH.rebo; do P=$(find /usr/share -name "$p" -print -quit); test -n "$P"; cp "$P" .; done
+          sha256sum CC.KC CH.rebo
+          cat > periodic_md.py <<'PY'
+          import math, json, subprocess, sys, statistics, pathlib
+          a=2.46; b=math.sqrt(3)*a; X=16*a; Y=10*b
+          basis=[(0,0),(.5,1/6),(.5,.5),(0,2/3)]
+          lo=[(a*(i+x),b*(j+y),0) for i in range(16) for j in range(10) for x,y in basis]
+          def flake(theta):
+              c,s=math.cos(theta),math.sin(theta); out=[]
+              for i in range(-10,11):
+                  for j in range(-10,11):
+                      for d in (0,1):
+                          x=a*(i+j/2+d/2); y=b*(j/2+d/6)
+                          if x*x+y*y<=64+1e-10:
+                              out.append((X/2+c*x-s*y,Y/2+s*x+c*y,3.35))
+              return out
+          seed=int(sys.argv[1])
+          cases=[(0,.0005),(30,.0005)] if seed!=45678 else [(30,.0005),(30,.00025)]
+          for idx,(theta,dt) in enumerate(cases):
+              hi=flake(math.radians(theta)); n=len(hi); v=1.; L=.03; k=1.; T=300
+              with open('flake.data','w') as f:
+                  f.write(f'periodic carbon cell\n\n{len(lo)+n} atoms\n2 atom types\n\n0 {X:.15g} xlo xhi\n0 {Y:.15g} ylo yhi\n-20 30 zlo zhi\n\nMasses\n\n1 12.011\n2 12.011\n\nAtoms # atomic\n\n')
+                  for i,(x,y,z) in enumerate(lo+hi,1):
+                      f.write(f'{i} {1 if i<=len(lo) else 2} {x:.12f} {y:.12f} {z:.12f}\n')
+              ne=round(2/dt); period=round(a/v/dt); nd=10*period; stride=period//120
+              assert period%120==0
+              inp=f"""units metal
+          atom_style atomic
+          boundary p p f
+          read_data flake.data
+          pair_style hybrid/overlay rebo kolmogorov/crespi/z 16.0
+          pair_coeff * * none
+          pair_coeff * * rebo CH.rebo NULL C
+          pair_coeff 1 2 kolmogorov/crespi/z CC.KC C C
+          group top type 2
+          velocity all set 0 0 0
+          velocity top create {T} {seed} mom yes rot no dist gaussian
+          fix ref top store/state 0 xu yu
+          timestep {dt}
+          run 0
+          variable s equal 0.0
+          variable ex atom xu-f_ref[1]-v_s
+          variable ey atom yu-f_ref[2]
+          variable fx atom -{k}*v_ex
+          variable fy atom -{k}*v_ey
+          variable ue atom 0.5*{k}*(v_ex*v_ex+v_ey*v_ey)+{L}*z
+          fix drive top addforce v_fx v_fy -{L} energy v_ue
+          fix_modify drive energy yes
+          fix nve top nve
+          compute tint top temp/com
+          fix bath top langevin {T} {T} 0.2 {seed+1} tally yes zero yes
+          fix_modify bath temp tint
+          compute stage top reduce sum v_fx
+          variable zc equal xcm(top,z)
+          thermo 1000
+          thermo_style custom step pe ke f_bath c_tint c_stage v_zc
+          thermo_modify norm no format float %.15g
+          run {ne}
+          reset_timestep 0
+          variable s equal {v}*step*{dt}
+          thermo {stride}
+          run {nd}
+          """
+              open('in.md','w').write(inp)
+              runner='from lammps import lammps; m=lammps(cmdargs=["-log","none"]); m.file("in.md"); m.close()'
+              p=subprocess.run([sys.executable,'-c',runner],capture_output=True,text=True)
+              if p.returncode:
+                  print(p.stdout[-10000:],p.stderr); raise SystemExit(p.returncode)
+              vals={}; driven=False
+              for line in p.stdout.splitlines():
+                  if 'reset_timestep' in line: driven=True
+                  t=line.split()
+                  if len(t)==7:
+                      try: r=[float(x) for x in t]
+                      except ValueError: continue
+                      if r[0]==0: vals={}
+                      vals[int(r[0])]=r
+              r=[vals[j] for j in sorted(vals)]
+              assert len(r)==1201,(len(r),p.stdout[-2000:])
+              q=r[240:]
+              W=sum(v*(b[0]-a0[0])*dt*(a0[5]+b[5])/2 for a0,b in zip(q,q[1:]))
+              dE=(q[-1][1]+q[-1][2])-(q[0][1]+q[0][2]); Q=q[-1][3]-q[0][3]
+              F=W/(8*a); zmin=min(x[6] for x in r); zmax=max(x[6] for x in r)
+              row=dict(seed=seed,theta=theta,dt_ps=dt,n_top=n,n_bottom=len(lo),steps=ne+nd,mean_force_eV_A=F,work_eV=W,deltaE_eV=dE,bath_eV=Q,ledger_eV=W-dE-Q,zmin_A=zmin,zmax_A=zmax,mean_temp_K=statistics.mean(x[4] for x in q))
+              assert all(math.isfinite(x) for x in row.values())
+              assert 2<zmin<zmax<6
+              print('PERIODIC_ROW',json.dumps(row),flush=True)
+              with open(f'trace_{seed}_{theta}_{dt}.csv','w') as f:
+                  f.write('step,pe,ke,bath,temp_internal,stage_force,z_com\n')
+                  for x in r:f.write(','.join(map(str,x))+'\n')
+          print('PERIODIC_COMPLETE',seed)
+          PY
+          "$HOME/md-venv/bin/python" periodic_md.py ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: periodic-${{ matrix.seed }}
+          path: |
+            trace_*.csv
+            periodic_md.py
+          retention-days: 14
+  archive:
+    needs: md
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: periodic-*
+          merge-multiple: true
+          path: collected
+      - uses: actions/upload-artifact@v4
+        with:
+          name: periodic-combined
+          path: collected
+          retention-days: 14
