@@ -1,0 +1,139 @@
+name: Public CP2K ionic equation-of-state and mesh benchmarks
+on:
+  push:
+    branches: ['solver/ionic-eos-20261203']
+    paths: ['.github/workflows/ionic-eos-20261203.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/ionic-eos-20261203.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  single-point:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [li2o_m, li2o_c, li2o_p, licl_m, licl_c, licl_p, li3ocl_m, li3ocl_c, li3ocl_p, li2o_k, licl_k, li3ocl_k]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      TASK: ${{ matrix.task }}
+    steps:
+      - name: Install CP2K
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cp2k cp2k-data
+          cp2k --version
+      - name: Generate public ideal geometries and single-point input
+        run: |
+          mkdir -p results
+          python3 - <<'PY'
+          import os, pathlib, json
+          task, variant=os.environ['TASK'].split('_')
+          scale={'m':0.97,'c':1.0,'p':1.03,'k':1.0}[variant]
+          a=3.907*scale
+          if task in ('li2o','licl'):
+              b=(4.62 if task=='li2o' else 5.14)*scale
+              vectors=[(0,b/2,b/2),(b/2,0,b/2),(b/2,b/2,0)]
+              atoms=[('O',(0,0,0)),('Li',(.25,.25,.25)),('Li',(.75,.75,.75))] if task=='li2o' else [('Cl',(0,0,0)),('Li',(.5,.5,.5))]
+              mesh='3 3 3' if variant=='k' else '2 2 2'
+          elif task=='li3ocl':
+              vectors=[(a,0,0),(0,a,0),(0,0,a)]
+              atoms=[('Cl',(0,0,0)),('O',(.5,.5,.5)),('Li',(0,.5,.5)),('Li',(.5,0,.5)),('Li',(.5,.5,0))]
+              mesh='3 3 3' if variant=='k' else '2 2 2'
+          else:
+              vectors=[(2*a,0,0),(0,a,0),(0,0,a)]
+              basis=[('Cl',(0,0,0)),('O',(.5,.5,.5)),('Li',(0,.5,.5)),('Li',(.5,0,.5)),('Li',(.5,.5,0))]
+              atoms=[(el,((x+i)/2,y,z)) for i in range(2) for el,(x,y,z) in basis]
+              vac=(0,.5,.5); origin=(.25,0,.5)
+              atoms=[(el,p) for el,p in atoms if (el,p) not in [('Cl',(0,0,0)),('Li',vac)]]
+              t=int(task[-1])/2
+              atoms=[(el,tuple((1-t)*x+t*y for x,y in zip(p,vac)) if (el,p)==('Li',origin) else p) for el,p in atoms]
+              assert len(atoms)==8
+              mesh='1 2 2'
+          coord='\n'.join(el+' '+' '.join(map(str,p)) for el,p in atoms)
+          cell='\n'.join(k+' '+' '.join(map(str,v)) for k,v in zip('ABC',vectors))
+          kinds='\n'.join(f'&KIND {el}\n BASIS_SET DZVP-MOLOPT-SR-GTH\n POTENTIAL GTH-PBE-q{q}\n&END KIND' for el,q in [('Li',3),('O',6),('Cl',7)] if el in {a[0] for a in atoms})
+          s=f"""&GLOBAL
+            PROJECT small_{task}
+            RUN_TYPE ENERGY_FORCE
+            PRINT_LEVEL MEDIUM
+          &END GLOBAL
+          &FORCE_EVAL
+            METHOD Quickstep
+            &DFT
+              BASIS_SET_FILE_NAME /usr/share/cp2k/BASIS_MOLOPT
+              POTENTIAL_FILE_NAME /usr/share/cp2k/GTH_POTENTIALS
+              &MGRID
+                CUTOFF 600
+                REL_CUTOFF 80
+              &END MGRID
+              &QS
+                EPS_DEFAULT 1.0E-12
+              &END QS
+              &SCF
+                EPS_SCF 1.0E-7
+                MAX_SCF 150
+                SCF_GUESS ATOMIC
+                &DIAGONALIZATION
+                &END
+                &MIXING
+                  METHOD BROYDEN_MIXING
+                  ALPHA 0.2
+                &END MIXING
+              &END SCF
+              &XC
+                &XC_FUNCTIONAL PBE
+                &END XC_FUNCTIONAL
+              &END XC
+              &KPOINTS
+                SCHEME MONKHORST-PACK {mesh}
+              &END KPOINTS
+            &END DFT
+            &SUBSYS
+              &CELL
+          {cell}
+                PERIODIC XYZ
+              &END CELL
+              &COORD
+                SCALED T
+          {coord}
+              &END COORD
+          {kinds}
+            &END SUBSYS
+            &PRINT
+              &FORCES ON
+              &END FORCES
+            &END PRINT
+          &END FORCE_EVAL
+          """
+          pathlib.Path('results/reference.inp').write_text(s)
+          pathlib.Path('results/geometry.json').write_text(json.dumps({'task':os.environ['TASK'],'scale':scale,'vectors_A':vectors,'fractional_atoms':atoms,'k_mesh':mesh,'scope':'unrelaxed ideal fixed cells; volume and mesh benchmark, not certified equilibrium'},indent=2))
+          PY
+      - name: Run and validate SCF
+        run: |
+          cd results
+          sha256sum /usr/share/cp2k/BASIS_MOLOPT /usr/share/cp2k/GTH_POTENTIALS > data_sha256.txt
+          cp2k -i reference.inp -o reference.out
+          grep -E 'SCF run converged|ENERGY\| Total FORCE_EVAL|PROGRAM ENDED' reference.out
+          grep -q 'SCF run converged' reference.out
+          grep -q 'PROGRAM ENDED' reference.out
+          ! grep -q 'SCF run NOT converged' reference.out
+          python3 - <<'PY'
+          import re,json,os
+          s=open('reference.out').read()
+          e=float(re.findall(r'ENERGY\|.*?([-+]?\d+\.\d+)\s*$',s,re.M)[-1])
+          out={'task':os.environ['TASK'],'energy_Ha':e}
+          print(json.dumps(out))
+          open('summary.json','w').write(json.dumps(out,indent=2))
+          PY
+      - name: Preserve input and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: small-${{ matrix.task }}
+          path: results/
+          retention-days: 14
