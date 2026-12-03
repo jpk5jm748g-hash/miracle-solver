@@ -1,0 +1,50 @@
+name: Public Grid targeted CPU DWF smoke
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/public-grid-qcd-targeted.yml']
+permissions:
+  contents: read
+jobs:
+  dwf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GRID_SHA: '3232b438f2cf729e515c185e2dbf29d7cc276bb7'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - name: Dependencies and pinned public source
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git autoconf automake libtool pkg-config libgmp-dev libmpfr-dev libfftw3-dev wget ca-certificates
+          mkdir -p "$RUNNER_TEMP/grid-logs"
+          git clone https://github.com/paboyle/Grid.git "$RUNNER_TEMP/Grid"
+          cd "$RUNNER_TEMP/Grid"
+          git checkout --detach "$GRID_SHA"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/grid-logs/upstream-sha.txt"
+          g++ --version > "$RUNNER_TEMP/grid-logs/compiler.txt"
+      - name: Configure minimal debug CPU build
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/Grid"
+          ./bootstrap.sh > "$RUNNER_TEMP/grid-logs/bootstrap.txt" 2>&1
+          mkdir build
+          cd build
+          CXXFLAGS="-O0 -g0 -w" ../configure --enable-simd=GEN --enable-comms=none --disable-fermion-reps --disable-gparity --prefix="$RUNNER_TEMP/grid-install" > "$RUNNER_TEMP/grid-logs/configure.txt" 2>&1
+      - name: Library only and targeted upstream tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/Grid/build"
+          make -C Grid -j2 > "$RUNNER_TEMP/grid-logs/build.txt" 2>&1
+          make -C Grid install > "$RUNNER_TEMP/grid-logs/install.txt" 2>&1
+          make -C tests -j2 Test_simd Test_dwf_mixedcg_prec > "$RUNNER_TEMP/grid-logs/test-build.txt" 2>&1
+          cd tests
+          ./Test_simd 2>&1 | tee "$RUNNER_TEMP/grid-logs/simd.txt"
+          ./Test_dwf_mixedcg_prec --grid 4.4.4.4 --threads 2 2>&1 | tee "$RUNNER_TEMP/grid-logs/dwf.txt"
+      - name: Retain evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-grid-targeted-logs
+          path: ${{ runner.temp }}/grid-logs
+          retention-days: 14
