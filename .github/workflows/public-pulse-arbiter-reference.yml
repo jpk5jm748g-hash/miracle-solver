@@ -1,0 +1,64 @@
+name: Generic pulse front end and binary arbitration
+on:
+  push:
+    paths:
+      - '.github/workflows/public-pulse-arbiter-reference.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install standard solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice iverilog
+          ngspice --version
+          iverilog -V | head -5
+      - name: Generic RC pulse and truth table
+        shell: bash
+        run: |
+          cat > pulse.cir <<'EOF'
+          Generic current pulse into parallel RC
+          I1 0 n PULSE(0 1m 1n 1p 1p 10n 100n)
+          R1 n 0 50
+          C1 n 0 20p
+          .tran 5p 40n
+          .measure tran vmax MAX v(n) FROM=2n TO=11n
+          .measure tran tail FIND v(n) AT=30n
+          .end
+          EOF
+          ngspice -b pulse.cir > pulse.log
+          cat pulse.log
+          python3 - <<'PY'
+          import re,math
+          s=open('pulse.log').read()
+          peak=float(re.search(r'vmax\s*=\s*([\deE+.-]+)',s).group(1))
+          tail=float(re.search(r'tail\s*=\s*([\deE+.-]+)',s).group(1))
+          assert abs(peak-.05*(1-math.exp(-10)))<2e-5
+          assert 0<=tail<1e-8
+          print("PASS generic RC transient")
+          PY
+          cat > arb.v <<'EOF'
+          module arb(input a,b,s,r,output valid,bitout);
+          assign valid=a|b;
+          assign bitout=(a&b)?r:(valid?(b^s):1'b0);
+          endmodule
+          module tb;
+          reg a,b,s,r; wire v,o; integer i;
+          arb d(a,b,s,r,v,o);
+          initial begin
+          for(i=0;i<16;i=i+1) begin
+          {a,b,s,r}=i; #1;
+          if(v!==(a|b)) $fatal;
+          if(a&&b) begin if(o!==r) $fatal; end
+          else if(v) begin if(o!==(b^s)) $fatal; end
+          else if(o!==0) $fatal;
+          end
+          $display("PASS generic arbiter 16/16"); $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -o arb arb.v
+          vvp arb
