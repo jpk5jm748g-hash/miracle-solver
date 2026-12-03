@@ -1,0 +1,74 @@
+name: Generic gap-field and duct regression
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/generic-gap-valve-regression.yml']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Finite pole magnetostatic potential and regularized duct flow
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, skfem
+          from skfem import MeshTri,Basis,ElementTriP1,BilinearForm,LinearForm,asm,condense,solve
+          from skfem.helpers import grad,dot
+          print("VERSIONS", np.__version__,scipy.__version__,skfem.__version__)
+          for N in (4,8,16):
+              x=np.linspace(-8,8,16*N+1);y=np.linspace(-4,4,8*N+1)
+              m=MeshTri.init_tensor(x,y); b=Basis(m,ElementTriP1(),intorder=2)
+              X,Y=b.global_coordinates()
+              a=np.where((abs(X)<4)&(abs(Y)>.5)&(abs(Y)<3.5),100.,1.)
+              @BilinearForm
+              def stiff(u,v,w):return a*dot(grad(u),grad(v))
+              A=asm(stiff,b);D=b.get_dofs().all();v=b.doflocs[1]/4
+              u=solve(*condense(A,np.zeros(b.N),x=v,D=D))
+              g=b.interpolate(u).grad;mask=(abs(X)<3)&(abs(Y)<.5)
+              avg=np.sum(g[1]*b.dx*mask)/np.sum(b.dx*mask)
+              sd=np.sqrt(np.sum((g[1]-avg)**2*b.dx*mask)/np.sum(b.dx*mask))
+              res=np.linalg.norm((A@u)[np.setdiff1d(np.arange(b.N),D)])
+              print("FIELD",N,b.N,float(avg),float(sd),float(u@A@u),float(res),flush=True)
+              assert res<1e-7 and avg>0
+          for N in (4,8,16):
+              # Generic rectangular duct, full width 10, half-gap 1, unit viscosity.
+              m=MeshTri.init_tensor(np.linspace(-5,5,10*N+1),np.linspace(-1,1,2*N+1))
+              b=Basis(m,ElementTriP1(),intorder=2);D=b.get_dofs().all()
+              I=np.setdiff1d(np.arange(b.N),D)
+              @BilinearForm
+              def k(u,v,w):return dot(grad(u),grad(v))
+              @LinearForm
+              def load(v,w):return 2.*v
+              K=asm(k,b);f=asm(load,b)
+              u=solve(*condense(K,f,D=D))
+              for delta in (.1,.03,.01):
+                  def E(v):
+                      g=b.interpolate(v).grad
+                      return float(np.sum((.5*dot(g,g)+np.sqrt(delta**2+dot(g,g))-delta)*b.dx)-f@v)
+                  for it in range(60):
+                      g=b.interpolate(u).grad;s=np.sqrt(delta**2+dot(g,g))
+                      @LinearForm
+                      def r(v,w):return (1+1/s)*dot(g,grad(v))
+                      R=asm(r,b)-f;nr=np.linalg.norm(R[I])
+                      if nr<1e-10:break
+                      @BilinearForm
+                      def jac(t,v,w):return (1+1/s)*dot(grad(t),grad(v))-dot(g,grad(t))*dot(g,grad(v))/s**3
+                      A=asm(jac,b);d=solve(*condense(A,-R,D=D))
+                      e=E(u);alpha=1.
+                      while E(u+alpha*d)>e+1e-4*alpha*(R@d)+1e-12:
+                          alpha*=.5
+                          assert alpha>1e-8
+                      u+=alpha*d
+                  g=b.interpolate(u).grad;s=np.sqrt(delta**2+dot(g,g))
+                  Q=float(np.sum(b.interpolate(u)*b.dx))
+                  P=float(np.sum((1+1/s)*dot(g,g)*b.dx))
+                  print("DUCT",N,b.N,delta,Q,float(abs(2*Q-P)),float(nr),it,flush=True)
+                  assert nr<1e-8 and abs(2*Q-P)<1e-7 and Q>0
+          print("PASS; generic fixed-potential finite pole and regularized rectangular duct")
+          PY
