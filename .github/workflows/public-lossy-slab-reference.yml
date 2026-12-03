@@ -1,0 +1,64 @@
+name: Public lossy dielectric slab Maxwell reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-lossy-slab-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install distribution Meep CPU solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-meep python3-numpy
+          dpkg-query -W python3-meep
+      - name: Compare open Maxwell propagation with exact slab scattering
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import math, cmath, json, platform
+          import numpy as np
+          import meep as mp
+          # Public textbook reference: normal incidence on a homogeneous lossy slab.
+          # No unpublished device geometry, data, or research-specific parameters.
+          f, eps, sigma, thickness = .25, 3., .08, 1.
+          n = cmath.sqrt(eps+1j*sigma/(2*math.pi*f))
+          r0=(1-n)/(1+n)
+          u=cmath.exp(2j*math.pi*f*n*thickness)
+          r=r0*(1-u*u)/(1-r0*r0*u*u)
+          t=(1-r0*r0)*u/(1-r0*r0*u*u)
+          exact=np.array([abs(r)**2,abs(t)**2,1-abs(r)**2-abs(t)**2])
+          print("SOLVER",mp.__version__,platform.python_version(),flush=True)
+          print("ANALYTIC_RTA",exact.tolist(),flush=True)
+          def run(res, slab=False, inc=None):
+              geo=[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,mp.inf,thickness),
+                       material=mp.Medium(epsilon=eps,D_conductivity=sigma/eps))] if slab else []
+              sim=mp.Simulation(cell_size=mp.Vector3(0,0,14),dimensions=1,
+                  boundary_layers=[mp.PML(2)],geometry=geo,resolution=res,
+                  sources=[mp.Source(mp.GaussianSource(f,fwidth=.12),component=mp.Ex,center=mp.Vector3(0,0,-4))],
+                  eps_averaging=False)
+              left=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(0,0,-2.5)))
+              right=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(0,0,2.5)))
+              if inc is not None: sim.load_minus_flux_data(left,inc)
+              sim.run(until_after_sources=mp.stop_when_fields_decayed(30,mp.Ex,mp.Vector3(0,0,2.5),1e-9))
+              l,r=mp.get_fluxes(left)[0],mp.get_fluxes(right)[0]
+              data=sim.get_flux_data(left) if not slab else None
+              sim.reset_meep()
+              return l,r,data
+          errors=[]
+          for res in [20,40,80]:
+              il,it,data=run(res)
+              l,t,_=run(res,True,data)
+              assert il>0 and it>0
+              R,T=-l/il,t/it
+              vals=np.array([R,T,1-R-T])
+              err=float(np.max(np.abs(vals-exact)))
+              errors.append(err)
+              print("REFERENCE",json.dumps({"resolution":res,"R":R,"T":T,"A_flux":1-R-T,"max_abs_error":err}),flush=True)
+              assert np.all(np.isfinite(vals)) and min(vals)>=-1e-5
+          assert errors[-1]<.02, errors
+          print("PASS_LOSSY_SLAB_REFERENCE",flush=True)
+          PY
