@@ -1,0 +1,58 @@
+name: Public symmetry-resolved hydroxyl endpoint
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pyscf-oh-pi-endpoint.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - name: Symmetry-resolved OH Pi electronic branch and bond curvature
+        run: |
+          python -u - <<'PY'
+          import pyscf,numpy as np,scipy,math,json,os
+          from pyscf import gto,dft
+          from scipy.optimize import brentq
+          from scipy.constants import atomic_mass,c,physical_constants
+          bohr=physical_constants['Bohr radius'][0];Eh=physical_constants['Hartree energy'][0]
+          out=dict(pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,sha=os.environ['GITHUB_SHA'],method='UKS B3LYP/6-31G*, grid 5, C2v Pi component',samples=[])
+          def save():
+              with open('oh-pi-endpoint.json','w') as f:json.dump(out,f,indent=2)
+          def bond(r):
+              m=gto.M(atom=[('O',(0,0,0)),('H',(0,0,r))],unit='Bohr',basis='6-31g*',spin=1,symmetry='C2v',verbose=0)
+              f=dft.UKS(m);f.xc='b3lyp';f.grids.level=5;f.conv_tol=1e-11;f.conv_tol_grad=1e-7;f.max_cycle=150
+              f.irrep_nelec={'A1':(3,3),'B1':(1,1),'B2':(1,0),'A2':(0,0)}
+              f.kernel()
+              if not f.converged:
+                  n=f.newton();n.max_cycle=100;n.kernel(f.mo_coeff,f.mo_occ)
+                  f.kernel(dm0=n.make_rdm1())
+              assert f.converged
+              grad=f.nuc_grad_method().kernel()
+              v=float(grad[1,2]);out['samples'].append(dict(bond_bohr=float(r),energy_Ha=float(f.e_tot),gradient_Ha_bohr=v));save()
+              return f,v
+          r=brentq(lambda r:bond(r)[1],1.65,2.15,xtol=1e-10)
+          f,g=bond(r);mass=f.mol.atom_mass_list(isotope_avg=True);mu=float(np.prod(mass)/sum(mass))
+          eps=1e-4;fd=(bond(r+eps)[1]-bond(r-eps)[1])/(2*eps)
+          k=float(f.Hessian().kernel()[1,1,2,2])
+          assert abs(g)<1e-7 and k>0 and abs(k-fd)/k<.01
+          nu=math.sqrt(k*Eh/(mu*atomic_mass*bohr**2))/(2*math.pi*c*100)
+          out['state']=dict(E_Ha=float(f.e_tot),mass_amu=float(sum(mass)),inertia_amu_bohr2=[0,mu*r*r,mu*r*r],freq_cm1=[nu],gradient_max=float(abs(f.nuc_grad_method().kernel()).max()),geometry_bohr=f.mol.atom_coords().tolist(),spin_squared=float(f.spin_square()[0]),bond_curvature=k,finite_difference_curvature=fd)
+          save();print(json.dumps(out),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oh-pi-endpoint
+          path: oh-pi-endpoint.json
+          retention-days: 14
