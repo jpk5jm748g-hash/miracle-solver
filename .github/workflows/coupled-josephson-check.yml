@@ -43,7 +43,7 @@ jobs:
               expr=f'-{damping}*V(v{i})'+''.join(f'+({-A[i,j]:.17g})*V(q{j})' for j in np.flatnonzero(A[i]))
               expr+=f'-.35*sin(V(q{i}))' if i<N else f'+{a}*cos(time)'
               lines.append(f'Bv{i} 0 v{i} I={{{expr}}}')
-          lines += ['.options reltol=1e-9 abstol=1e-12 method=gear','.tran .005 20 0 .005 uic','.control','run','set wr_singlescale','set numdgt=15','wrdata trace.dat '+' '.join(f'v(q{i})' for i in range(2*N))+' '+' '.join(f'v(v{i})' for i in range(2*N)),'quit','.endc','.end']
+          lines += ['.options reltol=1e-11 abstol=1e-14 method=gear','.tran .001 20 0 .001 uic','.control','run','set wr_singlescale','set numdgt=15','wrdata trace.dat '+' '.join(f'v(q{i})' for i in range(2*N))+' '+' '.join(f'v(v{i})' for i in range(2*N)),'quit','.endc','.end']
           Path('array.cir').write_text('\n'.join(lines)+'\n')
           subprocess.run(['ngspice','-b','array.cir'],check=True)
           d=np.loadtxt('trace.dat')
