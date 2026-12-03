@@ -1,0 +1,85 @@
+name: Public constant-potential TCP-only benchmark
+on:
+  push:
+    branches: [public-carbon-archive-20261130]
+    paths: ['.github/workflows/public-electrode-cpm-tcp-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  lammps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Generic Gaussian charge electrode, neutral model electrolyte
+        run: |
+          set -euxo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip -q install 'lammps[mpi]==2025.7.22.4.0' numpy==2.2.6 mpi4py mpich
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 UCX_TLS=tcp,self,sm UCX_NET_DEVICES=all MPIR_CVAR_CH4_OFI_ENABLE_HMEM=0
+          .venv/bin/python - <<'PY'
+          from lammps import lammps
+          import numpy as np, json, importlib.metadata as md
+          from mpi4py import MPI
+          print('MPI',MPI.Get_library_version(),flush=True)
+          print('LAMMPS_PACKAGE',md.version('lammps'))
+          def simulation(v, steps, algo):
+              L=lammps(cmdargs=['-screen','none','-log',f'log-{v}-{algo.split()[0]}.lmp'])
+              L.commands_string("""
+          units metal
+          atom_style charge
+          boundary p p f
+          region box block 0 16 0 16 0 30 units box
+          create_box 3 box
+          mass 1 12.011
+          mass 2 23.0
+          mass 3 35.45
+          """)
+              for z in (5.,25.):
+                  for x in (2.,6.,10.,14.):
+                      for y in (2.,6.,10.,14.):
+                          L.command(f'create_atoms 1 single {x} {y} {z} units box')
+              for typ,z in ((2,12.),(3,18.)):
+                  for x,y in ((4.,4.),(4.,12.),(12.,4.),(12.,12.)):
+                      L.command(f'create_atoms {typ} single {x} {y} {z} units box')
+              L.commands_string("""
+          region low block INF INF INF INF 0 6 units box
+          region high block INF INF INF INF 24 30 units box
+          group bot region low
+          group top region high
+          group ions type 2 3
+          set type 2 charge 1.0
+          set type 3 charge -1.0
+          pair_style lj/cut/coul/long 7.0
+          pair_coeff * * 0.01 2.5
+          kspace_style ewald/electrode 1.0e-7
+          kspace_modify slab 3.0
+          neighbor 1.0 bin
+          velocity ions create 300.0 18721 mom yes rot no dist gaussian
+          fix integrate ions nve
+          fix restrain ions wall/reflect zlo 7.0 zhi 23.0 units box
+          timestep 0.001
+          compute qb bot reduce sum q
+          compute qt top reduce sum q
+          compute qi ions reduce sum q
+          thermo 100
+          thermo_style custom step c_qb c_qt c_qi pe ke etotal
+          """)
+              L.command(f'fix cp bot electrode/conp {-v/2} 1.805 couple top {v/2} symm on algo {algo}')
+              L.command('run 0')
+              def get():
+                  return [float(L.extract_compute(c,0,0)) for c in ('qb','qt','qi')]
+              start=get()
+              if steps: L.command(f'run {steps}')
+              end=get()
+              result=dict(v=v,steps=steps,algo=algo,version=L.version(),start=start,end=end)
+              assert abs(sum(start))<1e-7 and abs(sum(end))<1e-7
+              print('CPM',json.dumps(result))
+              L.close()
+              return np.array(start)
+          vals=[simulation(v,500,'mat_inv') for v in (-1.,0.,1.)]
+          ref=simulation(1.,0,'mat_cg 1e-10')
+          slope=float((vals[2][1]-vals[0][1])/2)
+          err=float(np.max(np.abs(vals[2]-ref)))
+          assert slope>0 and err<1e-6 and np.max(np.abs(vals[0]+vals[2]-2*vals[1]))<1e-6
+          print('CPM_CHECK',json.dumps(dict(frozen_geometry_cap_e_per_V=slope,algorithm_difference_e=err,steps_total=1500,linear_residual_e=float(np.max(np.abs(vals[0]+vals[2]-2*vals[1]))))))
+          PY
