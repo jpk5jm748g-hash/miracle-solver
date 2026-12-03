@@ -1,4 +1,4 @@
-name: QE public diamond AHC regression
+name: QE diamond Gamma star weighted AHC mesh and broadening
 on:
   pull_request:
     paths:
@@ -9,7 +9,14 @@ permissions:
 jobs:
   ahc:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mesh: 3, cutoff: 20}
+          - {mesh: 4, cutoff: 20}
+          - {mesh: 4, cutoff: 40}
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
@@ -34,6 +41,13 @@ jobs:
           curl -fsSL --retry 2 https://raw.githubusercontent.com/QEF/q-e/qe-7.5/pseudo/C.UPF -o ../pseudo/C.UPF
           sha256sum *.in ../pseudo/C.UPF > ../upstream.sha256
           sed -i 's@../../pseudo/@../pseudo/@g' diam.scf.in diam.nscf.in
+          sed -i -E 's/(ecutwfc *= *)20/\1${{ matrix.cutoff }}/' diam.scf.in diam.nscf.in
+          sed -i -E 's/(nq[123] *= *)3/\1${{ matrix.mesh }}/' diam.ph.in diam.ahc1.in
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('diam.nscf.in')
+          p.write_text(p.read_text().split('K_POINTS crystal')[0]+'K_POINTS crystal\n1\n0.0 0.0 0.0 1.0\n')
+          PY
       - name: Upstream coarse diamond SCF and DFPT
         run: |
           cd ahc-results/work
@@ -42,6 +56,15 @@ jobs:
           ph.x -in diam.ph.in > diam.ph.out
           grep -q 'JOB DONE' diam.ph.out
           q2r.x -in diam.q2r.in > diam.q2r.out
+          python - <<'PY'
+          from pathlib import Path
+          lines=Path('diam.dyn0').read_text().splitlines()
+          n=int(lines[1].strip())
+          q=lines[2:2+n]
+          assert len(q)==n
+          p=Path('diam.matdyn1.in')
+          p.write_text(p.read_text().split('/')[0]+'/\n'+str(n)+'\n'+'\n'.join(q)+'\n')
+          PY
           matdyn.x -in diam.matdyn1.in > diam.matdyn1.out
           pw.x -in diam.nscf.in > diam.nscf.out
           grep -q 'JOB DONE' diam.nscf.out
@@ -50,16 +73,20 @@ jobs:
           cd ahc-results/work
           ph.x -in diam.ahc1.in > diam.ahc1.out
           grep -q 'JOB DONE' diam.ahc1.out
-          postahc.x -in diam.postahc1.in > diam.postahc1.out
-          ls -l selfen*.dat
-          test -s selfen_imag.dat
-          test -s selfen_real.dat
+          for eta in 0.1360570398 0.05 0.02; do
+            sed -E "s/(eta_eV *= *).*/\1$eta/; /amass_amu/i\  use_irr_q = .true.," diam.postahc1.in > "post_eta_$eta.in"
+            postahc.x -in "post_eta_$eta.in" > "post_eta_$eta.out"
+            grep -q 'JOB DONE' "post_eta_$eta.out"
+            grep 'SUM(wtq)' "post_eta_$eta.out"
+            mv selfen_real.dat "selfen_real_$eta.dat"
+            mv selfen_imag.dat "selfen_imag_$eta.dat"
+          done
           sha256sum ahc_dir.1/* > ../ahc-binaries.sha256
-          head -40 selfen_imag.dat
+          head -12 selfen_imag_0.02.dat
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qe-public-ahc-regression
+          name: qe-gamma-ahc-q${{ matrix.mesh }}-c${{ matrix.cutoff }}
           path: |
             ahc-results/*.txt
             ahc-results/*.sha256
@@ -69,4 +96,5 @@ jobs:
             ahc-results/work/*.dyn*
             ahc-results/work/*.modes*
             ahc-results/work/ahc_dir.1/*.bin
+            ahc-results/pseudo/C.UPF
           retention-days: 14
