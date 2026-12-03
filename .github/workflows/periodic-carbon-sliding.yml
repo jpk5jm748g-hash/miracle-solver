@@ -54,7 +54,7 @@ jobs:
                   f.write(f'periodic carbon cell\n\n{len(lo)+n} atoms\n2 atom types\n\n0 {X:.15g} xlo xhi\n0 {Y:.15g} ylo yhi\n-20 30 zlo zhi\n\nMasses\n\n1 12.011\n2 12.011\n\nAtoms # atomic\n\n')
                   for i,(x,y,z) in enumerate(lo+hi,1):
                       f.write(f'{i} {1 if i<=len(lo) else 2} {x:.12f} {y:.12f} {z:.12f}\n')
-              ne=round(2/dt); period=round(a/v/dt); nd=10*period; stride=period//120
+              period=round(a/v/dt); ne=period; nd=10*period; stride=period//120
               assert period%120==0
               inp=f"""units metal
           atom_style atomic
@@ -71,8 +71,9 @@ jobs:
           timestep {dt}
           run 0
           variable s equal 0.0
-          variable ex atom xu-f_ref[1]-v_s
-          variable ey atom yu-f_ref[2]
+          compute un top property/atom xu yu
+          variable ex atom c_un[1]-f_ref[1]-v_s
+          variable ey atom c_un[2]-f_ref[2]
           variable fx atom -{k}*v_ex
           variable fy atom -{k}*v_ey
           variable ue atom 0.5*{k}*(v_ex*v_ex+v_ey*v_ey)+{L}*z
@@ -88,8 +89,7 @@ jobs:
           thermo_style custom step pe ke f_bath c_tint c_stage v_zc
           thermo_modify norm no format float %.15g
           run {ne}
-          reset_timestep 0
-          variable s equal {v}*step*{dt}
+          variable s equal {v}*(step-{ne})*{dt}
           thermo {stride}
           run {nd}
           """
@@ -105,8 +105,7 @@ jobs:
                   if len(t)==7:
                       try: r=[float(x) for x in t]
                       except ValueError: continue
-                      if r[0]==0: vals={}
-                      vals[int(r[0])]=r
+                      if r[0]>=ne: vals[int(r[0])]=r
               r=[vals[j] for j in sorted(vals)]
               assert len(r)==1201,(len(r),p.stdout[-2000:])
               q=r[240:]
