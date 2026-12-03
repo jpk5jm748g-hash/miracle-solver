@@ -1,0 +1,109 @@
+name: Public host transcriptome site and tissue sensitivity
+on:
+  push:
+    branches: ['solver/public-host-site-tissue-20261203']
+    paths: ['.github/workflows/public-host-site-tissue.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 pandas==2.2.3 scikit-learn==1.6.1
+      - name: Public processed host biopsy expression, participant-level matching
+        run: |
+          python - <<'PY'
+          import io,gzip,urllib.request,hashlib,json
+          import numpy as np,pandas as pd
+          from sklearn.model_selection import StratifiedKFold
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.pipeline import make_pipeline
+          from sklearn.linear_model import LogisticRegression
+          from sklearn.metrics import roc_auc_score,balanced_accuracy_score
+          def fetch(url,max_bytes):
+              with urllib.request.urlopen(url,timeout=45) as f:raw=f.read(max_bytes+1)
+              assert len(raw)<=max_bytes
+              print("HOST_SOURCE",url,len(raw),hashlib.sha256(raw).hexdigest(),flush=True)
+              return raw
+          url="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE111nnn/GSE111889/suppl/GSE111889_host_tx_counts.tsv.gz"
+          try:
+              raw=fetch(url,25_000_000)
+          except Exception as e:
+              print("HOST_PRIMARY_BLOCKED",type(e).__name__,str(e)[:200])
+              raw=fetch("https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE111889&format=file&file=GSE111889%5Fhost%5Ftx%5Fcounts%2Etsv%2Egz",25_000_000)
+          ht=pd.read_csv(io.BytesIO(raw),sep="\t",compression="gzip",index_col=0,low_memory=False)
+          rawmd=fetch("https://raw.githubusercontent.com/sterrettJD/poly-omics-risk/9afd1d1eb1ed1cf94fec9915e8620db855443f4a/hmp2_metadata.csv",15_000_000)
+          md=pd.read_csv(io.BytesIO(rawmd),usecols=["External ID","Participant ID","diagnosis","site_name","data_type","biopsy_location"],low_memory=False).dropna(subset=["External ID","Participant ID","diagnosis"])
+          md=md[md.diagnosis.isin(["CD","UC","nonIBD"])]
+          # Strict sample ID matching, no guessed remapping.
+          ids=set(md["External ID"].astype(str));ht.index=ht.index.astype(str);ht.columns=ht.columns.astype(str)
+          rr=len(ids&set(ht.index));cc=len(ids&set(ht.columns))
+          print("HOST_SCHEMA",json.dumps(dict(shape=list(ht.shape),row_matches=rr,column_matches=cc)),flush=True)
+          assert max(rr,cc)>0 and rr!=cc
+          if cc>rr:ht=ht.T
+          md=md[md["External ID"].isin(ht.index)]
+          print("HOST_METADATA_TYPES",json.dumps(md.data_type.fillna("missing").value_counts().to_dict()),flush=True)
+          # Select documented host assay type when present, never choose a conflicting participant.
+          md=md[md.data_type.astype(str).str.lower().eq("host_transcriptomics")]
+          assert len(md)>0
+          conflicts=md.groupby("External ID").agg(n_subject=("Participant ID","nunique"),n_label=("diagnosis","nunique"))
+          bad=conflicts.index[(conflicts.n_subject>1)|(conflicts.n_label>1)]
+          print("HOST_METADATA_CONFLICTS",json.dumps(dict(rows=len(md),unique_samples=len(conflicts),excluded_conflicting_samples=len(bad))),flush=True)
+          md=md[~md["External ID"].isin(bad)]
+          badsubjects=md.groupby("Participant ID").diagnosis.nunique()
+          badsubjects=badsubjects.index[badsubjects>1]
+          print("HOST_SUBJECT_CONFLICTS",len(badsubjects),flush=True)
+          md=md[~md["Participant ID"].isin(badsubjects)]
+          assert len(md)>0
+          md=md.drop_duplicates("External ID").set_index("External ID")
+          ht=ht.loc[md.index].apply(pd.to_numeric,errors="coerce")
+          ht=ht.loc[:,np.isfinite(ht).all(0)]
+          X=ht.to_numpy(float);assert (X>=0).all()
+          ok=X.sum(1)>0;X=X[ok];md=md.iloc[np.flatnonzero(ok)]
+          # Within-library normalization; no batch or tissue adjustment.
+          X=np.log1p(1e6*X/X.sum(1)[:,None])
+          Y=pd.DataFrame(X,index=md["Participant ID"].astype(str).to_numpy()).groupby(level=0).mean()
+          lbl=md.groupby("Participant ID").diagnosis.first();assert md.groupby("Participant ID").diagnosis.nunique().max()==1
+          base="https://raw.githubusercontent.com/biobakery/MTX_model/075010b0c764f3c2de391e019ae6e213dcc506af/inst/extdata/"
+          R=pd.read_csv(io.BytesIO(fetch(base+"HMP2_pwyRNA.tsv",4_000_000)),sep="\t",index_col=0)
+          M=pd.read_csv(io.BytesIO(fetch(base+"HMP2_metadata.tsv",4_000_000)),sep="\t",index_col=0)
+          j=R.index.intersection(M.index);R=R.loc[j];M=M.loc[j]
+          ok=M.diagnosis.isin(["CD","UC","nonIBD"]) & M.subject.notna() & np.isfinite(R).all(1)
+          R=R.loc[ok];M=M.loc[ok];R.index=M.subject.astype(str).to_numpy();R=R.groupby(level=0).mean()
+          lab=M.groupby("subject").diagnosis.first();assert M.groupby("subject").diagnosis.nunique().max()==1
+          ids=Y.index.intersection(R.index)
+          consistent=lbl.loc[ids].to_numpy()==lab.loc[ids].to_numpy()
+          print("HOST_LINK_AUDIT",json.dumps(dict(common_subjects=len(ids),discordant_labels=int((~consistent).sum()))),flush=True)
+          ids=ids[consistent];assert len(ids)>10
+          y=(lbl.loc[ids]!="nonIBD").astype(int).to_numpy();assert np.bincount(y).min()>=5
+          print("HOST_MATCHED",json.dumps(dict(biopsies=len(md),host_subjects=len(Y),host_genes=Y.shape[1],microbial_subjects=len(R),matched_subjects=len(ids),cases=int(y.sum()),rna_pathways=R.shape[1])),flush=True)
+          # Host biopsy-location fractions per participant; categories used are unsupervised.
+          tissue=pd.crosstab(md["Participant ID"].astype(str),md.biopsy_location.fillna("missing").astype(str),normalize="index").loc[ids]
+          site_counts=md.groupby("Participant ID").site_name.nunique()
+          site=md.groupby("Participant ID").site_name.first().loc[ids].fillna("missing").astype(str).to_numpy()
+          print("TISSUE_SITE",json.dumps(dict(tissue_categories=tissue.shape[1],sites=len(set(site)),multi_site_participants=int((site_counts.loc[ids]>1).sum()))),flush=True)
+          def oof(a,splits):
+              p=np.zeros(len(y))
+              for tr,te in splits:
+                  assert len(np.unique(y[tr]))==2
+                  cols=np.argsort(np.var(a[tr],axis=0),kind="stable")[-min(a.shape[1],128):]
+                  m=make_pipeline(StandardScaler(),LogisticRegression(C=.1,max_iter=2000,class_weight="balanced",random_state=0))
+                  m.fit(a[tr][:,cols],y[tr]);p[te]=m.predict_proba(a[te][:,cols])[:,1]
+              return p
+          H=Y.loc[ids].to_numpy();R=R.loc[ids].to_numpy();T=tissue.to_numpy()
+          def evaluate(name,splits):
+              p=oof(H,splits);q=oof(R,splits);t=oof(T,splits)
+              print("HOST_SENSITIVITY",name,json.dumps({k:dict(auc=float(roc_auc_score(y,v)),balanced_accuracy=float(balanced_accuracy_score(y,v>=.5))) for k,v in [("host",p),("microbial_rna",q),("tissue_only",t),("fixed_average",(p+q)/2),("host_tissue_average",(p+t)/2)]}),flush=True)
+          evaluate("participant5",list(StratifiedKFold(5,shuffle=True,random_state=20261203).split(H,y)))
+          if (site_counts.loc[ids]<=1).all():
+              evaluate("site_holdout",[(np.where(site!=v)[0],np.where(site==v)[0]) for v in sorted(set(site))])
+          else: print("HOST_SITE_BLOCKED","multisite participants")
+          PY
