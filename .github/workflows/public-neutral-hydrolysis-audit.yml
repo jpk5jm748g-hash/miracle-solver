@@ -1,0 +1,78 @@
+name: Public neutral hydrolysis quantum archive audit
+on:
+  push:
+    branches: ['solver/public-neutral-hydrolysis-audit-20261203']
+    paths: ['.github/workflows/public-neutral-hydrolysis-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public quantum parsers and solver
+        run: python -m pip install cclib==1.8.1 pyscf==2.15.1
+      - name: Verify public validation archive and audit ester frequencies
+        run: |
+          python - <<'PY'
+          import hashlib, urllib.request, zipfile, io, re, json, platform, tempfile, pathlib, importlib.metadata as md
+          import numpy as np, cclib
+          from pyscf import gto,dft,lib
+          lib.num_threads(2)
+          url='https://zenodo.org/records/18458225/files/validation_dataset.zip?download=1'
+          with urllib.request.urlopen(url,timeout=60) as r:
+              data=r.read(100*1024*1024)
+          digest=hashlib.md5(data).hexdigest()
+          print('ARCHIVE',len(data),digest,flush=True)
+          assert digest=='300c8fb0552611a83881cecdc507cb8c'
+          z=zipfile.ZipFile(io.BytesIO(data))
+          names=z.namelist()
+          print('INVENTORY',len(names),json.dumps(names[:35]),flush=True)
+          ester=[n for n in names if 'ester' in n.lower() and not n.endswith('/') and n.lower().endswith(('.log','.out'))]
+          print('ESTER_FILES',len(ester),json.dumps(ester[:25]),flush=True)
+          records=[]; candidates=[]
+          for n in ester:
+              info=z.getinfo(n)
+              if info.file_size>20*1024*1024: continue
+              b=z.read(n); s=b.decode('utf8','replace')
+              fs=[float(v) for line in s.splitlines() if 'Frequencies --' in line for v in re.findall(r'[-+]?[0-9]+\.[0-9]+',line.split('--',1)[1])]
+              if not fs:continue
+              neg=[v for v in fs if v<0]
+              rec=dict(path=n,normal_termination='Normal termination of Gaussian' in s,negative_frequencies_cm=neg,nfreq=len(fs),irc_marker=bool(re.search(r'IRC-IRC|Intrinsic Reaction Coordinate|Reaction path calculation complete',s,re.I)),sha256=hashlib.sha256(b).hexdigest())
+              records.append(rec)
+              if len(neg)==1 and rec['normal_termination']:candidates.append((len(fs),n,b))
+          result=dict(archive_md5=digest,archive_sha256=hashlib.sha256(data).hexdigest(),cclib=md.version('cclib'),pyscf=md.version('pyscf'),python=platform.python_version(),ester_log_count=len(ester),frequency_records=records,irc_paths=[n for n in ester if 'irc' in n.lower()][:60])
+          print('ARCHIVE_AUDIT_JSON',json.dumps(result),flush=True)
+          # A new independent approximate electronic evaluation, not a reproduction of the archived SMD TS.
+          if candidates:
+              _,n,b=min(candidates,key=lambda x:(x[0],x[1]))
+              with tempfile.TemporaryDirectory() as td:
+                  p=pathlib.Path(td)/'sample.log';p.write_bytes(b)
+                  dat=cclib.io.ccread(str(p))
+                  assert dat is not None and hasattr(dat,'atomcoords')
+                  atoms=[(int(a),tuple(x)) for a,x in zip(dat.atomnos,dat.atomcoords[-1])]
+                  mol=gto.M(atom=atoms,unit='Angstrom',basis='def2-svp',charge=int(dat.charge),spin=int(dat.mult)-1,verbose=0)
+                  mf=dft.UKS(mol) if mol.spin else dft.RKS(mol)
+                  mf.xc='B3LYP';mf.grids.level=2;mf.conv_tol=1e-9;mf.max_cycle=120
+                  e=float(mf.kernel());assert mf.converged
+                  g=mf.nuc_grad_method().kernel()
+                  q=dict(path=n,method='gas-phase B3LYP/def2-SVP on archived geometry',atoms=mol.natm,charge=mol.charge,spin=mol.spin,energy_Ha=e,max_gradient_Ha_bohr=float(np.max(abs(g))),coords_angstrom=dat.atomcoords[-1].tolist(),atomic_numbers=dat.atomnos.tolist())
+                  result['independent_single_point']=q
+                  print('INDEPENDENT_QM_JSON',json.dumps(q),flush=True)
+          with open('hydrolysis-audit.json','w') as f:json.dump(result,f,indent=2)
+          assert ester and records,'No Gaussian ester frequency records discovered; inspect inventory'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-neutral-hydrolysis-audit
+          path: hydrolysis-audit.json
+          retention-days: 3
