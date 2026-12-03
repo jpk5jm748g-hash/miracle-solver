@@ -1,0 +1,129 @@
+name: Public model replica and quorum smoke
+on:
+  push:
+    branches: ['solver/public-model-replica-smoke-20261203']
+    paths: ['.github/workflows/public-model-replica-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DOWNLOAD_TIMEOUT: '60'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU framework and SMT solver
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install transformers==4.48.3 huggingface-hub==0.30.2 safetensors==0.5.3 numpy==1.26.4 z3-solver==4.13.3.0
+          python -m pip freeze > evidence/requirements.txt
+          lscpu > evidence/cpu.txt
+      - name: Generic quorum intersection SMT checks
+        run: |
+          set -euo pipefail
+          python - <<'PY' | tee evidence/quorum.log
+          import z3
+          print("Z3",z3.get_version_string())
+          for f in range(1,5):
+              n=2*f+1
+              w=[z3.Bool(f"w{i}") for i in range(n)]
+              r=[z3.Bool(f"r{i}") for i in range(n)]
+              s=z3.Solver();s.add(z3.PbGe([(x,1) for x in w],f+1),z3.PbGe([(x,1) for x in r],f+1),*[z3.Not(z3.And(a,b)) for a,b in zip(w,r)])
+              assert s.check()==z3.unsat
+              print("quorum",n,f,"disjoint majorities: UNSAT")
+              s=z3.Solver();s.add(z3.PbGe([(x,1) for x in w],f+1),z3.PbGe([(x,1) for x in r],f+1),*[z3.Not(z3.And(a,b)) for a,b in zip(w,r)])
+              assert s.check()==z3.unsat
+          PY
+      - name: Public pretrained CPU multiprocess restart test
+        run: |
+          set -euo pipefail
+          cat > evidence/replicas.py <<'PY'
+          import os,sys,json,pathlib,hashlib,multiprocessing as mp,gc,time
+          import torch,transformers
+          from transformers import AutoModelForCausalLM,AutoTokenizer
+          from huggingface_hub import snapshot_download
+          from safetensors.torch import save_file,load_file
+          root=pathlib.Path("evidence")
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def emit(**d):
+              line=json.dumps(d,sort_keys=True);print("BENCH",line,flush=True)
+              with (root/"metrics.jsonl").open("a") as f:f.write(line+"\n")
+          def load(path):
+              torch.set_num_threads(1);torch.use_deterministic_algorithms(True)
+              return AutoModelForCausalLM.from_pretrained(path,local_files_only=True,use_safetensors=True,trust_remote_code=False,torch_dtype=torch.float32).eval().requires_grad_(False)
+          def output(model,ids,head):
+              x=torch.tensor(ids)
+              with torch.no_grad():
+                  o=model(x,output_hidden_states=True,use_cache=False)
+                  h=o.hidden_states[-1];p=o.logits.float()+h.float()@head["A"]@head["B"]
+              return sha(p.contiguous().numpy().tobytes()),int(p[0,-1].argmax())
+          def worker(path,conn):
+              model=load(path)
+              conn.send(("ready",os.getpid()))
+              while True:
+                  cmd=conn.recv()
+                  if cmd[0]=="stop":return
+                  _,ids,head_path,expected=cmd
+                  p=pathlib.Path(head_path)
+                  if sha(p.read_bytes())!=expected:conn.send(("corrupt",));continue
+                  conn.send(output(model,ids,load_file(p)))
+          def main():
+              emit(kind="environment",python=sys.version,torch=torch.__version__,transformers=transformers.__version__,run=os.getenv("GITHUB_RUN_ID"),commit=os.getenv("GITHUB_SHA"),energy=[str(p) for p in pathlib.Path("/sys/class/powercap").glob("**/energy_uj")])
+              repo="HuggingFaceTB/SmolLM2-135M";rev="93efa2f097d58c2a74874c7e644dbc9b0cee75a2"
+              path=pathlib.Path(snapshot_download(repo,revision=rev,allow_patterns=["config.json","tokenizer.json","tokenizer_config.json","special_tokens_map.json","vocab.json","merges.txt","model.safetensors","generation_config.json"],max_workers=2))
+              with (path/"model.safetensors").open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+              assert digest=="80521b40281d6ce74e35c9282c22539e75aa0ac8578892b2a59955ef78d55da1"
+              tok=AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False);model=load(path)
+              emit(kind="checkpoint",revision=rev,sha256=digest,parameters=sum(p.numel() for p in model.parameters()))
+              torch.manual_seed(73)
+              heads=[]
+              for i,t in enumerate(["A triangle has three sides and a square has four sides.","Python lists are ordered collections of objects.","The ocean contains water and dissolved minerals."]):
+                  x=tok(t,return_tensors="pt").input_ids
+                  with torch.no_grad():
+                      o=model(x,output_hidden_states=True,use_cache=False)
+                  h=o.hidden_states[-1][0,:-1].float();z=o.logits[0,:-1].float();y=x[0,1:]
+                  A=torch.nn.Parameter(torch.randn(h.shape[-1],2)/h.shape[-1]**.5);B=torch.nn.Parameter(torch.zeros(2,z.shape[-1]))
+                  opt=torch.optim.AdamW([A,B],lr=.003,weight_decay=0.)
+                  loss=lambda:torch.nn.functional.cross_entropy(z+h@A@B,y)
+                  before=float(loss().detach())
+                  for k in range(8):opt.zero_grad();l=loss();l.backward();opt.step()
+                  head={"A":A.detach().contiguous(),"B":B.detach().contiguous()}
+                  p=root/f"head{i}.safetensors";save_file(head,p)
+                  ids=x.tolist();ref=output(model,ids,head);heads.append((ids,str(p.resolve()),sha(p.read_bytes()),ref))
+                  emit(kind="train",task=i,before=before,after=float(loss().detach()),head_sha=heads[-1][2])
+              del model,o,A,B,opt,h,z,head,loss,l;gc.collect()
+              ctx=mp.get_context("spawn")
+              def start():
+                  a,b=ctx.Pipe();p=ctx.Process(target=worker,args=(str(path),b));p.start();b.close();assert a.poll(90);msg=a.recv();assert msg[0]=="ready";return p,a
+              workers=[start() for i in range(2)]
+              def ask(w,i):
+                  ids,p,d,ref=heads[i];w[1].send(("infer",ids,p,d));assert w[1].poll(60);out=w[1].recv();assert out==ref,(out,ref);return out
+              for w in workers:
+                  for i in range(3):emit(kind="replica",pid=w[0].pid,task=i,result=ask(w,i))
+              p,c=workers[0];p.terminate();p.join(10);c.close()
+              for i in range(3):emit(kind="failover",task=i,result=ask(workers[1],i))
+              workers[0]=start()
+              for i in range(3):emit(kind="restart",pid=workers[0][0].pid,task=i,result=ask(workers[0],i))
+              bad=root/"bad";bad.write_bytes(b"invalid")
+              workers[1][1].send(("infer",heads[0][0],str(bad.resolve()),heads[0][2]));assert workers[1][1].poll(30);assert workers[1][1].recv()==("corrupt",);bad.unlink()
+              for p,c in workers:c.send(("stop",));p.join(30);assert p.exitcode==0;c.close()
+              emit(kind="complete",replica_checks=12,corruption_rejected=True)
+          if __name__=="__main__":main()
+          PY
+          python -u evidence/replicas.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-model-replica-evidence
+          path: evidence/
+          retention-days: 3
