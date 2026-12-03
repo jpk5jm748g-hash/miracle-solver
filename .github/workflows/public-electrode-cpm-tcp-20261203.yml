@@ -14,7 +14,7 @@ jobs:
         run: |
           set -euxo pipefail
           python3 -m venv .venv
-          .venv/bin/pip -q install 'lammps[mpi]==2025.7.22.4.0' numpy==2.2.6 mpi4py mpich
+          .venv/bin/pip -q install 'lammps[mpi]==2025.7.22.4.0' numpy==2.2.6 mpi4py mpich==5.0.2
           export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 UCX_TLS=tcp,self,sm UCX_NET_DEVICES=all MPIR_CVAR_CH4_OFI_ENABLE_HMEM=0
           .venv/bin/python - <<'PY'
           from lammps import lammps
@@ -58,9 +58,10 @@ jobs:
           fix integrate ions nve
           fix restrain ions wall/reflect zlo 7.0 zhi 23.0 units box
           timestep 0.001
-          compute qb bot reduce sum q
-          compute qt top reduce sum q
-          compute qi ions reduce sum q
+          compute qa all property/atom q
+          compute qb bot reduce sum c_qa
+          compute qt top reduce sum c_qa
+          compute qi ions reduce sum c_qa
           thermo 100
           thermo_style custom step c_qb c_qt c_qi pe ke etotal
           """)
