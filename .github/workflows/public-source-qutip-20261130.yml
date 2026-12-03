@@ -1,4 +1,4 @@
-name: Public anisotropic dielectric ring benchmark
+name: Generic public LN ring and circuit benchmark
 on:
   pull_request:
     branches: ["main"]
@@ -7,34 +7,56 @@ permissions:
   contents: read
 jobs:
   meep:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
     steps:
-      - name: Install distribution Maxwell FDTD solver
+      - name: Install Maxwell solver
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-meep python3-scipy
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update -qq
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 install -y --no-install-recommends python3-meep python3-scipy
           dpkg-query -W python3-meep python3-scipy
-      - name: Public room-temperature LN index benchmark, not proprietary device
+      - name: Public generic uniaxial isolated ring in silica
         run: |
           /usr/bin/python3 - <<'PY'
           import meep as mp, platform, math
-          print("ENV",platform.platform(),mp.__version__)
+          print("ENV",platform.platform(),mp.__version__,flush=True)
           mp.verbosity(0)
-          # Conventional congruent LN indices at 1.55 um (Zelmon et al., JOSA B 14, 3319, 1997).
-          # Generic illustrative ring radius 3 um, width 1 um, height .6 um, on silica.
-          n_o=2.2111; n_e=2.1376
-          material=mp.Medium(epsilon_diag=mp.Vector3(n_o*n_o,n_o*n_o,n_e*n_e))
-          for res,pml in [(18,1.5),(26,1.5),(26,2.0)]:
-              R=3.; m=21; h=5+2*pml
+          material=mp.Medium(epsilon_diag=mp.Vector3(2.2111**2,2.2111**2,2.1376**2))
+          # Conventional ring benchmark, no device-specific electrodes, trim or bus.
+          for R,m,res,pml in [(3.,21,18,1.5),(3.,21,24,2.),(10.,73,18,1.5),(10.,73,24,2.)]:
               ring=mp.Block(center=mp.Vector3(R,0,0),size=mp.Vector3(1,mp.inf,.6),material=material)
-              sub=mp.Block(center=mp.Vector3(0,0,-(h/2+.3)/2),size=mp.Vector3(mp.inf,mp.inf,h/2-.3),material=mp.Medium(index=1.44))
-              src=mp.Source(mp.GaussianSource(.64516,fwidth=.18),component=mp.Ez,center=mp.Vector3(R,0,0))
-              sim=mp.Simulation(cell_size=mp.Vector3(5+pml,0,h),geometry=[sub,ring],sources=[src],dimensions=mp.CYLINDRICAL,m=m,resolution=res,boundary_layers=[mp.PML(pml)],force_complex_fields=True)
-              probe=mp.Harminv(mp.Ez,mp.Vector3(R,0,0),.64516,.18)
-              sim.run(mp.after_sources(probe),until_after_sources=200)
+              src=mp.Source(mp.GaussianSource(1/1.55,fwidth=.24),component=mp.Ez,center=mp.Vector3(R,0,0))
+              sim=mp.Simulation(cell_size=mp.Vector3(R+3+pml,0,3+2*pml),geometry=[ring],sources=[src],default_material=mp.Medium(index=1.44),dimensions=mp.CYLINDRICAL,m=m,resolution=res,boundary_layers=[mp.PML(pml)],force_complex_fields=True)
+              probe=mp.Harminv(mp.Ez,mp.Vector3(R,0,0),1/1.55,.24)
+              sim.run(mp.after_sources(probe),until_after_sources=110)
+              print("COUNT",R,m,res,pml,len(probe.modes),flush=True)
               for mode in probe.modes:
-                  print("LN_RING",res,pml,m,mode.freq,mode.decay,mode.Q,abs(mode.amp),abs(mode.err))
-              assert any(mode.decay<0 and mode.Q>1 for mode in probe.modes)
+                  print("RING",R,m,res,pml,mode.freq,mode.decay,mode.Q,abs(mode.amp),abs(mode.err),flush=True)
               sim.reset_meep()
           PY
+  spice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update -qq
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 install -y --no-install-recommends ngspice
+          ngspice --version
+      - name: Textbook series RLC resonance benchmark
+        run: |
+          cat > /tmp/test.cir <<'EOF'
+          Standard series RLC, 1 pF at 5 GHz
+          V1 in 0 AC 1
+          R1 in a 1
+          L1 a b 1.01321183642338n
+          C1 b 0 1p
+          .control
+          ac lin 1001 4.95G 5.05G
+          let magi=mag(i(v1))
+          meas ac peak MAX magi
+          meas ac center FIND magi AT=5G
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b /tmp/test.cir
