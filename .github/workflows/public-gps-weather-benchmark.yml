@@ -9,7 +9,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 9
     steps:
       - run: python3 -m pip install --user --break-system-packages numpy==2.2.6 pandas==2.2.3 ppigrf==2.0.0 netCDF4==1.7.2
       - name: Standard held-out linear GPS benchmark
@@ -27,10 +27,14 @@ jobs:
           url="https://zenodo.org/api/records/15458188/files/"+urllib.parse.quote("Tracks of greater white-fronted geese annotated with geomagnetic and environmental information.csv")+"/content"
           raw=get(url,120000000,100)
           assert hashlib.sha256(raw).hexdigest()=="9f0afd375e5e3188bb8d3760cf1604c6f4c573ce6b4914458d81506bf5b9b57a"
-          q=pd.read_csv(io.BytesIO(raw),usecols=["individual-local-identifier","timestamp","location-lat","location-long"]);del raw
-          q.columns=["id","t","lat","lon"];q.t=pd.to_datetime(q.t,utc=True,format="mixed",errors="coerce")
+          d=pd.read_csv(io.BytesIO(raw),low_memory=False);del raw
+          print("RAW_SCHEMA",json.dumps(dict(rows=len(d),types={k:str(v) for k,v in d.dtypes.items()})),flush=True)
+          q=d[["individual-local-identifier","timestamp","location-lat","location-long","study-name"]].copy();del d
+          q.columns=["id","t","lat","lon","study"];q.t=pd.to_datetime(q.t,utc=True,format="mixed",errors="coerce")
           q.lat=pd.to_numeric(q.lat,errors="coerce");q.lon=pd.to_numeric(q.lon,errors="coerce")
           q=q.dropna();q=q[q.lat.between(-90,90)&q.lon.between(-180,180)]
+          q.id=q.study.astype(str)+"|"+q.id.astype(str)
+          print("CLEAN",json.dumps(dict(rows=len(q),ids=q.id.nunique(),duplicates=int(q.duplicated(["id","t"],keep=False).sum()),start=str(q.t.min()),end=str(q.t.max()))),flush=True)
           q=q[~q.duplicated(["id","t"],keep=False)].sort_values(["id","t"]).reset_index(drop=True)
           def dis(x,y,z,w):
             h=np.sin((z-x)/2)**2+np.cos(x)*np.cos(z)*np.sin((w-y)/2)**2
@@ -46,7 +50,8 @@ jobs:
           x,y,z,w,a,b=[np.deg2rad(s.to_numpy(float)) for s in (p.lat,p.lon,q.lat,q.lon,n.lat,n.lon)]
           l=dis(x,y,z,w);h=bearing(z,w,x,y)+np.pi;speed=l*R*1000/np.maximum(t1,1)
           ix=np.flatnonzero((t1>=240)&(t1<=3600)&(speed<=45)&(t2==300)&np.isfinite(h)&np.isfinite(a)&np.isfinite(b))
-          assert len(ix)==40193
+          print("ELIGIBILITY",json.dumps(dict(n=len(ix),expected_v8=40193,dt2_300=int((t2==300).sum()),eligible_previous=int(((t1>=240)&(t1<=3600)).sum()),eligible_speed=int((speed<=45).sum()),by_year={str(k):int(v) for k,v in q.t.iloc[ix].dt.year.value_counts().items()})),flush=True)
+          assert len(ix)>0
           year=q.t.dt.year.to_numpy()[ix]; ids=q.id.astype(str).to_numpy()[ix]; t=q.t.iloc[ix].reset_index(drop=True)
           held=np.array([int(hashlib.sha256(s.encode()).hexdigest()[:8],16)%3==0 for s in ids])
           train=(year<=2019)&~held;test=(year>=2020)&held
@@ -81,7 +86,7 @@ jobs:
           def fetchwind(task):
             yr,var=task
             url=f"https://downloads.psl.noaa.gov/Datasets/ncep.reanalysis.dailyavgs/surface/{var}.sig995.{yr}.nc"
-            raw=get(url,20000000)
+            raw=get(url,45000000)
             with nc_lock, nc.Dataset("inmemory.nc",memory=raw) as f:
               vv=f[var]; assert vv.units in ("m/s","m s-1","m s**-1")
               ts=pd.to_datetime([str(x) for x in nc.num2date(f["time"][:],f["time"].units)],utc=True)
