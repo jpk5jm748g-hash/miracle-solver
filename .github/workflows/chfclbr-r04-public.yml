@@ -22,7 +22,8 @@ jobs:
       - name: Public geometry finite-basis benchmarks
         run: |
           python - <<'PY'
-          import numpy as np, pyscf, json, platform
+          import numpy as np, pyscf, json, platform, scipy
+          from scipy.linalg import eigh
           from pyscf import gto,scf,mp,tdscf
           atoms=[('C',(-.5726,.4481,.4097)),('Br',(1.1957,-.1834,-.0279)),('Cl',(-1.8109,-.6845,-.0687)),('F',(-.7774,1.6418,-.2001)),('H',(-.6318,.5898,1.4868))]
           rows=[]
@@ -33,16 +34,24 @@ jobs:
                   corr=mp.MP2(mf).density_fit(); corr.kernel()
                   idx=list(range(mol.nelectron//2-2,mol.nelectron//2+2))
                   row=dict(basis=basis,mirror=sign,nao=mol.nao_nr(),x2c_rhf=float(mf.e_tot),df_mp2_corr=float(corr.e_corr),df_mp2_total=float(corr.e_tot),frontier_indices=idx,frontier_energies=mf.mo_energy[idx].tolist())
-                  # Ordinary nonrelativistic TDHF response: not a picture-changed X2C operator.
-                  nr=scf.RHF(mol); nr.conv_tol=1e-10; nr.kernel(); assert nr.converged
-                  td=tdscf.TDHF(nr); td.nstates=8; td.conv_tol=1e-8; td.kernel(); assert np.all(td.converged)
-                  d=td.transition_dipole(); m=td.transition_magnetic_dipole()
-                  row.update(nr_rhf=float(nr.e_tot),tdhf_energy=td.e.tolist(),oscillator_strength=td.oscillator_strength().tolist(),electric_moment=d.tolist(),imag_magnetic_moment=m.tolist(),dipole_pseudoscalar=np.einsum('ij,ij->i',d,m).tolist())
-                  print('ROW_JSON='+json.dumps(row),flush=True); rows.append(row)
+                  print('MP2_JSON='+json.dumps(row),flush=True); rows.append(row)
           errors=[]
           for a,b in zip(rows[::2],rows[1::2]):
-              err=dict(basis=a['basis'],mp2_mirror=abs(a['df_mp2_total']-b['df_mp2_total']),excitation_mirror=float(np.max(abs(np.array(a['tdhf_energy'])-b['tdhf_energy']))),oscillator_mirror=float(np.max(abs(np.array(a['oscillator_strength'])-b['oscillator_strength']))),pseudoscalar_mirror=float(np.max(abs(np.array(a['dipole_pseudoscalar'])+b['dipole_pseudoscalar']))))
-              errors.append(err)
-              assert err['mp2_mirror']<1e-7 and err['excitation_mirror']<1e-5 and err['oscillator_mirror']<1e-4 and err['pseudoscalar_mirror']<1e-4
-          print('SUMMARY_JSON='+json.dumps(dict(pyscf=pyscf.__version__,numpy=np.__version__,python=platform.python_version(),errors=errors)),flush=True)
+              err=dict(basis=a['basis'],mp2_mirror=abs(a['df_mp2_total']-b['df_mp2_total']))
+              errors.append(err); assert err['mp2_mirror']<1e-7
+          optical=[]
+          for sign in (1,-1):
+              mol=gto.M(atom=[(s,(sign*x,y,z)) for s,(x,y,z) in atoms],unit='Angstrom',basis='def2-svp',charge=0,spin=0,verbose=0,max_memory=2500)
+              nr=scf.RHF(mol); nr.conv_tol=1e-10; nr.kernel(); assert nr.converged
+              td=tdscf.TDA(nr); A,B=td.get_ab(); no,nv=A.shape[:2]; mat=A.reshape(no*nv,no*nv); sym=float(np.max(abs(mat-mat.T))); mat=(mat+mat.T)/2
+              e,V=eigh(mat,subset_by_index=[0,7],driver='evr'); res=float(np.linalg.norm(mat@V-V*e,2))
+              assert res<1e-8 and e[0]>0 and sym<1e-8
+              xy=[(v.reshape(no,nv)/np.sqrt(2),0) for v in V.T]
+              d=td.transition_dipole(xy); m=td.transition_magnetic_dipole(xy)
+              row=dict(mirror=sign,method='nonrelativistic RHF TDA dense singlet',nr_rhf=float(nr.e_tot),dimension=no*nv,tda_residual=res,tda_antisymmetry=sym,energy=e.tolist(),oscillator_strength=td.oscillator_strength(e=e,xy=xy).tolist(),electric_moment=d.tolist(),imag_magnetic_moment=m.tolist(),dipole_pseudoscalar=np.einsum('ij,ij->i',d,m).tolist())
+              print('TDA_JSON='+json.dumps(row),flush=True); optical.append(row)
+          a,b=optical
+          err=dict(excitation_mirror=float(np.max(abs(np.array(a['energy'])-b['energy']))),oscillator_mirror=float(np.max(abs(np.array(a['oscillator_strength'])-b['oscillator_strength']))),pseudoscalar_mirror=float(np.max(abs(np.array(a['dipole_pseudoscalar'])+b['dipole_pseudoscalar']))))
+          assert err['excitation_mirror']<1e-7 and err['oscillator_mirror']<1e-6 and err['pseudoscalar_mirror']<1e-6
+          print('SUMMARY_JSON='+json.dumps(dict(pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,python=platform.python_version(),mp2_errors=errors,optical_errors=err)),flush=True)
           PY
