@@ -1,0 +1,27 @@
+name: Public NPLQCD blocked correlator archive retrieval
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/public-nplqcd-20433639.yml']
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Retrieve published CC BY dataset and verify checksum
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nplqcd"
+          cd "$RUNNER_TEMP/nplqcd"
+          curl -fL --retry 2 --connect-timeout 20 --max-time 180 'https://zenodo.org/records/20433639/files/nplqcd_cl3_24_48_b6p1_m0p2450_blocked50_stats16350.h5?download=1' -o blocked.h5
+          echo '4767530169a452a5b3705c0c84fef6d5  blocked.h5' | md5sum -c
+          sha256sum blocked.h5 > SHA256SUMS.txt
+          stat -c '%s bytes' blocked.h5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-nplqcd-blocked-archive
+          path: ${{ runner.temp }}/nplqcd/
+          retention-days: 14
+          compression-level: 0
