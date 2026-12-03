@@ -1,0 +1,45 @@
+name: Public ideal CCM buck SPICE benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/buck-ccm-ngspice-20261203.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  spice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Standard pulsed-source buck benchmark
+        run: |
+          cat > buck.cir <<'EOF'
+          Ideal two-state synchronous buck public benchmark
+          Vsw sw 0 PULSE(0 12 0 10n 10n 37.49u 50u)
+          Rser sw n 0.15
+          L1 n out 1m
+          C1 out 0 1m
+          Rload out 0 10
+          .tran 0.25u 100m 90m 0.25u
+          .meas tran vavg AVG v(out) FROM=95m TO=100m
+          .meas tran vmax MAX v(out) FROM=95m TO=100m
+          .meas tran vmin MIN v(out) FROM=95m TO=100m
+          .meas tran iavg AVG i(L1) FROM=95m TO=100m
+          .meas tran imax MAX i(L1) FROM=95m TO=100m
+          .meas tran imin MIN i(L1) FROM=95m TO=100m
+          .end
+          EOF
+          ngspice -b buck.cir | tee spice.log
+          python3 - <<'PY'
+          import re, json
+          t=open('spice.log').read()
+          m={k:float(re.search(r'^'+k+r'\s*=\s*([-+0-9.eE]+)',t,re.M)[1]) for k in ('vavg','vmax','vmin','iavg','imax','imin')}
+          expected=12*.75*10/10.15
+          assert abs(m['vavg']-expected)<.005 and m['imin']>0
+          print(json.dumps(dict(m,expected_mean_V=expected,ripple_V=m['vmax']-m['vmin'],ripple_A=m['imax']-m['imin'],passed=True)))
+          PY
