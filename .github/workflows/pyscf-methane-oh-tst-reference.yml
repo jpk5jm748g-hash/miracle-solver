@@ -1,0 +1,93 @@
+name: Public methane OH harmonic TST reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pyscf-methane-oh-tst-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 geometric==1.1 cantera==3.1.0 numpy==1.26.4 scipy==1.13.1
+      - name: Public single-saddle RRHO estimate and downhill endpoint search
+        run: |
+          python -u - <<'PY'
+          import math,json,os,pyscf,geometric,cantera as ct,numpy as np,scipy,scipy.linalg as la
+          from scipy.constants import Boltzmann as kb,Planck as h,Avogadro as NA,atomic_mass,c as light,physical_constants
+          from pyscf import gto,dft
+          from pyscf.geomopt import geometric_solver
+          bohr=physical_constants['Bohr radius'][0];Eh=physical_constants['Hartree energy'][0]
+          coords=np.array([[.00475271954,.007141365,-.01187399936],[-.1502147867,.0909788442,2.3865102039],[1.9995034444,.1736699842,-.5004345812],[-1.1099431581,1.6290115069,-.6237826958],[-.8175265444,-1.8030843412,-.5515249837],[.0602550332,.1060078271,4.7174510604],[1.7927408966,-.5083542381,4.8980033173]])
+          sy=['C','H','H','H','H','O','H']
+          out=dict(pyscf=pyscf.__version__,geometric=geometric.__version__,cantera=ct.__version__,scipy=scipy.__version__,sha=os.environ['GITHUB_SHA'],method='B3LYP/6-31G*, grid 5; RRHO single-saddle reference, transmission factor 1, no fitted multiplier',states={},rates=[],relaxation=[])
+          def save():
+              with open('methane-tst-reference.json','w') as f:json.dump(out,f,indent=2)
+          def mol(symbols,xyz,spin,unit='Bohr'):
+              return gto.M(atom=list(zip(symbols,xyz)),unit=unit,basis='6-31g*',spin=spin,verbose=0)
+          def mf(m):
+              f=dft.UKS(m) if m.spin else dft.RKS(m);f.xc='b3lyp';f.grids.level=5;f.conv_tol=1e-11;f.conv_tol_grad=1e-7;f.kernel();assert f.converged
+              return f
+          def audit(f):
+              m=f.mol;xyz=m.atom_coords();mass=m.atom_mass_list(isotope_avg=True);x=xyz-(mass[:,None]*xyz).sum(axis=0)/mass.sum();root=np.repeat(np.sqrt(mass),3)
+              B=np.column_stack([np.tile(e,(m.natm,1)).ravel() for e in np.eye(3)]+[np.cross(np.tile(e,(m.natm,1)),x).ravel() for e in np.eye(3)])
+              Q=la.null_space((root[:,None]*B).T,rcond=1e-8)
+              H=f.Hessian().kernel().transpose(0,2,1,3).reshape(3*m.natm,3*m.natm)
+              M=Q.T@(H/root[:,None]/root[None,:])@Q;val,vec=la.eigh((M+M.T)/2)
+              nu=np.sign(val)*np.sqrt(abs(val))*math.sqrt(Eh/(atomic_mass*bohr**2))/(2*math.pi*light*100)
+              inertia=sum(mi*((ri@ri)*np.eye(3)-np.outer(ri,ri)) for mi,ri in zip(mass,x))
+              grad=f.nuc_grad_method().kernel()
+              return dict(E_Ha=float(f.e_tot),mass_amu=float(sum(mass)),inertia_amu_bohr2=la.eigvalsh(inertia).tolist(),freq_cm1=nu.tolist(),gradient_max=float(abs(grad).max()),geometry_bohr=xyz.tolist(),spin_squared=float(f.spin_square()[0])),(Q@vec[:,0]/root).reshape(-1,3)
+          ts=mf(mol(sy,coords,1));srow,mode=audit(ts);out['states']['TS']=srow;save();assert len(srow['freq_cm1'])==15 and sum(x<0 for x in srow['freq_cm1'])==1
+          a=1.09/math.sqrt(3)
+          for name,ss,xx,spin,nv in [('CH4',['C']+['H']*4,[(0,0,0)]+[(a*i,a*j,a*k) for i,j,k in [(1,1,1),(1,-1,-1),(-1,1,-1),(-1,-1,1)]],0,9),('OH',['O','H'],[(0,0,0),(0,0,.97)],1,1)]:
+              f=mf(mol(ss,xx,spin,'Angstrom'))
+              ok,m=geometric_solver.kernel(f,maxsteps=40,convergence_grms=3e-6,convergence_gmax=5e-6)
+              row,_=audit(mf(m));row['optimized']=bool(ok);assert ok and row['gradient_max']<2e-5 and len(row['freq_cm1'])==nv and min(row['freq_cm1'])>0
+              out['states'][name]=row;save()
+          rows=out['states'];de=rows['TS']['E_Ha']-rows['CH4']['E_Ha']-rows['OH']['E_Ha']
+          out['electronic_barrier_kJmol']=de*Eh*NA/1000
+          out['zpe_barrier_kJmol']=out['electronic_barrier_kJmol']+.5*h*light*100*NA/1000*(sum(x for x in rows['TS']['freq_cm1'] if x>0)-sum(rows['CH4']['freq_cm1'])-sum(rows['OH']['freq_cm1']))
+          def logq(name,T):
+              row=rows[name];I=np.array(row['inertia_amu_bohr2'])*atomic_mass*bohr**2
+              logtrans=1.5*math.log(2*math.pi*row['mass_amu']*atomic_mass*kb*T/h**2)
+              if name=='OH':logrot=math.log(8*math.pi**2*I[-1]*kb*T/h**2)
+              else:logrot=.5*math.log(math.pi)+.5*sum(math.log(8*math.pi**2*v*kb*T/h**2) for v in I)-math.log(12 if name=='CH4' else 1)
+              vv=np.array([v for v in row['freq_cm1'] if v>0])*h*light*100/(kb*T)
+              logvib=float(sum(-vv/2-np.log(-np.expm1(-vv))))
+              # Single electronic surface: spin multiplicities 1,2,2 cancel; no orbital or path multiplier.
+              return logtrans+logrot+logvib+math.log(1 if name=='CH4' else 2)
+          gas=ct.Solution('gri30.yaml')
+          ix=next(i for i,r in enumerate(gas.reactions()) if r.reactants=={'CH4':1.,'OH':1.} and r.products=={'CH3':1.,'H2O':1.})
+          out['GRI_index_zero_based']=ix
+          for T in (800.,1000.,1200.,1500.,1800.,2200.,2400.):
+              k=math.exp(math.log(kb*T/h)+logq('TS',T)-logq('CH4',T)-logq('OH',T)-de*Eh/(kb*T))*NA*1000
+              gas.TP=T,ct.one_atm;kg=float(gas.forward_rate_constants[ix])
+              out['rates'].append(dict(T_K=T,RRHO_m3_kmol_s=k,GRI_m3_kmol_s=kg,ratio=k/kg))
+          save();print(json.dumps({k:v for k,v in out.items() if k!='states'}),flush=True)
+          # Relaxed geometries from both sides, not a mass-weighted IRC certificate.
+          mode=mode/la.norm(mode)
+          for sign in (-1,1):
+              try:
+                  f=mf(mol(sy,coords+sign*.35*mode,1))
+                  ok,m=geometric_solver.kernel(f,maxsteps=50,convergence_grms=2e-5,convergence_gmax=4e-5)
+                  ff=mf(m);x=m.atom_coords()
+                  row=dict(sign=sign,converged=bool(ok),energy_Ha=float(ff.e_tot),gradient_max=float(abs(ff.nuc_grad_method().kernel()).max()),CH_bohr=float(la.norm(x[1]-x[0])),OH_bohr=float(la.norm(x[1]-x[5])),geometry_bohr=x.tolist())
+              except Exception as e:row=dict(sign=sign,error=str(e))
+              out['relaxation'].append(row);save();print(json.dumps(row),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: methane-tst-reference
+          path: methane-tst-reference.json
+          retention-days: 14
