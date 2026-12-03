@@ -1,0 +1,84 @@
+name: Public unequal-density moving-wall Stefan benchmark
+on:
+  push:
+    branches: [two-density-ale-benchmark-20261203]
+    paths: ['.github/workflows/two-density-ale.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'scikit-fem==11.0.0'
+      - name: Generic manufactured unequal-density solution
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, sys, numpy as np, scipy, skfem
+          from scipy.special import erf, erfc
+          from scipy.optimize import brentq
+          from scipy.sparse.linalg import spsolve
+          from skfem import MeshLine, Basis, ElementLineP1, BilinearForm, asm
+          from skfem.models.poisson import mass, laplace
+          from skfem.helpers import grad
+          rl,rg=2.,1.
+          beta=1-rl/rg
+          a,b,lam,k1,k2,hot,L0=1.,.5,.2,1.,.5,.1,3.
+          s0=2*lam
+          Lstar=L0-beta*s0
+          eta=(1-beta)*lam/np.sqrt(b)
+          latent=(k1*np.exp(-lam**2/a)/(np.sqrt(np.pi*a)*erf(lam/np.sqrt(a)))-k2*hot*np.exp(-eta**2)/(np.sqrt(np.pi*b)*erfc(eta)))/lam
+          assert latent>0
+          exact=lambda t:2*lam*np.sqrt(t)
+          cold=lambda x,t:-1+erf(x/(2*np.sqrt(a*t)))/erf(lam/np.sqrt(a))
+          warm=lambda x,t:hot*(1-erfc((x-beta*exact(t))/(2*np.sqrt(b*t)))/erfc(eta))
+          @BilinearForm
+          def adv(u,v,w):
+              return w.x[0]*grad(u)[0]*v
+          print('VERSIONS',sys.version,np.__version__,scipy.__version__,skfem.__version__)
+          errors=[]
+          for n,steps in [(32,80),(64,160),(128,320)]:
+              xi=np.linspace(0,1,n+1); basis=Basis(MeshLine(xi),ElementLineP1())
+              assert np.allclose(basis.doflocs[0],xi)
+              M=asm(mass,basis).tocsr(); K=asm(laplace,basis).tocsr(); C=asm(adv,basis).tocsr()
+              s=s0;L=L0;t=1.;U=cold(s*xi,t);V=warm(s+(L-s)*xi,t)
+              dt=.2/steps; maxerr=0.;maxjump=0.;maxmass=0.
+              def solve(A,rhs,left,right):
+                  u=np.zeros(n+1);u[0]=left;u[-1]=right
+                  u[1:-1]=spsolve(A[1:-1,1:-1],rhs[1:-1]-(A@u)[1:-1])
+                  return u
+              for j in range(steps):
+                  tn=1+(j+1)*dt; r1=M@U;r2=M@V
+                  def trial(v,fields=False):
+                      sn=s+dt*v;Ln=Lstar+beta*sn;ell=Ln-sn
+                      # warm ALE advection: mesh velocity minus material velocity
+                      # equals (1-beta)*v*(1-xi).
+                      # C0 assembled explicitly below.
+                      A=M+dt*(a/sn**2*K-v/sn*C)
+                      B=M+dt*(b/ell**2*K-(1-beta)*v/ell*C0)
+                      un=solve(A,r1,-1.,0.)
+                      vn=solve(B,r2,0.,warm(Lstar+beta*exact(tn),tn))
+                      g1=(3*un[-1]-4*un[-2]+un[-3])*n/(2*sn)
+                      g2=(-3*vn[0]+4*vn[1]-vn[2])*n/(2*ell)
+                      res=latent*v-k1*g1+k2*g2
+                      return (res,un,vn,sn,Ln) if fields else res
+                  if j==0:
+                      @BilinearForm
+                      def adv0(u,v,w):
+                          return (1-w.x[0])*grad(u)[0]*v
+                      C0=asm(adv0,basis).tocsr()
+                  v=brentq(trial,0.,2.,xtol=1e-12)
+                  defect,U,V,s,L=trial(v,True)
+                  maxerr=max(maxerr,abs(s-exact(tn)));maxjump=max(maxjump,abs(defect))
+                  maxmass=max(maxmass,abs(rl*s+rg*(L-s)-(rl*s0+rg*(L0-s0))))
+              errors.append(maxerr)
+              print('TWO_DENSITY_ALE',json.dumps(dict(n=n,steps=steps,front=float(s),exact_front=float(exact(tn)),wall=float(L),max_front_error=float(maxerr),max_mass_error=float(maxmass),max_jump_residual=float(maxjump),latent_per_dense_volume=float(latent))))
+              assert maxmass<1e-12 and maxjump<1e-8
+          assert errors[-1]<errors[0] and errors[-1]<.002
+          print('PUBLIC_TWO_DENSITY_ALE_PASS')
+          PY
