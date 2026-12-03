@@ -1,0 +1,48 @@
+name: Public generic complete SAR and DAC signal path
+on:
+  push:
+    branches: ['solver/generic-complete-sar-20261203']
+    paths: ['.github/workflows/complete-generic-sar.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [linear, dac, mos]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install standard free-runner solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice iverilog
+          ngspice --version
+          iverilog -V | head -n 2
+      - name: Pinned public compact models
+        if: matrix.mode == 'mos'
+        run: |
+          curl --fail --location --silent --show-error --max-time 60 -o model.zip https://codeload.github.com/chrisklaus83188/sky130-ngspice-models/zip/84a539fb024ab87ad9b46c9008c0deb298e250c0
+          echo 'd498bc1491d43d502cf2d6738b3de140c143f42664ce530c0c5ee6b6d2fb29e0  model.zip' | sha256sum -c -
+          unzip -q model.zip
+      - name: Run analog closed-loop or DAC bench
+        run: |
+          mkdir -p audit
+          cp benchmarks/complete_generic_sar.py audit/
+          python3 benchmarks/complete_generic_sar.py ${{ matrix.mode }} | tee audit/console.log
+      - name: Digital interface regression
+        if: matrix.mode == 'linear'
+        run: |
+          cp benchmarks/converter_generic*.v audit/
+          iverilog -g2012 -s tb -o /tmp/converter.vvp benchmarks/converter_generic.v benchmarks/converter_generic_tb.v
+          vvp /tmp/converter.vvp | tee audit/rtl.log
+          grep 'ADC4096 DAC4096 FAULT1 PASS' audit/rtl.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: complete-generic-${{ matrix.mode }}
+          path: audit/
+          retention-days: 14
