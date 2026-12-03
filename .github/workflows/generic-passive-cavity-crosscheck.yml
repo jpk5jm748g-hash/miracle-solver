@@ -56,25 +56,23 @@ jobs:
           create-args: >-
             python=3.11 pymeep numpy -c conda-forge
           cache-environment: true
-      - name: Generic closed PEC rectangular cavity 3D FDTD reference
+      - name: Generic periodic mirror-extension rectangular mode 3D FDTD reference
         shell: bash -el {0}
         run: |
           python - <<'PY'
           import meep as mp, math, json
           print('Meep',mp.__version__,flush=True)
-          # Air box 2 x 1.5 x 1; metal shell; Ez mode has f=sqrt((1/2)^2+(1/1.5)^2)/2.
+          # Periodic double cell 4 x 3 x 1; cos(pi*x/2)*cos(pi*y/1.5) restricts to a PEC mode on the central rectangle.
           ref=.5*math.hypot(1/2,1/1.5)
           for res in (12,18,24):
               har=mp.Harminv(mp.Ez,mp.Vector3(0,0,0),ref,.2)
-              sim=mp.Simulation(cell_size=mp.Vector3(2.8,2.3,1.8),resolution=res,
-                default_material=mp.metal,
-                geometry=[mp.Block(size=mp.Vector3(2,1.5,1),material=mp.air)],
-                sources=[mp.Source(mp.GaussianSource(ref,fwidth=.25),component=mp.Ez,center=mp.Vector3())])
+              sim=mp.Simulation(cell_size=mp.Vector3(4,3,1),resolution=res,
+                sources=[mp.Source(mp.GaussianSource(ref,fwidth=.25),component=mp.Ez,center=mp.Vector3(),size=mp.Vector3(4,3,1),amp_func=lambda p: math.cos(math.pi*p.x/2)*math.cos(math.pi*p.y/1.5))])
               sim.run(mp.after_sources(har),until_after_sources=100)
               modes=[m for m in har.modes if m.freq>0]
               assert modes
               mode=min(modes,key=lambda m:abs(m.freq-ref))
               print('MAXWELL_REFERENCE',json.dumps(dict(res=res,f=mode.freq,ref=ref,rel=abs(mode.freq/ref-1))),flush=True)
-              assert abs(mode.freq/ref-1)<.09
+              assert abs(mode.freq/ref-1)<.015
               sim.reset_meep()
           PY
