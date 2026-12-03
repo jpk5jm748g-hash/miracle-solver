@@ -1,0 +1,108 @@
+name: Public atomic spectrum and calibrated response smoke test
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-spectral-response-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  spectra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install public atomic and FITS software
+        run: |
+          python -m pip install 'ChiantiPy==0.16.1' numpy scipy matplotlib astropy
+          curl --fail --location --max-time 180 https://download.chiantidatabase.org/CHIANTI_11.0.2_database.tar.gz -o "$RUNNER_TEMP/chianti.tar.gz"
+          sha256sum "$RUNNER_TEMP/chianti.tar.gz"
+          mkdir -p "$RUNNER_TEMP/chianti"
+          tar -xzf "$RUNNER_TEMP/chianti.tar.gz" -C "$RUNNER_TEMP/chianti"
+          ROOT=$(find "$RUNNER_TEMP/chianti" -type d -name ioneq | head -1)
+          test -n "$ROOT"
+          echo "XUVTOP=$(dirname "$ROOT")" >> "$GITHUB_ENV"
+      - name: Compute atomic line intensities and fold official public Xtend response
+        run: |
+          python - <<'PY'
+          import numpy as np, json, hashlib, urllib.request, os, platform
+          import importlib.metadata as md
+          import ChiantiPy.core as ch
+          from astropy.io import fits
+          T=[1e6,2.4e6,1e7]; density=1e-5
+          out={"python":platform.python_version(),"packages":{x:md.version(x) for x in ["ChiantiPy","numpy","scipy","astropy"]},"T_K":T,"density_cm3":density,"line_data":{}}
+          for name in ["o_7","o_8","ne_9","ne_10","fe_17"]:
+              ion=ch.ion(name,temperature=np.array(T),eDensity=density,em=1.)
+              ion.intensity(allLines=0)
+              d=ion.Intensity
+              w=np.array(d["wvl"]); I=np.asarray(d["intensity"]).reshape(len(T),-1)
+              use=(w>10.)&(w<32.)
+              assert np.isfinite(I[:,use]).all() and np.all(I[:,use]>=0)
+              if not np.any(use): raise ValueError(name)
+              # all lines in this band, with exact solver-provided unit label
+              out["line_data"][name]={"wavelength_A":w[use].tolist(),"intensity":I[:,use].tolist(),"ylabel":str(d.get("ylabel",ion.Defaults.get("flux","unknown"))),"flux_default":str(ion.Defaults.get("flux")),"abundance":float(ion.Abundance)}
+          print("ATOMIC_JSON_START");print(json.dumps(out));print("ATOMIC_JSON_END",flush=True)
+          # Independent calibrated monochromatic response benchmark. No astrophysical flux or data assumed.
+          base="https://heasarc.gsfc.nasa.gov/docs/xrism/proposals/responses/"
+          names=["xtd_2025.rmf","xtd_extflat5_R2p5_2025.arf"]
+          hashes={}
+          for name in names:
+              with urllib.request.urlopen(base+name,timeout=90) as r: raw=r.read()
+              hashes[name]=hashlib.sha256(raw).hexdigest()
+              with open(name,"wb") as f:f.write(raw)
+          with fits.open(names[0],memmap=True) as h, fits.open(names[1],memmap=True) as ar:
+              m=h["MATRIX"].data; eb=h["EBOUNDS"].data; a=ar["SPECRESP"].data
+              channels=np.asarray(eb["CHANNEL"],int); ch0=int(channels[0]); assert np.array_equal(channels,np.arange(ch0,ch0+len(channels)))
+              band=(eb["E_MIN"]+eb["E_MAX"])/2
+              edges=np.arange(0,2.0001,.05)
+              response=[]
+              for E in [.50,.574,.654,.905,1.022,1.5]:
+                  idx=np.where((m["ENERG_LO"]<=E)&(m["ENERG_HI"]>E))[0]; assert len(idx)==1
+                  ai=np.where((a["ENERG_LO"]<=E)&(a["ENERG_HI"]>E))[0]; assert len(ai)==1
+                  row=m[idx[0]]; count=int(row["N_GRP"])
+                  fc=np.atleast_1d(row["F_CHAN"]).astype(int)[:count]; nc=np.atleast_1d(row["N_CHAN"]).astype(int)[:count]
+                  vals=np.atleast_1d(row["MATRIX"]).astype(float); v=np.zeros(len(channels)); pos=0
+                  for start,n in zip(fc,nc):
+                      k=start-ch0; assert 0<=k and k+n<=len(v)
+                      v[k:k+n]=vals[pos:pos+n];pos+=n
+                  assert np.all(v>=0) and np.isfinite(v).all()
+                  area=float(a["SPECRESP"][ai[0]])
+                  s=float(v.sum()); assert 0<s<=1.01 and area>=0
+                  response.append({"E_keV":E,"area_cm2":area,"row_sum":s,"counts_per_photon_cm2":area*s,"channel_mean_keV":float(band@v/s),"binned_probability":np.histogram(band,bins=edges,weights=v)[0].tolist()})
+              print("RESPONSE_JSON_START");print(json.dumps({"sha256":hashes,"n_energy":len(m),"n_channels":len(eb),"arf_n_energy":len(a),"bin_edges_keV":edges.tolist(),"responses":response}));print("RESPONSE_JSON_END")
+          # Fold all selected public line emissivities, not just representative energies.
+          # Energy emissivities are per proper EM and steradian. Integrated photon
+          # brightness transforms as (1+z)^-3, and the extended ARF takes total
+          # photon flux inside the five-arcmin input aperture.
+          assert all(v["flux_default"]=="energy" for v in out["line_data"].values())
+          hc=12.398419843320026 # keV Angstrom
+          kev_erg=1.602176634e-9
+          omega=2*np.pi*(1-np.cos(np.deg2rad(5/60)))
+          bands=np.arange(0,2.0001,.05)
+          totals=[]
+          with fits.open(names[0],memmap=True) as h, fits.open(names[1],memmap=True) as ar:
+              m=h["MATRIX"].data; eb=h["EBOUNDS"].data; a=ar["SPECRESP"].data
+              ch0=int(eb["CHANNEL"][0]); mid=(eb["E_MIN"]+eb["E_MAX"])/2
+              def fold(E):
+                  idx=np.where((m["ENERG_LO"]<=E)&(m["ENERG_HI"]>E))[0]; assert len(idx)==1
+                  ai=np.where((a["ENERG_LO"]<=E)&(a["ENERG_HI"]>E))[0]; assert len(ai)==1
+                  row=m[idx[0]]; count=int(row["N_GRP"])
+                  fc=np.atleast_1d(row["F_CHAN"]).astype(int)[:count]; nc=np.atleast_1d(row["N_CHAN"]).astype(int)[:count]
+                  vals=np.atleast_1d(row["MATRIX"]).astype(float); v=np.zeros(len(mid)); pos=0
+                  for start,n in zip(fc,nc):
+                      k=start-ch0; assert 0<=k and k+n<=len(v);v[k:k+n]=vals[pos:pos+n];pos+=n
+                  assert np.all(v>=0) and 0<v.sum()<=1.01
+                  return v*float(a["SPECRESP"][ai[0]])
+              for z in [0.,.05]:
+                  perion={}
+                  full=np.zeros((len(T),len(mid)))
+                  for name,d in out["line_data"].items():
+                      mat=np.zeros_like(full)
+                      for w,I in zip(d["wavelength_A"],np.asarray(d["intensity"]).T):
+                          Er=hc/w
+                          mat+=np.asarray(I)[:,None]*omega/(kev_erg*Er*(1+z)**3)*fold(Er/(1+z))[None,:]
+                      perion[name]=mat.sum(axis=1).tolist();full+=mat
+                  totals.append({"z":z,"per_ion_count_rate_per_EM":perion,"total_count_rate_per_EM":full.sum(axis=1).tolist(),"binned_rates_per_EM":[np.histogram(mid,bins=bands,weights=v)[0].tolist() for v in full]})
+          print("FOLDED_JSON_START");print(json.dumps({"scope":"selected CIE lines only, transparent uniform 5 arcmin input, no continuum/background/foreground, 3 temperatures, count rate per proper emission measure cm^-5","omega_sr":float(omega),"data":totals}));print("FOLDED_JSON_END")
+          PY
