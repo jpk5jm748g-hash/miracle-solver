@@ -1,0 +1,145 @@
+name: Public MTX and AGORA2 reference benchmark
+on:
+  push:
+    branches: ['solver/public-mtx-agora2-20261203']
+    paths: ['.github/workflows/public-mtx-agora2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cobra==0.30.0 numpy==2.2.6 scipy==1.15.3 pandas==2.2.3 scikit-learn==1.6.1
+      - name: Paired public DNA RNA profiles, held-out participants and sites
+        run: |
+          python - <<'PY'
+          import io, json, hashlib, urllib.request, platform
+          import numpy as np, pandas as pd, scipy, sklearn
+          from sklearn.model_selection import StratifiedGroupKFold
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.impute import SimpleImputer
+          from sklearn.pipeline import make_pipeline
+          from sklearn.linear_model import LogisticRegression
+          from sklearn.metrics import roc_auc_score, balanced_accuracy_score
+          print("VERSIONS",platform.python_version(),np.__version__,pd.__version__,scipy.__version__,sklearn.__version__)
+          base="https://raw.githubusercontent.com/biobakery/MTX_model/075010b0c764f3c2de391e019ae6e213dcc506af/inst/extdata/"
+          def fetch(name):
+              with urllib.request.urlopen(base+name,timeout=45) as f: raw=f.read(10_000_001)
+              assert len(raw)<=10_000_000
+              print("SOURCE",name,len(raw),hashlib.sha256(raw).hexdigest())
+              return pd.read_csv(io.BytesIO(raw),sep="\t",index_col=0)
+          D=fetch("HMP2_pwyDNA.tsv");R=fetch("HMP2_pwyRNA.tsv");M=fetch("HMP2_metadata.tsv")
+          assert D.index.is_unique and R.index.is_unique and M.index.is_unique
+          ids=D.index.intersection(R.index).intersection(M.index); cols=D.columns.intersection(R.columns)
+          d=D.loc[ids,cols].apply(pd.to_numeric,errors="coerce").to_numpy(float);r=R.loc[ids,cols].apply(pd.to_numeric,errors="coerce").to_numpy(float);m=M.loc[ids].copy()
+          # Values in supplied feature tables are used as given; no claim of raw counts or absolute flux.
+          good=m.diagnosis.isin(["CD","UC","nonIBD"]) & m.subject.notna() & np.isfinite(d).all(1) & np.isfinite(r).all(1)
+          m=m.loc[good];d=d[good];r=r[good]; y=(m.diagnosis!="nonIBD").astype(int).to_numpy();g=m.subject.astype(str).to_numpy();s=m.site.fillna("missing").astype(str).to_numpy()
+          assert pd.DataFrame(dict(g=g,y=y)).groupby("g").y.nunique().max()==1
+          print("PAIRED",json.dumps(dict(dna_shape=list(D.shape),rna_shape=list(R.shape),metadata_shape=list(M.shape),intersect_ids=len(ids),common_pathways=len(cols),samples=len(y),subjects=len(set(g)),case_subjects=int(pd.DataFrame(dict(g=g,y=y)).groupby("g").y.first().sum()),sites=len(set(s)),negative_dna=int((d<0).sum()),negative_rna=int((r<0).sum()),dna_min=float(d.min()),dna_max=float(d.max()),rna_min=float(r.min()),rna_max=float(r.max()))))
+          def cv(X,splits):
+              p=np.full(len(y),np.nan)
+              for tr,te in splits:
+                  assert not set(g[tr])&set(g[te])
+                  if len(np.unique(y[tr]))<2: continue
+                  cnt=pd.Series(g[tr]).value_counts(); w=1/pd.Series(g[tr]).map(cnt).to_numpy(); w*=len(w)/w.sum()
+                  mdl=make_pipeline(SimpleImputer(strategy="median"),StandardScaler(),LogisticRegression(C=.1,class_weight="balanced",max_iter=2000,random_state=0))
+                  mdl.fit(X[tr],y[tr],logisticregression__sample_weight=w)
+                  p[te]=mdl.predict_proba(X[te])[:,1]
+              return p
+          def agg(p):
+              ok=np.isfinite(p)
+              return pd.DataFrame(dict(g=g[ok],y=y[ok],p=p[ok])).groupby("g").agg(y=("y","first"),p=("p","mean"))
+          def evaluate(name,splits):
+              pdna=cv(d,splits);prna=cv(r,splits)
+              out={}
+              for k,p in [("DNA",pdna),("RNA",prna),("fixed_average",(pdna+prna)/2),("joint",cv(np.hstack([d,r]),splits))]:
+                  q=agg(p);out[k]=dict(n=len(q),cases=int(q.y.sum()),auc=float(roc_auc_score(q.y,q.p)),balanced_accuracy=float(balanced_accuracy_score(q.y,q.p>=.5)))
+              print("BENCHMARK",name,json.dumps(out))
+              a=agg(pdna);b=agg(prna);assert a.index.equals(b.index)
+              yy=a.y.to_numpy();x=a.p.to_numpy();z=b.p.to_numpy();pos=np.flatnonzero(yy==1);neg=np.flatnonzero(yy==0);rng=np.random.default_rng(20261203);diff=[]
+              for _ in range(2000):
+                  ii=np.r_[rng.choice(pos,len(pos),replace=True),rng.choice(neg,len(neg),replace=True)]
+                  diff.append(roc_auc_score(yy[ii],z[ii])-roc_auc_score(yy[ii],x[ii]))
+              print("PAIRED_AUC_DIFF",name,json.dumps(dict(rna_minus_dna=out["RNA"]["auc"]-out["DNA"]["auc"],conditional_fixed_prediction_bootstrap95=list(map(float,np.quantile(diff,[.025,.975]))))))
+          evaluate("participant5",list(StratifiedGroupKFold(5,shuffle=True,random_state=20261203).split(d,y,g)))
+          if pd.DataFrame(dict(g=g,s=s)).groupby("g").s.nunique().max()==1:
+              evaluate("site_holdout",[(np.where(s!=v)[0],np.where(s==v)[0]) for v in sorted(set(s))])
+          else: print("SITE_HOLDOUT_BLOCKED","participants span sites")
+          PY
+      - name: Independent public longitudinal biomarker baseline
+        run: |
+          python - <<'PY'
+          import io, json, hashlib, urllib.request
+          import numpy as np,pandas as pd
+          url="https://raw.githubusercontent.com/borenstein-lab/microbiome-metabolome-curated-data/89a519d8c832008fbc6e650453e83e2f04858d02/data/processed_data/iHMP_IBDMDB_2019/metadata.tsv"
+          with urllib.request.urlopen(url,timeout=30) as f: raw=f.read()
+          a=pd.read_csv(io.BytesIO(raw),sep="\t")
+          q=pd.DataFrame(dict(g=a.Subject,w=pd.to_numeric(a.week_num,errors="coerce"),v=pd.to_numeric(a.fecalcal,errors="coerce"))).dropna()
+          q=q[q.v>=0];q["v"]=np.log1p(q.v)
+          q=q.groupby(["g","w"],as_index=False).v.mean().sort_values(["g","w"])
+          q["dt"]=q.groupby("g").w.diff();q["prev"]=q.groupby("g").v.shift()
+          q=q.dropna();q=q[q.dt>0]; ids=sorted(q.g.unique());q["fold"]=q.g.map({v:i%5 for i,v in enumerate(ids)})
+          def wts(d): return 1/d.g.map(d.g.value_counts()).to_numpy()
+          rows=[];errs=[]
+          for f in range(5):
+              tr=q[q.fold!=f];te=q[q.fold==f];w=wts(tr);y=tr.v.to_numpy();x=tr.prev.to_numpy();dt=tr.dt.to_numpy();mean=np.average(y,weights=w)
+              best=None
+              for k in np.r_[0,np.logspace(-3,1,241)]:
+                  e=np.exp(-k*dt);b=1-e;den=np.sum(w*b*b);mu=np.sum(w*b*(y-e*x))/den if den>0 else mean
+                  loss=np.sum(w*(y-e*x-b*mu)**2)
+                  if best is None or loss<best[0]:best=(loss,k,mu)
+              _,k,mu=best;u=te.copy();a0=np.exp(-k*u.dt);u["persistence"]=(u.v-u.prev)**2;u["mean"]=(u.v-mean)**2;u["relaxation"]=(u.v-a0*u.prev-(1-a0)*mu)**2;errs.append(u);rows.append(dict(fold=f,k=float(k),mu=float(mu)))
+          e=pd.concat(errs);w=wts(e)
+          print("LONGITUDINAL",json.dumps(dict(sha256=hashlib.sha256(raw).hexdigest(),subjects=len(ids),transitions=len(e),rmse={k:float(np.sqrt(np.average(e[k],weights=w))) for k in ["persistence","mean","relaxation"]},folds=rows)))
+          PY
+      - name: AGORA2 public reference model FBA and FVA
+        if: always()
+        run: |
+          python - <<'PY'
+          import cobra, numpy as np, json, hashlib, urllib.request, pathlib, tempfile
+          from cobra.flux_analysis import flux_variability_analysis
+          from cobra.util.array import create_stoichiometric_matrix
+          base="https://vmh.life/files/reconstructions/AGORA2/version2.01/sbml_files/individual_reconstructions/"
+          print("COBRA",cobra.__version__)
+          successes=0
+          for name in ["Bifidobacterium_longum_NCC2705","Bacteroides_thetaiotaomicron_VPI_5482"]:
+              try:
+                  with urllib.request.urlopen(base+name+".xml",timeout=45) as f:raw=f.read(45_000_001)
+                  assert len(raw)<=45_000_000 and b"<sbml" in raw[:5000].lower()
+                  print("AGORA_SOURCE",name,len(raw),hashlib.sha256(raw).hexdigest(),flush=True)
+                  with tempfile.TemporaryDirectory() as t:
+                      p=pathlib.Path(t)/"model.xml";p.write_bytes(raw)
+                      m=cobra.io.read_sbml_model(str(p))
+                  m.solver="glpk"
+                  print("AGORA_MODEL",json.dumps(dict(name=name,id=m.id,reactions=len(m.reactions),metabolites=len(m.metabolites),genes=len(m.genes),solver=m.solver.interface.__name__,objective=str(m.objective.expression),exchanges=len(m.exchanges))),flush=True)
+                  sol=m.optimize();assert sol.status=="optimal" and np.isfinite(sol.objective_value)
+                  S=create_stoichiometric_matrix(m,array_type="dok").tocsr()
+                  resid=float(np.max(np.abs(S@sol.fluxes.loc[[r.id for r in m.reactions]].to_numpy())))
+                  assert resid<1e-6
+                  # Preserve shipped bounds. Match short-chain organic acid exchanges by exact IDs.
+                  codes=["ac","lac_D","lac_L","lac__D","lac__L","but","ppa","succ","for"]
+                  def match(r):
+                      if len(r.metabolites)!=1:return False
+                      a=next(iter(r.metabolites)).id
+                      return any(a in [c+"_e",c+"[e]",c+"(e)"] for c in codes)
+                  rx=[r.id for r in m.exchanges if match(r)]
+                  print("AGORA_FBA",json.dumps(dict(name=name,objective=float(sol.objective_value),residual=resid,selected_exchanges=rx)),flush=True)
+                  if rx and sol.objective_value>0:
+                      for frac in [1.0,.9]:
+                          a=flux_variability_analysis(m,reaction_list=rx,fraction_of_optimum=frac,processes=1)
+                          assert np.isfinite(a.to_numpy()).all() and (a.minimum<=a.maximum+1e-6).all()
+                          print("AGORA_FVA",json.dumps(dict(name=name,fraction=frac,ranges={k:[float(a.loc[k,"minimum"]),float(a.loc[k,"maximum"])] for k in rx})),flush=True)
+                  successes+=1
+              except Exception as e:print("AGORA_BLOCKED",name,type(e).__name__,str(e)[:400],flush=True)
+          print("AGORA_COMPLETED",successes,2)
+          assert successes==2, "one or more reference models did not complete"
+          PY
