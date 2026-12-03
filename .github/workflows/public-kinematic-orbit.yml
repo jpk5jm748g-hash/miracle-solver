@@ -1,0 +1,83 @@
+name: Public kinematic orbit gravity benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-kinematic-orbit.yml']
+permissions:
+  contents: read
+jobs:
+  geodesy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'astropy==7.1.1' 'numpy==1.26.4' 'astropy-iers-data'
+      - name: Read public GPS kinematic orbit and estimate low degree gravity
+        run: |
+          python - <<'PY'
+          import bz2, urllib.request, hashlib, json, re, importlib.metadata as md
+          import numpy as np
+          from astropy import units as u
+          from astropy.time import Time
+          from astropy.coordinates import ITRS, GCRS, CartesianRepresentation
+          from astropy.utils import iers
+          iers.conf.auto_download=False
+          rel="LEO_ORBITS/GRACE-FO/RL01/GFOC/2019/GFOC_RL01_19001.KIN.bz2"
+          raw=None
+          for root in ["https://www.aiub.unibe.ch/download/","https://zhw-b.s3.cloud.switch.ch/aiub/"]:
+              url=root+rel
+              try:
+                  with urllib.request.urlopen(url,timeout=30) as f: b=f.read(2000000)
+                  if hashlib.md5(b).hexdigest()!="93dbeb3d716000a0eab678e92ef699b0": raise ValueError("archive MD5 mismatch")
+                  raw=b;break
+              except Exception as e: print("FETCH_ERROR",url,repr(e))
+          if raw is None: raise RuntimeError("no verified archive")
+          lines=bz2.decompress(raw).decode("ascii").splitlines()
+          print("HEADER",json.dumps(lines[:9]))
+          rows=[]
+          for line in lines[6:]:
+              p=line.split()
+              # Find GPS week and seconds followed by ECEF Cartesian coordinates in metres.
+              for j in range(1,min(7,len(p)-4)):
+                  try:
+                      w=int(p[j]); sec=float(p[j+1]); xyz=np.array([float(v) for v in p[j+2:j+5]])
+                  except (ValueError,IndexError):continue
+                  if 2033<=w<=2035 and 0<=sec<604800 and 6.5e6<np.linalg.norm(xyz)<7.2e6:
+                      if len(p)>j+5 and p[j+5] in ("S","X"):break
+                      rows.append([w*604800+sec,*xyz]);break
+          q=np.array(rows)
+          if len(q)<500: raise ValueError("unrecognized records")
+          q=q[np.argsort(q[:,0])]
+          q=q[np.r_[True,np.diff(q[:,0])>0]]
+          t=q[:,0]; x=q[:,1:]
+          ti=Time(t,format="gps")
+          ri=ITRS(CartesianRepresentation(x.T*u.m),obstime=ti).transform_to(GCRS(obstime=ti)).cartesian.xyz.to_value(u.m).T
+          # Transform Earth's instantaneous north pole, used for axisymmetric J2 force.
+          poles=np.zeros_like(x);poles[:,2]=1
+          z=ITRS(CartesianRepresentation(poles.T*u.m),obstime=ti).transform_to(GCRS(obstime=ti)).cartesian.xyz.to_value(u.m).T
+          mu=3.986004418e14; R=6378137.
+          idx={round(v,4):i for i,v in enumerate(t)}
+          results=[]
+          for h in (10,20,40,80):
+              ids=[]; acc=[]
+              for i,tt in enumerate(t):
+                  js=[idx.get(round(tt+d*h,4)) for d in (-2,-1,1,2)]
+                  if any(j is None for j in js):continue
+                  a,b,c,d=js
+                  acc.append((-ri[d]+16*ri[c]-30*ri[i]+16*ri[b]-ri[a])/(12*h*h));ids.append(i)
+              if len(ids)<100:continue
+              ix=np.array(ids);a=np.array(acc)
+              r=ri[ix];k=z[ix];rn=np.linalg.norm(r,axis=1); dot=np.einsum("ij,ij->i",r,k);s=dot/rn
+              g=-mu*r/rn[:,None]**3
+              j2=1.5*mu*R**2/rn[:,None]**5*((5*s*s-1)[:,None]*r-2*dot[:,None]*k)
+              A=np.stack([g,j2],axis=2)
+              train=t[ix]<t[0]+43200; test=~train
+              if train.sum()<100 or test.sum()<100: continue
+              fit=np.linalg.lstsq(A[train].reshape(-1,2),a[train].ravel(),rcond=None)[0]
+              def rms(pred):return float(np.sqrt(np.mean((a[test]-pred[test])**2)))
+              results.append(dict(h_s=h,train=int(train.sum()),test=int(test.sum()),GM=float(mu*fit[0]),J2=float(fit[1]/fit[0]),monopole_rms_m_s2=rms(g),joint_rms_m_s2=rms(A@fit)))
+          if not results:raise ValueError("no valid stencil")
+          print("ORBIT_JSON",json.dumps(dict(url=url,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),epochs=len(t),results=results,versions={v:md.version(v) for v in ("astropy","numpy","astropy-iers-data")})))
+          PY
