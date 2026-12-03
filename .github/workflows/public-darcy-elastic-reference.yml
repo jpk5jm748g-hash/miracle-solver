@@ -1,0 +1,86 @@
+name: Public layered Darcy and elastic strip reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-darcy-elastic-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install pinned FEM solver
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+          .venv/bin/pip freeze
+      - name: Solve public normalized reference problems
+        run: |
+          set -euo pipefail
+          OPENBLAS_NUM_THREADS=1 .venv/bin/python - <<'PY' | tee reference.log
+          import numpy as np, scipy, skfem
+          from skfem import (MeshTet, MeshTri, Basis, FacetBasis, ElementTetP1,
+              ElementTriP2, ElementVector, BilinearForm, LinearForm, asm, condense, solve)
+          from skfem.helpers import dot, grad, sym_grad, ddot, trace
+          print("VERSIONS", skfem.__version__, scipy.__version__, np.__version__)
+          for n in (8,16,24):
+              g=np.linspace(0,1,n+1)
+              mesh=MeshTet.init_tensor(g,g,g)
+              basis=Basis(mesh,ElementTetP1(),intorder=4)
+              x=basis.doflocs[0]
+              left=np.flatnonzero(np.isclose(x,0)); right=np.flatnonzero(np.isclose(x,1))
+              D=np.r_[left,right]; bc=np.zeros(basis.N); bc[left]=1
+              @BilinearForm
+              def darcy(u,v,w):
+                  k=np.where(w.x[0]<0.5,1.,.25)
+                  return k*dot(grad(u),grad(v))
+              A=asm(darcy,basis)
+              p=solve(*condense(A,np.zeros(basis.N),x=bc,D=D))
+              r=A@p; interior=np.setdiff1d(np.arange(basis.N),D)
+              q=r[left].sum(); qout=-r[right].sum()
+              exact=np.where(x<=.5,1-.4*x, .8-1.6*(x-.5))
+              print("DARCY",n,basis.N,"flow",q,"out",qout,"nodal_error",np.max(abs(p-exact)),"residual",np.max(abs(r[interior])))
+              assert abs(q-.4)<1e-8 and abs(q-qout)<1e-8 and np.max(abs(p-exact))<1e-8
+          E=1.; nu=.3; t=.1; load=1e-6
+          mu=E/(2*(1+nu)); lam=E*nu/(1-nu**2)
+          theory=5*load/(32*E*t**3)
+          for nx,ny in ((20,4),(40,8),(80,16)):
+              mesh=MeshTri.init_tensor(np.linspace(0,1,nx+1),np.linspace(0,t,ny+1))
+              el=ElementVector(ElementTriP2())
+              basis=Basis(mesh,el,intorder=4)
+              top=mesh.facets_satisfying(lambda x: np.isclose(x[1],t),boundaries_only=True)
+              fb=FacetBasis(mesh,el,facets=top,intorder=4)
+              @BilinearForm
+              def elastic(u,v,w):
+                  eu=sym_grad(u); ev=sym_grad(v)
+                  return 2*mu*ddot(eu,ev)+lam*trace(eu)*trace(ev)
+              @LinearForm
+              def force(v,w): return -load*v[1]
+              A=asm(elastic,basis); b=asm(force,fb)
+              end=basis.get_dofs(lambda x: np.isclose(x[0],0)|np.isclose(x[0],1)).all()
+              yidx=basis.split_indices()[1]
+              xidx=basis.split_indices()[0]
+              fixed_y=np.intersect1d(end,yidx)
+              pin=xidx[np.argmin(np.sum(basis.doflocs[:,xidx]**2,axis=0))]
+              D=np.unique(np.r_[fixed_y,pin])
+              u=solve(*condense(A,b,D=D))
+              r=A@u-b
+              c=yidx[np.argmin((basis.doflocs[0,yidx]-.5)**2+(basis.doflocs[1,yidx]-t/2)**2)]
+              displacement=-u[c]
+              rel=abs(displacement/theory-1)
+              free=np.setdiff1d(np.arange(basis.N),D)
+              print("ELASTIC",nx,ny,basis.N,"mid_deflection",displacement,"EB",theory,"relative_difference",rel,"residual",np.max(abs(r[free])))
+              assert displacement>0 and np.max(abs(r[free]))<1e-9
+              assert abs(r[fixed_y].sum()-load)<1e-9
+              if nx==80: assert rel<.15
+          print("PASS: public Darcy and plane stress reference only; not hardware certification")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-darcy-elastic-reference
+          path: reference.log
+          retention-days: 14
