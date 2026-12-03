@@ -1,4 +1,4 @@
-name: Generic guarded-rail regenerative latch
+name: Generic guarded-rail latch PVT follow-up
 on:
   push:
     branches: ['solver/generic-latch-v9-20261203']
@@ -70,13 +70,13 @@ jobs:
               pair=sorted({tuple(sorted((a,b))) for d in devices for a,b in itertools.combinations(d,2) if a!=b})
               # v(0) is not a stored vector, so use v(non-ground) alone.
               expr=lambda a,b:f'v({b})' if a=='0' else f'v({a})-v({b})'
-              metrics=['t50','outdiff','opmin','opmax','onmin','onmax','wdd','wclk','wip','win','wclkb','gpdd','gpclk','gpclkb','gpreset','gpip','gpin','wreset','gplow','gphigh','wlow','whigh','stress']
+              metrics=['xmin','xmax','ymin','ymax','tailmin','tailmax','t50','outdiff','opmin','opmax','onmin','onmax','wdd','wclk','wip','win','wclkb','gpdd','gpclk','gpclkb','gpreset','gpip','gpin','wreset','gplow','gphigh','wlow','whigh','stress']
               commands=['let stressvec = abs('+expr(*pair[0])+')']
               # maximum of two real values = (a+b+abs(a-b))/2
               for i,(a,b) in enumerate(pair[1:]):
                   commands.append(f'let stressaux = abs({expr(a,b)})')
                   commands.append('let stressvec = (stressvec+stressaux+abs(stressvec-stressaux))/2')
-              commands.append('meas tran stress MAX stressvec FROM=5n TO=10n')
+              commands.append('meas tran stress MAX stressvec FROM=7n TO=14n')
               # Conservative forward body-junction screen, including both D/S pins.
               volt=lambda n:'0' if n=='0' else f'v({n})'
               for label,devlist,sgn in [('bn',devices[:5],1),('bp',devices[5:],-1)]:
@@ -85,7 +85,7 @@ jobs:
                   for ex in es[1:]:
                       commands.append(f'let baux = {ex}')
                       commands.append(f'let {label}vec = ({label}vec+baux+abs({label}vec-baux))/2')
-                  commands.append(f'meas tran {label} MAX {label}vec FROM=5n TO=10n')
+                  commands.append(f'meas tran {label} MAX {label}vec FROM=7n TO=14n')
                   metrics.append(label)
               st='\n'.join(commands)
               return f"""Generic regenerative latch
@@ -96,8 +96,8 @@ jobs:
           VHIGH vh 0 {dd-gh}
           VIP ip 0 {ip}
           VIN in 0 {inn}
-          VCLK clk 0 PULSE(0 {dd} 1n {slew}p {slew}p 2n 5n)
-          VRESET pr 0 PULSE(0 {dd} 0.2n {rslew}p {rslew}p 3.35n 5n)
+          VCLK clk 0 PULSE(0 {dd} 1n {slew}p {slew}p 3n 7n)
+          VRESET pr 0 PULSE(0 {dd} 0.2n {rslew}p {rslew}p 4n 7n)
           BCLKB clkb 0 V=v(dd)-v(clk)
           CCOMP1 op clkb {co+0.000001}f
           CCOMP2 on clkb {co+0.000001}f
@@ -127,7 +127,7 @@ jobs:
           .options reltol=1e-6 abstol=1e-13 vntol=1e-9
           .control
           set numdgt=12
-          tran {step}p 12n 0 {step}p
+          tran {step}p 15n 0 {step}p
           let diff = {sign}*(v(on)-v(op))
           let pd = -v(dd)*i(VDD)
           let pc = -v(clk)*i(VCLK)
@@ -146,27 +146,33 @@ jobs:
           let gpi = (pi+abs(pi))/2
           let gpn = (pn+abs(pn))/2
           meas tran t50 TRIG v(clk) VAL={dd/2} RISE=2 TARG diff VAL=0.05 RISE=2
-          meas tran outdiff FIND diff AT={6+slew/1000+1.9}n
-          meas tran opmin MIN v(op) FROM=5n TO=10n
-          meas tran opmax MAX v(op) FROM=5n TO=10n
-          meas tran onmin MIN v(on) FROM=5n TO=10n
-          meas tran onmax MAX v(on) FROM=5n TO=10n
-          meas tran wdd INTEG pd FROM=5n TO=10n
-          meas tran wclk INTEG pc FROM=5n TO=10n
-          meas tran wclkb INTEG pcb FROM=5n TO=10n
-          meas tran gpdd INTEG gpd FROM=5n TO=10n
-          meas tran gpclk INTEG gpc FROM=5n TO=10n
-          meas tran gpclkb INTEG gpcb FROM=5n TO=10n
-          meas tran gpreset INTEG grw FROM=5n TO=10n
-          meas tran gplow INTEG gpwl FROM=5n TO=10n
-          meas tran gphigh INTEG gpwh FROM=5n TO=10n
-          meas tran wlow INTEG pwlo FROM=5n TO=10n
-          meas tran whigh INTEG pwhi FROM=5n TO=10n
-          meas tran gpip INTEG gpi FROM=5n TO=10n
-          meas tran gpin INTEG gpn FROM=5n TO=10n
-          meas tran wreset INTEG prw FROM=5n TO=10n
-          meas tran wip INTEG pi FROM=5n TO=10n
-          meas tran win INTEG pn FROM=5n TO=10n
+          meas tran outdiff FIND diff AT=10.9n
+          meas tran xmin MIN v(x) FROM=7n TO=14n
+          meas tran xmax MAX v(x) FROM=7n TO=14n
+          meas tran ymin MIN v(y) FROM=7n TO=14n
+          meas tran ymax MAX v(y) FROM=7n TO=14n
+          meas tran tailmin MIN v(t) FROM=7n TO=14n
+          meas tran tailmax MAX v(t) FROM=7n TO=14n
+          meas tran opmin MIN v(op) FROM=7n TO=14n
+          meas tran opmax MAX v(op) FROM=7n TO=14n
+          meas tran onmin MIN v(on) FROM=7n TO=14n
+          meas tran onmax MAX v(on) FROM=7n TO=14n
+          meas tran wdd INTEG pd FROM=7n TO=14n
+          meas tran wclk INTEG pc FROM=7n TO=14n
+          meas tran wclkb INTEG pcb FROM=7n TO=14n
+          meas tran gpdd INTEG gpd FROM=7n TO=14n
+          meas tran gpclk INTEG gpc FROM=7n TO=14n
+          meas tran gpclkb INTEG gpcb FROM=7n TO=14n
+          meas tran gpreset INTEG grw FROM=7n TO=14n
+          meas tran gplow INTEG gpwl FROM=7n TO=14n
+          meas tran gphigh INTEG gpwh FROM=7n TO=14n
+          meas tran wlow INTEG pwlo FROM=7n TO=14n
+          meas tran whigh INTEG pwhi FROM=7n TO=14n
+          meas tran gpip INTEG gpi FROM=7n TO=14n
+          meas tran gpin INTEG gpn FROM=7n TO=14n
+          meas tran wreset INTEG prw FROM=7n TO=14n
+          meas tran wip INTEG pi FROM=7n TO=14n
+          meas tran win INTEG pn FROM=7n TO=14n
           {st}
           print {' '.join(metrics)}
           quit
@@ -181,8 +187,10 @@ jobs:
           else:
               lc=[('ss',0,1.62),('tt',27,1.685),('ff',85,1.75)]
               c,t,v=lc[partition]
-              cases=[(c,t,v,12,100,1,2,scale,0,0,1e-4,rb,500,gl,gh) for rb,gl,gh,scale in [(1e12,.08,.18,2),(1e12,.10,.23,3),(150000,.06,.10,3),(100000,.06,.10,3),(150000,.05,.08,4),(100000,.05,.08,4)]]
-              cases += [(c,t,v,12,100,-1,2,3,0,0,1e-4,150000,500,.06,.10),(c,t,v,12,100,1,1,3,0,0,1e-4,150000,500,.06,.10)]
+              cases=[(c,t,v,12,100,1,2,4,0,0,1e-4,150000,500,.05,.08) for c,t,v in itertools.product(['tt','ss','ff','fs','sf'],[0,27,85],[1.62,1.685,1.75])]
+              cases=cases[partition*15:(partition+1)*15]
+              c,t,v=lc[partition]
+              cases += [(c,t,v,12,100,-1,2,4,0,0,1e-4,150000,500,.05,.08),(c,t,v,12,100,1,1,4,0,0,1e-4,150000,500,.05,.08),(c,t,v,12,100,1,2,4,0,0,1e-5,150000,500,.05,.08)]
               generator=latch
           def run(z):
               i,c=z
