@@ -10,15 +10,24 @@ jobs:
   reference:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash -el {0}
     steps:
-      - name: Install distribution Meep CPU solver
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-meep python3-numpy
-          dpkg-query -W python3-meep
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-test
+          create-args: >-
+            python=3.11
+            pymeep
+            numpy
+            -c conda-forge
+          cache-environment: false
+      - name: Record solver environment
+        run: micromamba list
       - name: Compare open Maxwell propagation with exact slab scattering
         run: |
-          /usr/bin/python3 - <<'PY'
+          python - <<'PY'
           import math, cmath, json, platform
           import numpy as np
           import meep as mp
