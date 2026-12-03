@@ -39,22 +39,25 @@ jobs:
               objects=[]
               for sign in (-1,1):
                   zs=[sign*z for z in (heights if coupled else [.9]*6)]
-                  vertices=[mp.Vector3(x,-.4,z-.2) for x,z in zip(knots,zs)]
-                  vertices += [mp.Vector3(x,-.4,z+.2) for x,z in reversed(list(zip(knots,zs)))]
-                  objects.append(mp.Prism(vertices,height=.8,axis=mp.Vector3(0,1,0),material=core))
+                  if not coupled:
+                      objects.append(mp.Block(center=mp.Vector3(0,sign*.9,0),size=mp.Vector3(mp.inf,.4,.8),material=core))
+                      continue
+                  vertices=[mp.Vector3(x,z-.2,-.4) for x,z in zip(knots,zs)]
+                  vertices += [mp.Vector3(x,z+.2,-.4) for x,z in reversed(list(zip(knots,zs)))]
+                  objects.append(mp.Prism(vertices,height=.8,axis=mp.Vector3(0,0,1),material=core))
               return objects
           def run(coupled,sub=None):
-              sim=mp.Simulation(cell_size=mp.Vector3(20,4,6),
+              sim=mp.Simulation(cell_size=mp.Vector3(20,6,4),
                   boundary_layers=[mp.PML(.8)], geometry=geometry(coupled),
                   default_material=mp.Medium(index=1.444),resolution=res,
                   sources=[mp.EigenModeSource(src=mp.GaussianSource(f,fwidth=.12),
-                      center=mp.Vector3(-8,0,-.9),size=mp.Vector3(0,2.3,1.5),
-                      direction=mp.X,eig_band=1,eig_parity=mp.ODD_Y,
+                      center=mp.Vector3(-8,-.9,0),size=mp.Vector3(0,1.5,2.3),
+                      direction=mp.X,eig_band=1,eig_parity=mp.ODD_Z,
                       eig_kpoint=mp.Vector3(1,0,0),eig_match_freq=True,eig_resolution=32)],
-                  symmetries=[mp.Mirror(mp.Y,phase=-1)])
-              ref=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(-6.8,0,0),size=mp.Vector3(0,2.3,4.2),direction=mp.X))
-              up=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(6.8,0,1.05),size=mp.Vector3(0,2.3,2.1),direction=mp.X))
-              dn=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(6.8,0,-1.05),size=mp.Vector3(0,2.3,2.1),direction=mp.X))
+                  symmetries=[mp.Mirror(mp.Z,phase=-1)])
+              ref=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(-6.8,0,0),size=mp.Vector3(0,4.2,2.3),direction=mp.X))
+              up=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(6.8,1.05,0),size=mp.Vector3(0,2.1,2.3),direction=mp.X))
+              dn=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(6.8,-1.05,0),size=mp.Vector3(0,2.1,2.3),direction=mp.X))
               if sub is not None: sim.load_minus_flux_data(ref,sub)
               sim.run(until_after_sources=80)
               data=sim.get_flux_data(ref)
