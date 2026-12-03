@@ -1,0 +1,75 @@
+name: Public hcp Co and Ru vacancy SCF reference
+on:
+  push:
+    branches: [bench/metal-neb-circuit-20261203]
+    paths: ['.github/workflows/public-hcp-vacancy.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        element: [Co, Ru]
+        state: [perfect, vacancy]
+    env:
+      ELEMENT: ${{ matrix.element }}
+      STATE: ${{ matrix.state }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'self,sm,tcp'
+      UCX_NET_DEVICES: 'lo'
+    steps:
+      - name: Install QE and SSSP
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/qe76" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+      - name: Matched 8-site hcp frozen reference
+        run: |
+          set -euo pipefail
+          mkdir -p evidence scratch
+          python3 - <<'PY'
+          import os,pathlib,itertools,hashlib
+          e,state=os.environ['ELEMENT'],os.environ['STATE']
+          name,a,ratio,mass={'Co':('Co_pbe_v1.2.uspp.F.UPF',4.74,1.62,58.933),'Ru':('Ru_ONCV_PBE-1.0.oncvpsp.upf',5.11,1.58,101.07)}[e]
+          p=pathlib.Path('/usr/share/espresso/pseudo')/name
+          print('Pseudopotential:',p,hashlib.sha256(p.read_bytes()).hexdigest(),flush=True)
+          # 2x2x1 hcp supercell, 8 sites; deliberately fixed coordinates.
+          pos=[((i+u)/2,(j+v)/2,z) for i,j in itertools.product(range(2),repeat=2) for u,v,z in ((0.,0.,0.),(2/3,1/3,.5))]
+          if state=='vacancy': pos.remove((0.,0.,0.))
+          spin='nspin=2, starting_magnetization(1)=0.5,' if e=='Co' else ''
+          s=f"""&CONTROL
+           calculation='scf', prefix='{e}', pseudo_dir='{p.parent}', outdir='./scratch', tprnfor=.true.,
+          /
+          &SYSTEM
+           ibrav=4, celldm(1)={2*a}, celldm(3)={ratio/2}, nat={len(pos)}, ntyp=1,
+           ecutwfc=50, ecutrho=400, occupations='smearing', smearing='mv',
+           degauss=0.03, nosym=.true., {spin}
+          /
+          &ELECTRONS
+           conv_thr=1.d-8, electron_maxstep=120, mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          {e} {mass} {p.name}
+          ATOMIC_POSITIONS crystal
+          """
+          s+=''.join(f'{e} {x:.12f} {y:.12f} {z:.12f}\n' for x,y,z in pos)
+          s+='K_POINTS automatic\n2 2 3 0 0 0\n'
+          pathlib.Path('evidence/cell.in').write_text(s)
+          PY
+          timeout 240s mpiexec -n 2 pw.x -in evidence/cell.in > evidence/cell.out 2>&1 || { tail -80 evidence/cell.out; exit 1; }
+          grep -E 'Program PWSCF|convergence has been achieved|! *total energy|Total force|JOB DONE' evidence/cell.out
+          grep -q 'convergence has been achieved' evidence/cell.out
+          grep -q 'JOB DONE' evidence/cell.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-hcp-${{ matrix.element }}-${{ matrix.state }}
+          path: evidence/
+          retention-days: 14
