@@ -1,0 +1,88 @@
+name: Public EKO heavy flavor moment check
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['.github/workflows/eko-public-moment.yml']
+permissions:
+  contents: read
+jobs:
+  eko:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned public EKO release
+        run: |
+          python -m pip install 'eko==0.15.8'
+          python -m pip freeze > environment.txt
+          cat environment.txt
+      - name: Evaluate public N=2 matching coefficients
+        env:
+          NUMBA_DISABLE_JIT: '1'
+        run: |
+          cat > public_eko.py <<'PY'
+          import json, pathlib, importlib.metadata, numpy as np
+          from ekore.operator_matrix_elements.unpolarized.space_like import A_singlet
+          rows=[]
+          for nf in [3,4]:
+              for msbar,order in [(False,2),(True,2)]:
+                  for L in [0.,-1.,1.,2.]:
+                      C=A_singlet((order,0),2.+0j,nf,L,msbar)
+                      assert np.isfinite(C).all() and np.max(abs(C.imag))<1e-8
+                      # Upward matching of existing light and gluon components; library order (g, light, heavy).
+                      block=C.real[:,[1,2,0],:][:,:,[1,0]]
+                      sums=block.sum(axis=1)
+                      r={"nf":nf,"mass_scheme":"MSBAR" if msbar else "POLE","L":L,"coefficients":block.tolist(),"column_sums":sums.tolist()}
+                      rows.append(r)
+                      print("EKO_ROW",json.dumps(r))
+          # Third-order representation has spurious N=2 denominators: contour diagnostics, not exact moments.
+          contour=[]
+          for nf in [3,4]:
+              for L in [0.,1.]:
+                  for radius in [.1,.2]:
+                      for count in [16,32]:
+                          z=radius*np.exp(2j*np.pi*np.arange(count)/count)
+                          samples=np.array([A_singlet((3,0),2.+zz,nf,L,False)[2] for zz in z])
+                          assert np.isfinite(samples).all()
+                          block=samples[:,[1,2,0],:][:,:,[1,0]]
+                          mean=block.mean(axis=0)
+                          neg=[np.max(abs((block*z[:,None,None]**k).mean(axis=0))) for k in [1,2,3]]
+                          item={"nf":nf,"L":L,"radius":radius,"count":count,"coefficient_real":mean.real.tolist(),"coefficient_imag_max":float(np.max(abs(mean.imag))),"column_sums_real":mean.real.sum(axis=0).tolist(),"negative_Laurent_coefficient_maxima":list(map(float,neg))}
+                          contour.append(item)
+                          print("EKO_CONTOUR",json.dumps(item))
+          from ekore.operator_matrix_elements.polarized.space_like import A_singlet as P_singlet
+          public=[]
+          for L in [-10.,-2.,-1.,0.,1.,2.,3.]:
+              z=.125*np.exp(2j*np.pi*np.arange(32)/32)
+              samples=np.array([A_singlet((3,0),2.+zz,3,L,False)[2] for zz in z])
+              C3=samples[:,[1,2,0],:][:,:,[1,0]].mean(axis=0)
+              C12=A_singlet((2,0),2.+0j,3,L,False)[:,[1,2,0],:][:,:,[1,0]]
+              C=np.concatenate([C12,C3[None,:,:]])
+              assert np.isfinite(C).all()
+              entry={"L":L,"unpolarized":C.real.tolist()}
+              # Polarized first moment; preserve raw coefficients even if they disagree with the paper.
+              try:
+                  P=P_singlet((2,0),1.+0j,3,L)[:,[1,2,0],:][:,:,[1,0]]
+                  entry["polarized"]=P.real.tolist() if np.isfinite(P).all() else None
+                  entry["polarized_finite"]=bool(np.isfinite(P).all())
+              except Exception as e:
+                  entry["polarized_error"]=str(e)
+              public.append(entry)
+              print("R8_PUBLIC",json.dumps(entry))
+          pathlib.Path("r8_public.json").write_text(json.dumps(public,indent=2)+"\n")
+          pathlib.Path("eko_contour.json").write_text(json.dumps(contour,indent=2)+"\n")
+          pathlib.Path("eko_moments.json").write_text(json.dumps({"version":importlib.metadata.version("eko"),"convention":"alpha_s(nf+1)/(4*pi)","rows_order":["light","heavy","gluon"],"cols_order":["light","gluon"],"rows":rows},indent=2)+"\n")
+          PY
+          python public_eko.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-eko-moments
+          path: |
+            public_eko.py
+            eko_moments.json
+            eko_contour.json
+            r8_public.json
+            environment.txt
