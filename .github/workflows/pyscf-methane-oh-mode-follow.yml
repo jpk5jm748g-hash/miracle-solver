@@ -1,0 +1,83 @@
+name: Public methane OH mode-following reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pyscf-methane-oh-mode-follow.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 geometric==1.1 numpy==1.26.4 scipy==1.13.1
+      - name: Public methane OH B3LYP stationary point search
+        run: |
+          python -u - <<'PY'
+          import pyscf,geometric,numpy as np,scipy,scipy.linalg as la,os,json,math,traceback
+          from pyscf import gto,dft
+          from pyscf.geomopt import geometric_solver
+          from pyscf.data import nist
+          xyz=np.array([[.008684134,-.000546092,-.00990829],[-.194301068,-.000660177,2.387359903],[2.020361014,.000085764,-.45634457],[-.950801355,1.72250036,-.606533577],[-.949658934,-1.724265623,-.606431335],[-.013904271,-.000522066,4.720068773],[1.822968073,.002097018,4.912077164]])
+          symbols=['C','H','H','H','H','O','H']
+          out=dict(pyscf=pyscf.__version__,geometric=geometric.__version__,numpy=np.__version__,scipy=scipy.__version__,sha=os.environ['GITHUB_SHA'],method='UKS B3LYP/6-31G*',attempts=[])
+          def save():
+              with open('mode-follow.json','w') as f:json.dump(out,f,indent=2)
+          def mol(x,sy=symbols,spin=1):
+              return gto.M(atom=list(zip(sy,x)),unit='Bohr',basis='6-31g*',spin=spin,verbose=0)
+          def mf(m,level=4):
+              f=dft.UKS(m) if m.spin else dft.RKS(m);f.xc='b3lyp';f.grids.level=level;f.conv_tol=1e-11;f.conv_tol_grad=1e-7;f.kernel();assert f.converged
+              return f
+          def analyze(f):
+              m=f.mol;coords=m.atom_coords();mass=m.atom_mass_list(isotope_avg=True);root=np.repeat(np.sqrt(mass),3)
+              x=coords-(mass[:,None]*coords).sum(axis=0)/mass.sum()
+              B=np.column_stack([np.tile(e,(m.natm,1)).ravel() for e in np.eye(3)]+[np.cross(np.tile(e,(m.natm,1)),x).ravel() for e in np.eye(3)])
+              Q=la.null_space((root[:,None]*B).T)
+              H=f.Hessian().kernel().transpose(0,2,1,3).reshape(3*m.natm,3*m.natm)
+              M=Q.T@(H/root[:,None]/root[None,:])@Q
+              lam,U=la.eigh((M+M.T)/2)
+              conv=math.sqrt(nist.HARTREE2J/(nist.ATOMIC_MASS*nist.BOHR_SI**2))/(2*math.pi*nist.LIGHT_SPEED_SI*100)
+              freq=np.sign(lam)*np.sqrt(abs(lam))*conv
+              grad=f.nuc_grad_method().kernel()
+              row=dict(geometry_bohr=coords.tolist(),energy_Ha=float(f.e_tot),gradient_max=float(abs(grad).max()),frequencies_cm1=freq.tolist(),negative_modes=int(sum(lam<0)),spin_squared=float(f.spin_square()[0]))
+              return row,((Q@U)/root[:,None]).T.reshape(-1,m.natm,3)
+          f=mf(mol(xyz));out['initial'],modes=analyze(f);save()
+          weak=modes[1]/la.norm(modes[1])
+          best=None
+          for amp in (.45,-.45,.9):
+              row={'amplitude_bohr':amp}
+              try:
+                  f=mf(mol(xyz+amp*weak))
+                  ok,m=geometric_solver.kernel(f,transition=True,trust=.025,tmax=.07,maxsteps=65,convergence_grms=3e-6,convergence_gmax=5e-6)
+                  ft=mf(m);a,vecs=analyze(ft);row.update(a,optimizer_converged=bool(ok))
+                  if len(a['frequencies_cm1'])==15 and a['negative_modes']==1 and a['gradient_max']<2e-5 and ok:
+                      best=(ft,a,vecs);row['accepted_numerical_index_one']=True
+              except Exception as e:row.update(error=str(e))
+              out['attempts'].append(row);save();print(json.dumps(row),flush=True)
+              if best is not None:break
+          if best is not None:
+              ft,a,vecs=best
+              f5=mf(ft.mol,5);a5,v5=analyze(f5);out['finer_grid']=a5
+              # Local downhill displacements; not a converged IRC.
+              v=v5[0]/la.norm(v5[0]);out['downhill']=[]
+              for step in (-.05,.05,-.1,.1):
+                  q=mf(mol(ft.mol.atom_coords()+step*v),5)
+                  out['downhill'].append(dict(step_bohr=step,delta_Ha=float(q.e_tot-f5.e_tot),CH_bohr=float(la.norm(q.mol.atom_coords()[1]-q.mol.atom_coords()[0])),OH_bohr=float(la.norm(q.mol.atom_coords()[1]-q.mol.atom_coords()[5]))))
+              out['status']='numerical_index_one_candidate' if a5['negative_modes']==1 and a5['gradient_max']<2e-5 else 'finer_grid_rejected'
+          else:out['status']='no_accepted_saddle'
+          save();print(json.dumps(out),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mode-follow
+          path: mode-follow.json
+          retention-days: 14
