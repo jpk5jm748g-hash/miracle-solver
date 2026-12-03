@@ -1,0 +1,93 @@
+name: Generic 3D toroidal viscoplastic regression
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/generic-toroidal-viscoplastic.yml']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Generic regularized Bingham Taylor-Hood regression
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, skfem, itertools
+          from scipy.sparse import bmat, csr_matrix
+          from scipy.sparse.linalg import spsolve
+          from skfem import MeshTet, Basis, ElementVector, ElementTetP2, ElementTetP1, BilinearForm, LinearForm, asm
+          from skfem.helpers import ddot, sym_grad, div
+          print("VERSIONS",np.__version__,scipy.__version__,skfem.__version__)
+          def mesh_ring(nr,nt,nz):
+              pts=np.array([[r*np.cos(t),r*np.sin(t),z]
+                  for r in np.linspace(1.75,2.25,nr+1)
+                  for t in np.arange(nt)*2*np.pi/nt
+                  for z in np.linspace(-.5,.5,nz+1)]).T
+              def ix(a,b,c):return (a*nt+b%nt)*(nz+1)+c
+              ts=[]
+              for i,j,k in itertools.product(range(nr),range(nt),range(nz)):
+                  for perm in itertools.permutations(range(3)):
+                      q=[i,j,k]; vs=[ix(*q)]
+                      for d in perm:
+                          q[d]+=1;vs.append(ix(*q))
+                      ts.append(vs)
+              return MeshTet(pts,np.array(ts).T)
+          def run(nr,nt,nz):
+              mesh=mesh_ring(nr,nt,nz)
+              v=Basis(mesh,ElementVector(ElementTetP2()),intorder=4)
+              p=Basis(mesh,ElementTetP1(),intorder=4)
+              # Check exact polyhedral topology: all exterior facets on the four walls.
+              assert len(mesh.boundary_facets())==4*nt*(nr+nz)
+              free=np.setdiff1d(np.arange(v.N),v.get_dofs().all())
+              @BilinearForm
+              def visc(u,w,q):return 2*ddot(sym_grad(u),sym_grad(w))
+              @BilinearForm
+              def inc(u,w,q):return div(u)*w
+              @LinearForm
+              def pump(w,q):
+                  x,y,z=q.x
+                  return (-y*w[0]+x*w[1])/(2*np.pi*(x*x+y*y))
+              A=asm(visc,v); B0=asm(inc,v,p); B=B0[1:,free]
+              l=asm(pump,v); lf=l[free]; col=csr_matrix(lf[:,None]); flux=.05
+              def matrix(H):return bmat([[H[free][:,free],B.T,-col],[B,None,None],[-col.T,None,None]],format="csc")
+              s=spsolve(matrix(A),np.r_[np.zeros(len(free)+p.N-1),-flux])
+              u=np.zeros(v.N);u[free]=s[:len(free)]; pressure=s[len(free):-1]; head=s[-1]
+              xyz=v.global_coordinates(); Y=1+.5*xyz[0]/np.sqrt(xyz[0]**2+xyz[1]**2)
+              for delta in (.1,.03,.01):
+                  def calc(u):
+                      D=sym_grad(v.interpolate(u)); gamma2=2*ddot(D,D)
+                      a=np.sqrt(delta**2+gamma2)
+                      energy=float(np.sum((.5*gamma2+Y*(a-delta))*v.dx))
+                      diss=float(np.sum((gamma2+Y*gamma2/a)*v.dx))
+                      return D,a,energy,diss
+                  for it in range(35):
+                      D,a,E,diss=calc(u)
+                      @LinearForm
+                      def res(w,q):return 2*(1+Y/a)*ddot(D,sym_grad(w))
+                      r=asm(res,v)
+                      R=np.r_[r[free]+B.T@pressure-head*lf,B@u[free],flux-l@u]
+                      err=float(np.linalg.norm(R))
+                      if err<1e-9:break
+                      @BilinearForm
+                      def jac(t,w,q):
+                          Dt=sym_grad(t);Dw=sym_grad(w)
+                          return 2*(1+Y/a)*ddot(Dt,Dw)-4*Y/a**3*ddot(D,Dt)*ddot(D,Dw)
+                      H=asm(jac,v);step=spsolve(matrix(H),-R)
+                      d=np.zeros(v.N);d[free]=step[:len(free)]
+                      alpha=1.
+                      while calc(u+alpha*d)[2]>E+1e-4*alpha*(r@d)+1e-13:
+                          alpha*=.5
+                          assert alpha>1e-7
+                      u+=alpha*d;pressure+=alpha*step[len(free):-1];head+=alpha*step[-1]
+                  assert err<1e-8
+                  diverr=float(np.linalg.norm(B0@u));qerr=float(abs(l@u-flux));powererr=float(abs(head*flux-diss))
+                  print("RING",nr,nt,nz,v.N,p.N,delta,head,E,diss,err,diverr,qerr,powererr,it,flush=True)
+                  assert diverr<1e-8 and qerr<1e-10 and powererr<1e-8 and head>0
+          for args in ((2,12,2),(3,24,3)):run(*args)
+          print("PASS; generic polygonal ring, weak divergence, regularized Bingham, floating point only")
+          PY
