@@ -1,0 +1,90 @@
+name: Generic bulk water longer-window transport
+on:
+  push:
+    branches: ['solver/liquid-window-public-20261203']
+    paths: ['.github/workflows/liquid-window-public.yml']
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [2026, 2027]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'openmm==8.2.0' 'numpy==1.26.4'
+      - name: Generic bulk TIP3P diffusion and shear derivative
+        env:
+          OPENMM_CPU_THREADS: '2'
+          SEED: ${{ matrix.seed }}
+        run: |
+          python - <<'PY'
+          import numpy as np, openmm as mm, os, json
+          from openmm import app,unit as u
+          seed=int(os.environ['SEED']); L=2.; dt=.002
+          ff=app.ForceField('tip3p.xml')
+          m=app.Modeller(app.Topology(),[])
+          m.addSolvent(ff,boxSize=mm.Vec3(L,L,L)*u.nanometer)
+          sys=ff.createSystem(m.topology,nonbondedMethod=app.PME,nonbondedCutoff=.8*u.nanometer,constraints=app.HBonds,ewaldErrorTolerance=1e-5)
+          plat=mm.Platform.getPlatformByName('CPU')
+          eq=mm.LangevinMiddleIntegrator(300*u.kelvin,1/u.picosecond,dt*u.picoseconds)
+          eq.setRandomNumberSeed(seed)
+          sim=app.Simulation(m.topology,sys,eq,plat)
+          sim.context.setPositions(m.positions)
+          sim.minimizeEnergy(maxIterations=100)
+          sim.context.setVelocitiesToTemperature(300*u.kelvin,seed)
+          sim.step(8000)
+          # NVE production, not thermostatted transport.
+          state=sim.context.getState(getPositions=True,getVelocities=True)
+          prod=app.Simulation(m.topology,sys,mm.VerletIntegrator(dt*u.picoseconds),plat)
+          prod.context.setPositions(state.getPositions())
+          prod.context.setVelocities(state.getVelocities())
+          probe=mm.Context(sys,mm.VerletIntegrator(dt*u.picoseconds),plat)
+          groups=np.array(prod.context.getMolecules(),dtype=int)
+          masses=np.array([sys.getParticleMass(i).value_in_unit(u.dalton) for i in range(sys.getNumParticles())])[groups]
+          weight=masses/masses.sum(axis=1)[:,None]
+          centers=[]; stresses=[]; energies=[]; temperatures=[]; shear_steps=[.002,.001]
+          for j in range(121):
+              if j:prod.step(100)
+              s=prod.context.getState(getPositions=True,getVelocities=True,getEnergy=True)
+              r=np.array(s.getPositions(asNumpy=True).value_in_unit(u.nanometer))
+              v=np.array(s.getVelocities(asNumpy=True).value_in_unit(u.nanometer/u.picosecond))
+              c=(r[groups]*weight[:,:,None]).sum(axis=1)
+              cv=(v[groups]*weight[:,:,None]).sum(axis=1)
+              centers.append(c)
+              kin=np.sum(masses.sum(axis=1)*cv[:,0]*cv[:,1])
+              row=[]
+              for h in shear_steps:
+                  ee=[]
+                  for g in [-h,h]:
+                      rp=r.copy()
+                      rp[groups,0]=r[groups,0]+(g*c[:,1])[:,None]
+                      probe.setPeriodicBoxVectors(mm.Vec3(L,0,0)*u.nanometer,mm.Vec3(g*L,L,0)*u.nanometer,mm.Vec3(0,0,L)*u.nanometer)
+                      probe.setPositions(rp*u.nanometer)
+                      ee.append(probe.getState(getEnergy=True).getPotentialEnergy().value_in_unit(u.kilojoule_per_mole))
+                  row.append((kin-(ee[1]-ee[0])/(2*h))/L**3)
+              stresses.append(row)
+              energies.append((s.getPotentialEnergy()+s.getKineticEnergy()).value_in_unit(u.kilojoule_per_mole))
+              temperatures.append(2*s.getKineticEnergy().value_in_unit(u.kilojoule_per_mole)/(.00831446261815324*(3*sys.getNumParticles()-sys.getNumConstraints()-3)))
+          c=np.array(centers)
+          # unwrap each consecutive COM increment; remove collective translation
+          dc=np.diff(c,axis=0); dc-=L*np.rint(dc/L)
+          dc-=dc.mean(axis=1,keepdims=True)
+          path=np.concatenate([np.zeros_like(c[:1]),np.cumsum(dc,axis=0)])
+          lag=np.arange(1,41)
+          msd=np.array([np.mean(np.sum((path[k:]-path[:-k])**2,axis=2)) for k in lag])
+          a=np.asarray(stresses)
+          # Finite sample, centered autocovariance; not an infinite-time viscosity.
+          q=a-a.mean(axis=0)
+          cov=np.array([np.mean(q[:len(q)-k]*q[k:],axis=0) for k in range(21)])
+          integ=np.cumsum((cov[:-1]+cov[1:])*.1,axis=0)
+          # pressure unit kJ/mol/nm^3 = 1.660539067e6 Pa; ps=1e-12 s.
+          eta=integ*L**3/(.00831446261815324*300)*1.660539067e-6
+          assert np.isfinite(a).all() and np.isfinite(msd).all()
+          print('LONG_WINDOW',json.dumps(dict(seed=seed,molecules=len(groups),L_nm=L,eq_ps=16,production_ps=24,sample_ps=.2,version=mm.__version__,energy_range_kJmol=float(np.ptp(energies)),energy_initial_kJmol=energies[0],mean_kinetic_temperature_K=float(np.mean(temperatures)),max_com_increment_nm=float(abs(dc).max()),D_fit_1_4ps_nm2_ps=float(np.polyfit(lag[4:20]*.2,msd[4:20],1)[0]/6),msd_nm2=msd.tolist(),shear_stress=a.tolist(),finite_GK_mPa_s_1ps=(eta[4]*1000).tolist(),finite_GK_mPa_s_2ps=(eta[9]*1000).tolist(),finite_GK_mPa_s_4ps=(eta[19]*1000).tolist(),helfand_mPa_s={str(k*.2):float(np.mean(np.convolve(a[:,1],np.ones(k),mode='valid')**2)*.2/(2*k)*L**3/(.00831446261815324*300)*1.660539067e-3) for k in [5,10,20,40]})),flush=True)
+          PY
