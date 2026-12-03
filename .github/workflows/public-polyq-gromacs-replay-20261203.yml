@@ -1,0 +1,75 @@
+name: Public polyQ GROMACS replay
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-polyq-gromacs-replay-20261203.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install standard CPU GROMACS and range archive reader
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gromacs
+          python -m venv /tmp/protein-env
+          /tmp/protein-env/bin/pip install remotezip==0.12.3
+          gmx --version
+      - name: Extract published periodic polyQ simulation inputs
+        run: |
+          /tmp/protein-env/bin/python - <<'PY'
+          import remotezip,urllib.request,hashlib,os,json
+          u='https://zenodo.org/records/13926361/files/MD_simulations_data_codes.zip?download=1'
+          with urllib.request.urlopen(urllib.request.Request(u,headers={'Range':'bytes=0-0'}),timeout=30) as r:
+              assert r.status==206 and len(r.read(2))==1
+          with remotezip.RemoteZip(u,timeout=60) as z:
+              dirs={}
+              for i in z.infolist():
+                  if '/fully_periodic_systems/14sb_posres/' in i.filename and not i.filename.startswith('__MACOSX'):
+                      d,_,n=i.filename.rpartition('/')
+                      if n.endswith(('.tpr','.gro')): dirs.setdefault(d,[]).append(i)
+              for d,items in dirs.items():
+                  if d.endswith('/sz/154') or d.endswith('/zz/151'):
+                      print('INVENTORY',json.dumps([(i.filename,i.file_size) for i in items]))
+              count=0
+              for d,items in sorted(dirs.items()):
+                  if not (d.endswith('/sz/154') or d.endswith('/zz/151')):continue
+                  pairs=[]
+                  for t in items:
+                      if not t.filename.endswith('.tpr') or 'min' in t.filename.rsplit('/',1)[1]:continue
+                      for g in items:
+                          if g.filename==t.filename[:-4]+'.gro':pairs.append((t,g))
+                  if not pairs:
+                      ts=[i for i in items if i.filename.endswith('.tpr') and 'prod' in i.filename.rsplit('/',1)[1]]
+                      gs=[i for i in items if i.filename.endswith('-prod.gro')]
+                      if ts and gs:pairs=[(min(ts,key=lambda i:i.file_size),gs[0])]
+                  if not pairs:continue
+                  t,g=min(pairs,key=lambda p:p[0].file_size+p[1].file_size)
+                  assert t.file_size<20000000 and g.file_size<10000000
+                  count+=1;name='case'+str(count);os.makedirs(name)
+                  for i,n in [(t,'input.tpr'),(g,'input.gro')]:
+                      b=z.read(i);open(name+'/'+n,'wb').write(b)
+                      print('SOURCE',json.dumps(dict(case=name,path=i.filename,size=len(b),sha256=hashlib.sha256(b).hexdigest())))
+              assert count==2,count
+          PY
+      - name: Evaluate deposited Hamiltonians and run short dynamical checks
+        env:
+          OMP_NUM_THREADS: '2'
+          GMX_MAXBACKUP: '-1'
+        run: |
+          set -euo pipefail
+          for d in case1 case2; do
+            cd "$d"
+            echo "CASE $d"
+            gmx check -f input.gro
+            gmx mdrun -s input.tpr -rerun input.gro -deffnm rerun -nt 2 -nb cpu -pme cpu
+            printf 'Potential\n0\n' | gmx energy -f rerun.edr -o potential.xvg -xvg none
+            cat potential.xvg
+            gmx mdrun -s input.tpr -deffnm short -nsteps 100 -nt 2 -nb cpu -pme cpu
+            printf 'Potential\nTemperature\n0\n' | gmx energy -f short.edr -o short.xvg -xvg none
+            cat short.xvg
+            gmx check -f short.gro
+            cd ..
+          done
