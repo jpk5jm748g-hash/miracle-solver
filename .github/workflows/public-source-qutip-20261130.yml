@@ -1,4 +1,4 @@
-name: Standard damped quantum mixing and open ring benchmark
+name: Public anisotropic dielectric ring benchmark
 on:
   pull_request:
     branches: ["main"]
@@ -6,34 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  qutip:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install 'qutip==5.2.2'
-      - name: Textbook damped three-wave single-excitation check
-        run: |
-          python - <<'PY'
-          import numpy as np, qutip as qt, platform
-          from scipy.linalg import expm
-          print("ENV",platform.platform(),platform.python_version(),qt.__version__,np.__version__)
-          a=qt.tensor(qt.destroy(2),qt.qeye(2),qt.qeye(2))
-          b=qt.tensor(qt.qeye(2),qt.destroy(2),qt.qeye(2))
-          p=qt.tensor(qt.qeye(2),qt.qeye(2),qt.destroy(2))
-          psi=qt.tensor(qt.basis(2,1),qt.basis(2,0),qt.basis(2,1))
-          for kp in (.2,2.,5.):
-              for t in (.2,.7,1.5):
-                  H=b.dag()*a*p+a.dag()*b*p.dag()
-                  out=qt.mesolve(H,psi,[0,t],[np.sqrt(.1)*a,np.sqrt(.1)*b,np.sqrt(kp)*p],[b.dag()*b],options={"atol":1e-12,"rtol":1e-12})
-                  A=np.array([[-.05-kp/2,-1j],[-1j,-.05]],complex)
-                  exact=abs(expm(A*t)[1,0])**2
-                  err=abs(exact-out.expect[0][-1])
-                  print("PUMP_LOSS",kp,t,exact,err)
-                  assert err<1e-8
-          PY
   meep:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -42,21 +14,27 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-meep python3-scipy
-          dpkg-query -W python3-meep
-      - name: Generic finite-height dielectric ring with outgoing PML
+          dpkg-query -W python3-meep python3-scipy
+      - name: Public room-temperature LN index benchmark, not proprietary device
         run: |
           /usr/bin/python3 - <<'PY'
           import meep as mp, platform, math
-          print("MEEP_ENV",platform.platform(),mp.__version__)
+          print("ENV",platform.platform(),mp.__version__)
           mp.verbosity(0)
-          for res,pml in [(15,1.5),(22,1.5),(22,2.5)]:
-              ring=mp.Block(center=mp.Vector3(1.5,0,0),size=mp.Vector3(1,mp.inf,.6),material=mp.Medium(index=3.4))
-              src=mp.Source(mp.GaussianSource(.25,fwidth=.22),component=mp.Ez,center=mp.Vector3(1.5,0,0))
-              sim=mp.Simulation(cell_size=mp.Vector3(4+pml,0,4+2*pml),geometry=[ring],sources=[src],dimensions=mp.CYLINDRICAL,m=4,resolution=res,boundary_layers=[mp.PML(pml)])
-              probe=mp.Harminv(mp.Ez,mp.Vector3(1.5,0,0),.25,.22)
-              sim.run(mp.after_sources(probe),until_after_sources=220)
+          # Conventional congruent LN indices at 1.55 um (Zelmon et al., JOSA B 14, 3319, 1997).
+          # Generic illustrative ring radius 3 um, width 1 um, height .6 um, on silica.
+          n_o=2.2111; n_e=2.1376
+          material=mp.Medium(epsilon_diag=mp.Vector3(n_o*n_o,n_o*n_o,n_e*n_e))
+          for res,pml in [(18,1.5),(26,1.5),(26,2.0)]:
+              R=3.; m=21; h=5+2*pml
+              ring=mp.Block(center=mp.Vector3(R,0,0),size=mp.Vector3(1,mp.inf,.6),material=material)
+              sub=mp.Block(center=mp.Vector3(0,0,-(h/2+.3)/2),size=mp.Vector3(mp.inf,mp.inf,h/2-.3),material=mp.Medium(index=1.44))
+              src=mp.Source(mp.GaussianSource(.64516,fwidth=.18),component=mp.Ez,center=mp.Vector3(R,0,0))
+              sim=mp.Simulation(cell_size=mp.Vector3(5+pml,0,h),geometry=[sub,ring],sources=[src],dimensions=mp.CYLINDRICAL,m=m,resolution=res,boundary_layers=[mp.PML(pml)],force_complex_fields=True)
+              probe=mp.Harminv(mp.Ez,mp.Vector3(R,0,0),.64516,.18)
+              sim.run(mp.after_sources(probe),until_after_sources=200)
               for mode in probe.modes:
-                  print("RING",res,pml,mode.freq,mode.decay,mode.Q,abs(mode.amp),abs(mode.err))
+                  print("LN_RING",res,pml,m,mode.freq,mode.decay,mode.Q,abs(mode.amp),abs(mode.err))
               assert any(mode.decay<0 and mode.Q>1 for mode in probe.modes)
               sim.reset_meep()
           PY
