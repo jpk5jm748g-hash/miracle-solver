@@ -53,6 +53,26 @@ jobs:
                           item={"nf":nf,"L":L,"radius":radius,"count":count,"coefficient_real":mean.real.tolist(),"coefficient_imag_max":float(np.max(abs(mean.imag))),"column_sums_real":mean.real.sum(axis=0).tolist(),"negative_Laurent_coefficient_maxima":list(map(float,neg))}
                           contour.append(item)
                           print("EKO_CONTOUR",json.dumps(item))
+          from ekore.operator_matrix_elements.polarized.space_like import A_singlet as P_singlet
+          public=[]
+          for L in [-10.,-2.,-1.,0.,1.,2.,3.]:
+              z=.125*np.exp(2j*np.pi*np.arange(32)/32)
+              samples=np.array([A_singlet((3,0),2.+zz,3,L,False)[2] for zz in z])
+              C3=samples[:,[1,2,0],:][:,:,[1,0]].mean(axis=0)
+              C12=A_singlet((2,0),2.+0j,3,L,False)[:,[1,2,0],:][:,:,[1,0]]
+              C=np.concatenate([C12,C3[None,:,:]])
+              assert np.isfinite(C).all()
+              entry={"L":L,"unpolarized":C.real.tolist()}
+              # Polarized first moment; preserve raw coefficients even if they disagree with the paper.
+              try:
+                  P=P_singlet((2,0),1.+0j,3,L)[:,[1,2,0],:][:,:,[1,0]]
+                  entry["polarized"]=P.real.tolist() if np.isfinite(P).all() else None
+                  entry["polarized_finite"]=bool(np.isfinite(P).all())
+              except Exception as e:
+                  entry["polarized_error"]=str(e)
+              public.append(entry)
+              print("R8_PUBLIC",json.dumps(entry))
+          pathlib.Path("r8_public.json").write_text(json.dumps(public,indent=2)+"\n")
           pathlib.Path("eko_contour.json").write_text(json.dumps(contour,indent=2)+"\n")
           pathlib.Path("eko_moments.json").write_text(json.dumps({"version":importlib.metadata.version("eko"),"convention":"alpha_s(nf+1)/(4*pi)","rows_order":["light","heavy","gluon"],"cols_order":["light","gluon"],"rows":rows},indent=2)+"\n")
           PY
@@ -64,4 +84,5 @@ jobs:
             public_eko.py
             eko_moments.json
             eko_contour.json
+            r8_public.json
             environment.txt
