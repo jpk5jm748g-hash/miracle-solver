@@ -1,0 +1,75 @@
+name: Public FourPhonon 4 mesh sampled RTA
+on:
+  push:
+    paths: ['.github/workflows/public-fourphonon-4mesh-sampling-dec03.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  RAYON_NUM_THREADS: '1'
+jobs:
+  fourphonon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        four: ['TRUE','FALSE']
+        sample: [300]
+        include:
+          - four: 'TRUE'
+            sample: 1500
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gfortran libopenmpi-dev openmpi-bin liblapack-dev libblas-dev libsymspg-dev
+          git clone https://github.com/FourPhonon/FourPhonon.git /tmp/four
+          cd /tmp/four
+          git checkout 5b814b337e03e72907a15a2c953723171fba7102
+          git rev-parse HEAD
+          gfortran --version
+          cat > Src/arch.make <<'EOF'
+          CPU_COMPILER = mpif90
+          CPU_FFLAGS = -cpp -fopenmp -ffree-line-length-none -fallow-argument-mismatch -O2 -DCPU_VERSION
+          LDFLAGS = -lsymspg -latomic
+          LIBS = -llapack -lblas
+          EOF
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          for p in Path("Src").glob("*.f90"):
+              s=p.read_text()
+              # Preserve precedence by rewriting logical equality as a parenthesized unary expression.
+              def repl(m):
+                  neg=(m.group(2).lower()=="eq")!=(m.group(3).lower()=="true")
+                  return "("+(".not. " if neg else "")+m.group(1)+")"
+              t=re.sub(r"\b([A-Za-z_][A-Za-z_0-9]*)\s*\.(eq|ne)\.\s*\.(true|false)\.",repl,s,flags=re.I)
+              if t!=s: p.write_text(t)
+          PY
+          git diff --stat
+          git diff -- Src/config.f90
+          make -C Src cpu
+      - env:
+          FOUR: ${{ matrix.four }}
+          SAMPLE: ${{ matrix.sample }}
+        run: |
+          set -euo pipefail
+          cd /tmp/four
+          for four in "$FOUR"; do
+            mkdir -p /tmp/four-$four
+            cp Example-Si/input/* /tmp/four-$four/
+            cd /tmp/four-$four
+            sha256sum FORCE_CONSTANTS* espresso.ifc2
+            sed -i -E "s/ngrid\(:\)= *16 16 16/ngrid(:)= 4 4 4/;s/four_phonon=\.TRUE\./four_phonon=.$four./;s/convergence=\.TRUE\./convergence=.FALSE./" CONTROL
+            if [ "$four" = TRUE ]; then
+              sed -i "/scalebroad=1/a\        num_sample_process_4ph=$SAMPLE\n        num_sample_process_4ph_phase_space=$SAMPLE" CONTROL
+            fi
+            cat CONTROL
+            mpirun -np 2 /tmp/four/ShengBTE_cpu 2>&1 | tee output.log
+            tail -40 output.log
+            echo "FOUR_FLAG=$four SAMPLE=$SAMPLE"; cat BTE.KappaTensorVsT_RTA; test -s BTE.KappaTensorVsT_RTA; grep -q 'normal exit' output.log
+            cd /tmp/four
+          done
