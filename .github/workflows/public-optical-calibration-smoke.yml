@@ -1,0 +1,129 @@
+name: Public optical bounded calibration reference
+on:
+  push:
+    branches: [public-optical-ml-smoke-20261130]
+    paths: ['.github/workflows/public-optical-calibration-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install standard nonlinear ML packages
+        run: python -m pip install numpy==2.2.6 scipy==1.15.3 pandas==2.2.3 scikit-learn==1.6.1 pillow==11.2.1
+      - name: Acquire verified public dataset
+        run: |
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 650 -o optical.zip https://causalchamber.s3.eu-central-1.amazonaws.com/downloadables/lt_crl_benchmark_v1.zip
+          echo '8ec492afffd0142abd70b1fa7082b104  optical.zip' | md5sum --check
+          sha256sum optical.zip
+      - name: Standard nonlinear regressors with bounded paired target calibration
+        run: |
+          python - <<'PY'
+          # Public data CC BY 4.0: Gamella, Peters & Buehlmann (2025), doi:10.1038/s42256-024-00964-x.
+          # Gamella, Bing & Runge (2025), https://proceedings.mlr.press/v267/gamella25a.html.
+          # Standard public benchmark baselines only; no private manuscript.
+          import io,zipfile,json,pathlib,platform
+          import numpy as np,pandas as pd,scipy,sklearn,PIL
+          from PIL import Image
+          from sklearn.ensemble import HistGradientBoostingRegressor
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.decomposition import PCA
+          from sklearn.linear_model import Ridge
+          from sklearn.model_selection import train_test_split
+          from scipy.stats import spearmanr
+          from scipy.optimize import linear_sum_assignment
+          factors=["red","green","blue","pol_1","pol_2"]
+          sensors=["current","angle_1","angle_2","ir_1","vis_1","ir_2","vis_2","ir_3","vis_3"]
+          tags=["obs","red","green","blue","pol_1","pol_2"]
+          print("VERSIONS",platform.python_version(),np.__version__,pd.__version__,scipy.__version__,sklearn.__version__,PIL.__version__,flush=True)
+          Xs=[];Ss=[];Ys=[];Es=[]
+          with zipfile.ZipFile("optical.zip") as z:
+              names=set(z.namelist())
+              for e,tag in enumerate(tags):
+                  name="buchholz_1_"+tag;pre="lt_crl_benchmark_v1/"+name+"/"
+                  d=pd.read_csv(io.BytesIO(z.read(pre+name+".csv")))
+                  assert len(d)==10000 and d.image_file.is_unique
+                  F=[]
+                  for v in d.image_file:
+                      key=pre+"images_64/"+pathlib.PurePosixPath(str(v)).stem+".jpg"
+                      assert key in names
+                      with Image.open(io.BytesIO(z.read(key))) as im:
+                          a=np.asarray(im.convert("RGB"),dtype=np.float32)/255
+                      assert a.shape==(64,64,3)
+                      F.append(a.reshape(8,8,8,8,3).mean(axis=(1,3)).ravel())
+                  Xs.append(np.asarray(F));Ss.append(d[sensors].to_numpy(float));Ys.append(d[factors].to_numpy(float));Es.append(np.full(len(d),e))
+                  print("READ",name,len(d),flush=True)
+          X=np.concatenate(Xs);S=np.concatenate(Ss);Y=np.concatenate(Ys);E=np.concatenate(Es)
+          assert all(np.isfinite(v).all() for v in [X,S,Y])
+          # Generic supervised target-calibration reference on public CC BY 4.0 data.
+          # Models and candidate masks are fixed before revealing target labels.
+          # Target data previously studied: exploratory, not a new physical experiment.
+          obs=np.flatnonzero(E==0)
+          lo=np.array([0.,0.,0.,-90.,-90.]); hi=np.array([255.,255.,255.,90.,90.])
+          assert np.all(Y>=lo) and np.all(Y<=hi)
+          B=X.reshape(-1,64,3); V=np.column_stack([X,B.mean(axis=1),B.std(axis=1),S])
+          out={"rows":len(X),"scope":"public supervised calibration; fixed finite target pool; not zero-shot or unsupervised identification","p":0.2,"family_delta":0.05,"candidate_count_per_environment":31,"held_out":[]}
+          for e in range(1,6):
+              rng=np.random.default_rng(800+e)
+              a=rng.choice(obs,7500,replace=False)
+              src=[i for i in range(6) if i!=e]
+              b=np.concatenate([rng.choice(np.flatnonzero(E==i),1500,replace=False) for i in src])
+              t=np.flatnonzero(E==e);scale=Y[a].std(0);assert np.all(scale>0)
+              preds=[]
+              for ids in [a,b]:
+                  assert e not in E[ids]
+                  tmp=[]
+                  for j in range(5):
+                      m=HistGradientBoostingRegressor(max_iter=150,max_leaf_nodes=31,learning_rate=.08,l2_regularization=1.,early_stopping=False,random_state=800+e)
+                      v=V if j<3 else S[:,[j-2]]
+                      m.fit(v[ids],Y[ids,j]/scale[j]);tmp.append(m.predict(v[t])*scale[j])
+                  preds.append(np.clip(np.column_stack(tmp),lo,hi))
+              # Independent Bernoulli calibration; labels revealed only for selected rows.
+              p=out["p"]; mask=np.random.default_rng(90210+e).random(len(t))<p
+              n=int(mask.sum()); N=len(t); assert 0<n<N
+              cal=(Y[t[mask]]-lo)/(hi-lo)
+              P0=(preds[0]-lo)/(hi-lo);P1=(preds[1]-lo)/(hi-lo)
+              w=((hi-lo)/scale)**2
+              ell=np.log(5*31/out["family_delta"])
+              results=[]
+              for code in range(1,32):
+                  active=np.array([(code>>j)&1 for j in range(5)],float)
+                  P=P0+(P1-P0)*active
+                  diff=P-P0
+                  center=np.mean(w*diff*(P+P0-1),axis=1)
+                  radius=np.mean(w*np.abs(diff),axis=1)
+                  resid=np.mean(w*diff[mask]*(1-2*cal),axis=1)
+                  v=(1-p)/p*np.sum(radius**2)
+                  bound=max(1.,(1-p)/p)*radius.max()
+                  margin=np.sqrt(2*v*ell)+2*bound*ell/3
+                  est=center[~mask].sum()+(1-p)/p*resid.sum()
+                  upper=(est+margin)/(N-n)
+                  results.append({"mask":code,"upper_regret_mse":float(upper),"estimate":float(est/(N-n)),"radius":float(margin/(N-n))})
+              best=min(results,key=lambda r:r["upper_regret_mse"])
+              chosen=best["mask"] if best["upper_regret_mse"]<0 else 0
+              active=np.array([(chosen>>j)&1 for j in range(5)],float)
+              chosen_pred=preds[0]+(preds[1]-preds[0])*active
+              # Evaluate only after selection. The rest of this finite pool is the test set.
+              y=Y[t[~mask]]
+              def score(P): return float(np.sqrt(np.mean(((P[~mask]-y)/scale)**2)))
+              rb=score(preds[0]);rm=score(preds[1]);rs=score(chosen_pred)
+              row={"environment":tags[e],"n_cal":n,"n_test":N-n,"scale":scale.tolist(),"baseline_nrmse":rb,"multi_nrmse":rm,"selected_nrmse":rs,"selected_mask":chosen,"selected_factors":[factors[j] for j in range(5) if (chosen>>j)&1],"certified_upper_regret_mse":best["upper_regret_mse"] if chosen else 0.,"best_nonzero":best,"observed_regret_mse":rs**2-rb**2,"candidates":results}
+              out["held_out"].append(row);print("HOLDOUT",json.dumps({k:v for k,v in row.items() if k!="candidates"}),flush=True)
+          out["means"]={k:float(np.mean([r[k] for r in out["held_out"]])) for k in ["baseline_nrmse","multi_nrmse","selected_nrmse"]}
+          print("RESULT",json.dumps({k:v for k,v in out.items() if k!="held_out"}),flush=True)
+          pathlib.Path("calibration_results.json").write_text(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-optical-calibration-results
+          path: calibration_results.json
+          retention-days: 7
