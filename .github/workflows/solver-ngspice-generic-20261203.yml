@@ -1,0 +1,60 @@
+name: Generic NGSpice three-port smoke test
+on:
+  push:
+    branches: [solver-ngspice-generic-20261203]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ngspice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Install open-source solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice python3-numpy
+          ngspice --version
+          dpkg-query -W ngspice python3-numpy
+      - name: Check textbook ideal controlled-source network
+        run: |
+          mkdir -p solver-output
+          cd solver-output
+          /usr/bin/python3 - <<'PY'
+          import numpy as np, subprocess, pathlib, json
+          # Public generic test, not a private research design or material model.
+          z=50.; f0=1e6; w0=2*np.pi*f0; g=1/z; l=.001
+          P=np.roll(np.eye(3),1,axis=0)
+          S=np.zeros((101,3,3),complex)
+          for j in range(3):
+              lines=['Generic ideal three-port circuit']
+              for k in range(3):
+                  n=k+1
+                  lines += [f'V{n} s{n} 0 AC {2 if k==j else 0}',f'R{n} s{n} p{n} {z}',f'C{n} p{n} 0 {g/w0:.17g}',f'L{n} p{n} 0 {1/(g*w0):.17g}',f'RL{n} p{n} 0 {1/(g*l)}']
+              for i in range(3):
+                  for k in range(3):
+                      if i!=k:
+                          lines += [f'G{i+1}{k+1} p{i+1} 0 p{k+1} 0 {g*(P.T-P)[i,k]}']
+              lines+=['.control','set wr_singlescale','set numdgt=16','ac lin 101 995000 1005000',f'wrdata col{j}.txt v(p1) v(p2) v(p3)','quit','.endc','.end']
+              p=pathlib.Path(f'case{j}.cir'); p.write_text('\n'.join(lines)+'\n')
+              with open(f'case{j}.log','w') as out: subprocess.run(['ngspice','-b',str(p)],stdout=out,stderr=subprocess.STDOUT,check=True)
+              d=np.loadtxt(f'col{j}.txt')
+              assert d.shape==(101,7),d.shape
+              f=d[:,0]; S[:,:,j]=d[:,1::2]+1j*d[:,2::2]; S[:,j,j]-=1
+          exact=[]
+          for v in f/f0:
+              Y=(P.T-P)+(l+1j*(v-1/v))*np.eye(3)
+              exact.append(2*np.linalg.inv(np.eye(3)+Y)-np.eye(3))
+          exact=np.array(exact)
+          error=float(np.max(np.abs(S-exact)))
+          result={'samples':len(f),'max_complex_error':error,'center_forward':float(abs(S[50,1,0])**2),'center_reverse':float(abs(S[50,0,1])**2)}
+          print(json.dumps(result,indent=2))
+          pathlib.Path('result.json').write_text(json.dumps(result,indent=2))
+          assert error<1e-9
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ngspice-generic-evidence
+          path: solver-output/
+          retention-days: 14
