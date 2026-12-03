@@ -1,0 +1,55 @@
+name: Public FDSN waveform reference audit
+on:
+  push:
+    branches: ['solver/public-waveform-reference-20261203']
+    paths: ['.github/workflows/public-waveform-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Public waveform decoding and basic window statistics
+        run: |
+          python -m pip install obspy==1.4.2 'numpy<2'
+          python - <<'PY'
+          import urllib.request, urllib.parse, hashlib, json, io, sys
+          import numpy as np, obspy
+          from obspy import read, UTCDateTime
+          from scipy.signal import detrend
+          print("VERSIONS",sys.version,obspy.__version__,np.__version__)
+          base="https://service.earthscope.org/fdsnws/"
+          station=dict(network="WY",station="YBB",starttime="2026-06-13T10:00:00",endtime="2026-06-13T13:00:00",level="channel",format="text")
+          def fetch(url):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"PublicScientificWaveformAudit/1.0"}),timeout=40) as r: return r.read(30000000)
+          try:
+              a=fetch(base+"station/1/query?"+urllib.parse.urlencode(station))
+              print("STATION",a.decode("utf8","replace"))
+          except Exception as e: print("STATION_ERROR",repr(e))
+          # Published event date; generic decoder regression, not a forecast.
+          # Probe vertical and acoustic channels without assuming location code.
+          for ch in ["HHZ","EHZ","BHZ","HDF","EDF","BDF"]:
+              q=dict(net="WY",sta="YBB",loc="*",cha=ch,starttime="2026-06-13T10:00:00",endtime="2026-06-13T13:00:00")
+              try:
+                  b=fetch(base+"dataselect/1/query?"+urllib.parse.urlencode(q))
+                  st=read(io.BytesIO(b))
+                  print("WAVEFORM",json.dumps({"channel":ch,"bytes":len(b),"sha256":hashlib.sha256(b).hexdigest(),"traces":[str(t) for t in st],"gaps":len(st.get_gaps())}))
+                  for tr in st:
+                      fs=tr.stats.sampling_rate
+                      for i in range(180):
+                          start=UTCDateTime("2026-06-13T10:00:00")+60*i
+                          end=start+60
+                          # Use half-open minute interval and only fully populated bins.
+                          if start<tr.stats.starttime or end-1/fs>tr.stats.endtime: continue
+                          k=round((start-tr.stats.starttime)*fs);n=round(60*fs)
+                          x=np.asarray(tr.data[k:k+n],dtype=float)
+                          if len(x)!=n or not np.isfinite(x).all():continue
+                          x=detrend(x,type="linear")
+                          print("MINUTE",json.dumps({"id":tr.id,"utc":str(start),"n":n,"fs":fs,"rms_counts":float(np.sqrt(np.mean(x*x))),"max_counts":float(np.max(abs(x)))}))
+              except Exception as e:print("CHANNEL_ERROR",ch,repr(e))
+          PY
