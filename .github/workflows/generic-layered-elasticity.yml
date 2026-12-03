@@ -1,0 +1,68 @@
+name: Generic layered cuboid elasticity benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-layered-elasticity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  elasticity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install scikit-fem==11.0.0 numpy==1.26.4 scipy==1.13.1
+      - name: Generic three-layer unit-width linear elasticity
+        run: |
+          python - <<'PY'
+          import json, platform, numpy as np, scipy, skfem
+          from skfem import MeshTet, Basis, ElementVector, ElementTetP1, BilinearForm, asm, solve, condense
+          from skfem.helpers import ddot, sym_grad, div
+          print('ENV',platform.platform(),skfem.__version__,scipy.__version__,np.__version__)
+          # Public textbook-style dimensionless benchmark; not a private specimen.
+          E0,E1,nu=10.,2.,.25
+          mu=lambda E:E/(2*(1+nu))
+          la=lambda E:E*nu/((1+nu)*(1-2*nu))
+          L0,L1=la(E0)+2*mu(E0),la(E1)+2*mu(E1)
+          lower=1/(2/E0+1/E1); upper=1/(2/L0+1/L1)
+          shear_upper=1/(2/mu(E0)+1/mu(E1))
+          for n in [2,4,8]:
+              mesh=MeshTet.init_tensor(np.linspace(0,3,3*n+1),np.linspace(0,1,n+1),np.linspace(0,1,n+1))
+              basis=Basis(mesh,ElementVector(ElementTetP1()))
+              @BilinearForm
+              def elastic(u,v,w):
+                  E=np.where((w.x[0]>1)&(w.x[0]<2),E1,E0)
+                  return 2*mu(E)*ddot(sym_grad(u),sym_grad(v))+la(E)*div(u)*div(v)
+              K=asm(elastic,basis)
+              left=basis.get_dofs(lambda x:np.isclose(x[0],0))
+              right=basis.get_dofs(lambda x:np.isclose(x[0],3))
+              D=np.union1d(left.all(),right.all())
+              for mode in ['axial','shear']:
+                  v=np.zeros(basis.N)
+                  v[right.nodal['u^1' if mode=='axial' else 'u^2']]=1.
+                  u=solve(*condense(K,np.zeros(basis.N),x=v,D=D))
+                  r=K@u
+                  free=np.setdiff1d(np.arange(basis.N),D)
+                  k=float(u@r)
+                  R=float(r[right.nodal['u^1' if mode=='axial' else 'u^2']].sum())
+                  res=float(np.max(np.abs(r[free])))
+                  assert res<1e-8 and abs(k-R)<1e-8
+                  assert (lower-1e-8<=k<=upper+1e-8) if mode=='axial' else (0<k<=shear_upper+1e-8)
+                  print('RESULT',json.dumps(dict(n=n,mode=mode,dofs=int(basis.N),elements=int(mesh.nelements),stiffness=k,right_reaction=R,residual=res,axial_lower=lower,axial_upper=upper,shear_upper=shear_upper)),flush=True)
+              Dall=basis.get_dofs().all()
+              v=np.zeros(basis.N)
+              ix=basis.nodal_dofs[0]
+              x=basis.doflocs[0,ix]
+              v[ix]=upper*(np.minimum(x,1)/L0+np.clip(x-1,0,1)/L1+np.maximum(x-2,0)/L0)
+              u=solve(*condense(K,np.zeros(basis.N),x=v,D=Dall))
+              k=float(u@(K@u))
+              err=float(np.max(np.abs(u-v)))
+              assert abs(k-upper)<1e-8 and err<1e-8
+              print('EXACT',json.dumps(dict(n=n,stiffness=k,reference=upper,displacement_error=err)),flush=True)
+          PY
