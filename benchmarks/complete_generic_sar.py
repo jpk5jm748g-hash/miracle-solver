@@ -26,7 +26,7 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None):
         "Vcm cm 0 0.4", "Vone one 0 1", "Vmid mid 0 0.5",
         f"Vreference src_ref 0 {num(REF)}","Rreference src_ref ref 0.05","Creference ref 0 100p",
         "Vfine src_trim 0 1","Rtrimref src_trim tr 0.05","Ctrimref tr 0 100p",
-        f"Vinput src_in 0 {num(vin)}","Rinput src_in vin 50",
+        f"Vinput src_in 0 PWL(0 0.4 1n 0.4 1.05n {num(vin)})","Rinput src_in vin 50",
         ".model SWX SW(Ron=100 Roff=1e15 Vt=0.5 Vh=0.03)",
         ".model SWM SW(Ron=10 Roff=1e15 Vt=0.5 Vh=0.03)",
         "Vtrack track 0 PWL(0 1 20n 1 20.05n 0)",
