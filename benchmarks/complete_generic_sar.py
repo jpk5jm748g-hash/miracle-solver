@@ -17,15 +17,17 @@ STEP=B/8192
 def num(x):return f"{float(x):.16g}"
 def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None,cal=None):
     # codes are only input stimuli/expectations, never passed to ADC decisions.
-    dacmode=kind=="dac"; mos=kind in ("mos","calmos")
+    dacmode=kind=="dac"; mos=kind in ("mos","calmos","cmmos")
     T=14; start=30; end=start+12*T+12; final=end-2
-    offset=STEP*trim
+    fine_scale=F(8,5) if kind=="cmmos" else F(1)
+    local_step=STEP*fine_scale
+    offset=local_step*trim
     vin=F(2,5)+F(2*code+1,8192)+offset
     lines=["Generic closed-loop 12-bit SAR / split-capacitor DAC",f".temp {temp}",
         (".options method=gear maxord=2 reltol=1e-4 abstol=1e-12 vntol=1e-7" if mos else ".options reltol=2e-6 abstol=1e-13 vntol=1e-8"),
-        "Vcm cm 0 0.4", "Vone one 0 1", "Vmid mid 0 0.5",
+        "Vcm cm 0 0.4", "Vone one 0 1", f"Vmid mid 0 {float(fine_scale/2)}",
         f"Vreference src_ref 0 {num(REF)}","Rreference src_ref ref 0.05","Creference ref 0 100p",
-        "Vfine src_trim 0 1","Rtrimref src_trim tr 0.05","Ctrimref tr 0 100p",
+        f"Vfine src_trim 0 {float(fine_scale)}","Rtrimref src_trim tr 0.05","Ctrimref tr 0 100p",
         f"Vinput src_in 0 PWL(0 0.4 1n 0.4 1.05n {num(vin)})","Rinput src_in vin 50",
         ".model SWX SW(Ron=100 Roff=1e15 Vt=0.5 Vh=0.03)",
         ".model SWM SW(Ron=10 Roff=1e15 Vt=0.5 Vh=0.03)",
@@ -69,8 +71,12 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None,cal=None):
         lines += ["Bdiff diff 0 V=v(on)-v(op)"]
         ports += [("ev","Veval"),("pr","Vpre"),("diff","Bdiff")]
         if cal:
-            lines += ["Eisosh shbuf 0 sh 0 1","Eisoth thbuf 0 th 0 1"]
-            ports += [("shbuf","Eisosh"),("thbuf","Eisoth")]
+            if kind=="cmmos":
+                lines += ["Bisosh shbuf 0 V=0.9+0.5*(v(sh)-v(th))","Bisoth thbuf 0 V=0.9-0.5*(v(sh)-v(th))"]
+                ports += [("shbuf","Bisosh"),("thbuf","Bisoth")]
+            else:
+                lines += ["Eisosh shbuf 0 sh 0 1","Eisoth thbuf 0 th 0 1"]
+                ports += [("shbuf","Eisosh"),("thbuf","Eisoth")]
     else:
         lines += ["Ssample vin sh track 0 SWX","Bdiff diff 0 V=v(sh)-v(th)"]
         ports += [("diff","Bdiff")]
@@ -101,7 +107,7 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None,cal=None):
     if cal:
         cmd="+".join(f"{2**j}*v(ctl{j})" for j in range(12))
         points=",".join(f"{k},{e:.12g}" for k,e in cal)
-        lines += [f"Bcode rawcode 0 V={cmd}",f"Bcorr corr 0 V=pwl(v(rawcode),{points})",f"Bword word 0 V=min(8191,max(0,floor(4096.5+v(corr)/{num(STEP)})))"]
+        lines += [f"Bcode rawcode 0 V={cmd}",f"Bcorr corr 0 V=pwl(v(rawcode),{points})",f"Bword word 0 V=min(8191,max(0,floor(4096.5+v(corr)/{num(local_step)})))"]
         ports += [("rawcode","Bcode"),("corr","Bcorr"),("word","Bword")]
     for j in range(14):
         w=1<<(j%7) if j<7 else 1<<(j-7) if j<13 else 1
@@ -131,7 +137,14 @@ def generate(kind,code,trim,corner="tt",temp=27,dd=1.8,lib=None,cal=None):
         else:lines += [f"let grossvec=grossvec+(pw{k}+abs(pw{k}))/2",f"let signvec=signvec+pw{k}"]
     lines += [f"meas tran gross INTEG grossvec FROM=0 TO={end}n",
               f"meas tran signed INTEG signvec FROM=0 TO={end}n","print "+" ".join(metrics),"quit",".endc",".end"]
-    return "\n".join(lines)+"\n",metrics, float(F(2,5)+F(code,4096)+offset),float(vin)
+    if cal:
+        for (ka,ea),(kb,eb) in zip(cal[:-1],cal[1:]):
+            if ka<=code<=kb:
+                correction=ea+(eb-ea)*(code-ka)/(kb-ka);break
+        wi=max(-4096,min(4095,math.floor(correction/float(local_step)+.5)))
+        target=float(F(2,5)+F(code,4096)+wi*local_step)
+    else:target=float(F(2,5)+F(code,4096)+offset)
+    return "\n".join(lines)+"\n",metrics,target,float(vin)
 def run_case(case,lib,cal=None):
     kind,code,trim,*extra=case
     deck,metrics,target,vin=generate(kind,code,trim,*extra,lib=lib,cal=cal)
@@ -182,6 +195,22 @@ def main():
     mode=sys.argv[1]
     lib=next(pathlib.Path(".").rglob("sky130.lib.spice"),None)
     if lib:lib=lib.resolve()
+    if mode.startswith("cm"):
+        c,t,v={"cm0":("ss",0,1.62),"cm1":("tt",27,1.8),"cm2":("ff",85,1.95)}[mode]
+        # Prior public calibration, run 47065797839. No private ROM or held-out evaluation point used.
+        Y={"ss":[.3972413,.5234795,.6497561,.7755882,.9004275,1.02637,1.153408,1.281064,1.409095],
+           "tt":[.3958027,.5220807,.6488104,.7761273,.9010281,1.026991,1.154169,1.2819,1.409898],
+           "ff":[.3959299,.5226083,.6503649,.7779499,.9025072,1.028073,1.154956,1.282562,1.410535]}[c]
+        nodes=[(512*i,y-(.4+i/8)) for i,y in enumerate(Y)]
+        def cubic(k):
+            ix=min(7,int(k//512));start=max(0,min(ix-1,5));a=nodes[start:start+4]
+            return sum(y*math.prod((k-z)/(x-z) for z,_ in a if z!=x) for x,y in a)
+        cal=[(k,cubic(k)) for k in range(0,4097,64)]
+        (OUT/"calibration_used.json").write_text(json.dumps({"source_run":47065797839,"nodes":nodes,"pwl":cal},indent=2))
+        results=[]
+        for k in [683,1023,2047,3412,4094]:
+            r=run_case(("cmmos",k,0,c,t,v),lib,cal);results.append(r);print("RESULT",json.dumps(r),flush=True);(OUT/"results.json").write_text(json.dumps(results,indent=2))
+        return
     if mode.startswith("cal"):
         c,t,v={"cal0":("ss",0,1.62),"cal1":("tt",27,1.8),"cal2":("ff",85,1.95)}[mode]
         cal=calibrate(c,t,v,lib)
