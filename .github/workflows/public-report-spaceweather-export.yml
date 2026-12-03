@@ -42,15 +42,15 @@ jobs:
             a=s.split()
             try:
               d=dt.date(*map(int,a[:3]));v=list(map(float,a[7:15]));f=float(a[-3])
-              if a[-1] in ("1","2") and len(v)==8 and all(0<=x<=9 for x in v) and f>0:k[d]=(int(max(v)>=5),int(round(f*10)))
+              if a[-1] in ("1","2") and len(v)==8 and all(0<=x<=9 for x in v)  :k[d]=(int(max(v)>=5),int(round(f*10)) if f>0 else None)
             except ValueError:continue
           strata=sorted({(d.year,d.month,d.weekday()) for d in counts})
           out=[]
           for yr,mo,wd in strata:
             ds=[dt.date(yr,mo,i) for i in range(1,calendar.monthrange(yr,mo)[1]+1)]
             ds=[d for d in ds if d.weekday()==wd]
-            assert all(d in k for d in ds)
-            out.append([yr,mo,wd,[[d.day,*k[d],*counts.get(d,[0,0,0])] for d in ds]])
+            out.append([yr,mo,wd,[[d.day,*k.get(d,(None,None)),*counts.get(d,[0,0,0])] for d in ds]])
+          print("COVERAGE",json.dumps(dict(missing_kp=sum(v[1] is None for r in out for v in r[-1]),missing_flux=sum(v[2] is None for r in out for v in r[-1]),missing_kp_cases=sum(v[3] for r in out for v in r[-1] if v[1] is None),missing_flux_cases=sum(v[3] for r in out for v in r[-1] if v[2] is None))),flush=True)
           raw=json.dumps(out,separators=(",",":")).encode()
           print("EXPORT",json.dumps(dict(strata=len(out),days=sum(len(r[-1]) for r in out),bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest())))
           c=base64.b64encode(zlib.compress(raw,9)).decode()
