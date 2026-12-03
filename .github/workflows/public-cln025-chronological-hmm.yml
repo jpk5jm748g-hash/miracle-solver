@@ -1,0 +1,80 @@
+name: Public CLN025 chronological Gaussian HMM benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/public-cln025-chronological-hmm.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hmm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4 scipy==1.14.1 scikit-learn==1.5.2 hmmlearn==0.3.3
+      - name: Public data retrieval and chronological Gaussian HMM
+        run: |
+          mkdir -p output
+          python - <<'PY'
+          import json, hashlib, urllib.request, sys, platform
+          from pathlib import Path
+          import numpy as np
+          from scipy.io import loadmat
+          import scipy, hmmlearn, sklearn
+          from hmmlearn.hmm import GaussianHMM
+          base='https://raw.githubusercontent.com/michaelfaran/A-Stochastic-Landscape-Approach-for-Protein-Folding-State-Classification/main/'
+          files={'CVs_Chignolin.mat':'59f2b213c20280d8eb46a3ed2f120c8f601bce0e','GT_Chingolin.mat':'be609f405d93380823d92a6367425b3f8e128726'}
+          hashes={}
+          for name,expected in files.items():
+              with urllib.request.urlopen(base+name,timeout=30) as f: data=f.read(2_000_000)
+              blob=hashlib.sha1(('blob '+str(len(data))+'\x00').encode()+data).hexdigest()
+              assert blob==expected,(name,blob)
+              Path('output',name).write_bytes(data)
+              hashes[name]={'git_blob':blob,'sha256':hashlib.sha256(data).hexdigest()}
+          mat=loadmat('output/CVs_Chignolin.mat')
+          arrays=[v for k,v in mat.items() if not k.startswith('__') and isinstance(v,np.ndarray) and v.ndim==2 and min(v.shape)>1]
+          assert len(arrays)==1
+          x=arrays[0].astype(float)
+          y=loadmat('output/GT_Chingolin.mat')['ground_truth_vec'].reshape(-1)
+          if x.shape[0]!=len(y) and x.shape[1]==len(y): x=x.T
+          assert len(y)==len(x) and x.shape[1]==5 and np.isfinite(y).all()
+          assert np.all(y==np.rint(y))
+          y=y.astype(int)
+          n=len(y); cut=n//2
+          # Replace missing entries with training-only medians, and record count.
+          med=np.nanmedian(x[:cut],axis=0)
+          missing=int((~np.isfinite(x)).sum())
+          assert np.isfinite(med).all()
+          x=np.where(np.isfinite(x),x,med[None,:])
+          scale=x[:cut].std(0); assert np.min(scale)>0
+          x=(x-x[:cut].mean(0))/scale
+          models=[]
+          for k in (2,3):
+              for seed in (7,19,31):
+                  h=GaussianHMM(n_components=k,covariance_type='diag',n_iter=200,tol=1e-5,random_state=seed,min_covar=1e-4)
+                  h.fit(x[:cut])
+                  score=h.score(x[:cut]); pred=h.predict(x[:cut]); post=h.predict(x[cut:])
+                  mapping={}
+                  for j in range(k):
+                      labels=y[:cut][(pred==j)&(y[:cut]>0)]
+                      a,b=np.unique(labels,return_counts=True)
+                      mapping[j]=int(a[b.argmax()]) if len(a) else 0
+                  valid=y[cut:]>0; mapped=np.array([mapping[int(v)] for v in post])
+                  models.append({'states':k,'seed':seed,'train_loglik_per_frame':float(score/cut),'test_loglik_per_frame':float(h.score(x[cut:])/(n-cut)),'train_iterations':h.monitor_.iter,'converged_flag':bool(h.monitor_.converged),'last_improvement':float(h.monitor_.history[-1]-h.monitor_.history[-2]) if len(h.monitor_.history)>1 else None,'test_accuracy_against_published_labels':float(np.mean(mapped[valid]==y[cut:][valid])),'transition_matrix':h.transmat_.tolist(),'state_mapping':mapping,'start_probability':h.startprob_.tolist(),'means':h.means_.tolist(),'covars':h.covars_.tolist(),'test_pred':mapped.tolist()})
+          out={'scope':'public simulated collective variables, blocked chronological test on same trajectory; published labels are not experimental ground truth; global CV construction may leak; no physical calibration','paper_doi':'10.1021/acs.jctc.4c00464','source':base,'hashes':hashes,'shape':list(x.shape),'split_index':cut,'missing_count':missing,'labels':{int(a):int(b) for a,b in zip(*np.unique(y,return_counts=True))},'numpy':np.__version__,'scipy':scipy.__version__,'sklearn':sklearn.__version__,'hmmlearn':hmmlearn.__version__,'python':sys.version,'platform':platform.platform(),'models':models}
+          Path('output/result.json').write_text(json.dumps(out,indent=2))
+          print('SUMMARY',json.dumps({**{k:v for k,v in out.items() if k!='models'},'models':[{k:v for k,v in r.items() if k!='test_pred'} for r in models]}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cln025-chronological-hmm
+          path: output/
+          retention-days: 14
