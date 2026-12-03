@@ -1,0 +1,81 @@
+name: SOI coupler and heater reference
+on:
+  push:
+    branches: [soi-component-reference-20261203]
+    paths: ['.github/workflows/soi-component-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install CPU Maxwell and circuit solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mpb ngspice
+          dpkg-query -W mpb mpb-scm ngspice
+          echo "$GITHUB_SHA"
+      - name: Vector eigenmode convergence for symmetric oxide-clad rectangular waveguides
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          python3 - <<'PY'
+          import subprocess, math, re, json
+          out=[]
+          for res in (32,48,64):
+              for gap in (0.2,0.3,0.4):
+                  center=(0.48+gap)/2
+                  ctl=f"""(set! geometry-lattice (make lattice (size no-size 4 3)))
+          (set! resolution {res})
+          (set! num-bands 2)
+          (set! tolerance 1e-9)
+          (set! default-material (make dielectric (epsilon {1.444**2})))
+          (define silicon (make dielectric (epsilon {3.476**2})))
+          (set! geometry (list
+           (make block (center 0 {-center} 0) (size infinity 0.48 0.22) (material silicon))
+           (make block (center 0 {center} 0) (size infinity 0.48 0.22) (material silicon))))
+          (define ks (find-k EVEN-Z (/ 1 1.55) 1 2 (vector3 1 0 0) 1e-8 1.5 0.94 2.24))
+          (display "RESULT_K ") (write ks) (newline)
+          """
+                  open('pair.ctl','w').write(ctl)
+                  r=subprocess.run(['mpb','pair.ctl'],capture_output=True,text=True,timeout=95)
+                  if r.returncode: print(r.stdout[-5000:],r.stderr);r.check_returncode()
+                  m=re.search(r'RESULT_K\s+\(([^)]+)\)',r.stdout)
+                  if not m: print(r.stdout[-4000:]);raise RuntimeError('missing k')
+                  k=list(map(float,m.group(1).split()))
+                  assert len(k)==2 and 1.444<min(k)*1.55<=max(k)*1.55<3.476
+                  row=dict(resolution=res,gap_um=gap,k_cycles_per_um=k,neff_mean=1.55*sum(k)/2,kappa_rad_per_um=math.pi*abs(k[0]-k[1]))
+                  out.append(row);print('PAIR_RESULT',json.dumps(row),flush=True)
+          print('PASS: nine vector modal pairs; finite grid values, no full-device certification')
+          PY
+      - name: Verify generic resistive heater electrical and thermal step
+        run: |
+          cat > heater.cir <<'EOF'
+          Generic voltage-driven thermal RC
+          Vd drive 0 PULSE(0 3.3 1u 10n 10n 100u 200u)
+          Rs drive heater 5
+          Rh heater 0 500
+          Bheat 0 temp I=V(heater)*V(heater)/500
+          Rth temp 0 5000
+          Cth temp 0 2n
+          .tran 0.05u 90u
+          .meas tran Vh FIND v(heater) AT=80u
+          .meas tran Th FIND v(temp) AT=80u
+          .meas tran T10 FIND v(temp) AT=11u
+          .end
+          EOF
+          ngspice -b heater.cir > heater.log 2>&1
+          cat heater.log
+          python3 - <<'PY'
+          import re,math
+          s=open('heater.log').read()
+          def m(n): return float(re.search(r'^'+n+r'\s*=\s*([-+.0-9eE]+)',s,re.M).group(1))
+          vh=3.3*500/505;p=vh*vh/500
+          assert abs(m('vh')-vh)<1e-5
+          assert abs(m('th')-5000*p*(1-math.exp(-7.9)))<0.1
+          assert abs(m('t10')-5000*p*(1-math.exp(-1)))<0.15
+          print('PASS: electrical voltage and thermal RC numerical reference',vh,p)
+          PY
