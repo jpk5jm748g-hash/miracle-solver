@@ -1,0 +1,88 @@
+name: Public FCC slip and cleavage reference
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-fcc-slip-cleavage.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install solvers and retrieve published potential
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lammps python3-lammps liblammps-dev python3-ase
+          mkdir -p output
+          base='https://www.ctcms.nist.gov/potentials/Download/2018--Choi-W-M-Jo-Y-H-Sohn-S-S-et-al--Co-Ni-Cr-Fe-Mn/1'
+          curl -fLsS --max-time 45 "$base/library.meam" -o library.meam
+          curl -fLsS --max-time 45 "$base/CoNiCrFeMn.meam" -o CoNiCrFeMn.meam
+          sha256sum library.meam CoNiCrFeMn.meam | tee output/assets.txt
+          lmp -h > output/version.txt
+      - name: Evaluate rigid sampled (111) fault and opening paths
+        run: |
+          set -euo pipefail
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          cat > run.py <<'PY'
+          import os, pathlib, random, json, math
+          import numpy as np
+          import ase
+          from ase.lattice.cubic import FaceCenteredCubic
+          from ase.calculators.lammpslib import LAMMPSlib
+          from ase.optimize import BFGS
+          from ase.io import write
+          p=pathlib.Path('output'); elements=['Co','Ni','Cr','Fe','Mn']
+          cmds=['pair_style meam','pair_coeff * * '+os.path.abspath('library.meam')+' Co Ni Cr Fe Mn '+os.path.abspath('CoNiCrFeMn.meam')+' Co Ni Cr Fe Mn']
+          calc=LAMMPSlib(lmpcmds=cmds,atom_types={e:i+1 for i,e in enumerate(elements)},keep_alive=True,log_file=None)
+          def energy(a):
+              a.calc=calc
+              E=float(a.get_potential_energy())
+              f=a.get_forces()
+              assert np.isfinite(E) and np.isfinite(f).all()
+              return E,f
+          out={'scope':'public equiatomic finite slab, rigid sampled displacement paths; not relaxed saddle or fracture toughness','ase':ase.__version__,'cases':[]}
+          def save(): (p/'summary.json').write_text(json.dumps(out,indent=2)+'\n')
+          a0=3.59
+          for seed in [31,79,113]:
+              a=FaceCenteredCubic(directions=[[1,1,-2],[-1,1,0],[1,1,1]],size=(2,2,5),symbol='Ni',latticeconstant=a0,pbc=True)
+              assert len(a)%5==0
+              assert np.max(np.abs(a.cell.array-np.diag(a.cell.lengths())))<1e-8
+              syms=elements*(len(a)//5);random.Random(seed).shuffle(syms);a.set_chemical_symbols(syms)
+              # One internal plane and two free surfaces, periodic vacuum.
+              z0=a.positions[:,2].copy();a.center(vacuum=12,axis=2)
+              # Select fixed membership before relaxation, with plane between adjacent layers.
+              zz=np.sort(np.unique(np.round(z0,7))); k=len(zz)//2; mid=(zz[k-1]+zz[k])/2
+              top=z0>mid
+              assert top.any() and (~top).any()
+              area=float(np.linalg.norm(np.cross(a.cell[0],a.cell[1])))
+              a.calc=calc
+              ok=BFGS(a,logfile=str(p/f'relax_{seed}.log'),maxstep=.06).run(fmax=1e-5,steps=500)
+              E0,f0=energy(a)
+              assert ok and np.linalg.norm(f0,axis=1).max()<1.1e-5
+              write(str(p/f'ref_{seed}.extxyz'),a,write_results=False)
+              b=a0/math.sqrt(6); conv=16.02176634/area
+              row={'seed':seed,'N':len(a),'area_A2':area,'partial_b_A':b,'E0_eV':E0,'initial_fmax':float(np.linalg.norm(f0,axis=1).max()),'top_N':int(top.sum()),'slip':[],'opening':[]}
+              for u in np.linspace(0,1,21):
+                  q=a.copy();q.positions[top,0]+=u*b
+                  E,F=energy(q)
+                  row['slip'].append({'fraction':float(u),'delta_eV':E-E0,'gamma_J_m2':(E-E0)*conv,'traction_GPa':-float(F[top,0].sum())*conv*10})
+              # 8 A opening (cell expanded by same amount) retains external vacuum.
+              for d in [0,.1,.2,.3,.4,.5,.75,1,1.5,2,3,4,6,8]:
+                  q=a.copy();q.positions[top,2]+=d
+                  cell=q.cell.array.copy();cell[2,2]+=d;q.set_cell(cell,scale_atoms=False)
+                  E,F=energy(q)
+                  row['opening'].append({'opening_A':d,'delta_eV':E-E0,'work_J_m2':(E-E0)*conv,'traction_GPa':-float(F[top,2].sum())*conv*10})
+              out['cases'].append(row);save()
+              print('seed',seed,'N',len(a),'area',area,'slip sampled max',max(z['gamma_J_m2'] for z in row['slip']),'cleavage at 8A',row['opening'][-1]['work_J_m2'],flush=True)
+          PY
+          cp run.py output/
+          timeout 430 /usr/bin/python3 run.py | tee output/stdout.txt
+      - name: Archive outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-fcc-slip-cleavage
+          path: output/
+          retention-days: 14
