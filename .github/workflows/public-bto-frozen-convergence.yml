@@ -9,14 +9,12 @@ permissions:
 jobs:
   benchmark:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {k: 8, w: 80, task: scan}
-          - {k: 6, w: 80, task: scan}
-          - {k: 8, w: 80, task: phonon}
+          - {k: 10, w: 80, task: scan}
           - {k: 10, w: 80, task: phonon}
           - {k: 8, w: 100, task: phonon}
           - {k: 6, w: 80, task: relax}
@@ -56,7 +54,7 @@ jobs:
           python3 - <<'PY'
           import os,pathlib
           k,w,task=int(os.environ['K']),int(os.environ['W']),os.environ['TASK']
-          amps=[0,.02,.04,.08,.12,.16,-.08] if task=='scan' else ([.08] if task=='relax' else [0])
+          amps=[0,.02,.04,.05,.06,.08,-.08] if task=='scan' else ([.08] if task=='relax' else [0])
           for i,u in enumerate(amps):
               d=u/4
               relax=task=='relax'
@@ -102,8 +100,8 @@ jobs:
           for p in results/p*.in; do
             rm -rf scratch
             mkdir scratch
-            if [ "$TASK" = relax ]; then limit=1600; else limit=420; fi
-            timeout "$limit" mpirun -np 2 pw.x -in "$p" > "${p%.in}.out" 2>&1 || { tail -100 "${p%.in}.out"; exit 1; }
+            if [ "$TASK" = relax ]; then limit=3600; else limit=750; fi
+            timeout "$limit" mpirun -np 4 pw.x -nk 2 -in "$p" > "${p%.in}.out" 2>&1 || { tail -100 "${p%.in}.out"; exit 1; }
             grep -q 'JOB DONE' "${p%.in}.out"
             echo "$p"
             grep -E '! +total energy|highest occupied, lowest unoccupied|End of BFGS Geometry Optimization|Final enthalpy|JOB DONE' "${p%.in}.out" | tail -12
@@ -116,7 +114,7 @@ jobs:
           /
           0.0 0.0 0.0
           EOF
-            timeout 1800 mpirun -np 2 ph.x -in results/ph.in > results/ph.out 2>&1 || { tail -120 results/ph.out; exit 1; }
+            timeout 3600 mpirun -np 4 ph.x -nk 2 -in results/ph.in > results/ph.out 2>&1 || { tail -120 results/ph.out; exit 1; }
             grep -q 'JOB DONE' results/ph.out
             tail -220 results/ph.out
             cat results/bto.dynG
@@ -125,7 +123,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bto-r08-${{ matrix.task }}-k${{ matrix.k }}-w${{ matrix.w }}
+          name: bto-r09-${{ matrix.task }}-k${{ matrix.k }}-w${{ matrix.w }}
           path: |
             results/
             environment.txt
