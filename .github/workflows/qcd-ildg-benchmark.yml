@@ -1,0 +1,43 @@
+name: Public ILDG gauge-field ingestion benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/qcd-ildg-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gaugefields:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      JULIA_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.11.9'
+      - name: Fetch public ETMC benchmark and verify published checksum
+        run: |
+          curl -fL --retry 2 --connect-timeout 15 --max-time 150 'https://b2share.eudat.eu/records/1sfke-67w21/files/cA4.60.16.lime?download=1' -o benchmark.lime
+          echo 'ab9c9a487490c11bfc3108fd7ccf6b1a  benchmark.lime' | md5sum -c -
+          sha256sum benchmark.lime
+          ls -l benchmark.lime
+      - name: Install pinned Gaugefields
+        run: julia --project=. -e 'using Pkg; Pkg.add(PackageSpec(name="Gaugefields",version="0.7.3")); Pkg.status(;mode=Pkg.PKGMODE_MANIFEST)'
+      - name: Load actual gauge field and compare the published plaquette
+        run: |
+          julia --project=. -e '
+            using Gaugefields, InteractiveUtils
+            versioninfo()
+            L=[16,16,16,32]
+            U=Initialize_Gaugefields(3,1,L...;condition="cold")
+            load_gaugefield!(U,1,ILDG("benchmark.lime"),L,3)
+            t1=similar(U[1]); t2=similar(U[1])
+            p=real(calculate_Plaquette(U,t1,t2))/(6*prod(L)*3)
+            ref=0.540220116298
+            println("ETMC_CONFIG_2999_PLAQUETTE=",p)
+            println("ABS_ERROR=",abs(p-ref))
+            @assert isfinite(p) && abs(p-ref)<5e-10
+          '
