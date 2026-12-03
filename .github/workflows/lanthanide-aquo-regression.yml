@@ -1,0 +1,90 @@
+name: Generic lanthanide basis and aquo regression
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/lanthanide-aquo-regression.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {element: La, mult: 1}
+          - {element: Nd, mult: 4}
+          - {element: Pr, mult: 3}
+          - {element: Dy, mult: 6}
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMPI_MCA_osc: pt2pt
+      OMPI_MCA_btl: self,tcp
+      ELEMENT: ${{ matrix.element }}
+      MULT: ${{ matrix.mult }}
+    steps:
+      - name: Install public NWChem package
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nwchem
+          dpkg-query -W nwchem | tee version.txt
+      - name: Fetch and check official orbital and associated ECP libraries
+        run: |
+          curl --fail --location --retry 2 -o segmented.lib https://raw.githubusercontent.com/nwchemgit/nwchem/master/src/basis/libraries/stuttgart_rsc_segmented_ecp
+          curl --fail --location --retry 2 -o ecp.lib https://raw.githubusercontent.com/nwchemgit/nwchem/master/src/basis/libraries/stuttgart_rsc_1997_ecp
+          test "$(git hash-object segmented.lib)" = 8104a466fc57e1e4f996e1d5c4d479a00e83a90f
+          test "$(git hash-object ecp.lib)" = 1b107914ae528d359a54b939429da691fd2b3496
+          sha256sum segmented.lib ecp.lib | tee library-sha256.txt
+      - name: Make public fixed geometry test inputs
+        run: |
+          python3 - <<'PY'
+          import os, math
+          from pathlib import Path
+          el=os.environ['ELEMENT']; mult=int(os.environ['MULT'])
+          x=.9572*math.sin(math.radians(104.52/2))
+          z=.9572*math.cos(math.radians(104.52/2))
+          for name,metal,water in [('water',False,True),('ion',True,False),('aquo',True,True)]:
+              lines=['start '+name,'memory total 1100 mb','geometry units angstrom noautosym noautoz']
+              if metal: lines.append(f'  {el} 0 0 0')
+              if water:
+                  o=2.5 if metal else 0
+                  lines += [f'  O 0 0 {o:.9f}',f'  H {x:.9f} 0 {o+z:.9f}',f'  H {-x:.9f} 0 {o+z:.9f}']
+              lines += ['end',f'charge {3 if metal else 0}','basis spherical']
+              if metal: lines += [f'  {el} library "Stuttgart RSC Segmented/ECP" file segmented.lib']
+              if water: lines += ['  O library def2-svp','  H library def2-svp']
+              lines+=['end']
+              if metal: lines+=['ecp',f'  {el} library "Stuttgart RSC 1997 ECP" file ecp.lib','end']
+              lines+=['dft','  xc pbe0']
+              if metal and mult>1: lines+=['  odft']
+              lines += [f'  mult {mult if metal else 1}','  iterations 200','  convergence energy 1e-8 density 1e-7','  grid medium','end','task dft energy']
+              Path(name+'.nw').write_text('\n'.join(lines)+'\n')
+          PY
+      - name: Run generic scalar ECP regression
+        run: |
+          set -o pipefail
+          result=0
+          for f in water ion aquo; do
+            timeout 285 nwchem "$f.nw" > "$f.log" 2>&1
+            rc=$?
+            echo "$f rc=$rc" | tee -a status.txt
+            grep 'Total DFT energy' "$f.log" | tail -1 | tee -a status.txt || result=1
+            if [ "$rc" != 0 ]; then result=1; fi
+          done
+          exit "$result"
+        shell: bash --noprofile --norc {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lanthanide-aquo-${{ matrix.element }}
+          retention-days: 14
+          path: |
+            version.txt
+            library-sha256.txt
+            segmented.lib
+            ecp.lib
+            status.txt
+            *.nw
+            *.log
