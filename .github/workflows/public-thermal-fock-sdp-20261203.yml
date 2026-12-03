@@ -1,0 +1,57 @@
+name: Public thermal Fock SDP benchmark
+on:
+  push:
+    branches: [public-thermal-fock-sdp-20261203]
+permissions:
+  contents: read
+jobs:
+  sdp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install open-source solver
+        run: python -m pip install cvxpy==1.6.5 scs==3.2.7 numpy==2.2.6 scipy==1.15.3
+      - name: Standard truncated thermal attenuator
+        run: |
+          python - <<'PY'
+          import numpy as np, cvxpy as cp, scipy, scs, json, platform, math
+          K,L,E=2,3,.5
+          a,b=K+1,K+L+1
+          def coeff(n,m,j):
+              N=n+m
+              z=sum(math.comb(n,i)*math.comb(m,j-i)*(-1)**(m-j+i) for i in range(max(0,j-m),min(n,j)+1))
+              return z*math.sqrt(math.factorial(j)*math.factorial(N-j)/(2**N*math.factorial(n)*math.factorial(m)))
+          def choi(r):
+              p=r**np.arange(L+1);p=p/p.sum()
+              J=np.zeros((a*b,a*b))
+              for m in range(L+1):
+                  for k in range(K+m+1):
+                      v=np.zeros(a*b)
+                      for n in range(a):
+                          j=n+m-k
+                          if 0<=j<=n+m: v[j*a+n]=coeff(n,m,j)
+                      J+=p[m]*np.outer(v,v)
+              return J
+          J0,J1=choi(0.),choi(.2)
+          J=J0-J1
+          def pt(z): return cp.partial_trace(z,[b,a],axis=0)
+          assert max(np.max(abs(sum(H[i*a:(i+1)*a,i*a:(i+1)*a] for i in range(b))-np.eye(a))) for H in [J0,J1])<1e-12
+          G=np.diag(np.arange(a)); x=cp.Variable(a,nonneg=True)
+          W=cp.Variable((a*b,a*b),symmetric=True)
+          R=cp.kron(np.eye(b),cp.diag(x))
+          p=cp.Problem(cp.Maximize(cp.trace(J@W)),[cp.sum(x)==1,np.arange(a)@x<=E,R-W>>0,R+W>>0])
+          Z=cp.Variable((a*b,a*b),symmetric=True); t=cp.Variable(); mu=cp.Variable(nonneg=True)
+          d=cp.Problem(cp.Minimize(t+E*mu),[Z-J>>0,Z+J>>0,t*np.eye(a)+mu*G-pt(Z)>>0])
+          for prob in [p,d]: prob.solve(solver='SCS',eps=1e-8,max_iters=100000)
+          assert p.status.startswith('optimal') and d.status.startswith('optimal') and abs(p.value-d.value)<1e-5
+          print(json.dumps(dict(case='thermal-Fock',K=K,L=L,E=E,primal=p.value,dual=d.value,primal_status=p.status,dual_status=d.status,x=x.value.tolist(),energy=float(np.arange(a)@x.value),min_primal_eig=min(np.linalg.eigvalsh(M).min().item() for M in [np.kron(np.eye(b),np.diag(x.value))-W.value,np.kron(np.eye(b),np.diag(x.value))+W.value]),min_dual_eig=min(np.linalg.eigvalsh(M).min().item() for M in [Z.value-J,Z.value+J,t.value*np.eye(a)+mu.value*G-sum(Z.value[i*a:(i+1)*a,i*a:(i+1)*a] for i in range(b))]),t=t.value,mu=mu.value)))
+          # phase-charge blocks, rounded for independent exact arithmetic audit
+          groups=[[j*a+n for j in range(b) for n in range(a) if j-n==q] for q in range(-K,b)]
+          scale=10**9
+          def packed(M): return [[[int(round(M[i,j]*scale)) for j in g] for i in g] for g in groups]
+          print(json.dumps(dict(scale=scale,x=[int(round(v*scale)) for v in x.value],W=packed(W.value),Z=packed(Z.value),t=int(round(t.value*scale)),mu=int(round(mu.value*scale)))))
+          print(json.dumps(dict(python=platform.python_version(),cvxpy=cp.__version__,scs=scs.__version__,numpy=np.__version__,scipy=scipy.__version__)))
+          PY
