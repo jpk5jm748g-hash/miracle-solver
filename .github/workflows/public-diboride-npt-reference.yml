@@ -1,0 +1,92 @@
+name: Public diboride NPT reference
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-diboride-npt-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        metal: [Zr, Hf]
+        temperature: [1000, 2000, 3000]
+    env:
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install LAMMPS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lammps
+          dpkg-query -W lammps
+      - name: Short public reference NPT trajectory
+        shell: bash
+        run: |
+          set -euo pipefail
+          metal=${{ matrix.metal }}
+          T=${{ matrix.temperature }}
+          if [ "$metal" = Zr ]; then
+            stem=Zr-B
+            file=ZrB_pot2_DLB2011.lbtrsff
+          else
+            stem=Hf-B
+            file=HfB_DLB2011.lbtrsff
+          fi
+          curl -fLsS --retry 1 --max-time 40 "https://www.ctcms.nist.gov/potentials/Download/2011--Daw-M-S-Lawson-J-W-Bauschlicher-C-W--$stem/1/$file" -o potential.tersoff
+          sha256sum potential.tersoff
+          python3 - "$metal" "$T" <<'PY'
+          import math,sys
+          m,T=sys.argv[1],int(sys.argv[2])
+          a,c,mass=(3.17,3.55,91.224) if m=='Zr' else (3.15,3.52,178.49)
+          nx,ny,nz=4,3,4
+          # Rectangular basal supercell contains two primitive cells.
+          atoms=[]
+          for i in range(nx):
+              for j in range(ny):
+                  for k in range(nz):
+                      for u,v,w,typ in [(0,0,0,1),(1/3,2/3,.5,2),(2/3,1/3,.5,2)]:
+                          for shift in (0,1):
+                              x=(u-v/2+shift*.5)%1
+                              y=(v/2+shift*.5)%1
+                              atoms.append((typ,(i+x)*a,(j+y)*math.sqrt(3)*a,(k+w)*c))
+          with open('reference.data','w') as f:
+              f.write(f'Public C32 reference\n\n{len(atoms)} atoms\n2 atom types\n\n0 {nx*a} xlo xhi\n0 {ny*math.sqrt(3)*a} ylo yhi\n0 {nz*c} zlo zhi\n\nAtoms # atomic\n\n')
+              for i,(typ,x,y,z) in enumerate(atoms,1):f.write(f'{i} {typ} {x:.16g} {y:.16g} {z:.16g}\n')
+          open('in.ref','w').write(f"""units metal
+          atom_style atomic
+          boundary p p p
+          read_data reference.data
+          mass 1 {mass}
+          mass 2 10.81
+          pair_style tersoff
+          pair_coeff * * potential.tersoff {m} B
+          neighbor 2.0 bin
+          neigh_modify every 1 delay 0 check yes
+          timestep 0.0005
+          velocity all create {T} 20261203 mom yes rot no dist gaussian
+          thermo 1000
+          thermo_style custom step atoms temp press pxx pyy pzz pe ke etotal lx ly lz
+          fix bath all npt temp {T} {T} 0.1 x 0 0 1.0 y 0 0 1.0 z 0 0 1.0 couple xy
+          run 4000
+          variable aa equal lx/{nx}
+          variable cc equal lz/{nz}
+          variable bb equal ly/({ny}*sqrt(3.0))
+          variable tt equal temp
+          variable pp equal press
+          variable ee equal pe/atoms
+          fix measure all ave/time 20 100 2000 v_aa v_bb v_cc v_tt v_pp v_ee file blocks.txt
+          run 6000
+          """)
+          PY
+          lmp -in in.ref > trajectory.log
+          tail -55 trajectory.log
+          cat blocks.txt
+          python3 - <<'PY'
+          import json,statistics,math
+          rows=[list(map(float,s.split())) for s in open('blocks.txt') if not s.startswith('#')]
+          assert len(rows)==3 and all(len(r)==7 and all(map(math.isfinite,r)) for r in rows)
+          print("NPT_REFERENCE_JSON="+json.dumps({"blocks":rows,"mean":list(map(statistics.mean,zip(*[r[1:] for r in rows]))),"scope":"short classical NPT diagnostic; no equilibrium or phase certification"}))
+          PY
