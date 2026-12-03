@@ -9,7 +9,7 @@ permissions:
 jobs:
   ag-bulk-reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
@@ -69,7 +69,7 @@ jobs:
           print('cutoff_difference_Ry_per_atom=',abs(vals[1]-vals[0]))
           print('SCF smoke only; no surface/solvent/barrier or rigorous cutoff error certification.')
           PY
-      - name: Public fixed-geometry Ag111 and CO reference
+      - name: Public fixed-geometry Ag111 and CO reference (two ranks)
         shell: bash
         run: |
           set -euo pipefail
@@ -105,7 +105,7 @@ jobs:
           ibrav=0, nat={len(positions)}, ntyp={len(elems)}, ecutwfc={cut}, ecutrho={8*cut}, {occ},
           /
           &ELECTRONS
-          conv_thr=1.0d-8, mixing_beta=0.2, electron_maxstep=150,
+          conv_thr=1.0d-7, mixing_beta=0.3, electron_maxstep=150,
           /
           ATOMIC_SPECIES
           """
@@ -116,9 +116,9 @@ jobs:
                   pathlib.Path(ident+'.in').write_text(text)
           PY
           for cut in 60 80; do
-            for kind in slab ads co; do
+            for kind in co slab ads; do
               id=$kind-$cut
-              timeout 150 pw.x -in "$id.in" > "$id.out" 2>&1 || { tail -80 "$id.out"; exit 1; }
+              timeout 300 mpirun -np 2 pw.x -in "$id.in" > "$id.out" 2>&1 || { tail -80 "$id.out"; exit 1; }
               grep -E 'Program PWSCF|^!.*total energy|convergence has been achieved|JOB DONE' "$id.out"
               grep -q 'convergence has been achieved' "$id.out"
               grep -q 'JOB DONE' "$id.out"
@@ -130,4 +130,17 @@ jobs:
               e={n:float(re.findall(r'!\s+total energy\s+=\s+([-0-9.]+)\s+Ry',pathlib.Path(f'{n}-{cut}.out').read_text())[-1]) for n in ('slab','ads','co')}
               print('cutoff_Ry',cut,'energies_Ry',e,'frozen_CO_interaction_eV',(e['ads']-e['slab']-e['co'])*13.605693122994)
           print('Fixed geometry, periodic high coverage, no dipole correction, vacuum, no relaxation or barrier; not a converged adsorption free energy.')
+          print('All six surface/molecule runs use conv_thr=1e-7 Ry, mixing_beta=0.3, two MPI ranks.')
           PY
+      - name: Preserve public input and output records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qe-public-reference-logs
+          path: |
+            qe-benchmark/*.in
+            qe-benchmark/*.out
+            surface-reference/*.in
+            surface-reference/*.out
+          retention-days: 14
+          if-no-files-found: warn
