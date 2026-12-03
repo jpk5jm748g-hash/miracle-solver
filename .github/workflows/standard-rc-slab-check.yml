@@ -1,0 +1,65 @@
+name: Standard RC and dielectric slab solver cross-check
+on:
+  push:
+    branches: [solver-check-optics-rc-20261203]
+    paths: ['.github/workflows/standard-rc-slab-check.yml']
+permissions:
+  contents: read
+jobs:
+  standard-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install standard open-source solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice python3-meep
+          ngspice --version
+          /usr/bin/python3 -c 'import meep as mp; print(mp.__version__)'
+      - name: RC transient benchmark
+        run: |
+          cat > rc.cir <<'EOF'
+          * Standard RC step response, no research inputs
+          V1 in 0 PULSE(0 1 0 1p 1p 100n 200n)
+          R1 in out 1k
+          C1 out 0 1p
+          .tran 1p 10n
+          .measure tran tc WHEN v(out)=0.6321205588 RISE=1
+          .end
+          EOF
+          ngspice -b rc.cir | tee rc.log
+          /usr/bin/python3 - <<'PY'
+          import re
+          s=open('rc.log').read()
+          t=float(re.search(r'tc\s*=\s*([0-9.eE+-]+)',s).group(1))
+          print('RC crossing (s):', t)
+          assert abs(t/1e-9-1)<0.005
+          PY
+      - name: Lossless dielectric slab Maxwell benchmark
+        run: |
+          cat > slab.py <<'PY'
+          import meep as mp, math
+          f=1/1.55
+          n=1.5
+          d=.4
+          exact=1/(1+((n*n-1)**2/(4*n*n))*math.sin(2*math.pi*n*d/1.55)**2)
+          print('Analytic transmission:',exact,flush=True)
+          def run(res, slab):
+              sim=mp.Simulation(cell_size=mp.Vector3(0,0,10),dimensions=1,
+                boundary_layers=[mp.PML(1)],resolution=res,
+                geometry=[mp.Block(size=mp.Vector3(mp.inf,mp.inf,d),material=mp.Medium(index=n))] if slab else [],
+                sources=[mp.Source(mp.GaussianSource(f,fwidth=.2*f),component=mp.Ex,center=mp.Vector3(0,0,-3))])
+              mon=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(0,0,3)))
+              sim.run(until_after_sources=200)
+              val=mp.get_fluxes(mon)[0]
+              sim.reset_meep()
+              return val
+          errors=[]
+          for r in (40,80,160):
+              T=run(r,True)/run(r,False)
+              errors.append(abs(T-exact))
+              print('resolution',r,'transmission',T,'abs_error',errors[-1],flush=True)
+          assert errors[-1]<.002
+          print('Standard slab and RC tests PASS; no device qualification.')
+          PY
+          /usr/bin/python3 slab.py | tee slab.log
