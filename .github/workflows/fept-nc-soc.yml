@@ -11,8 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         axis: [z,x]
+        mesh: ['2 2 2','2 2 3']
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 9
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
@@ -28,7 +29,7 @@ jobs:
           for el in Fe Pt; do
             curl -fLsS --retry 2 --max-time 60 "https://raw.githubusercontent.com/pipidog/ONCVPSP/master/sg15/${el}_ONCV_PBE_fr.upf" -o "pseudo/$el.UPF"
           done
-          sha256sum pseudo/*.UPF
+          printf '%s\n' 'd4f25a43754a0e01d9d7ea05868c39722e6e357aa116123865edf4e71ef9016b  pseudo/Fe.UPF' 'c50ecc3796eb7b830a00f7f2050629cc1f6ff41b67da22c6a2c401ae471a8a7d  pseudo/Pt.UPF' | sha256sum -c
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           for el in ['Fe','Pt']:
@@ -45,15 +46,15 @@ jobs:
            calculation='scf', prefix='fept', pseudo_dir='./pseudo', outdir='./scratch', verbosity='high'
           /
           &SYSTEM
-           ibrav=0, nat=2, ntyp=2, ecutwfc=75, ecutrho=300,
+           ibrav=0, nat=2, ntyp=2, ecutwfc=60, ecutrho=240,
            noncolin=.true., lspinorb=.true., nosym=.true., noinv=.true.,
-           occupations='smearing', smearing='fd', degauss=0.01,
+           occupations='smearing', smearing='fd', degauss=0.02,
            starting_magnetization(1)=0.18, starting_magnetization(2)=0.03,
            angle1(1)=$a, angle1(2)=$a, angle2(1)=0.0, angle2(2)=0.0,
-           constrained_magnetization='atomic direction', lambda=0.1
+           constrained_magnetization='total direction', fixed_magnetization(3)=$a, lambda=0.005
           /
           &ELECTRONS
-           conv_thr=5.0d-9, mixing_beta=0.10, electron_maxstep=100
+           conv_thr=1.0d-8, mixing_beta=0.12, electron_maxstep=80
           /
           ATOMIC_SPECIES
           Fe 55.845 Fe.UPF
@@ -66,11 +67,11 @@ jobs:
           Fe 0 0 0
           Pt 0.5 0.5 0.5
           K_POINTS automatic
-          3 3 3 0 0 0
+          ${{ matrix.mesh }} 0 0 0
           EOF
           cat fept.in
           set +e
-          timeout 660s mpirun -np 2 pw.x -nk 2 -in fept.in > fept.out 2>&1
+          timeout 360s mpirun -np 2 pw.x -nk 2 -in fept.in > fept.out 2>&1
           rc=$?
           set -e
           tail -100 fept.out
