@@ -1,0 +1,138 @@
+name: Public stirred reactor stability and molecular saddle reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/combustion-stability-saddle.yml'
+permissions:
+  contents: read
+jobs:
+  psr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check cantera==3.1.0 numpy==1.26.4 scipy==1.13.1
+      - name: Public 1 L methane PSR, constant-pressure limiting Jacobian
+        run: |
+          python -u - <<'PY'
+          import cantera as ct, numpy as np, scipy, scipy.linalg as la, os, json, platform
+          out=dict(cantera=ct.__version__,numpy=np.__version__,scipy=scipy.__version__,python=platform.python_version(),sha=os.environ['GITHUB_SHA'],scope='Fixed-volume ideal pressure-constrained PSR, 1 L, 1 atm; Jacobian numerical',rows=[])
+          def save():
+              with open('psr-stability.json','w') as f:json.dump(out,f,indent=2)
+          for phi in (.7,.9,1.):
+              for UA in (0.,.05):
+                  g=ct.Solution('gri30.yaml',transport_model=None);g.TP=300,ct.one_atm;g.set_equivalence_ratio(phi,'CH4','O2:1,N2:3.76')
+                  yin=g.Y.copy();hin=g.enthalpy_mass;W=g.molecular_weights.copy();B=np.array([[g.n_atoms(k,m)/W[k] for k in range(g.n_species)] for m in range(g.n_elements)])
+                  E=la.null_space(B); assert E.shape==(53,48)
+                  V=.001;p=ct.one_atm;Ts=2000.
+                  inlet=ct.Reservoir(g);b=ct.Solution('gri30.yaml',transport_model=None);b.TPY=g.TPY;b.equilibrate('HP')
+                  ex=ct.Reservoir(b);r=ct.IdealGasReactor(b);r.volume=V
+                  envgas=ct.Solution('gri30.yaml',transport_model=None);envgas.TP=300,p;env=ct.Reservoir(envgas);wall=ct.Wall(r,env,A=1.,U=UA)
+                  tau=.1;mc=ct.MassFlowController(inlet,r,mdot=lambda t:r.mass/tau);pc=ct.PressureController(r,ex,primary=mc,K=.001)
+                  net=ct.ReactorNet([r]);net.rtol=1e-9;net.atol=1e-15
+                  for tau in np.geomspace(.1,1e-4,25):
+                      net.initial_time=0.;net.advance_to_steady_state(max_steps=50000,residual_threshold=1e-7)
+                      if r.T<500:break
+                      g.TPY=r.T,p,r.thermo.Y
+                      T=g.T;Y=g.Y.copy();X=g.X.copy();rho=g.density;C=g.density_mole;h=g.enthalpy_mass;cp=g.cp_mass
+                      hm=g.partial_molar_enthalpies/W;cpm=g.partial_molar_cp/W
+                      om=g.net_production_rates.copy();v=1/rho
+                      fy=(yin-Y)/tau+W*om*v
+                      fT=((hin-h)/tau-UA*(T-300)*v/V-hm@fy)/cp
+                      dX=(np.diag(1/W)-np.outer(X,1/W))@E/(Y@(1/W))
+                      dvY=(ct.gas_constant*T/p)*(1/W)@E
+                      dvT=v/T
+                      g.derivative_settings={'skip-third-bodies':False,'skip-falloff':False}
+                      omY=g.net_production_rates_ddX@dX;omT=g.net_production_rates_ddT-g.net_production_rates_ddC*C/T
+                      fYY=-E/tau+W[:,None]*(omY*v+np.outer(om,dvY));fYT=W*(omT*v+om*dvT)
+                      eps=.01;g.TPY=T+eps,p,Y;cpplus=g.cp_mass;g.TPY=T-eps,p,Y;cpminus=g.cp_mass;g.TPY=T,p,Y
+                      dcpT=(cpplus-cpminus)/(2*eps)
+                      fTY=(-(hm@E)/tau-UA*(T-300)*dvY/V-hm@fYY-fT*(cpm@E))/cp
+                      fTT=(-cp/tau-UA*(v+(T-300)*dvT)/V-cpm@fy-hm@fYT-fT*dcpT)/cp
+                      J=np.block([[E.T@fYY,(E.T@fYT*Ts)[:,None]],[(fTY/Ts)[None,:],np.array([[fTT]])]])
+                      eig=la.eigvals(J);ab=float(np.max(eig.real))
+                      # Independent positive-composition temperature directional derivative.
+                      def rhs(t):
+                          g.TPY=t,p,Y;yy=(yin-g.Y)/tau+W*g.net_production_rates/g.density
+                          tt=((hin-g.enthalpy_mass)/tau-UA*(t-300)/(V*g.density)-(g.partial_molar_enthalpies/W)@yy)/g.cp_mass
+                          return np.r_[E.T@yy,tt/Ts]
+                      d=(rhs(T+eps)-rhs(T-eps))/(2*eps)*Ts;g.TPY=T,p,Y
+                      rel=float(la.norm(d-J[:,-1])/max(1,la.norm(d)))
+                      row=dict(phi=phi,UA_WK=UA,tau_s=float(tau),T_K=T,max_real_eigenvalue_s=ab,imag_at_max_s=float(eig[np.argmax(eig.real)].imag),temperature_direction_relative_difference=rel,steady_Y_inf_s=float(max(abs(fy))),steady_T_K_s=float(fT))
+                      out['rows'].append(row);save();print(json.dumps(row),flush=True)
+          assert len(out['rows'])>100
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: psr-stability
+          path: psr-stability.json
+          retention-days: 14
+  saddle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 geometric==1.1 numpy==1.26.4 scipy==1.13.1
+      - name: Search public methane OH hydrogen abstraction saddle
+        run: |
+          python -u - <<'PY'
+          import pyscf,geometric,numpy as np,scipy,scipy.linalg as la,json,os,math,traceback
+          from pyscf import gto,dft
+          from pyscf.geomopt import geometric_solver
+          from pyscf.data import nist
+          out=dict(pyscf=pyscf.__version__,geometric=geometric.__version__,sha=os.environ['GITHUB_SHA'],method='B3LYP/6-31G*',status='attempted')
+          def save():
+              with open('methane-saddle.json','w') as f:json.dump(out,f,indent=2)
+          save()
+          try:
+              # Public standard reaction; geometry is a search seed, not an assumed saddle.
+              r=1.09*math.sqrt(8/9)
+              geom=[('C',(0,0,0)),('H',(0,0,1.27))]+[('H',(r*math.cos(t),r*math.sin(t),-1.09/3)) for t in (0,2*math.pi/3,4*math.pi/3)]+[('O',(0,0,2.47)),('H',(.94,0,2.71))]
+              m=gto.M(atom=geom,unit='Angstrom',basis='6-31g*',spin=1,verbose=0)
+              def mf(m):
+                  f=dft.UKS(m) if m.spin else dft.RKS(m);f.xc='b3lyp';f.grids.level=3;f.conv_tol=1e-10;return f
+              f=mf(m);f.kernel();assert f.converged
+              ok,mt=geometric_solver.kernel(f,transition=True,hessian=True,trust=.02,tmax=.06,maxsteps=60,convergence_grms=3e-5,convergence_gmax=4.5e-5)
+              ft=mf(mt);ft.kernel();assert ft.converged
+              grad=ft.nuc_grad_method().kernel();H=ft.Hessian().kernel().transpose(0,2,1,3).reshape(3*mt.natm,3*mt.natm)
+              mass=mt.atom_mass_list(isotope_avg=True);coords=mt.atom_coords();center=(mass[:,None]*coords).sum(axis=0)/mass.sum();x=coords-center
+              B=np.column_stack([np.tile(e,(mt.natm,1)).ravel() for e in np.eye(3)]+[np.cross(np.tile(e,(mt.natm,1)),x).ravel() for e in np.eye(3)])
+              root=np.repeat(np.sqrt(mass),3);Q=la.null_space((root[:,None]*B).T)
+              lam=la.eigvalsh(Q.T@(H/root[:,None]/root[None,:])@Q)
+              conv=math.sqrt(nist.HARTREE2J/(nist.ATOMIC_MASS*nist.BOHR_SI**2))/(2*math.pi*nist.LIGHT_SPEED_SI*100)
+              freqs=np.sign(lam)*np.sqrt(abs(lam))*conv
+              out.update(optimization_converged=bool(ok),gradient_max_Ha_bohr=float(abs(grad).max()),geometry_bohr=coords.tolist(),energy_Ha=float(ft.e_tot),spin_squared=float(ft.spin_square()[0]),frequencies_signed_cm1=freqs.tolist(),negative_modes=int(sum(freqs<0)),expected_modes=15)
+              out['status']='numerical_saddle_candidate' if ok and len(freqs)==15 and sum(freqs<0)==1 and abs(grad).max()<1e-4 else 'not_certified'
+              save()
+              # Independent isolated endpoint energies in the same method, relaxed by minimization.
+              a=1.09/math.sqrt(3); geoms=[([('C',(0,0,0))]+[('H',(a*i,a*j,a*k)) for i,j,k in [(1,1,1),(1,-1,-1),(-1,1,-1),(-1,-1,1)]],0),([('O',(0,0,0)),('H',(0,0,.97))],1)]
+              ens=[]
+              for gg,spin in geoms:
+                  mm=gto.M(atom=gg,unit='Angstrom',basis='6-31g*',spin=spin,verbose=0)
+                  f=mf(mm); f.kernel(); yes,mopt=geometric_solver.kernel(f,maxsteps=40); f=mf(mopt); f.kernel()
+                  ens.append(dict(converged=bool(yes and f.converged),E_Ha=float(f.e_tot),gradient_max=float(abs(f.nuc_grad_method().kernel()).max())))
+              out['reactants']=ens;out['electronic_barrier_kJmol']=2625.499639*(out['energy_Ha']-sum(v['E_Ha'] for v in ens));save()
+          except Exception as e:
+              out.update(error=str(e),traceback=traceback.format_exc());save();raise
+          finally:
+              print(json.dumps(out),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: methane-saddle
+          path: methane-saddle.json
+          retention-days: 14
