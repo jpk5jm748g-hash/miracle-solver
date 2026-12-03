@@ -1,0 +1,32 @@
+name: Public SRN straight-guide MPB benchmark
+on:
+  push:
+    branches: [public-srn-mode-benchmark-20261203]
+    paths: ['.github/workflows/public_srn_mode_benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  mode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MPB
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mpb
+          dpkg-query -W mpb
+      - name: Mesh and supercell screen
+        run: |
+          set -euo pipefail
+          export OMP_NUM_THREADS=1
+          for args in 'transverse=4 pixels=24' 'transverse=4 pixels=40' 'transverse=4 pixels=56' 'transverse=6 pixels=40'; do
+            echo "CASE $args"
+            mpb $args lambda0=1.55 benchmarks/srn_rectangular.ctl | tee -a mpb_results.log
+          done
+          grep -E '^(INPUT|MODE_VG|MODE_NEFF)' mpb_results.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-srn-mode-logs
+          path: mpb_results.log
+          retention-days: 14
