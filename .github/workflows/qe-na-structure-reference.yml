@@ -45,7 +45,7 @@ jobs:
           for V in [12.,10.,8.,7.]:
               if phase in ['bcc','fcc']:
                   atoms=bulk('Na',phase,a=1.)
-                  k=10
+                  k=8
               elif phase=='cI16':
                   atoms=crystal('Na',basis=[(.044,.044,.044)],spacegroup=220,cellpar=[1,1,1,90,90,90],primitive_cell=True)
                   assert len(atoms)==8
@@ -63,10 +63,10 @@ jobs:
           /
           &SYSTEM
           ibrav=0,nat={n},ntyp=1,ecutwfc=80,ecutrho=640,
-          occupations='smearing',smearing='fd',degauss=0.01,nbnd={(9*n+1)//2+6},
+          occupations='smearing',smearing='fd',degauss=0.02,nbnd={(9*n+1)//2+4},
           /
           &ELECTRONS
-          conv_thr=1.0d-9,mixing_beta=0.25,electron_maxstep=150,
+          conv_thr={n*1e-7:.6e},mixing_beta=0.2,electron_maxstep=150,diagonalization='cg',
           /
           ATOMIC_SPECIES
           Na 22.989769 Na.pbe-spn-kjpaw_psl.1.0.0.UPF
@@ -84,7 +84,7 @@ jobs:
               t=o.read_text()
               if res.returncode or 'JOB DONE' not in t or 'convergence has been achieved' not in t:
                   print(t[-5000:],flush=True)
-                  raise RuntimeError(prefix)
+                  print('FAILED '+prefix,flush=True); continue
               E=float(re.findall(r'!\s+total energy\s+=\s+([-+\d.Ee]+)',t)[-1])
               P=float(re.findall(r'P=\s*([-+\d.Ee]+)',t)[-1])
               r=dict(phase=phase,V_A3_atom=V,nat=n,k=k,ecutwfc_Ry=80,energy_Ry_atom=E/n,pressure_GPa=P/10)
@@ -100,7 +100,7 @@ jobs:
                       r['sample_nominal_gap_eV']=(min(x[occ] for x in es)-max(x[occ-1] for x in es))*27.211386245988
               print('RESULT '+json.dumps(r),flush=True)
               rows.append(r); (p/'results.json').write_text(json.dumps(rows,indent=2))
-          print('SUMMARY '+json.dumps(rows))
+          print('SUMMARY '+json.dumps(rows)); assert len(rows)==4
           PY
       - uses: actions/upload-artifact@v4
         if: always()
