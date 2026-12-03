@@ -1,0 +1,91 @@
+name: Public generic finite hitting-set optimality certificate
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/coq-generic-hitting-set.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install Coq and verify generic textbook set checker
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends coq
+          coqc --version
+          cat > GenericHittingSet.v <<'COQ'
+          From Coq Require Import List Bool Arith.
+          Import ListNotations.
+          Definition memn (x:nat) (s:list nat) := existsb (Nat.eqb x) s.
+          Lemma memn_spec : forall x s, memn x s = true <-> In x s.
+          Proof.
+           intros x s. unfold memn. rewrite existsb_exists. split.
+           - intros [y [Hy E]]. apply Nat.eqb_eq in E. subst. exact Hy.
+           - intro H. exists x. split; [exact H|apply Nat.eqb_refl].
+          Qed.
+          Definition intersects (s t:list nat) := existsb (fun x => memn x t) s.
+          Definition hits (cs:list (list nat)) (s:list nat) :=
+           forallb (fun c => intersects c s) cs.
+          Lemma intersects_spec : forall s t,
+           intersects s t = true <-> exists x, In x s /\ In x t.
+          Proof.
+           intros s t. unfold intersects. rewrite existsb_exists.
+           split.
+           - intros [x [H E]]. exists x. split; [exact H|apply memn_spec; exact E].
+           - intros [x [H E]]. exists x. split; [exact H|apply memn_spec; exact E].
+          Qed.
+          Theorem hits_spec : forall cs s, hits cs s = true <->
+           forall c, In c cs -> exists x, In x c /\ In x s.
+          Proof.
+           intros cs s. unfold hits. rewrite forallb_forall.
+           split.
+           - intros H c C. apply intersects_spec. apply H. exact C.
+           - intros H c C. apply intersects_spec. apply H. exact C.
+          Qed.
+          Definition better (cs:list (list nat)) (s t:list nat) :=
+           negb (hits cs t) || Nat.leb (length s) (length t).
+          Definition check_min (cs:list (list nat)) (s:list nat) (domain:list (list nat)) :=
+           hits cs s && forallb (better cs s) domain.
+          Theorem check_min_sound : forall cs s domain,
+           check_min cs s domain = true ->
+           hits cs s = true /\
+           forall t, In t domain -> hits cs t = true -> length s <= length t.
+          Proof.
+           intros cs s domain H. unfold check_min in H.
+           apply andb_true_iff in H. destruct H as [A B].
+           split; [exact A|].
+           intros t I T. rewrite forallb_forall in B. specialize (B t I).
+           unfold better in B. rewrite T in B. simpl in B. apply Nat.leb_le. exact B.
+          Qed.
+          Theorem check_min_complete : forall cs s domain,
+           hits cs s = true ->
+           (forall t, In t domain -> hits cs t = true -> length s <= length t) ->
+           check_min cs s domain = true.
+          Proof.
+           intros cs s domain H M. unfold check_min.
+           rewrite H. simpl. apply forallb_forall. intros t I.
+           unfold better. destruct (hits cs t) eqn:E; simpl.
+           - apply Nat.leb_le. eapply M; eassumption.
+           - reflexivity.
+          Qed.
+          Example public_example : check_min [[0;1];[1;2]] [1]
+           [ [];[0];[1];[2];[0;1];[0;2];[1;2];[0;1;2] ] = true.
+          Proof. reflexivity. Qed.
+          Print Assumptions hits_spec.
+          Print Assumptions check_min_sound.
+          Print Assumptions check_min_complete.
+          Require Extraction.
+          Extraction Language OCaml.
+          Extraction "checker.ml" check_min.
+          COQ
+          sha256sum GenericHittingSet.v
+          coqc GenericHittingSet.v
+          coqchk GenericHittingSet > coqchk.log 2>&1
+          tail -n 8 coqchk.log
+          ocamlc -c checker.mli
+          ocamlc -c checker.ml
+          echo "KERNEL_AND_EXTRACTION_PASS"
