@@ -1,0 +1,84 @@
+name: Public silicon DFPT real-space harmonic reference
+on:
+  push:
+    paths: ['.github/workflows/public-si-dfpt-mesh-dec03.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  harmonic:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        cut: [35, 50]
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+      - env:
+          CUT: ${{ matrix.cut }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/qesi; cd /tmp/qesi
+          curl -fsSL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Si.pbe-n-kjpaw_psl.1.0.0.UPF -o Si.UPF
+          sha256sum Si.UPF
+          cat > scf.in <<EOF
+          &CONTROL
+          calculation='scf', prefix='si', pseudo_dir='./', outdir='./tmp'
+          /
+          &SYSTEM
+          ibrav=2, celldm(1)=10.261212, nat=2, ntyp=1, ecutwfc=$CUT, ecutrho=$((8*CUT)), occupations='fixed'
+          /
+          &ELECTRONS
+          conv_thr=1.0d-10
+          /
+          ATOMIC_SPECIES
+          Si 28.0855 Si.UPF
+          ATOMIC_POSITIONS alat
+          Si 0 0 0
+          Si 0.25 0.25 0.25
+          K_POINTS automatic
+          4 4 4 0 0 0
+          EOF
+          mpirun -np 1 pw.x -in scf.in > scf.out
+          grep -E 'Program PWSCF|JOB DONE' scf.out
+          grep -q 'JOB DONE' scf.out
+          cat > ph.in <<'EOF'
+          silicon DFPT reference mesh
+          &inputph
+          tr2_ph=1.0d-13, prefix='si', outdir='./tmp', fildyn='si.dyn', ldisp=.true., nq1=2, nq2=2, nq3=2
+          /
+          EOF
+          mpirun -np 1 ph.x -in ph.in > ph.out || { tail -100 ph.out; exit 1; }
+          grep -E 'Program PHONON|freq \(|JOB DONE|Calculation of q' ph.out
+          grep -q 'JOB DONE' ph.out
+          cat > q2r.in <<'EOF'
+          &input
+          fildyn='si.dyn', flfrc='si.fc', zasr='simple'
+          /
+          EOF
+          q2r.x -in q2r.in > q2r.out
+          cat q2r.out
+          grep -q 'JOB DONE' q2r.out
+          sha256sum si.fc si.dyn*
+          cat > matdyn.in <<'EOF'
+          &input
+          asr='crystal', flfrc='si.fc', flfrq='si.freq', q_in_cryst_coord=.false.
+          /
+          5
+          0.0 0.0 0.0
+          0.0 0.0 0.1
+          0.0 0.0 0.5
+          0.0 0.0 1.0
+          0.5 0.5 0.5
+          EOF
+          matdyn.x -in matdyn.in > matdyn.out
+          cat matdyn.out
+          grep -q 'JOB DONE' matdyn.out
+          echo "FREQ_BEGIN"; cat si.freq; echo "FREQ_END"
+          echo "FC_BEGIN"; cat si.fc; echo "FC_END"
