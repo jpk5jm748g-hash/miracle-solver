@@ -1,0 +1,73 @@
+name: Public QE higher k mesh and magnetic branch
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-qe-k4-ferro.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [k4original, k3ferro]
+    steps:
+      - name: Install pinned QE 7.6 using conda-forge
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qeref
+          create-args: >-
+            -c conda-forge qe=7.6=mpi_mpich_he3edec4_4 python=3.12 ase=3.26.0
+          cache-environment: false
+      - name: Retrieve and authenticate public SSSP files
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          mkdir -p output pseudo
+          base='https://archive.materialscloud.org/records/rcyfm-68h65/files'
+          curl --fail --location --max-time 90 "$base/SSSP_1.3.0_PBE_precision.json?download=1" -o metadata.json
+          curl --fail --location --max-time 90 "$base/SSSP_1.3.0_PBE_precision.tar.gz?download=1" -o pseudos.tar.gz
+          echo '1692c5c9ce89e1c7c783f8f0eee0cbfa  metadata.json' | md5sum -c -
+          echo 'fde94756886f32ada7bf597547557eb5  pseudos.tar.gz' | md5sum -c -
+          micromamba run -n qeref python - <<'PY'
+          from ase.build import bulk,make_supercell
+          from ase.io import write
+          import json,tarfile,pathlib,hashlib,numpy as np
+          names=['Co','Cr','Fe','Mn','Ni']; data=json.load(open('metadata.json')); d=pathlib.Path('pseudo')
+          with tarfile.open('pseudos.tar.gz') as t:
+              for k in names:
+                  fn=data[k]['filename']; ms=[m for m in t.getmembers() if pathlib.PurePosixPath(m.name).name==fn and m.isfile()]; assert len(ms)==1
+                  raw=t.extractfile(ms[0]).read(); assert hashlib.md5(raw).hexdigest()==data[k]['md5']; (d/fn).write_bytes(raw)
+          import os
+          case=os.environ['CASE']
+          a=make_supercell(bulk('Ni','fcc',a=3.59),[[1,1,1],[-1,1,0],[0,-1,2]])
+          assert len(a)==5;a.set_chemical_symbols(names);a.set_initial_magnetic_moments({'k4original':[.4,-.3,.5,-.4,.2],'k3ferro':[.4,.3,.5,.4,.2]}[case])
+          for kmesh,label in [(((4,4,4) if case=='k4original' else (3,3,3)),case)]:
+              write('output/'+label+'.in',a,format='espresso-in',pseudopotentials={k:data[k]['filename'] for k in names},input_data={'control':{'calculation':'scf','prefix':label,'pseudo_dir':'./pseudo','outdir':'./scratch','tprnfor':True},'system':{'ecutwfc':max(data[k]['cutoff_wfc'] for k in names),'ecutrho':max(data[k]['cutoff_rho'] for k in names),'nspin':2,'occupations':'smearing','smearing':'mv','degauss':0.02},'electrons':{'conv_thr':1e-8,'mixing_beta':0.2,'electron_maxstep':160}},kpts=kmesh)
+          PY
+          sha256sum metadata.json pseudos.tar.gz pseudo/* > output/assets.txt
+      - name: Run reference magnetic branch
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 UCX_TLS=tcp,self FI_PROVIDER=tcp
+          nproc | tee output/cpus.txt
+          mkdir -p scratch
+          micromamba list -n qeref > output/environment.txt
+          for label in "$CASE"; do
+            set +e
+            timeout 480 micromamba run -n qeref mpiexec -n 4 pw.x -in "output/$label.in" > "output/$label.log" 2>&1
+            echo "$label return_code=$?" | tee -a output/status.txt
+            set -e
+            grep -E 'Program PWSCF|! +total energy|convergence has been achieved|JOB DONE|Error in routine|convergence NOT achieved' "output/$label.log" || true
+          done
+      - name: Save DFT diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-qe-v9-${{ matrix.case }}
+          path: output/
+          retention-days: 14
