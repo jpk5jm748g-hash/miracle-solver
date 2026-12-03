@@ -1,0 +1,68 @@
+name: OpenFOAM phase change reference
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/openfoam-phase-change.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase-change:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install CFD solver and public examples
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          dpkg-query -W openfoam openfoam-examples
+      - name: Compare alternative final pressure preconditioners on public tutorial
+        shell: bash
+        run: |
+          export WM_PROJECT_DIR=/usr/share/openfoam
+          export FOAM_ETC=/usr/share/openfoam/etc
+          command -v interCondensatingEvaporatingFoam
+          # Debian-packaged binaries work without upstream shell initialization.
+          base=/usr/share/doc/openfoam-examples/examples/multiphase/interCondensatingEvaporatingFoam/condensatingVessel
+          for method in DIC GAMG; do
+            maxiter=1200
+            dt=0.000025
+            dest="$RUNNER_TEMP/condensation-$method"
+            cp -r "$base" "$dest"
+            chmod -R u+w "$dest"
+            cd "$dest"
+            python3 - "$maxiter" "$method" <<'PY'
+          import pathlib,re,sys
+          p=pathlib.Path("system/fvSolution"); s=p.read_text()
+          print("PRESSURE_METHOD",sys.argv[2])
+          start=s.index("    p_rghFinal"); end=s.index('    "pcorr',start)
+          method=sys.argv[2]
+          if method=="DIC": body="solver PCG; preconditioner DIC;"
+          else: body="solver GAMG; smoother DICGaussSeidel; nPreSweeps 2; nPostSweeps 2; nFinestSweeps 2; cacheAgglomeration false; nCellsInCoarsestLevel 10; agglomerator faceAreaPair; mergeLevels 1;"
+          s=s[:start]+f"    p_rghFinal {{ {body} tolerance 1e-9; relTol 0; maxIter {sys.argv[1]}; }}\n\n"+s[end:]; n=1
+          print("ITERATION_CAP_REPLACEMENTS",n)
+          assert n>0, "No explicit 300 iteration cap found"
+          p.write_text(s)
+          PY
+            blockMesh > log.blockMesh 2>&1 || { tail -80 log.blockMesh; exit 1; }
+            foamDictionary system/controlDict -entry endTime -set 0.001
+            foamDictionary system/controlDict -entry deltaT -set "$dt"
+            foamDictionary system/controlDict -entry adjustTimeStep -set false
+            foamDictionary system/controlDict -entry writeControl -set timeStep
+            foamDictionary system/controlDict -entry writeInterval -set 1000
+            timeout 150 interCondensatingEvaporatingFoam > log.phaseChange 2>&1 || { tail -100 log.phaseChange; exit 1; }
+            python3 - "$dt" "$maxiter" "$method" <<'PY'
+          import sys,re,json,math
+          s=open("log.phaseChange").read()
+          ts=re.findall(r"^Time\s*=\s*([0-9.eE+-]+)",s,re.M)
+          al=re.findall(r"Liquid phase volume fraction\s*=\s*([0-9.eE+-]+)\s+Min\(alpha.liquid\)\s*=\s*([0-9.eE+-]+)\s+Max\(alpha.liquid\)\s*=\s*([0-9.eE+-]+)",s)
+          temp=re.findall(r"min/max\(T\)\s*=\s*([0-9.eE+-]+),\s*([0-9.eE+-]+)",s)
+          p=re.findall(r"Solving for p_rgh, Initial residual = [^,]+, Final residual = ([0-9.eE+-]+), No Iterations (\d+)",s)
+          assert ts and al and temp and p and re.search(r"^End\s*$",s,re.M)
+          final=float(ts[-1]); alpha=list(map(float,al[-1])); T=list(map(float,temp[-1]))
+          data=dict(method=sys.argv[3],iteration_cap=int(sys.argv[2]),dt=float(sys.argv[1]),final_time=final,n_steps=len(ts),alpha=alpha,T=T,pressure_last=float(p[-1][0]),pressure_final_solve_max=max(float(v) for v,n in p[1::2]),pressure_final_solve_exceeds_1e9=sum(float(v)>1e-9 for v,n in p[1::2]),pressure_solve_count=len(p),pressure_max_iterations=max(int(n) for _,n in p),pressure_300_or_more=sum(int(n)>=300 for _,n in p),pressure_cap_hits=sum(int(n)>=int(sys.argv[2]) for _,n in p),pressure_cap_residuals=[float(v) for v,n in p if int(n)>=int(sys.argv[2])],max_final_pressure_residual=max(float(v) for v,n in p))
+          print("REFINEMENT_JSON "+json.dumps(data,sort_keys=True),flush=True)
+          assert abs(final-.001)<1e-8 and all(math.isfinite(x) for x in alpha+T)
+          assert -1e-6<=alpha[1]<=alpha[2]<=1+1e-6
+          PY
+          done
