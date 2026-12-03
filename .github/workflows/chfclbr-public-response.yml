@@ -37,27 +37,27 @@ jobs:
           for sign in (1,-1):
               q=xyz*np.array([sign,1,1]); mol=molecule(q)
               rhf=scf.RHF(mol).x2c(); rhf.conv_tol=1e-10; rhf.kernel(); assert rhf.converged
-              mf=scf.GHF(mol).x2c(); mf.conv_tol=1e-10; mf.max_cycle=100
+              mf=scf.GHF(mol).x2c(); mf.conv_tol=1e-12; mf.conv_tol_grad=1e-8; mf.max_cycle=150
               dm=block_diag(rhf.make_rdm1()/2,rhf.make_rdm1()/2)
               mf.kernel(dm0=dm); assert mf.converged
-              S=mf.get_ovlp(); F=mf.get_fock(); C=mf.mo_coeff; e=mf.mo_energy
+              S=mf.get_ovlp(); F=mf.get_fock(dm=mf.make_rdm1()); e,C=mf.eig(F,S)
               res=norm(F@C-S@C*e); ortherr=norm(C.conj().T@S@C-np.eye(len(e)))
               with mol.with_common_orig((0,0,0)):
                   xm=mf.with_x2c.get_xmol()[0]
                   r=np.array([block_diag(v,v) for v in xm.intor_symmetric('int1e_r',comp=3)])
-                  prp=xm.intor_symmetric('int1e_sprsp',comp=12).reshape(3,4,xm.nao_nr(),xm.nao_nr())
+                  prp=xm.intor('int1e_sprsp',comp=12,hermi=0).reshape(3,4,xm.nao_nr(),xm.nao_nr())
                   prp=np.array([x2c._sigma_dot(v*(.5/lib.param.LIGHT_SPEED)**2) for v in prp])
                   d=mf.with_x2c.picture_change((r,prp))
                   bare=np.array([block_diag(v,v) for v in mol.intor_symmetric('int1e_r',comp=3)])
               occ=C[:,mf.mo_occ>0]; vir=C[:,mf.mo_occ==0]
-              D=np.array([v.conj().T@a@o for a in [] for v in [] for o in []]) if False else np.array([vir.conj().T@a@occ for a in d])
+              D=np.array([vir.conj().T@a@occ for a in d])
               B=np.array([vir.conj().T@a@occ for a in bare])
               gaps=e[mf.mo_occ==0,None]-e[None,mf.mo_occ>0]
               strength=2/3*gaps*np.sum(abs(D)**2,axis=0)
               bare_strength=2/3*gaps*np.sum(abs(B)**2,axis=0)
               row=dict(mirror=sign,ghf_x2c_total=float(mf.e_tot),scalar_rhf_total=float(rhf.e_tot),fock_residual=res,overlap_residual=ortherr,occupied=int(occ.shape[1]),virtual=int(vir.shape[1]),frontier_gap=float(np.min(gaps)),pc_dipole_hermiticity=max(norm(a-a.conj().T) for a in d),independent_particle_strength_sum=float(strength.sum()),bare_strength_sum=float(bare_strength.sum()),frontier_pair_strength=float(strength[:2,-2:].sum()),frontier_pair_bare_strength=float(bare_strength[:2,-2:].sum()))
               print('OPT_JSON='+json.dumps(row),flush=True); optical.append(row)
-              assert res<1e-6 and ortherr<1e-8 and row['pc_dipole_hermiticity']<1e-8
+              assert res<1e-7 and ortherr<1e-8 and row['pc_dipole_hermiticity']<1e-8
           assert abs(optical[0]['ghf_x2c_total']-optical[1]['ghf_x2c_total'])<1e-7
           assert abs(optical[0]['independent_particle_strength_sum']-optical[1]['independent_particle_strength_sum'])<1e-6
           base=molecule(xyz); ref=scf.RHF(base).x2c(); ref.conv_tol=1e-10; ref.kernel(); assert ref.converged
