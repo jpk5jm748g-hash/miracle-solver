@@ -1,0 +1,39 @@
+name: Public optical and CMOS cell benchmarks
+on:
+  push:
+    branches: [public-optical-cmos-cell-benchmark-20261203]
+    paths: ['.github/workflows/public_optical_cmos_bench.yml']
+permissions:
+  contents: read
+jobs:
+  cells:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install public solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mpb ngspice
+          dpkg-query -W mpb ngspice | tee versions.log
+      - name: Simulate dielectric pair
+        run: |
+          set -euo pipefail
+          export OMP_NUM_THREADS=1
+          for args in 'gap=0.2 pixels=32' 'gap=0.3 pixels=32' 'gap=0.3 pixels=48' 'gap=0.4 pixels=32'; do
+            mpb $args benchmarks/public_pair_modes.ctl | tee -a pair_modes.log
+          done
+          grep '^PAIR,' pair_modes.log
+      - name: Simulate illustrative CMOS NAND
+        run: |
+          ngspice -b -o nand2.log benchmarks/public_nand2.cir
+          cat nand2.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cell-logs
+          path: |
+            versions.log
+            pair_modes.log
+            nand2.log
+          retention-days: 14
