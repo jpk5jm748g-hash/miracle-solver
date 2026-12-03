@@ -50,9 +50,22 @@ jobs:
           ts=mf(mol(sy,coords,1));srow,mode=audit(ts);out['states']['TS']=srow;save();assert len(srow['freq_cm1'])==15 and sum(x<0 for x in srow['freq_cm1'])==1
           a=1.09/math.sqrt(3)
           for name,ss,xx,spin,nv in [('CH4',['C']+['H']*4,[(0,0,0)]+[(a*i,a*j,a*k) for i,j,k in [(1,1,1),(1,-1,-1),(-1,1,-1),(-1,-1,1)]],0,9),('OH',['O','H'],[(0,0,0),(0,0,.97)],1,1)]:
-              f=mf(mol(ss,xx,spin,'Angstrom'))
-              ok,m=geometric_solver.kernel(f,maxsteps=40,convergence_grms=3e-6,convergence_gmax=5e-6)
-              row,_=audit(mf(m));row['optimized']=bool(ok);assert ok and row['gradient_max']<2e-5 and len(row['freq_cm1'])==nv and min(row['freq_cm1'])>0
+              if name=='OH':
+                  from scipy.optimize import brentq
+                  def bond(r):
+                      f=mf(mol(ss,[(0,0,0),(0,0,r)],spin))
+                      return f,float(f.nuc_grad_method().kernel()[1,2])
+                  r=brentq(lambda r:bond(r)[1],1.5,2.2,xtol=1e-10)
+                  f,g=bond(r);mass=f.mol.atom_mass_list(isotope_avg=True);mu=float(np.prod(mass)/sum(mass))
+                  k=float(f.Hessian().kernel()[1,1,2,2]);eps=1e-4
+                  fd=(bond(r+eps)[1]-bond(r-eps)[1])/(2*eps)
+                  assert k>0 and abs(g)<1e-7 and abs(fd-k)/k<.01
+                  freq=math.sqrt(k*Eh/(mu*atomic_mass*bohr**2))/(2*math.pi*light*100)
+                  row=dict(E_Ha=float(f.e_tot),mass_amu=float(sum(mass)),inertia_amu_bohr2=[0,mu*r*r,mu*r*r],freq_cm1=[freq],gradient_max=float(abs(f.nuc_grad_method().kernel()).max()),geometry_bohr=f.mol.atom_coords().tolist(),spin_squared=float(f.spin_square()[0]),optimized=True,bond_curvature=k,finite_difference_curvature=fd)
+              else:
+                  f=mf(mol(ss,xx,spin,'Angstrom'))
+                  ok,m=geometric_solver.kernel(f,maxsteps=40,convergence_grms=3e-6,convergence_gmax=5e-6)
+                  row,_=audit(mf(m));row['optimized']=bool(ok);assert ok and row['gradient_max']<2e-5 and len(row['freq_cm1'])==nv and min(row['freq_cm1'])>0
               out['states'][name]=row;save()
           rows=out['states'];de=rows['TS']['E_Ha']-rows['CH4']['E_Ha']-rows['OH']['E_Ha']
           out['electronic_barrier_kJmol']=de*Eh*NA/1000
