@@ -1,0 +1,48 @@
+name: Public ground magnetometer archive
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-data-availability-audit.yml']
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Archive public observatory records
+        run: |
+          mkdir -p public_inputs
+          python - <<'PY'
+          import urllib.request, urllib.parse, hashlib, json, pathlib, datetime
+          from concurrent.futures import ThreadPoolExecutor
+          P=pathlib.Path('public_inputs')
+          stations='BOU BRW BSL CMO DED FRD FRN GUA HON NEW SHU SIT SJG TUC'.split()
+          def fetch(s):
+              errs=[]
+              for qual in ('definitive','quasi-definitive','adjusted','variation'):
+                  url='https://geomag.usgs.gov/ws/data/?'+urllib.parse.urlencode(dict(id=s,starttime='2024-05-10T00:00:00Z',endtime='2024-05-10T23:59:00Z',elements='X,Y,Z',sampling_period=60,type=qual,format='iaga2002'))
+                  try:
+                      with urllib.request.urlopen(url,timeout=15) as r: b=r.read(2000001)
+                      assert 0<len(b)<=2000000
+                      lines=[l.split() for l in b.decode('ascii').splitlines() if l.startswith('2024-05-10')]
+                      assert len(lines)==1440
+                      times=[datetime.datetime.fromisoformat('T'.join(a[:2])) for a in lines]
+                      assert all(t==datetime.datetime(2024,5,10)+datetime.timedelta(minutes=i) for i,t in enumerate(times))
+                      n=sum(all(abs(float(x))<90000 for x in a[3:6]) for a in lines)
+                      assert n>=1200, n
+                      (P/(s+'.txt')).write_bytes(b)
+                      return dict(station=s,quality=qual,url=url,bytes=len(b),sha256=hashlib.sha256(b).hexdigest(),valid=n,prior_errors=errs)
+                  except Exception as e:errs.append(dict(quality=qual,error=repr(e)))
+              return dict(station=s,errors=errs)
+          with ThreadPoolExecutor(max_workers=4) as pool: out=list(pool.map(fetch,stations))
+          (P/'manifest.json').write_text(json.dumps(out,indent=2))
+          print(json.dumps(out,indent=2))
+          assert sum('sha256' in x for x in out)>=5
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-ground-magnetometers
+          path: public_inputs
+          retention-days: 14
