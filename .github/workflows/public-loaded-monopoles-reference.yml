@@ -64,11 +64,15 @@ jobs:
                   return sim.add_flux(f,0,1,*regions)
               src=closed((-1,0,.25),(.36,.36,.18))
               ext=closed((0,0,0),outer)
+              loadbox=closed((1,0,.25),(.25,.25,.25))
+              src_check=closed((-1,0,.25),(.42,.42,.20))
               lower=sim.add_flux(f,0,1,mp.FluxRegion(center=V(0,0,-.9),size=V(0,2.8,1.8),direction=mp.X))
               upper=sim.add_flux(f,0,1,mp.FluxRegion(center=V(0,0,.9),size=V(0,2.8,1.8),direction=mp.X))
               dft=sim.add_dft_fields([mp.Ex,mp.Ey,mp.Ez],f,0,1,center=V(),size=V(*(2*outer)))
               sim.run(until_after_sources=after)
               pin,pout,fg,fa=[float(mp.get_fluxes(m)[0]) for m in (src,ext,lower,upper)]
+              pl_flux=-float(mp.get_fluxes(loadbox)[0])
+              pin_check=float(mp.get_fluxes(src_check)[0])
               x,y,z,w=sim.get_array_metadata(dft_cell=dft)
               e2=sum(np.abs(sim.get_dft_array(dft,c,0))**2 for c in (mp.Ex,mp.Ey,mp.Ez))
               xx,yy,zz=np.meshgrid(x,y,z,indexing='ij',sparse=True)
@@ -84,10 +88,13 @@ jobs:
               out=dict(resolution=res,pml=pml,after=after,source_flux=pin,outer_flux=pout,
                   ground_crossing_flux=fg,air_crossing_flux=fa,soil_loss=ps,wire_loss=pm,
                   load_absorption=pl,load_fraction=pl/pin,relative_budget_residual=abs(pin-pout-ps-pm-pl)/pin,
+                  load_flux=pl_flux,load_flux_fraction=pl_flux/pin,
+                  source_box_relative_difference=abs(pin_check-pin)/pin,
+                  load_flux_volume_relative_difference=abs(pl_flux-pl)/max(abs(pl_flux),abs(pl),1e-30),
                   diagnostic_only=True)
               print("MONOPOLE_3D",json.dumps(out),flush=True)
               sim.reset_meep()
-          for cfg in [(8,1.,30),(12,1.,30),(12,1.25,50)]:
+          for cfg in [(12,1.,30),(16,1.,30),(20,1.,30)]:
               solve(*cfg)
-          print("PASS_3D_EXECUTION_FINITE_FIELDS",flush=True)
+          print("PASS_3D_EXECUTION_FINITE_FIELDS_REFINEMENT",flush=True)
           PY
