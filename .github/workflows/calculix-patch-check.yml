@@ -1,0 +1,75 @@
+name: CalculiX independent elastic patch check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/calculix-patch-check.yml'
+permissions:
+  contents: read
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          dpkg-query -W calculix-ccx
+      - name: Textbook unit cube uniaxial patch
+        shell: bash
+        run: |
+          cat > patch.inp <<'EOF'
+          *NODE
+          1,0,0,0
+          2,1,0,0
+          3,1,1,0
+          4,0,1,0
+          5,0,0,1
+          6,1,0,1
+          7,1,1,1
+          8,0,1,1
+          *ELEMENT,TYPE=C3D8,ELSET=BODY
+          1,1,2,3,4,5,6,7,8
+          *NSET,NSET=LEFT
+          1,4,5,8
+          *NSET,NSET=RIGHT
+          2,3,6,7
+          *NSET,NSET=Y0
+          1,2,5,6
+          *NSET,NSET=Z0
+          1,2,3,4
+          *MATERIAL,NAME=ELASTIC
+          *ELASTIC
+          1000.,0.3
+          *SOLID SECTION,ELSET=BODY,MATERIAL=ELASTIC
+          *STEP
+          *STATIC
+          *BOUNDARY
+          LEFT,1,1,0
+          RIGHT,1,1,0.01
+          Y0,2,2,0
+          Z0,3,3,0
+          *NODE PRINT,NSET=RIGHT,TOTALS=YES
+          RF,U
+          *EL PRINT,ELSET=BODY
+          S
+          *END STEP
+          EOF
+          ccx -i patch | tee solver.log
+          cat patch.dat
+          python3 - <<'PY'
+          import re
+          s=open('patch.dat').read()
+          # Element integration-point stresses in standard CalculiX DAT format.
+          vals=[]
+          for line in s.splitlines():
+              p=line.split()
+              if len(p)==8 and p[0]=='1' and p[1].isdigit():
+                  try: vals.append([float(x.replace('D','E')) for x in p[2:]])
+                  except ValueError: pass
+          print('integration points',len(vals))
+          assert len(vals)==8, vals
+          err=max(max(abs(v[0]-10),*(abs(x) for x in v[1:])) for v in vals)
+          print('max stress patch error',err)
+          assert err<1e-4
+          PY
