@@ -1,0 +1,47 @@
+name: Public conventional integral and solvent reference
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-public-integral-solvent.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy==2.4.6' 'scipy==1.17.1'
+      - name: Public reference checks
+        run: |
+          python -u - <<'PY'
+          import json,platform,numpy as np,scipy,pyscf
+          from pyscf import gto,scf,mp,lib
+          lib.num_threads(2)
+          print("ENV",json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,platform=platform.platform())))
+          # Public coordinates previously printed in public run 46833928003 and 46834590608.
+          tfa=list(zip(['O','C','O','C','F','F','F','H'],[[1.6482098213232668,-2.5292828252636608,-1.3816446177107484],[0.9811343700270255,-0.6009240336918601,-0.428336818121011],[2.4572875152719234,1.3577986361970067,0.17429144464398907],[-1.7080150922627373,0.017861589542692034,0.29779660935675284],[-3.228721979128992,-1.9149530874835077,-0.2859259520855959],[-1.8712667801483016,0.470130154585444,2.7898769535678887],[-2.503075293254896,2.091121438269359,-0.9314875054206916],[4.224447438147866,1.1082481278074834,-0.23457011421877588]]))
+          dfa=list(zip(['O','C','O','C','F','F','H','H'],[[1.737249254047029,2.1488994894583744,-1.7949670205460575],[0.9746779849225995,0.4940023694988446,-0.46541952677504406],[2.4312585222712717,-1.1931709829045836,0.7552572373828051],[-1.7554534372838797,-0.13018275497079834,0.06131096290290821],[-3.2416418674763885,1.6580658315235943,-1.0415414293985357],[-2.152465427099048,-0.11325547968457833,2.6171333292187913],[4.224646858425955,-0.9005762463987255,0.5335402191227911],[-2.2182718878405265,-1.9637822264960556,-0.6653137719132747]]))
+          species={'TFA':tfa,'DFA':dfa,'H2':[('H',(0,0,0)),('H',(0,0,1.388584581549764))],'HF':[('H',(0,0,0)),('F',(0,0,1.771506078454457))]}
+          print("INPUT",json.dumps(species))
+          for basis in ['cc-pvdz','aug-cc-pvdz']:
+              for label,atoms in species.items():
+                  m=gto.M(atom=atoms,unit='Bohr',basis=basis,verbose=0,max_memory=1800)
+                  hf=scf.RHF(m);hf.conv_tol=1e-10;hf.kernel();assert hf.converged
+                  corr=mp.MP2(hf).kernel(with_t2=False)[0]
+                  df=scf.RHF(m).density_fit();df.conv_tol=1e-10;df.kernel();assert df.converged
+                  dc=mp.MP2(df).kernel(with_t2=False)[0]
+                  wet=scf.RHF(m).ddCOSMO();wet.conv_tol=1e-10;wet.with_solvent.eps=78.4
+                  wet.kernel(dm0=hf.make_rdm1());assert wet.converged
+                  print("CHECK",json.dumps(dict(label=label,basis=basis,nao=m.nao_nr(),HF=float(hf.e_tot),MP2=float(hf.e_tot+corr),DF_HF=float(df.e_tot),DF_MP2=float(df.e_tot+dc),water_HF=float(wet.e_tot),delta_water=float(wet.e_tot-hf.e_tot))))
+          print("REFERENCE END")
+          PY
