@@ -1,0 +1,56 @@
+name: Generic passive RLC network solver check
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-passive-network-crosscheck.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install standard ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Public generic AC nodal regression (not a research design)
+        run: |
+          cat > /tmp/generic.cir <<'EOF'
+          Generic damped ladder regression
+          V1 s 0 AC 1
+          R1 s a 1
+          L1 a b 1u
+          Rb b c 2
+          Cb c 0 10n
+          R2 b d 1
+          L2 d e 100n
+          Cd e 0 10p
+          L3 e f 1u
+          C3 f o 1n
+          Co o 0 100p
+          Rload o 0 50
+          .control
+          ac lin 1 1MEG 1MEG
+          print real(v(o)) imag(v(o))
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b /tmp/generic.cir | tee /tmp/generic.log
+          python3 - <<'PY'
+          import re,cmath
+          w=2*cmath.pi*1e6
+          yi=1/(1+1j*w*1e-6); yf=1/(1+1j*w*1e-7)
+          yb=1/(2+1/(1j*w*1e-8)); yl=1/(1j*w*1e-6+1/(1j*w*1e-9)+1/(1/50+1j*w*1e-10))
+          yd=1j*w*1e-11+yl
+          d=yi+yf+yb
+          v=(yf*yi/d)/(yd+yf-yf*yf/d)
+          expected=v*yl/(1/50+1j*w*1e-10)
+          txt=open('/tmp/generic.log').read()
+          actual=complex(float(re.search(r'real\(v\(o\)\)\s*=\s*([-+0-9.eE]+)',txt)[1]),float(re.search(r'imag\(v\(o\)\)\s*=\s*([-+0-9.eE]+)',txt)[1]))
+          print('generic transfer actual',actual,'expected',expected,'error',abs(actual-expected))
+          assert abs(actual-expected)<2e-6
+          PY
