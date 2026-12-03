@@ -1,0 +1,109 @@
+name: Public calibrated and uncalibrated distance profiles
+on:
+  pull_request:
+    paths: ['.github/workflows/public-distance-closure.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [lcdm_uncal, lcdm_cal, wcdm_uncal, wcdm_cal, ede_uncal, ede_cal]
+    env:
+      CASE: ${{ matrix.case }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install camb==2.0.5 cobaya==3.6.2 numpy scipy py-bobyqa
+      - run: cobaya-install planck_2018_highl_plik.TTTEEE_lite_native planck_2018_lowl.TT planck_2018_lowl.EE planck_2018_lensing.native bao.desi_dr2 sn.pantheonplus sn.pantheonplusshoes -p "$RUNNER_TEMP/cosmo" --skip camb
+      - name: Fit one SN likelihood, never both or an added SH0ES summary
+        run: |
+          python - <<'PY'
+          import os,sys,json,numpy as np,camb,cobaya,scipy,pybobyqa
+          from cobaya.model import get_model
+          case=os.environ['CASE'];typ=case.split('_')[0];cal=case.endswith('_cal')
+          keys=['H0','ombh2','omch2','As','ns','tau','A_planck']
+          starts={'lcdm':[68.3657324,.022539985,.117760327,2.0893285e-9,.9698585,.0553164,.9996755],
+                  'wcdm':[68.8109191,.022508622,.117871153,2.1008978e-9,.9702437,.0578433,.9998488],
+                  'ede':[69.7010349,.022668935,.122483656,2.1001628e-9,.9761558,.0546595,.998713]}
+          mid=starts[typ].copy();scale=[5,.001,.012,.3e-9,.03,.03,.005]
+          low=[55,.019,.08,1.3e-9,.87,.015,.98];high=[85,.027,.18,3e-9,1.12,.15,1.02]
+          extra={'mnu':.06,'omk':0}
+          if typ=='wcdm':
+              keys+=['w'];mid+=[-1.017];scale+=[.2];low+=[-1.6];high+=[-.65];extra['dark_energy_model']='ppf'
+          if typ=='ede':
+              keys+=['fde_zc','zc','theta_i'];mid+=[.04719,3708.,2.6959];scale+=[.06,1000.,.3];low+=[.005,2000.,1.5];high+=[.18,6000.,3.05]
+              extra.update(dark_energy_model='EarlyQuintessence',n=3,use_zc=True)
+          sn='sn.pantheonplusshoes' if cal else 'sn.pantheonplus'
+          likes=['planck_2018_highl_plik.TTTEEE_lite_native','planck_2018_lowl.TT','planck_2018_lowl.EE','planck_2018_lensing.native','bao.desi_dr2',sn]
+          info=dict(packages_path=os.environ['RUNNER_TEMP']+'/cosmo',theory={'camb':{'extra_args':extra}},likelihood={k:None for k in likes},params={k:{'prior':{'min':float(a),'max':float(b)}} for k,a,b in zip(keys,low,high)})
+          model=get_model(info)
+          sampled=list(model.parameterization.sampled_params())
+          for k in sampled:
+              if k not in keys:
+                  assert k=='Mb',k
+                  keys+=[k];mid+=[-19.3];scale+=[.2];low+=[-20.5];high+=[-18.]
+          assert set(sampled)==set(keys),(sampled,keys)
+          mid,scale,low,high=map(np.array,(mid,scale,low,high))
+          def unpack(x):return dict(zip(keys,map(float,mid+scale*x)))
+          best=[float('inf'),None,None];calls=0;failures=0
+          def obj(x):
+              global calls,failures
+              calls+=1;v=unpack(x)
+              try:
+                  val,_=model.loglikes(v);terms=(-2*np.asarray(val)).tolist()+[((v['A_planck']-1)/.0025)**2]
+                  f=float(sum(terms))
+              except Exception as e:
+                  failures+=1
+                  if failures<4: print('ERROR',repr(e),flush=True)
+                  return 1e12
+              if np.isfinite(f) and f<best[0]:best[:]=[f,v,terms]
+              return f if np.isfinite(f) else 1e12
+          initial=obj(np.zeros(len(keys)))
+          assert np.isfinite(initial) and initial<1e12
+          fit=pybobyqa.solve(obj,np.zeros(len(keys)),bounds=((low-mid)/scale,(high-mid)/scale),rhobeg=.1,rhoend=.002,maxfun=180,seek_global_minimum=False)
+          print('RESULT_JSON',json.dumps(dict(case=case,camb=camb.__version__,cobaya=cobaya.__version__,numpy=np.__version__,scipy=scipy.__version__,python=sys.version,likelihood_order=list(model.likelihood)+['A_planck Gaussian prior'],initial=initial,best=best[0],params=best[1],components=best[2],calls=calls,failures=failures,flag=fit.flag,message=fit.msg,scope='one calibrated or uncalibrated SN likelihood per profile; local, not global; no ACT or torus likelihood'),separators=(',',':')))
+          PY
+  bright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy scipy
+      - name: Inspect and interpret versioned public bright siren grid
+        run: |
+          python - <<'PY'
+          import urllib.request,json,hashlib,numpy as np,scipy
+          from scipy.integrate import cumulative_trapezoid
+          url='https://zenodo.org/api/records/22284039/files/label_result_GW170817_H0_posterior.json/content'
+          raw=urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'public-reproducibility-check/1.0'}),timeout=45).read()
+          assert hashlib.md5(raw).hexdigest()=='e0bc481e1fb362aed7c888e8f02ea0c1'
+          d=json.loads(raw)
+          print('STRUCTURE',str({k:(type(v).__name__,list(v)[:15] if isinstance(v,dict) else len(v) if isinstance(v,list) else str(v)[:300]) for k,v in d.items()}))
+          def show(x,path='',depth=0):
+              if depth>4:return
+              if isinstance(x,dict):
+                  for k,v in x.items():show(v,path+'/'+k,depth+1)
+              elif isinstance(x,list):
+                  print('ARRAY',path,len(x),str(x[:4])[:300])
+              else:print('ITEM',path,str(x)[:250])
+          show(d)
+          def decode(x):
+              if isinstance(x,str):return json.loads(x)
+              return x
+          # Recognize grid and density from explicit field names, never interpret density as samples.
+          p=decode(d['posterior'])
+          print('POSTERIOR_PREVIEW',str(p)[:600])
+          print('PRIOR_PREVIEW',str(d['prior'])[:600])
+          print('RESULT_JSON',json.dumps(dict(md5=hashlib.md5(raw).hexdigest(),sha256=hashlib.sha256(raw).hexdigest(),posterior=p,prior=d['prior']),separators=(',',':')))
+          PY
