@@ -38,13 +38,16 @@ jobs:
           def geometry(coupled):
               objects=[]
               for sign in (-1,1):
-                  zs=[sign*z for z in (heights if coupled else [.9]*6)]
                   if not coupled:
                       objects.append(mp.Block(center=mp.Vector3(0,sign*.9,0),size=mp.Vector3(mp.inf,.4,.8),material=core))
                       continue
-                  vertices=[mp.Vector3(x,z-.2,-.4) for x,z in zip(knots,zs)]
-                  vertices += [mp.Vector3(x,z+.2,-.4) for x,z in reversed(list(zip(knots,zs)))]
-                  objects.append(mp.Prism(vertices,height=.8,axis=mp.Vector3(0,0,1),material=core))
+                  for j in range(len(knots)-1):
+                      x0,x1=knots[j:j+2]; z0,z1=heights[j:j+2]
+                      nn=25 if z0!=z1 else 1
+                      for i in range(nn):
+                          l=x0+(x1-x0)*i/nn; r=x0+(x1-x0)*(i+1)/nn
+                          z=sign*(z0+(z1-z0)*(i+.5)/nn)
+                          objects.append(mp.Block(center=mp.Vector3((l+r)/2,z,0),size=mp.Vector3(r-l,.4,.8),material=core))
               return objects
           def run(coupled,sub=None):
               sim=mp.Simulation(cell_size=mp.Vector3(20,6,4),
