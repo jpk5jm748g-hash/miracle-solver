@@ -1,4 +1,4 @@
-name: Generic nonoverlapping-clock regenerative latch
+name: Generic guarded-rail regenerative latch
 on:
   push:
     branches: ['solver/generic-latch-v9-20261203']
@@ -62,15 +62,15 @@ jobs:
           .end
           """,['vend','vhold','vlate']
           def latch(c):
-              corner,t,dd,cap,slew,sign,step,scale,co,ci,margin,rb,rslew=c
+              corner,t,dd,cap,slew,sign,step,scale,co,ci,margin,rb,rslew,gl,gh=c
               ip=.9+sign*margin/2;inn=.9-sign*margin/2
               nodes=['op','on','x','y','t','clk']
               # Measure absolute terminal voltage over each actual terminal pair.
-              devices=[('t','clk','0','0'),('x','ip','t','0'),('y','in','t','0'),('op','on','x','0'),('on','op','y','0'),('op','on','dd','dd'),('on','op','dd','dd'),('x','pr','dd','dd'),('y','pr','dd','dd'),('op','pr','dd','dd'),('on','pr','dd','dd')]
+              devices=[('t','clk','vl','0'),('x','ip','t','0'),('y','in','t','0'),('op','on','x','0'),('on','op','y','0'),('op','on','vh','dd'),('on','op','vh','dd'),('x','pr','vh','dd'),('y','pr','vh','dd'),('op','pr','vh','dd'),('on','pr','vh','dd')]
               pair=sorted({tuple(sorted((a,b))) for d in devices for a,b in itertools.combinations(d,2) if a!=b})
               # v(0) is not a stored vector, so use v(non-ground) alone.
               expr=lambda a,b:f'v({b})' if a=='0' else f'v({a})-v({b})'
-              metrics=['t50','outdiff','opmin','opmax','onmin','onmax','wdd','wclk','wip','win','wclkb','gpdd','gpclk','gpclkb','gpreset','gpip','gpin','wreset','stress']
+              metrics=['t50','outdiff','opmin','opmax','onmin','onmax','wdd','wclk','wip','win','wclkb','gpdd','gpclk','gpclkb','gpreset','gpip','gpin','wreset','gplow','gphigh','wlow','whigh','stress']
               commands=['let stressvec = abs('+expr(*pair[0])+')']
               # maximum of two real values = (a+b+abs(a-b))/2
               for i,(a,b) in enumerate(pair[1:]):
@@ -92,6 +92,8 @@ jobs:
           .lib "{lib}" {corner}
           .temp {t}
           VDD dd 0 {dd}
+          VLOW vl 0 {gl}
+          VHIGH vh 0 {dd-gh}
           VIP ip 0 {ip}
           VIN in 0 {inn}
           VCLK clk 0 PULSE(0 {dd} 1n {slew}p {slew}p 2n 5n)
@@ -101,25 +103,25 @@ jobs:
           CCOMP2 on clkb {co+0.000001}f
           CCOMP3 x clkb {ci+0.000001}f
           CCOMP4 y clkb {ci+0.000001}f
-          Xtail t clk 0 0 sky130_fd_pr__nfet_01v8 W={4*scale} L=0.15
+          Xtail t clk vl 0 sky130_fd_pr__nfet_01v8 W={4*scale} L=0.15
           Xin1 x ip t 0 sky130_fd_pr__nfet_01v8 W={2*scale} L=0.15
           Xin2 y in t 0 sky130_fd_pr__nfet_01v8 W={2*scale} L=0.15
           Xn1 op on x 0 sky130_fd_pr__nfet_01v8 W={2*scale} L=0.15
           Xn2 on op y 0 sky130_fd_pr__nfet_01v8 W={2*scale} L=0.15
-          Xp1 op on dd dd sky130_fd_pr__pfet_01v8 W={4*scale} L=0.15
-          Xp2 on op dd dd sky130_fd_pr__pfet_01v8 W={4*scale} L=0.15
-          Xrx x pr dd dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
-          Xry y pr dd dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
-          Xrp op pr dd dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
-          Xrn on pr dd dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
-          RUP1 op dd {rb}
-          RDN1 op 0 {rb}
-          RUP2 on dd {rb}
-          RDN2 on 0 {rb}
-          RUP3 x dd {rb}
-          RDN3 x 0 {rb}
-          RUP4 y dd {rb}
-          RDN4 y 0 {rb}
+          Xp1 op on vh dd sky130_fd_pr__pfet_01v8 W={4*scale} L=0.15
+          Xp2 on op vh dd sky130_fd_pr__pfet_01v8 W={4*scale} L=0.15
+          Xrx x pr vh dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
+          Xry y pr vh dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
+          Xrp op pr vh dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
+          Xrn on pr vh dd sky130_fd_pr__pfet_01v8 W={2*scale} L=0.15
+          RUP1 op vh {rb}
+          RDN1 op vl {rb}
+          RUP2 on vh {rb}
+          RDN2 on vl {rb}
+          RUP3 x vh {rb}
+          RDN3 x vl {rb}
+          RUP4 y vh {rb}
+          RDN4 y vl {rb}
           Cop op 0 {cap}f
           Con on 0 {cap}f
           .options reltol=1e-6 abstol=1e-13 vntol=1e-9
@@ -135,6 +137,10 @@ jobs:
           let gpcb = (pcb+abs(pcb))/2
           let pi = -v(ip)*i(VIP)
           let pn = -v(in)*i(VIN)
+          let pwlo = -v(vl)*i(VLOW)
+          let pwhi = -v(vh)*i(VHIGH)
+          let gpwl = (pwlo+abs(pwlo))/2
+          let gpwh = (pwhi+abs(pwhi))/2
           let prw = -v(pr)*i(VRESET)
           let grw = (prw+abs(prw))/2
           let gpi = (pi+abs(pi))/2
@@ -152,6 +158,10 @@ jobs:
           meas tran gpclk INTEG gpc FROM=5n TO=10n
           meas tran gpclkb INTEG gpcb FROM=5n TO=10n
           meas tran gpreset INTEG grw FROM=5n TO=10n
+          meas tran gplow INTEG gpwl FROM=5n TO=10n
+          meas tran gphigh INTEG gpwh FROM=5n TO=10n
+          meas tran wlow INTEG pwlo FROM=5n TO=10n
+          meas tran whigh INTEG pwhi FROM=5n TO=10n
           meas tran gpip INTEG gpi FROM=5n TO=10n
           meas tran gpin INTEG gpn FROM=5n TO=10n
           meas tran wreset INTEG prw FROM=5n TO=10n
@@ -171,8 +181,8 @@ jobs:
           else:
               lc=[('ss',0,1.62),('tt',27,1.685),('ff',85,1.75)]
               c,t,v=lc[partition]
-              cases=[(c,t,v,12,100,1,2,2,0,0,1e-4,rb,rs) for rb,rs in [(1e12,250),(1e12,500),(100000,250),(40000,250),(15000,250)]]
-              cases += [(c,t,v,12,100,-1,2,2,0,0,1e-4,40000,250),(c,t,v,12,100,1,1,2,0,0,1e-4,40000,250),(c,t,v,12,100,1,2,2,0,0,1e-5,40000,250)]
+              cases=[(c,t,v,12,100,1,2,scale,0,0,1e-4,rb,500,gl,gh) for rb,gl,gh,scale in [(1e12,.08,.18,2),(1e12,.10,.23,3),(150000,.06,.10,3),(100000,.06,.10,3),(150000,.05,.08,4),(100000,.05,.08,4)]]
+              cases += [(c,t,v,12,100,-1,2,3,0,0,1e-4,150000,500,.06,.10),(c,t,v,12,100,1,1,3,0,0,1e-4,150000,500,.06,.10)]
               generator=latch
           def run(z):
               i,c=z
