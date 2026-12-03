@@ -1,0 +1,94 @@
+name: Open 3D solid and planar-optics benchmark
+on:
+  push:
+    branches: [solver/elastic-optical-benchmark-r06-20261203]
+    paths: ['.github/workflows/open-solid-optical-benchmark.yml']
+  pull_request:
+    paths: ['.github/workflows/open-solid-optical-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install open numerical solvers
+        run: |
+          python3 -m venv /tmp/solver
+          /tmp/solver/bin/pip install --disable-pip-version-check numpy==2.2.6 scipy==1.15.3 scikit-fem==12.0.2 tmm==0.2.0
+      - name: Independent FEM and optical reference calculations
+        run: |
+          /tmp/solver/bin/python -u - <<'PY'
+          import numpy as np, scipy, skfem, importlib.metadata as md, json
+          from scipy.sparse.linalg import spsolve, eigsh
+          from skfem import MeshTet, Basis, FacetBasis, ElementTetP2, ElementVector, BilinearForm, LinearForm, asm, condense, solve
+          from skfem.models.elasticity import linear_elasticity, lame_parameters
+          from skfem.models.poisson import laplace
+          from skfem.helpers import dot
+          from tmm import coh_tmm
+          print('VERSIONS',json.dumps({p:md.version(p) for p in ['numpy','scipy','scikit-fem','tmm']}))
+          # Public, generic reference geometry only; no private research parameters.
+          # Coordinates in micrometres, normalized E=rho=kappa=1.
+          # Square plate 100 um; two opposing 400 x 20 x 2 um beams.
+          a,L,w,t=100.,400.,20.,2.
+          E,rho,nu=169e9,2330.,.22
+          end=a/2+L
+          def grid(breaks,n):
+              return np.concatenate([np.linspace(p,q,n+1)[:-1] for p,q in zip(breaks[:-1],breaks[1:])]+[np.array([breaks[-1]])])
+          def run(n):
+              x=grid([-a/2,-w/2,w/2,a/2],n)
+              y=grid([-end,-a/2,a/2,end],4*n)
+              z=np.linspace(-t/2,t/2,n+1)
+              m=MeshTet.init_tensor(x,y,z)
+              mid=m.p[:,m.t].mean(axis=1)
+              m=m.remove_elements(np.where((abs(mid[1])>a/2+1e-8)&(abs(mid[0])>w/2+1e-8))[0])
+              b=Basis(m,ElementVector(ElementTetP2()),intorder=4)
+              K=asm(linear_elasticity(*lame_parameters(1.,nu)),b)
+              @BilinearForm
+              def mass(u,v,q): return dot(u,v)
+              M=asm(mass,b)
+              fix=b.get_dofs(lambda q: np.isclose(abs(q[1]),end)).all()
+              faces=m.facets_satisfying(lambda q: np.isclose(q[2],t/2)&(abs(q[1])<a/2+1e-8),boundaries_only=True)
+              fb=FacetBasis(m,b.elem,facets=faces,intorder=4)
+              @LinearForm
+              def load(v,q): return v[2]/a**2
+              F=asm(load,fb)
+              A,f,u,I=condense(K,F,D=fix)
+              u[I]=spsolve(A,f)
+              compliance=float(F@u)
+              rel=float(np.linalg.norm(A@u[I]-f)/np.linalg.norm(f))
+              eigen=eigsh(A,k=3,M=M[I][:,I],sigma=0.,which='LM',return_eigenvectors=False)
+              frequencies=np.sqrt(np.sort(eigen))*np.sqrt(E/rho)*1e6/(2*np.pi)
+              # Thermal PDE with unit total uniform heat flux on plate; zero temperature at roots.
+              h=Basis(m,ElementTetP2(),intorder=4)
+              hf=FacetBasis(m,h.elem,facets=faces,intorder=4)
+              @LinearForm
+              def heat(v,q): return v/a**2
+              q=asm(heat,hf)
+              Th=solve(*condense(asm(laplace,h),q,D=h.get_dofs(lambda x:np.isclose(abs(x[1]),end)).all()))
+              average=float(q@Th)
+              result={'mesh':n,'tetrahedra':m.nelements,'vector_dofs':b.N,'compliance_m_per_N':compliance/(E*1e-6),'linear_residual':rel,'eigen_Hz':frequencies.tolist(),'thermal_K_per_W_at_80W_mK':average/(80*1e-6),'thermal_max_K_per_W':float(np.max(Th))/(80*1e-6)}
+              assert compliance>0 and min(frequencies)>0 and rel<1e-3 and average>0
+              print('FEM_RESULT',json.dumps(result),flush=True)
+              return result
+          rows=[run(n) for n in (1,2,3)]
+          for k in ['compliance_m_per_N','thermal_K_per_W_at_80W_mK']:
+              print('MESH_CHANGE',k,abs(rows[-1][k]/rows[-2][k]-1))
+          # Independent transfer-matrix library: passive planar layers at oblique incidence.
+          worst=0.; count=0
+          for n in [1.5,2.,3.5]:
+              for d in [100.,200.,500.,2000.]:
+                  for angle in [0.,.05,.3]:
+                      for pol in ['s','p']:
+                          o=coh_tmm(pol,[1,n+1e-5j,1],[np.inf,d,np.inf],angle,1550.)
+                          R,T=float(o['R']),float(o['T'])
+                          A=1-R-T
+                          assert R>=0 and T>=0 and A>=-1e-10
+                          worst=max(worst,max(0.,-A))
+                          count+=1
+          print('OPTICS_RESULT',json.dumps({'cases':count,'max_negative_absorption':worst,'scope':'planar transfer matrix, not finite 3D optical geometry'}))
+          print('BENCHMARK_COMPLETE')
+          PY
