@@ -1,0 +1,84 @@
+name: Generic finite stacked-guide 3D FDTD
+on:
+  push:
+    branches: ['benchmark/stacked-waveguide-mpb-20261203']
+    paths: ['.github/workflows/stacked-guide-fdtd.yml']
+permissions:
+  contents: read
+jobs:
+  fdtd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        resolution: [10, 14]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install Meep
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep python3-numpy
+          dpkg-query -W python3-meep
+      - name: Finite guide and straight reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          dpkg-query -W python3-meep > results/version.txt
+          cat > results/finite.py <<'PY'
+          import meep as mp
+          import numpy as np
+          import json,sys
+          res=int(sys.argv[1]); f=1/1.55; core=mp.Medium(index=2.0)
+          knots=[-11,-5.05,-2.55,2.55,5.05,11]
+          heights=[.9,.9,.3,.3,.9,.9]
+          def geometry(coupled):
+              objects=[]
+              for sign in (-1,1):
+                  zs=[sign*z for z in (heights if coupled else [.9]*6)]
+                  vertices=[mp.Vector3(x,-.4,z-.2) for x,z in zip(knots,zs)]
+                  vertices += [mp.Vector3(x,-.4,z+.2) for x,z in reversed(list(zip(knots,zs)))]
+                  objects.append(mp.Prism(vertices,height=.8,axis=mp.Vector3(0,1,0),material=core))
+              return objects
+          def run(coupled,sub=None):
+              sim=mp.Simulation(cell_size=mp.Vector3(20,4,6),
+                  boundary_layers=[mp.PML(.8)], geometry=geometry(coupled),
+                  default_material=mp.Medium(index=1.444),resolution=res,
+                  sources=[mp.EigenModeSource(src=mp.GaussianSource(f,fwidth=.12),
+                      center=mp.Vector3(-8,0,-.9),size=mp.Vector3(0,2.3,1.5),
+                      direction=mp.X,eig_band=1,eig_parity=mp.ODD_Y,
+                      eig_kpoint=mp.Vector3(1,0,0),eig_match_freq=True,eig_resolution=32)],
+                  symmetries=[mp.Mirror(mp.Y,phase=-1)])
+              ref=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(-6.8,0,0),size=mp.Vector3(0,2.3,4.2),direction=mp.X))
+              up=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(6.8,0,1.05),size=mp.Vector3(0,2.3,2.1),direction=mp.X))
+              dn=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(6.8,0,-1.05),size=mp.Vector3(0,2.3,2.1),direction=mp.X))
+              if sub is not None: sim.load_minus_flux_data(ref,sub)
+              sim.run(until_after_sources=80)
+              data=sim.get_flux_data(ref)
+              values=[float(mp.get_fluxes(m)[0]) for m in [ref,up,dn]]
+              sim.reset_meep()
+              return values,data
+          reference,data=run(False)
+          assert reference[0]>0
+          coupled,_=run(True,data)
+          P=reference[0]; ref_R=-coupled[0]/P
+          result=dict(resolution=res,reference_raw=reference,coupled_raw=coupled,
+              reflection_subtracted=ref_R,upper_plane_flux=coupled[1]/P,
+              lower_plane_flux=coupled[2]/P,
+              reference_output_plane_total=(reference[1]+reference[2])/P,
+              residual_flux=1-ref_R-(coupled[1]+coupled[2])/P,
+              note="finite aperture flux, not mode decomposition or certified convergence")
+          print("FDTD_RESULT",json.dumps(result))
+          with open("results/result.json","w") as fobj:json.dump(result,fobj,indent=2)
+          PY
+          /usr/bin/python3 results/finite.py ${{ matrix.resolution }} | tee results/run.log
+      - name: Save input and output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fdtd-${{ matrix.resolution }}
+          path: results/
+          retention-days: 14
