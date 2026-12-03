@@ -1,0 +1,62 @@
+name: Generic stacked dielectric guide and RC benchmark
+on:
+  push:
+    branches: ['benchmark/stacked-waveguide-mpb-20261203']
+    paths: ['.github/workflows/stacked-waveguide-mpb.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install free open-source solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mpb ngspice
+          dpkg-query -W mpb ngspice
+      - name: Vector supermode dispersion and RC transient
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          dpkg-query -W mpb ngspice > results/versions.txt
+          cat > results/guide.ctl <<'CTL'
+          (define-param res 24)
+          (set! geometry-lattice (make lattice (size no-size 4 6)))
+          (set! resolution res)
+          (set! num-bands 1)
+          (set! tolerance 1e-9)
+          (set! default-material (make dielectric (index 1.444)))
+          (set! geometry (list
+            (make block (center 0 0 -0.3) (size infinity 0.8 0.4) (material (make dielectric (index 2.0))))
+            (make block (center 0 0 0.3) (size infinity 0.8 0.4) (material (make dielectric (index 2.0))))))
+          (define ke (find-k (+ ODD-Y EVEN-Z) (/ 1 1.55) 1 1 (vector3 1 0 0) 1e-7 1.05 0.90 1.30))
+          (define ko (find-k (+ ODD-Y ODD-Z) (/ 1 1.55) 1 1 (vector3 1 0 0) 1e-7 1.05 0.90 1.30))
+          (display "BENCHMARK ") (display res) (display " ") (display ke) (display " ") (display ko) (newline)
+          CTL
+          for r in 24 40 60; do
+            mpb res=$r results/guide.ctl | tee results/mpb-$r.log
+            grep BENCHMARK results/mpb-$r.log
+          done
+          cat > results/rc.cir <<'SPICE'
+          Generic RC pulse test
+          V1 in 0 PULSE(0 4.3 1n 1p 1p 10n 20n)
+          R1 in out 50
+          C1 out 0 2p
+          .tran 1p 3n
+          .meas tran t90 WHEN v(out)=3.87 RISE=1
+          .end
+          SPICE
+          ngspice -b results/rc.cir | tee results/ngspice.log
+          grep -i t90 results/ngspice.log
+      - name: Upload numerical evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stacked-guide-and-rc
+          path: results/
+          retention-days: 14
