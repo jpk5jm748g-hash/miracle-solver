@@ -1,0 +1,93 @@
+name: Public three-dimensional loaded monopole reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-loaded-monopoles-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: public-meep-reference
+          create-args: >-
+            python=3.11
+            pymeep
+            numpy
+            -c conda-forge
+          cache-environment: false
+      - name: Open-boundary 3D loaded monopoles above a dissipative half-space approximation
+        run: |
+          python - <<'PY'
+          import json, math, platform, time
+          import meep as mp
+          import numpy as np
+          # Ordinary rectangular grounded monopoles; dimensionless teaching model.
+          # No private design, ring geometry, research data, or real site inputs.
+          print("SOLVER",mp.__version__,platform.python_version(),flush=True)
+          V=mp.Vector3
+          f=.5
+          se,sm,sl=.06,2.,.5
+          def solve(res,pml,after):
+              outer=np.array([2.2,1.4,1.8])
+              wall=outer+pml+.2
+              air=mp.Medium(epsilon=1)
+              soil=mp.Medium(epsilon=4.5,D_conductivity=se/4.5)
+              wire=mp.Medium(epsilon=1,D_conductivity=sm)
+              load=mp.Medium(epsilon=1,D_conductivity=sl)
+              geo=[mp.Block(center=V(0,0,-wall[2]/2),size=V(2*wall[0],2*wall[1],wall[2]),material=soil)]
+              for cx in (-1.,1.):
+                  geo += [mp.Block(center=V(cx,0,-.35),size=V(.5,.5,.7),material=wire),
+                          mp.Block(center=V(cx,0,.95),size=V(.5,.5,.9),material=wire)]
+              geo += [mp.Block(center=V(1,0,.25),size=V(.5,.5,.5),material=load)]
+              sim=mp.Simulation(cell_size=V(*(2*wall)),resolution=res,geometry=geo,
+                  boundary_layers=[mp.PML(pml)],eps_averaging=False,
+                  sources=[mp.Source(mp.GaussianSource(f,fwidth=.25),component=mp.Ez,
+                                     center=V(-1,0,.25),size=V(.24,.24,.18))])
+              def closed(c,half):
+                  regions=[]
+                  for k,direction in enumerate([mp.X,mp.Y,mp.Z]):
+                      for sign in (-1,1):
+                          center=np.array(c,dtype=float)
+                          center[k]+=sign*half[k]
+                          size=2*np.array(half,dtype=float)
+                          size[k]=0
+                          regions.append(mp.FluxRegion(center=V(*center),size=V(*size),
+                              direction=direction,weight=sign))
+                  return sim.add_flux(f,0,1,*regions)
+              src=closed((-1,0,.25),(.36,.36,.18))
+              ext=closed((0,0,0),outer)
+              lower=sim.add_flux(f,0,1,mp.FluxRegion(center=V(0,0,-.9),size=V(0,2.8,1.8),direction=mp.X))
+              upper=sim.add_flux(f,0,1,mp.FluxRegion(center=V(0,0,.9),size=V(0,2.8,1.8),direction=mp.X))
+              dft=sim.add_dft_fields([mp.Ex,mp.Ey,mp.Ez],f,0,1,center=V(),size=V(*(2*outer)))
+              sim.run(until_after_sources=after)
+              pin,pout,fg,fa=[float(mp.get_fluxes(m)[0]) for m in (src,ext,lower,upper)]
+              x,y,z,w=sim.get_array_metadata(dft_cell=dft)
+              e2=sum(np.abs(sim.get_dft_array(dft,c,0))**2 for c in (mp.Ex,mp.Ey,mp.Ez))
+              xx,yy,zz=np.meshgrid(x,y,z,indexing='ij',sparse=True)
+              mask=np.broadcast_to(zz<0,e2.shape).astype(np.int8).copy()
+              for cx in (-1.,1.):
+                  cross=(abs(xx-cx)<=.25)&(abs(yy)<=.25)
+                  mask[cross & (((zz>=-.7)&(zz<=0))|((zz>=.5)&(zz<=1.4)))]=2
+              mask[(abs(xx-1)<=.25)&(abs(yy)<=.25)&(zz>0)&(zz<.5)]=3
+              # Spectral flux convention matches Re(E* x H), without extra 1/2.
+              ps,pm,pl=[float(s*np.sum(w*e2*(mask==i))) for i,s in [(1,se),(2,sm),(3,sl)]]
+              assert np.all(np.isfinite([pin,pout,fg,fa,ps,pm,pl]))
+              assert pin>0 and pl>=0
+              out=dict(resolution=res,pml=pml,after=after,source_flux=pin,outer_flux=pout,
+                  ground_crossing_flux=fg,air_crossing_flux=fa,soil_loss=ps,wire_loss=pm,
+                  load_absorption=pl,load_fraction=pl/pin,relative_budget_residual=abs(pin-pout-ps-pm-pl)/pin,
+                  diagnostic_only=True)
+              print("MONOPOLE_3D",json.dumps(out),flush=True)
+              sim.reset_meep()
+          for cfg in [(8,1.,30),(12,1.,30),(12,1.25,50)]:
+              solve(*cfg)
+          print("PASS_3D_EXECUTION_FINITE_FIELDS",flush=True)
+          PY
