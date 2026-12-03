@@ -1,0 +1,45 @@
+name: Generic isolated RL and thermal RC benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-rl-thermal-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Independent canonical RL and thermal RC step tests
+        shell: bash
+        run: |
+          cat > generic.cir <<'EOF'
+          Generic RL and thermal analog
+          V1 a 0 DC 1
+          R1 a b 2
+          L1 b 0 2m IC=0
+          Iheat 0 th DC 2
+          Rth th 0 3
+          Cth th 0 1m IC=0
+          .tran 1u 20m UIC
+          .meas tran current FIND i(L1) AT=1m
+          .meas tran temperature FIND v(th) AT=3m
+          .end
+          EOF
+          ngspice -b generic.cir | tee generic.log
+          python3 - <<'PY'
+          import math,re
+          s=open('generic.log').read()
+          for name,expected in [('current',0.5*(1-math.exp(-1))),('temperature',6*(1-math.exp(-1)))]:
+              m=re.search(r'^'+name+r'\s*=\s*([+\-\d.eE]+)',s,re.M|re.I)
+              assert m,s
+              error=abs(float(m.group(1))-expected)
+              print(name, 'absolute error',error)
+              assert error<1e-4
+          PY
