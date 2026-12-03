@@ -1,0 +1,39 @@
+name: Public ENA catalogue access
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  catalogue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Public IMAP mission data catalogue
+        run: |
+          python -m pip install imap-data-access cdflib
+          python - <<'PY'
+          import imap_data_access as ida, cdflib, hashlib, json, pathlib, urllib.request
+          import importlib.metadata as md
+          print("VERSIONS",md.version("imap-data-access"),md.version("cdflib"))
+          for inst in ["hi","lo","ultra"]:
+              for lev in ["l2","l3"]:
+                  try:
+                      r=ida.query(instrument=inst,data_level=lev,start_date="20260101",end_date="20261130",version="latest")
+                      print("PUBLIC_QUERY",inst,lev,len(r),json.dumps(r[:2],default=str))
+                      if r and inst=="hi" and lev=="l3":
+                          f=pathlib.Path(ida.download(r[0]["file_path"]))
+                          print("FILE",str(f),f.stat().st_size,hashlib.sha256(f.read_bytes()).hexdigest())
+                          c=cdflib.CDF(f)
+                          print("CDF_VARIABLES",c.cdf_info().zVariables)
+                          for v in c.cdf_info().zVariables:
+                              if "flux" in v.lower() or "intensity" in v.lower():
+                                  a=c.varget(v)
+                                  print("CDF_SAMPLE",v,a.shape,a.flatten()[:12].tolist(),str(c.varattsget(v))[:800])
+                  except Exception as e: print("ACCESS_FAILURE",inst,lev,repr(e))
+          try:
+              u="https://cdaweb.gsfc.nasa.gov/hapi/info?id=IBEX_H3_ENA_HI_R18_NOCG_SP_RAM_GALA_14YR"
+              with urllib.request.urlopen(u,timeout=30) as f:b=f.read()
+              print("IBEX_META",len(b),hashlib.sha256(b).hexdigest(),b.decode()[:8000])
+          except Exception as e: print("IBEX_FAILURE",repr(e))
+          PY
