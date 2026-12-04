@@ -1,0 +1,85 @@
+name: Public ImageNet-C all-condition stratified sample
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-imagenetc-stratified-sample.yml'
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - name: Install CPU inference backend
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchvision==0.21.0
+          .venv/bin/pip install requests==2.32.3
+          .venv/bin/pip freeze
+      - name: Frozen public all-condition stratified pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          .venv/bin/python -u - <<'PY' | tee sample.log
+          import requests, torch, torchvision, json, random, time, io, hashlib, concurrent.futures as cf, platform
+          from PIL import Image, ImageFilter
+          from torchvision.models import resnet18, ResNet18_Weights
+          ds="WNJXYK/TTA-ImageNet-C"
+          api="https://datasets-server.huggingface.co/rows"
+          configs=["brightness","contrast","defocus_blur","elastic_transform","fog","frost","gaussian_noise","glass_blur","impulse_noise","jpeg_compression","motion_blur","pixelate","shot_noise","snow","zoom_blur"]
+          envs=[(c,"severity_"+str(s)) for c in configs for s in range(1,6)]
+          rng=random.Random(20261204)
+          # 2 randomly chosen disjoint 4-image blocks per stratum (600 images).
+          tasks=[(c,s,b) for c,s in envs for b in sorted(rng.sample(range(12500),2))]
+          def get(url,params=None,limit=4000000):
+              for attempt in range(3):
+                  try:
+                      with requests.get(url,params=params,timeout=(10,25),stream=True) as r:
+                          r.raise_for_status(); b=bytearray()
+                          for chunk in r.iter_content(65536):
+                              b.extend(chunk)
+                              if len(b)>limit:raise ValueError("byte limit")
+                          return bytes(b)
+                  except Exception:
+                      if attempt==2:raise
+                      time.sleep(2**attempt)
+          ix=json.loads(get("https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json"))
+          wnids=[ix[str(i)][0] for i in range(1000)]
+          def getblock(t):
+              c,s,b=t;start=4*b
+              d=json.loads(get(api,{"dataset":ds,"config":c,"split":s,"offset":start,"length":4}))
+              names=next(f["type"]["names"] for f in d["features"] if f["name"]=="label")
+              assert names==wnids and len(d["rows"])==4
+              result=[]
+              for j,row in enumerate(d["rows"]):
+                  assert row["row_idx"]==start+j
+                  r=row["row"];assert r["label"]==(start+j)//50
+                  raw=get(r["image"]["src"],limit=2000000)
+                  img=Image.open(io.BytesIO(raw)).convert("RGB");assert img.size==(224,224)
+                  result.append((start+j,r["label"],img,hashlib.sha256(raw).hexdigest()))
+              return c,s,b,result
+          torch.set_num_threads(2)
+          weights=ResNet18_Weights.IMAGENET1K_V1
+          m=resnet18(weights=weights).eval();tf=weights.transforms()
+          print("DESIGN",json.dumps({"dataset":ds,"seed":20261204,"tasks":tasks,"scope":"community mirror 2 blocks of 4 images per condition; not full dataset; no mCE","versions":[platform.platform(),torch.__version__,torchvision.__version__]}))
+          result=[]
+          with cf.ThreadPoolExecutor(max_workers=6) as ex:
+              for c,s,b,rows in ex.map(getblock,tasks):
+                  batch=torch.stack([tf(f) for _,_,im,_ in rows for f in (im,im.filter(ImageFilter.MedianFilter(3)),im.filter(ImageFilter.GaussianBlur(1.5)))])
+                  with torch.inference_mode():pred=m(batch).argmax(1).reshape(-1,3).tolist()
+                  for (i,y,im,sha),p in zip(rows,pred):result.append([c,s,b,i,y,sha,p])
+                  print("BLOCK",c,s,b,flush=True)
+          assert len(result)==600 and len({(x[0],x[1],x[3]) for x in result})==600
+          print("STRATIFIED_JSON",json.dumps({"dataset":ds,"envs":envs,"n":600,"models":["raw","median3","gaussian1.5"],"records":result,"mapping_sha256":hashlib.sha256(json.dumps(wnids,separators=(",",":")).encode()).hexdigest()}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-imagenetc-stratified-sample
+          path: sample.log
+          retention-days: 3
+          if-no-files-found: warn
