@@ -1,0 +1,115 @@
+name: Generic converter component qualification
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-converter-qualification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install circuit and RTL solvers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice iverilog yosys
+          ngspice --version
+          iverilog -V 2>/dev/null | head -n 2
+          yosys -V
+      - name: Verify elementary RC and passive diode-clamped energy transfer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > precharge.cir <<'EOF'
+          Generic precharge and discharge
+          V1 src 0 24
+          R1 src c 100
+          C1 c 0 1m IC=0
+          .tran 100u 500m UIC
+          .meas tran v1 FIND v(c) AT=100m
+          .meas tran v5 FIND v(c) AT=500m
+          .end
+          EOF
+          ngspice -b precharge.cir > precharge.log 2>&1
+          cat precharge.log
+          cat > regen.cir <<'EOF'
+          Generic inductive current discharge into finite capacitor
+          L1 0 a 1m IC=5
+          D1 a c DFREE
+          C1 c 0 1m IC=24
+          R1 c 0 1e9
+          .model DFREE D(Is=1e-6 N=1 Rs=0.001 Cjo=10p)
+          .tran 100n 1m 0 100n UIC
+          .meas tran vpeak MAX v(c) FROM=0 TO=1m
+          .end
+          EOF
+          ngspice -b regen.cir > regen.log 2>&1
+          cat regen.log
+          python3 - <<'PY'
+          import math,re
+          def read(file,name):
+              s=open(file).read()
+              m=re.search(r'^'+name+r'\s*=\s*([+\-0-9.eE]+)',s,re.M)
+              assert m,s
+              return float(m.group(1))
+          e=max(abs(read('precharge.log','v1')-24*(1-math.exp(-1))),abs(read('precharge.log','v5')-24*(1-math.exp(-5))))
+          v=read('regen.log','vpeak'); bound=math.sqrt(24**2+(.001/.001)*5**2)
+          print('precharge maximum error V:',e,'regeneration measured V:',v,'passive energy ceiling V:',bound)
+          assert e<1e-3 and 24<v<=bound+1e-4
+          PY
+      - name: Generic complementary gate interlock verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > interlock.v <<'EOF'
+          module interlock(input clk,input permit,input desired,output wire hi,lo);
+          reg [1:0] gate=0;
+          reg [3:0] waitcount=0;
+          always @(posedge clk or negedge permit) begin
+            if (!permit) begin gate<=0;waitcount<=0;end
+            else if (gate!=0 && gate!=(desired?2'b01:2'b10)) begin gate<=0;waitcount<=0;end
+            else if (gate==0) begin
+              if(waitcount==4) gate<=desired?2'b01:2'b10;
+              else waitcount<=waitcount+1;
+            end
+          end
+          assign hi=permit&&gate[0];
+          assign lo=permit&&gate[1];
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+          reg clk=0,permit=0,desired=0;wire hi,lo;
+          interlock d(clk,permit,desired,hi,lo);
+          always #5 clk=~clk;
+          integer k,offcycles=0,last=0,nowstate=0,changes=0;
+          initial begin
+            #2;permit=1;
+            for(k=0;k<2048;k=k+1)begin
+              @(negedge clk);
+              desired=(k%17)<8;
+              permit=(k%131)!=20;
+              #1;
+              if(hi&&lo)$fatal(1,"overlap");
+              if(!permit&&(hi||lo))$fatal(1,"disable");
+              nowstate=hi?1:(lo?2:0);
+              if(nowstate==0)offcycles=offcycles+1;
+              else begin
+                if(last!=0&&nowstate!=last)begin
+                  if(offcycles<4)$fatal(1,"deadtime");
+                  changes=changes+1;
+                end
+                offcycles=0;last=nowstate;
+              end
+            end
+            if(changes<10)$fatal(1,"insufficient exercised transitions");
+            $display("interlock cycles=2048 transitions=%0d PASS",changes);
+            $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -o tb interlock.v tb.v
+          vvp tb
+          yosys -Q -p 'read_verilog interlock.v; synth -top interlock; check'
