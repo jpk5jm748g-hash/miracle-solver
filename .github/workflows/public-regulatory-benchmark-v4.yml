@@ -24,8 +24,8 @@ jobs:
           curl -fL --retry 1 --max-time 120 "$base/admin/exe/linux.x86_64/bigBedToBed" -o bigBedToBed
           chmod +x bigBedToBed
           curl -fL --retry 1 --max-time 180 "$base/gbdb/hg38/encode3/ccre/encodeCcreCombined.bb" -o v3.bb
-          if ! curl -fL --max-time 60 "$base/gbdb/hg38/encode4/ccre/cCREregistry.bb" -o v4.bb; then
-            if ! curl -fL --max-time 60 https://hgdownload-euro.soe.ucsc.edu/gbdb/hg38/encode4/ccre/cCREregistry.bb -o v4.bb; then
+          if ! curl -fL --max-time 60 "$base/gbdb/hg38/encode4/ccre/encodeCcreRegistry.bb" -o v4.bb; then
+            if ! curl -fL --max-time 60 https://hgdownload-euro.soe.ucsc.edu/gbdb/hg38/encode4/ccre/encodeCcreRegistry.bb -o v4.bb; then
               rm -f v4.bb
               echo 'V4_UNAVAILABLE: both download endpoints failed'
             fi
@@ -98,6 +98,8 @@ jobs:
               genomic.update(v4_bp=v4,both_bp=both,v4_only_bp=v4-both,v3_only_bp=v3-both,v4_candidate_bp=bp('v4.candidate.bed'))
           print('GENOMIC_RESULT='+json.dumps(genomic,separators=(',',':')))
           features=[v+'.valid' for v in versions]+['cons.valid']+[v+'.candidate' for v in versions]
+          for k in features:
+              with open(k+'.sorted.bed','w') as f:subprocess.run(['sort','-k1,1','-k2,2n',k+'.bed'],stdout=f,check=True,env={**os.environ,'LC_ALL':'C'})
           def parsebool(v):
               v=v.strip().lower();assert v in ('true','false','1','0'),v
               return v in ('true','1')
@@ -132,18 +134,20 @@ jobs:
                   for i,r in enumerate(raw):
                       c=r['chrom'];a,b=int(r['chromStart']),int(r['chromEnd'])
                       if c not in sizes:continue
+                      if a==b:continue
                       assert 0<=a<b<=sizes[c]
                       y=parsebool(r['Regulated'])
                       rows.append(dict(row=i,chrom=c,start=a,end=b,cell=r['CellType'],study=r.get('Dataset',r.get('dataset','')),label=y,distance=-abs(float(r['distanceToTSS']))))
                       f.write(f'{c}\t{a}\t{b}\t{i}\n')
-              assert len(rows)==len(raw) and rows
+              assert rows
+              by_id={r['row']:r for r in rows}
               with open(ds+'.sorted.bed','w') as f:subprocess.run(['sort','-k1,1','-k2,2n',ds+'.bed'],stdout=f,check=True,env={**os.environ,'LC_ALL':'C'})
               for k in features:
                   seen=set()
-                  p=subprocess.Popen(['bedtools','coverage','-sorted','-g','canonical.sizes','-a',ds+'.sorted.bed','-b',k+'.bed'],stdout=subprocess.PIPE,text=True)
+                  p=subprocess.Popen(['bedtools','coverage','-sorted','-g','canonical.sizes','-a',ds+'.sorted.bed','-b',k+'.sorted.bed'],stdout=subprocess.PIPE,text=True)
                   for i,line in enumerate(p.stdout):
                       c,a,b,id,num,covered,length,frac=line.split()
-                      id=int(id);r=rows[id];assert id not in seen and id==r['row'] and int(length)==r['end']-r['start'];seen.add(id)
+                      id=int(id);r=by_id[id];assert id not in seen and id==r['row'] and int(length)==r['end']-r['start'];seen.add(id)
                       covered=int(covered);assert 0<=covered<=int(length)
                       r[k]=covered/int(length)
                   assert p.wait()==0 and len(seen)==len(rows)
@@ -166,3 +170,5 @@ jobs:
             heldout.tsv.gz
             training.tsv.gz
             *_annotated.tsv
+            v4.candidate.bed
+            v4.valid.bed
