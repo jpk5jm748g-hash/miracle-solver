@@ -1,0 +1,71 @@
+name: Public hydrological observation and open loop benchmark
+on:
+  push:
+    branches: [solver-bootstrap-hydrology-20261201]
+    paths: ['.github/workflows/public-hydrology-observations-r7.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3
+      - run: |
+          python -u - <<'PY'
+          import numpy as np,pandas as pd,scipy,sys,urllib.request as u,io,hashlib,json,re
+          from scipy.optimize import lsq_linear
+          def get(url):
+              with u.urlopen(url,timeout=35) as f:b=f.read()
+              print("SOURCE",url,len(b),hashlib.sha256(b).hexdigest());return b
+          def csv(url):return pd.read_csv(io.BytesIO(get(url)))
+          def metrics(y,z):
+              return dict(n=len(y),rmse=float(np.sqrt(np.mean((y-z)**2))),nse=float(1-np.sum((y-z)**2)/np.sum((y-y.mean())**2)),bias=float(np.mean(z-y)))
+          print("ENV",sys.version,np.__version__,pd.__version__,scipy.__version__)
+          root='https://catalogue.ceh.ac.uk/datastore/eidchub/9a46d428-958f-4ac1-86eb-94eee70c0955/'
+          a=csv(root+'Catchment_Timeseries/hydro-meteorological/daily/camels_gb_v2_hydromet_daily_timeseries_39001_19701001-20220930.csv')
+          a.index=pd.to_datetime(a.date);met=a[['precipitation_haduk','pet_hydrope']].resample('MS').sum(min_count=1);R=((met.iloc[:,0]-met.iloc[:,1]).clip(lower=0)/100).to_numpy();assert np.isfinite(R).all()
+          # Prespecified stable convolution dictionary, model selection on 2004-2013 only.
+          def feat(rho,delay):
+              x=np.zeros(len(R))
+              for i in range(delay,len(R)):x[i]=(rho*x[i-1] if i else 0)+R[i-delay]
+              return x
+          for w,suffix in [('su76_46','19750101-20250201'),('su57_159','19740501-20250201')]:
+              h=csv(root+'Catchment_Timeseries/groundwater/monthly/camels_gb_v2_groundwater_monthly_timeseries_'+w+'_'+suffix+'.csv');h.index=pd.to_datetime(h.date);y=h.groundwater_level.reindex(met.index).to_numpy()
+              years=met.index.year;valid=np.isfinite(y);tr=valid&(years>=1980)&(years<2004);val=valid&(years>=2004)&(years<2014);train=tr|val;test=valid&(years>=2014)
+              best=None
+              for rho in [.25,.5,.75,.9,.95,.98,.99]:
+                  for delay in [0,1,2]:
+                      X=np.column_stack([np.ones(len(R)),feat(rho,delay)])
+                      p=lsq_linear(X[tr],y[tr],bounds=([-np.inf,0],[np.inf,np.inf])).x
+                      cost=np.mean((X[val]@p-y[val])**2)
+                      if best is None or cost<best[0]:best=(cost,rho,delay,X)
+              _,rho,delay,X=best;p=lsq_linear(X[train],y[train],bounds=([-np.inf,0],[np.inf,np.inf])).x
+              pred=X[test]@p
+              print("OPEN_CONV",w,json.dumps(dict(rho=rho,delay=delay,coef=p.tolist(),train_n=int(train.sum()),selection_rmse=float(np.sqrt(best[0])),test=metrics(y[test],pred),constant=metrics(y[test],np.repeat(y[train].mean(),test.sum())))))
+              # Prior published AR model with last observed pretest initial head, no test assimilation.
+              z=pd.DataFrame({'h':y,'r1':pd.Series(R,index=met.index).shift(1),'r2':pd.Series(R,index=met.index).shift(2)},index=met.index);z['prev']=z.h.shift(1);f=z.dropna().loc['1975':'2013'];X=np.column_stack([np.ones(len(f)),f.prev,f.r1,f.r2]);p=lsq_linear(X,f.h,bounds=([-np.inf,0,0,0],[np.inf,.9999,np.inf,np.inf])).x
+              init=z.loc[:'2013','h'].last_valid_index();prev=z.loc[init,'h'];ys=[];ps=[]
+              for i,row in z.loc[init:].iloc[1:].iterrows():
+                  prev=p[0]+p[1]*prev+p[2]*row.r1+p[3]*row.r2
+                  if i.year>=2014 and np.isfinite(row.h):ys.append(row.h);ps.append(prev)
+              print("OPEN_AR",w,json.dumps(dict(initial=str(init),coef=p.tolist(),test=metrics(np.array(ys),np.array(ps)))))
+          # Archive qualification, with no missing-data substitution.
+          try:
+              url='https://catalogue.ceh.ac.uk/datastore/eidchub/dde10e2b-ee1a-4b2b-a247-176db2f7bb31/cosmos-uk_chimn_hydrosoil_daily_2013-2025.csv'
+              raw=get(url);print("SNOW_HEADER",repr(raw[:1500]));a=pd.read_csv(io.BytesIO(raw));print("SNOW_COLS",list(a),a.shape)
+              for c in a.columns:
+                  if re.search(r'SWE|SNOW',c,re.I):
+                      v=pd.to_numeric(a[c],errors='coerce');v=v[v>=0]
+                      print("SNOW_STATS",c,json.dumps(dict(n=int(v.count()),positive=int((v>0).sum()),max=float(v.max()) if len(v) else None)))
+          except Exception as e:print("SNOW_BLOCKED",type(e).__name__,str(e))
+          # Older archive may use a different access endpoint. Report actual access.
+          try:
+              url='https://catalogue.ceh.ac.uk/datastore/eidchub/5a93161f-0124-4650-a2c9-7e8aaea7e6bb/'
+              raw=get(url);print("FLUX_LINKS",re.findall(r'href="([^"]+)"',raw.decode())[:40])
+          except Exception as e:print("FLUX_BLOCKED",type(e).__name__,str(e))
+          PY
