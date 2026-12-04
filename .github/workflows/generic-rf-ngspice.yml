@@ -1,0 +1,47 @@
+name: Generic passive RF solver benchmark
+on:
+  push:
+    paths: ['.github/workflows/generic-rf-ngspice.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  passive-tl:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Install and record solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Independent public textbook quarter-wave test
+        shell: bash
+        run: |
+          cat > generic.cir <<'EOF'
+          Generic ideal lossless impedance transformer 50 to 100 ohm
+          V1 src 0 AC 1
+          Rsrc src in 50
+          T1 in 0 out 0 Z0=70.71067811865476 TD=0.25n
+          Rload out 0 100
+          .control
+          set wr_singlescale
+          ac lin 3 900Meg 1100Meg
+          let vm = mag(v(out))
+          let reflected = mag(v(in)-0.5)
+          wrdata generic.dat vm reflected
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b generic.cir
+          cat generic.dat
+          python3 - <<'PY'
+          import math
+          rows=[list(map(float,l.split())) for l in open('generic.dat') if l.strip()]
+          f,v,r=rows[1]
+          assert abs(f-1e9)<1
+          assert abs(v-math.sqrt(2)/2)<1e-6, (f,v,r)
+          assert r<1e-6, (f,v,r)
+          print('PASS textbook quarter-wave matching at 1 GHz')
+          PY
