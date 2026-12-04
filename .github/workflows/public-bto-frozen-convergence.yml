@@ -1,0 +1,132 @@
+name: Public BaTiO3 frozen-displacement and convergence benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-bto-frozen-convergence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {k: 10, w: 80, task: scan}
+          - {k: 10, w: 80, task: phonon}
+          - {k: 8, w: 100, task: phonon}
+          - {k: 6, w: 80, task: relax}
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'tcp,self,sm'
+      UCX_NET_DEVICES: 'all'
+    steps:
+      - name: Install pinned public QE build
+        run: |
+          set -eux
+          /usr/share/miniconda/bin/conda create --yes --prefix "$RUNNER_TEMP/qe76" --override-channels -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          /usr/share/miniconda/bin/conda list --prefix "$RUNNER_TEMP/qe76" --explicit > environment.txt
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+          sha256sum "$RUNNER_TEMP/qe76/bin/pw.x" "$RUNNER_TEMP/qe76/bin/ph.x" > binaries.sha256
+      - name: Fetch and verify public PAW files
+        run: |
+          set -eux
+          mkdir pseudo
+          curl -fL --retry 2 --max-time 90 https://pseudopotentials.quantum-espresso.org/upf_files/Ba.pbe-spn-kjpaw_psl.1.0.0.UPF -o pseudo/Ba.UPF
+          curl -fL --retry 2 --max-time 90 https://pseudopotentials.quantum-espresso.org/upf_files/Ti.pbe-spn-kjpaw_psl.1.0.0.UPF -o pseudo/Ti.UPF
+          curl -fL --retry 2 --max-time 90 https://pseudopotentials.quantum-espresso.org/upf_files/O.pbe-n-kjpaw_psl.1.0.0.UPF -o pseudo/O.UPF
+          cat > pseudo.sha256 <<'EOF'
+          a6d4adf35742ff81651c68f816d2b328053c1e2efe456c2883a5f03003c09a75  pseudo/Ba.UPF
+          6f97c81d27b063715dac8214c3d983608c1cc1a2d7f9a4b00eea25c67d1ffd7e  pseudo/Ti.UPF
+          6d4f573d1f5d8fab1d334ed76fefbac21fdbb2c406af7f85ab8c6aab0e84ccc0  pseudo/O.UPF
+          EOF
+          sha256sum -c pseudo.sha256
+      - name: Generate standard public five-atom inputs
+        env:
+          K: ${{ matrix.k }}
+          W: ${{ matrix.w }}
+          TASK: ${{ matrix.task }}
+        run: |
+          mkdir -p results scratch
+          python3 - <<'PY'
+          import os,pathlib
+          k,w,task=int(os.environ['K']),int(os.environ['W']),os.environ['TASK']
+          amps=[0,.02,.04,.05,.06,.08,-.08] if task=='scan' else ([.08] if task=='relax' else [0])
+          for i,u in enumerate(amps):
+              d=u/4
+              relax=task=='relax'
+              calc='vc-relax' if relax else 'scf'
+              control="forc_conv_thr=1d-5, etot_conv_thr=1d-7, nstep=60," if relax else ""
+              cell="&ions\n ion_dynamics='bfgs'\n/\n&cell\n cell_dynamics='bfgs', cell_dofree='z', press_conv_thr=0.5\n/\n" if relax else ""
+              # Public symmetry test: Ti +u, each O -u, Ba fixed. Not a fitted normal mode.
+              geom=f"""ATOMIC_POSITIONS crystal
+          Ba 0 0 0
+          Ti 0.5 0.5 {0.5+d:.10f}
+          O 0.5 0.5 {-d:.10f}
+          O 0.5 0 {0.5-d:.10f}
+          O 0 0.5 {0.5-d:.10f}
+          """
+              p=pathlib.Path(f'results/p{i:02d}.in')
+              p.write_text(f"""&control
+           calculation='{calc}', prefix='bto', pseudo_dir='./pseudo', outdir='./scratch', tprnfor=.true., tstress=.true., {control}
+          /
+          &system
+           ibrav=0, nat=5, ntyp=3, ecutwfc={w}, ecutrho={10*w}, input_dft='PBE', occupations='fixed', nbnd=26
+          /
+          &electrons
+           conv_thr=1d-11, mixing_beta=0.3, electron_maxstep=150
+          /
+          {cell}ATOMIC_SPECIES
+          Ba 137.327 Ba.UPF
+          Ti 47.867 Ti.UPF
+          O 15.999 O.UPF
+          CELL_PARAMETERS angstrom
+          4 0 0
+          0 4 0
+          0 0 4
+          {geom}K_POINTS automatic
+          {k} {k} {k} 0 0 0
+          """)
+          pathlib.Path('results/amplitudes.txt').write_text('\n'.join(f'p{i:02d} {u}' for i,u in enumerate(amps))+'\n')
+          PY
+      - name: Execute public energy and structural calculations
+        env:
+          TASK: ${{ matrix.task }}
+        run: |
+          set -eu
+          for p in results/p*.in; do
+            rm -rf scratch
+            mkdir scratch
+            if [ "$TASK" = relax ]; then limit=3600; else limit=750; fi
+            timeout "$limit" mpirun -np 4 pw.x -nk 2 -in "$p" > "${p%.in}.out" 2>&1 || { tail -100 "${p%.in}.out"; exit 1; }
+            grep -q 'JOB DONE' "${p%.in}.out"
+            echo "$p"
+            grep -E '! +total energy|highest occupied, lowest unoccupied|End of BFGS Geometry Optimization|Final enthalpy|JOB DONE' "${p%.in}.out" | tail -12
+          done
+          if [ "$TASK" = phonon ]; then
+            cat > results/ph.in <<'EOF'
+          Public cubic BaTiO3 Gamma benchmark
+          &inputph
+           tr2_ph=1d-12, prefix='bto', outdir='./scratch', fildyn='results/bto.dynG', epsil=.true., trans=.true., ldisp=.false.
+          /
+          0.0 0.0 0.0
+          EOF
+            timeout 3600 mpirun -np 4 ph.x -nk 2 -in results/ph.in > results/ph.out 2>&1 || { tail -120 results/ph.out; exit 1; }
+            grep -q 'JOB DONE' results/ph.out
+            tail -220 results/ph.out
+            cat results/bto.dynG
+          fi
+      - name: Preserve all outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bto-r09-${{ matrix.task }}-k${{ matrix.k }}-w${{ matrix.w }}
+          path: |
+            results/
+            environment.txt
+            binaries.sha256
+            pseudo.sha256
+          retention-days: 7
