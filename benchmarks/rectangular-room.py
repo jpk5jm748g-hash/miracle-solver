@@ -9,7 +9,7 @@ def write(p,cls,name,body):
     (p/name).write_text(header(cls,name)+body+'\n')
 def field(p,name,dim,internal,bc,vec=False):
     write(p,'volVectorField' if vec else 'volScalarField',name,'dimensions '+dim+';\ninternalField uniform '+str(internal)+';\nboundaryField {\n'+''.join(k+' { '+v+' }\n' for k,v in bc.items())+'}\n')
-def build(tag,h):
+def build(tag,h,opening,flow):
     root=Path('evidence')/tag
     for q in ['system','constant','0']: (root/q).mkdir(parents=True,exist_ok=True)
     sys,con,zero=[root/q for q in ['system','constant','0']]
@@ -18,7 +18,7 @@ def build(tag,h):
     inlet=[]; outlet=[]
     for x in [2.5,7.5,12.5,17.5]:
         for y,yr in [(2.5,.5),(7.5,9.5)]:
-            inlet.append((x-.1,x+.1,y-.1,y+.1))
+            inlet.append((x-opening/2,x+opening/2,y-opening/2,y+opening/2))
             outlet.append((x-.2,x+.2,yr-.2,yr+.2))
     for a,b,c,d in inlet+outlet: xs.extend([a,b]);ys.extend([c,d])
     xs=sorted(set(xs));ys=sorted(set(ys));nx=len(xs);ny=len(ys)
@@ -42,17 +42,18 @@ def build(tag,h):
     body='convertToMeters 1;\nvertices (\n'+'\n'.join(map(fmt,verts))+'\n);\nblocks (\n'+'\n'.join(blocks)+'\n);\nedges ();\nboundary (\n'
     for name,faces in bd.items():body+=name+' { type '+('wall' if name=='walls' else 'patch')+'; faces (\n'+'\n'.join(map(fmt,faces))+'\n); }\n'
     write(sys,'dictionary','blockMeshDict',body+');\nmergePatchPairs ();')
-    write(sys,'dictionary','controlDict','application simpleFoam; startFrom startTime; startTime 0; stopAt endTime; endTime 500; deltaT 1; writeControl timeStep; writeInterval 500; purgeWrite 1; writeFormat ascii; writePrecision 10; writeCompression off; timeFormat general; timePrecision 6; runTimeModifiable false;')
+    write(sys,'dictionary','controlDict','application simpleFoam; startFrom startTime; startTime 0; stopAt endTime; endTime 1500; deltaT 1; writeControl timeStep; writeInterval 1500; purgeWrite 1; writeFormat ascii; writePrecision 10; writeCompression off; timeFormat general; timePrecision 6; runTimeModifiable false;')
     write(sys,'dictionary','fvSchemes','ddtSchemes { default steadyState; } gradSchemes { default Gauss linear; } divSchemes { default none; div(phi,U) bounded Gauss upwind; div(phi,k) bounded Gauss upwind; div(phi,epsilon) bounded Gauss upwind; div((nuEff*dev2(T(grad(U))))) Gauss linear; } laplacianSchemes { default Gauss linear corrected; } interpolationSchemes { default linear; } snGradSchemes { default corrected; } wallDist { method meshWave; }')
     write(sys,'dictionary','fvSolution','solvers { p { solver GAMG; tolerance 1e-8; relTol 0.02; smoother GaussSeidel; } "(U|k|epsilon)" { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-8; relTol 0.05; } } SIMPLE { nNonOrthogonalCorrectors 0; } relaxationFactors { fields { p 0.3; } equations { U 0.6; k 0.6; epsilon 0.6; } }')
     write(con,'dictionary','transportProperties','transportModel Newtonian; nu [0 2 -1 0 0 0 0] 1.5e-5;')
     write(con,'dictionary','turbulenceProperties','simulationType RAS; RAS { RASModel kEpsilon; turbulence on; printCoeffs on; }')
-    U=.30/(8*.2*.2);k=1.5*(.05*U)**2;eps=.09**.75*k**1.5/(.07*.2)
+    U=flow/(8*opening*opening);k=1.5*(.05*U)**2;eps=.09**.75*k**1.5/(.07*opening)
     field(zero,'U','[0 1 -1 0 0 0 0]','(0 0 0)',{'inlet':f'type fixedValue; value uniform (0 0 {-U});','outlet':'type pressureInletOutletVelocity; value uniform (0 0 0);','walls':'type noSlip;'},True)
     field(zero,'p','[0 2 -2 0 0 0 0]',0,{'inlet':'type zeroGradient;','outlet':'type fixedValue; value uniform 0;','walls':'type zeroGradient;'})
     field(zero,'k','[0 2 -2 0 0 0 0]',k,{'inlet':f'type fixedValue; value uniform {k};','outlet':f'type inletOutlet; inletValue uniform {k}; value uniform {k};','walls':f'type kqRWallFunction; value uniform {k};'})
     field(zero,'epsilon','[0 2 -3 0 0 0 0]',eps,{'inlet':f'type fixedValue; value uniform {eps};','outlet':f'type inletOutlet; inletValue uniform {eps}; value uniform {eps};','walls':f'type epsilonWallFunction; value uniform {eps};'})
     field(zero,'nut','[0 2 -1 0 0 0 0]',0,{'inlet':'type calculated; value uniform 0;','outlet':'type calculated; value uniform 0;','walls':'type nutkWallFunction; value uniform 0;'})
-    (root/'inputs.json').write_text(json.dumps(dict(box_m=[20,10,3],inlet_rectangles=inlet,outlet_rectangles=outlet,flow_m3_s=.30,nu=1.5e-5,nominal_max_cell_m=h),indent=2))
-build('room_coarse',.65)
-build('room_fine',.40)
+    (root/'inputs.json').write_text(json.dumps(dict(box_m=[20,10,3],inlet_rectangles=inlet,outlet_rectangles=outlet,flow_m3_s=flow,opening_m=opening,nu=1.5e-5,nominal_max_cell_m=h),indent=2))
+for opening,flow in [(.30,.36),(.40,.36),(.40,.42)]:
+    for grid,h in [('coarse',.65),('fine',.40)]:
+        build(f'room_{int(opening*100)}_{int(flow*100)}_{grid}',h,opening,flow)
