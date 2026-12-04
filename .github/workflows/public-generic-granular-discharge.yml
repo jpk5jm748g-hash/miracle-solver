@@ -1,0 +1,113 @@
+name: Public generic granular discharge DEM
+on:
+  push:
+    branches: [public-granular-discharge-benchmark-20261204]
+    paths: ['.github/workflows/public-generic-granular-discharge.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      OMP_NUM_THREADS: '1'
+      UCX_TLS: 'self,tcp'
+      UCX_WARN_UNUSED_ENV_VARS: 'n'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned LAMMPS
+        run: |
+          python -m pip install --only-binary=:all: 'lammps[mpi]==2025.7.22.4.0'
+          python -m pip freeze
+          lmp -h > /tmp/lmp-help.txt
+          head -n 12 /tmp/lmp-help.txt
+      - name: Generic 3D discharge benchmark at two apertures and timesteps
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cat > evidence/benchmark.py <<'PY'
+          import math,random,subprocess,json
+          from pathlib import Path
+          random.seed(74)
+          root=Path(__file__).parent.resolve()
+          out=[]
+          for R,dt in [(0.006,2e-5),(0.006,1e-5),(0.012,2e-5),(0.012,1e-5)]:
+              case=root/f"R{R}_dt{dt}"
+              case.mkdir(exist_ok=True)
+              pts=[]
+              # Rough supported floor, circular opening revealed after settling.
+              for i in range(13):
+                  for j in range(13):
+                      x=.002+i*.004;y=.002+j*.004
+                      pts.append((3 if math.hypot(x-.026,y-.026)<R else 2,x,y,0.))
+              rng=random.Random(74)
+              for i in range(9):
+                  for j in range(9):
+                      for k in range(6):
+                          pts.append((1,.006+i*.005+rng.uniform(-.00015,.00015),.006+j*.005+rng.uniform(-.00015,.00015),.008+k*.005+rng.uniform(-.00015,.00015)))
+              data=f"Generic synthetic sphere bed\n\n{len(pts)} atoms\n3 atom types\n\n0 .052 xlo xhi\n0 .052 ylo yhi\n-.08 .15 zlo zhi\n\nAtoms # sphere\n\n"
+              data+="\n".join(f"{i} {typ} .004 2500 {x:.9g} {y:.9g} {z:.9g}" for i,(typ,x,y,z) in enumerate(pts,1))+"\n"
+              (case/'bed.data').write_text(data)
+              inp=f"""units si
+          atom_style sphere
+          boundary f f f
+          read_data bed.data
+          comm_modify vel yes
+          group mobile type 1
+          group plug type 3
+          group fixed type 2 3
+          pair_style gran/hertz/history 1e7 NULL 40000 NULL 0.4 1 limit_damping
+          pair_coeff * *
+          neighbor 0.001 bin
+          neigh_modify delay 0 every 1 check yes exclude group fixed fixed
+          fix frozen fixed freeze
+          fix move mobile nve/sphere
+          fix grav mobile gravity 9.81 vector 0 0 -1
+          fix wx mobile wall/gran hertz/history 1e7 NULL 40000 NULL 0.4 1 xplane 0 .052 limit_damping
+          fix wy mobile wall/gran hertz/history 1e7 NULL 40000 NULL 0.4 1 yplane 0 .052 limit_damping
+          fix wz mobile wall/gran hertz/history 1e7 NULL 40000 NULL 0.4 1 zplane -.07 .14 limit_damping
+          timestep {dt}
+          thermo 1000
+          thermo_style custom step atoms ke
+          run {round(.20/dt)}
+          delete_atoms group plug compress no
+          reset_timestep 0
+          dump traj mobile custom {round(.01/dt)} traj.lammpstrj id type x y z vx vy vz
+          run {round(.40/dt)}
+          """
+              (case/'in.dem').write_text(inp)
+              with (case/'stdout.log').open('w') as f:
+                  rc=subprocess.run(['lmp','-in','in.dem','-log','lammps.log'],cwd=case,stdout=f,stderr=subprocess.STDOUT).returncode
+              if rc:
+                  print((case/'stdout.log').read_text()[-4000:],flush=True)
+                  raise RuntimeError(rc)
+              ever=set(); history=[];lines=iter((case/'traj.lammpstrj').read_text().splitlines())
+              for line in lines:
+                  assert line=='ITEM: TIMESTEP',line
+                  t=int(next(lines)); assert next(lines)=='ITEM: NUMBER OF ATOMS'
+                  n=int(next(lines)); assert n==486,n
+                  assert next(lines).startswith('ITEM: BOX BOUNDS')
+                  for _ in range(3):next(lines)
+                  assert next(lines).startswith('ITEM: ATOMS')
+                  for _ in range(n):
+                      a=next(lines).split()
+                      assert all(math.isfinite(float(x)) for x in a)
+                      if float(a[4])<-.009:ever.add(int(a[0]))
+                  history.append([t*dt,len(ever)])
+              result={'radius_m':R,'dt_s':dt,'mobile':486,'crossed':len(ever),'history':history}
+              out.append(result)
+              print('CASE',R,dt,'CROSSED',len(ever),flush=True)
+              (root/'summary.json').write_text(json.dumps(out,indent=2))
+          print('PASS: four finite synthetic DEM runs, no lost mobile particles; not an industrial capacity or clog probability qualification')
+          PY
+          python evidence/benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-granular-discharge-evidence
+          path: evidence/
+          retention-days: 14
