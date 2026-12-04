@@ -1,0 +1,56 @@
+name: Generic circuit and wave solver smoke checks
+on:
+  push:
+    branches: [solver-smoke-20261204]
+    paths: ['.github/workflows/generic-solver-smoke-20261204.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Install standard open-source solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice python3-meep
+          ngspice --version
+          /usr/bin/python3 -c 'import meep; print(meep.__version__)'
+      - name: Independent generic benchmarks
+        run: |
+          cat > /tmp/rc.cir <<'EOF'
+          Generic RC benchmark (no project-specific parameters)
+          V1 in 0 PULSE(0 1 0 1n 1n 1 2)
+          R1 in out 1k
+          C1 out 0 1u
+          .tran 1u 5m
+          .meas tran v_at_tau FIND v(out) AT=1m
+          .end
+          EOF
+          ngspice -b /tmp/rc.cir | tee /tmp/rc.log
+          /usr/bin/python3 - <<'PY'
+          import re,math
+          s=open('/tmp/rc.log').read()
+          v=float(re.search(r'v_at_tau\s*=\s*([0-9.eE+-]+)',s)[1])
+          assert abs(v-(1-math.exp(-1)))<2e-4
+          print('RC analytic comparison PASS',v)
+          import meep as mp
+          def flux(n,ref=None):
+              sim=mp.Simulation(cell_size=mp.Vector3(0,0,12),dimensions=1,resolution=60,
+                  boundary_layers=[mp.PML(1)],geometry=[mp.Block(center=mp.Vector3(z=2),size=mp.Vector3(mp.inf,mp.inf,2),material=mp.Medium(index=n))] if n!=1 else [],
+                  sources=[mp.Source(mp.GaussianSource(1,fwidth=.3),component=mp.Ex,center=mp.Vector3(z=-3))])
+              r=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=-2)))
+              t=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=4)))
+              if ref is not None: sim.load_minus_flux_data(r,ref)
+              sim.run(until_after_sources=60)
+              vals=mp.get_fluxes(r)[0],mp.get_fluxes(t)[0],sim.get_flux_data(r)
+              sim.reset_meep()
+              return vals
+          r0,t0,data=flux(1)
+          r,t,_=flux(1.5,data)
+          R=-r/r0; T=t/t0
+          print('Lossless slab R,T,R+T',R,T,R+T)
+          assert abs(R+T-1)<.02 and abs(R)<.02
+          print('Meep lossless slab smoke PASS')
+          PY
