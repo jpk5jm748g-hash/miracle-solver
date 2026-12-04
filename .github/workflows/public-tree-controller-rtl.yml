@@ -1,0 +1,147 @@
+name: Public generic tree controller RTL verification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-tree-controller-rtl.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install open HDL verification tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iverilog yosys
+          iverilog -V
+          yosys -V
+      - name: Generic public fixture, no private model data
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > core.v <<'EOF'
+          module ood_tree_core(
+           input wire clk, rst, start,
+           output reg [4:0] node_addr,
+           input wire [1:0] kind,
+           input wire [2:0] feature_id,
+           input wire [4:0] child0, child1,
+           input wire [3:0] label0, label1,
+           input wire [6:0] limit, cutoff,
+           output wire feature_req,
+           output wire [2:0] feature_idx,
+           input wire feature_valid, feature_bit,
+           output wire rng_req,
+           input wire rng_valid,
+           input wire [6:0] rng_word,
+           output wire pred_valid,
+           input wire pred_ready,
+           output reg [3:0] pred,
+           output wire audit_valid,
+           input wire audit_ready,
+           output reg audit_bit,
+           output wire busy
+          );
+           localparam IDLE=0, NODE=1, PRED=2, AUDIT_RNG=3, AUDIT_OUT=4;
+           reg [2:0] state;
+           assign busy=(state!=IDLE);
+           assign feature_req=(state==NODE && kind==0);
+           assign feature_idx=feature_id;
+           assign rng_req=(state==AUDIT_RNG || (state==NODE && kind==2));
+           assign pred_valid=(state==PRED);
+           assign audit_valid=(state==AUDIT_OUT);
+           always @(posedge clk) begin
+            if(rst) begin state<=IDLE;node_addr<=0;pred<=0;audit_bit<=0;end
+            else case(state)
+             IDLE: if(start) begin node_addr<=0;state<=NODE;end
+             NODE: case(kind)
+              0: if(feature_valid) node_addr<=feature_bit?child1:child0;
+              1: begin pred<=label0;state<=PRED;end
+              2: if(rng_valid && rng_word<limit) begin pred<=rng_word<cutoff?label0:label1;state<=PRED;end
+              default: begin state<=IDLE;end
+             endcase
+             PRED: if(pred_ready) state<=AUDIT_RNG;
+             AUDIT_RNG: if(rng_valid) begin audit_bit<=rng_word[0];state<=AUDIT_OUT;end
+             AUDIT_OUT: if(audit_ready) state<=IDLE;
+             default: state<=IDLE;
+            endcase
+           end
+          endmodule
+          EOF
+          cat > tb.sv <<'EOF'
+          module tb;
+           reg clk=0; always #5 clk=~clk;
+           reg rst=1,start=0,feature_valid=0,feature_bit=0,rng_valid=0,pred_ready=0,audit_ready=0;
+           reg [6:0] rng_word=0;
+           wire [4:0] node_addr;
+           reg [1:0] kind;
+           reg [2:0] feature_id;
+           reg [4:0] child0,child1;
+           reg [3:0] label0,label1;
+           reg [6:0] limit,cutoff;
+           wire feature_req,rng_req,pred_valid,audit_valid,audit_bit,busy;
+           wire [2:0] feature_idx;
+           wire [3:0] pred;
+           ood_tree_core dut(.*);
+           always @* begin
+            kind=1;feature_id=0;child0=0;child1=0;label0=0;label1=0;limit=80;cutoff=57;
+            case(node_addr)
+             0:begin kind=0;feature_id=2;child0=1;child1=2;end
+             1:begin kind=0;feature_id=5;child0=3;child1=4;end
+             2:begin kind=2;label0=2;label1=4;end
+             3:label0=7;
+             4:label0=9;
+             default:kind=3;
+            endcase
+           end
+           task tick;begin @(posedge clk);#1;end endtask
+           integer x,r,retry,expected,count,tries,reads,expected_reads;
+           initial begin
+            tick();rst=0;count=0;
+            for(x=0;x<256;x=x+1) begin
+             for(r=0;r<128;r=r+1) begin
+              if(busy) $fatal(1,"idle");
+              start=1;tick();start=0;tries=0;reads=0;
+              expected_reads=(x&4)?1:2;
+              expected=(x&4)?((r>=80 || r<57)?2:4):((x&32)?9:7);
+              while(!pred_valid && tries<20) begin
+               if(feature_req) begin
+                // Stall one cycle, then respond.
+                feature_valid=0;tick();if(!feature_req) $fatal(1,"feature stall");
+                feature_bit=(x>>feature_idx)&1;feature_valid=1;reads=reads+1;tick();feature_valid=0;
+               end else if(rng_req) begin
+                rng_word=(tries==1 && r>=80)?0:r;rng_valid=1;
+                // Explicitly reject invalid initial word, then retry with zero.
+                if(r>=80) begin rng_word=r;tick();if(pred_valid || !rng_req) $fatal(1,"reject");rng_word=0;end
+                tick();rng_valid=0;
+               end else tick();
+               tries=tries+1;
+              end
+              if(!pred_valid || pred!==expected[3:0] || reads!=expected_reads) $fatal(1,"prediction %d %d",x,r);
+              if(rng_req || audit_valid) $fatal(1,"audit before commit");
+              tick();if(!pred_valid || pred!==expected[3:0]) $fatal(1,"prediction backpressure");
+              pred_ready=1;tick();pred_ready=0;
+              if(!rng_req || pred_valid || audit_valid) $fatal(1,"audit order");
+              rng_word=r;rng_valid=1;tick();rng_valid=0;
+              if(!audit_valid || audit_bit!==r[0]) $fatal(1,"audit bit");
+              tick();if(!audit_valid || audit_bit!==r[0]) $fatal(1,"audit stall");
+              audit_ready=1;tick();audit_ready=0;if(busy) $fatal(1,"done");
+              count=count+1;
+             end
+            end
+            $display("PASS_GENERIC_RTL transactions=%0d",count);$finish;
+           end
+          endmodule
+          EOF
+          sha256sum core.v tb.sv | tee evidence.log
+          iverilog -g2012 -s tb -o sim core.v tb.sv
+          vvp sim | tee -a evidence.log
+          yosys -p 'read_verilog core.v; synth -top ood_tree_core; check; stat' | tee -a evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-tree-controller-rtl
+          path: evidence.log
+          retention-days: 3
