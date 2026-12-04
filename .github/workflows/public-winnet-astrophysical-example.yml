@@ -1,0 +1,70 @@
+name: WinNet public documented astrophysical example
+on:
+  push:
+    branches: [public-ame2020-check-20261129]
+    paths: ['.github/workflows/public-winnet-astrophysical-example.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Build and execute unchanged upstream astrophysical input
+        shell: bash
+        run: |
+          set -eu
+          image=ghcr.io/nuc-astro/winnet@sha256:7bdb91095943fccaaabb27d83a7496b3e00760730ac96c9bb7a5fd83b9571042
+          docker pull "$image"
+          docker run -i --rm --network none --entrypoint bash "$image" -s <<'BASH'
+          set -eo pipefail
+          cd /home/winnet/WinNet
+          git rev-parse HEAD
+          python --version
+          if ! command -v ifx >/dev/null 2>&1; then source /opt/intel/oneapi/setvars.sh --force; fi
+          ifx --version
+          export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 WinNet_path="$PWD/"
+          make -j2 >/tmp/build.log 2>&1 || { tail -40 /tmp/build.log; exit 1; }
+          ulimit -s unlimited
+          python - <<'PY'
+          import os, pathlib, subprocess, hashlib, re
+          root=pathlib.Path.cwd().resolve()
+          src=root/"par/Example_NSM_dyn_ejecta_rosswog.par"
+          work=pathlib.Path("/tmp/upstream-astro")
+          work.mkdir()
+          for d in ("snaps","flow"): (work/d).mkdir()
+          raw=src.read_bytes()
+          print("Public parameter file SHA256",hashlib.sha256(raw).hexdigest(),flush=True)
+          # Only resolve the official path placeholder, no changes to physical settings.
+          text=raw.decode().replace("@WINNET@",str(root))
+          (work/"example.par").write_text(text)
+          missing=[]
+          for line in text.splitlines():
+              s=line.split("#",1)[0]
+              if "=" not in s: continue
+              val=s.split("=",1)[1].strip().strip('"')
+              if val.startswith(str(root)+"/") and not pathlib.Path(val).is_file():
+                  missing.append(val)
+          print("Missing referenced input files",len(missing),flush=True)
+          if missing: raise SystemExit(2)
+          with (work/"stdout.log").open("w") as out,(work/"stderr.log").open("w") as err:
+              try:
+                  p=subprocess.run([str(root/"bin/winnet"),"example.par"],cwd=work,stdout=out,stderr=err,timeout=100)
+                  rc=p.returncode
+              except subprocess.TimeoutExpired:
+                  rc=124
+          out=(work/"stdout.log").read_text(errors="replace")
+          err=(work/"stderr.log").read_text(errors="replace")
+          ended="Final time reached." in out
+          print("UPSTREAM_EXAMPLE exit",rc,"final_time_reached",ended,flush=True)
+          for line in out.splitlines():
+              if re.search(r"Final time:|Total number of iterations:|Elapsed time \[s\]",line):
+                  print(line)
+          print("Error stream present:",bool(err.strip()),flush=True)
+          print("Final abundance file present:",(work/"finab.dat").is_file(),flush=True)
+          print("Main evolution file present:",(work/"mainout.dat").is_file(),flush=True)
+          if rc!=0 or not ended or not (work/"finab.dat").is_file(): raise SystemExit(1)
+          # This is a forward execution, not a reference-output comparison.
+          PY
+          BASH
