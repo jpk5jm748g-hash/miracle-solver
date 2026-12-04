@@ -1,0 +1,42 @@
+name: Public chamber refined flow verification
+on:
+  pull_request:
+    paths: ['.github/workflows/public-room-aperture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  room:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install open source CFD
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          mkdir -p evidence
+          dpkg-query -W openfoam openfoam-examples > evidence/version.txt
+      - name: Two-grid higher-flow isothermal RANS verification
+        shell: bash
+        run: |
+          set -eo pipefail
+          export WM_PROJECT_DIR=/usr/share/openfoam
+          export FOAM_ETC=/usr/share/openfoam/etc
+          python3 benchmarks/rectangular-room.py
+          for c in evidence/room_*; do
+            cd "$c"
+            blockMesh > log.blockMesh 2>&1
+            checkMesh > log.checkMesh 2>&1
+            simpleFoam -noFunctionObjects > log.simpleFoam 2>&1
+            grep 'Mesh OK' log.checkMesh
+            grep '^End' log.simpleFoam
+            tail -20 log.simpleFoam
+            cd ../..
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rectangular-room-refined-flow
+          path: evidence
+          retention-days: 14
