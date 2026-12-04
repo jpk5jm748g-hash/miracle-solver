@@ -1,0 +1,70 @@
+name: Public ILDG gauge-field ingestion benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/qcd-ildg-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gaugefields:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      JULIA_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.11.9'
+      - name: Fetch public ETMC benchmark and verify published checksum
+        run: |
+          curl -fL --retry 2 --connect-timeout 15 --max-time 150 'https://b2share.eudat.eu/records/1sfke-67w21/files/cA4.60.16.lime?download=1' -o benchmark.lime
+          echo 'ab9c9a487490c11bfc3108fd7ccf6b1a  benchmark.lime' | md5sum -c -
+          sha256sum benchmark.lime
+          ls -l benchmark.lime
+      - name: Install pinned Gaugefields
+        run: julia --project=. -e 'using Pkg; Pkg.add([PackageSpec(name="Gaugefields",version="0.7.3"),PackageSpec(name="LatticeDiracOperators",version="0.6.4")]); Pkg.status(;mode=Pkg.PKGMODE_MANIFEST)'
+      - name: Load actual gauge field and compare the published plaquette
+        run: |
+          julia --project=. -e '
+            using Gaugefields, InteractiveUtils
+            versioninfo()
+            L=[16,16,16,32]
+            U=Initialize_Gaugefields(3,1,L...;condition="cold")
+            load_gaugefield!(U,1,ILDG("benchmark.lime"),L,3)
+            t1=similar(U[1]); t2=similar(U[1])
+            p=real(calculate_Plaquette(U,t1,t2))/(6*prod(L)*3)
+            ref=0.540220116298
+            println("ETMC_CONFIG_2999_PLAQUETTE=",p)
+            println("ABS_ERROR=",abs(p-ref))
+            @assert isfinite(p) && abs(p-ref)<5e-10
+          '
+      - name: Public configuration Wilson inverse benchmark (not a proton observable)
+        run: |
+          julia --project=. -e '
+            using Gaugefields, LatticeDiracOperators, LinearAlgebra, Random
+            Random.seed!(2026)
+            L=[16,16,16,32]
+            U=Initialize_Gaugefields(3,1,L...;condition="cold")
+            load_gaugefield!(U,1,ILDG("benchmark.lime"),L,3)
+            b=Initialize_pseudofermion_fields(U[1],"Wilson")
+            x=similar(b); y=similar(b)
+            gauss_distribution_fermion!(b)
+            params=Dict{String,Any}("Dirac_operator"=>"Wilson","κ"=>0.10,"eps_CG"=>1e-12,"MaxCGstep"=>1000,"verbose_level"=>2,"boundarycondition"=>Int8[1,1,1,-1])
+            D=Dirac_operator(U,b,params)
+            solve_DinvX!(x,D,b)
+            mul!(y,D,x)
+            let nr=0.0, nb=0.0
+            for t in 1:L[4], z in 1:L[3], j in 1:L[2], i in 1:L[1], a in 1:4, k in 1:3
+              bv=b[k,i,j,z,t,a]
+              nr+=abs2(y[k,i,j,z,t,a]-bv)
+              nb+=abs2(bv)
+            end
+            residual=sqrt(nr/nb)
+            println("BENCHMARK_RELATIVE_RESIDUAL=",residual)
+            println("BENCHMARK_KAPPA=0.10; PERIODIC_SPACE_ANTIPERIODIC_TIME")
+            @assert isfinite(residual) && residual<1e-5
+            end
+          '
