@@ -9,11 +9,11 @@ permissions:
 jobs:
   release-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        resolution: [baseline, refined]
+        resolution: [time_only, angular_only, radial_only, joint_fine]
     env:
       OMP_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '2'
@@ -64,12 +64,17 @@ jobs:
               exe=bins[0].resolve();cfg=cfgs[0].resolve();cwd=cfg.parent
               report['yaml_original']=cfg.read_text()
               report['resolution']=os.environ['RESOLUTION']
-              if report['resolution']=='refined':
-                  txt=report['yaml_original']
-                  for old,new in [('LMax: 20','LMax: 22'),('NumberOfRadialPoints: 15','NumberOfRadialPoints: 17'),('FilterLMax: 18','FilterLMax: 20'),('Constant: 0.1','Constant: 0.05')]:
-                      if txt.count(old)!=1:raise RuntimeError('unexpected example config')
-                      txt=txt.replace(old,new)
-                  cfg.write_text(txt)
+              changes={
+                  'time_only':[('Constant: 0.1','Constant: 0.05')],
+                  'angular_only':[('LMax: 20','LMax: 22'),('FilterLMax: 18','FilterLMax: 20')],
+                  'radial_only':[('NumberOfRadialPoints: 15','NumberOfRadialPoints: 17')],
+                  'joint_fine':[('Constant: 0.1','Constant: 0.025'),('LMax: 20','LMax: 24'),('FilterLMax: 18','FilterLMax: 22'),('NumberOfRadialPoints: 15','NumberOfRadialPoints: 19')]
+              }
+              txt=report['yaml_original']
+              for old,new in changes[report['resolution']]:
+                  if txt.count(old)!=1:raise RuntimeError('unexpected example config: '+old)
+                  txt=txt.replace(old,new)
+              cfg.write_text(txt)
               report['yaml_used']=cfg.read_text()
               report['h5_inputs']=[str(p.relative_to(target)) for p in target.rglob('*.h5')]
               print('CONFIG',report['yaml_original'],flush=True)
@@ -79,7 +84,7 @@ jobs:
               report['command']=cmd
               with (root/'cce-run.log').open('w') as log:
                   try:
-                      q=subprocess.run(cmd,cwd=cwd,stdout=log,stderr=subprocess.STDOUT,timeout=240)
+                      q=subprocess.run(cmd,cwd=cwd,stdout=log,stderr=subprocess.STDOUT,timeout=300)
                       report['returncode']=q.returncode
                   except subprocess.TimeoutExpired:
                       report['returncode']=124
