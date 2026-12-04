@@ -1,0 +1,54 @@
+name: Public eddy flux matched-time validation
+on:
+  push:
+    branches: [solver-bootstrap-hydrology-20261201]
+    paths: ['.github/workflows/public-eddy-flux-validation-r7.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3
+      - run: |
+          python -u - <<'PY'
+          import urllib.request as u,zipfile,io,hashlib,pandas as pd,numpy as np,scipy,json,sys,re
+          from scipy.optimize import nnls
+          url="https://data-package.ceh.ac.uk/data/5a93161f-0124-4650-a2c9-7e8aaea7e6bb.zip"
+          with u.urlopen(url,timeout=60) as f:b=f.read(20*1024*1024+1)
+          assert len(b)<=20*1024*1024
+          print("SOURCE",url,len(b),hashlib.sha256(b).hexdigest())
+          z=zipfile.ZipFile(io.BytesIO(b));csvname=next(n for n in z.namelist() if n.endswith(".csv"))
+          # Keep the metadata reference and inspect latent-heat units in the supplied documentation.
+          meta=next(n for n in z.namelist() if n.endswith(".rtf"))
+          raw=z.read(meta).decode("latin-1")
+          for p in list(re.finditer(r"latent heat|W m|LE_filled",raw,re.I))[:20]:
+              print("DOC_FRAGMENT",repr(raw[max(0,p.start()-80):p.end()+120]))
+          a=pd.read_csv(io.BytesIO(z.read(csvname))).replace(-9999,np.nan)
+          dates=pd.to_datetime(a.DateTime); assert dates.is_monotonic_increasing and not dates.duplicated().any()
+          step=dates.diff().dropna().dt.total_seconds()
+          print("TIME",str(dates.iloc[0]),str(dates.iloc[-1]),step.value_counts().to_dict())
+          assert (step==1800).all()
+          print("ENV",sys.version,np.__version__,pd.__version__,scipy.__version__)
+          le=a.LE;fill=a.LE_filled
+          factor=1800/2.45e6 # kg/m2 = mm, approximate constant latent heat, signed evaporation
+          print("INTEGRAL",json.dumps(dict(n=len(a),observed_n=int(le.count()),observed_coverage=float(le.notna().mean()),observed_intervals_signed_mm=float(le.sum()*factor),filled_n=int(fill.count()),filled_intervals_signed_mm=float(fill.sum()*factor))))
+          # A fixed positive energy/VPD regression benchmark, not a replacement for observed flux.
+          g=(a.G1+a.G2)/2
+          x=np.column_stack([np.maximum(a.Rnet-g,0),np.maximum(a.VPD,0)])
+          ok=np.isfinite(x).all(axis=1)&np.isfinite(le)
+          tr=ok&(dates.dt.year==2017);te=ok&(dates.dt.year>=2018)
+          assert tr.sum()>1000 and te.sum()>1000
+          y=le.to_numpy()
+          p=nnls(x[tr],y[tr])[0];pred=x[te]@p
+          def met(y,z):return dict(n=len(y),rmse=float(np.sqrt(np.mean((z-y)**2))),nse=float(1-np.sum((z-y)**2)/np.sum((y-y.mean())**2)),bias=float(np.mean(z-y)),observed_matched_mm=float(y.sum()*factor),predicted_matched_mm=float(z.sum()*factor))
+          print("FLUX_FIT",json.dumps(dict(coef=p.tolist(),train_n=int(tr.sum()),holdout=met(y[te],pred),constant=met(y[te],np.repeat(y[tr].mean(),te.sum())))))
+          for year in sorted(set(dates.dt.year)):
+              ix=dates.dt.year==year
+              print("ANNUAL",int(year),json.dumps(dict(n=int(ix.sum()),observed_n=int(le[ix].count()),observed_interval_mm=float(le[ix].sum()*factor),filled_n=int(fill[ix].count()),filled_mm=float(fill[ix].sum()*factor))))
+          PY
