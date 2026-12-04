@@ -24,7 +24,7 @@ jobs:
           python -m pip freeze
           lmp -h > /tmp/lmp-help.txt
           head -n 12 /tmp/lmp-help.txt
-      - name: Generic 3D discharge benchmark at two apertures and timesteps
+      - name: Generic 3D discharge timestep refinement
         shell: bash
         run: |
           set -euo pipefail
@@ -35,7 +35,7 @@ jobs:
           random.seed(74)
           root=Path(__file__).parent.resolve()
           out=[]
-          for R,dt in [(0.006,2e-5),(0.006,1e-5),(0.012,2e-5),(0.012,1e-5)]:
+          for R,dt in [(0.006,5e-6),(0.006,2.5e-6),(0.012,5e-6),(0.012,2.5e-6)]:
               case=root/f"R{R}_dt{dt}"
               case.mkdir(exist_ok=True)
               pts=[]
@@ -101,7 +101,7 @@ jobs:
               out.append(result)
               print('CASE',R,dt,'CROSSED',len(ever),flush=True)
               (root/'summary.json').write_text(json.dumps(out,indent=2))
-          print('PASS: four finite synthetic DEM runs, no lost mobile particles; not an industrial capacity or clog probability qualification')
+          print('PASS: four refined finite synthetic DEM runs, no lost mobile particles; not an industrial capacity or clog probability qualification')
           PY
           python evidence/benchmark.py
       - uses: actions/upload-artifact@v4
