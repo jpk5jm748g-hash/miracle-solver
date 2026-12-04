@@ -1,4 +1,4 @@
-name: Generic branching transient GCL FSI
+name: Generic branching ALE energy audit
 on:
   pull_request:
     paths:
@@ -95,9 +95,9 @@ jobs:
                   Cbar=(ufl.cofac(E0)+4*ufl.cofac(Em)+ufl.cofac(E))/6
                   B=Cbar.T*(M-M0)/dt
                   conv=J*inv*U-B
-                  inertia=ufl.inner(J0*(U-U0)/dt+ufl.grad(U)*conv,v)
+                  inertia=ufl.inner(J0*(U-U0)/dt+ufl.grad(U)*conv+0.5*J*ufl.tr(gu)*U,v)
               else:
-                  inertia=J*ufl.inner(gu*U,v)
+                  inertia=J*ufl.inner(gu*U+0.5*ufl.tr(gu)*U,v)
               fluid=(ufl.inner(Pf,ufl.grad(v))+inertia+J*q*ufl.tr(gu))*dx(1)+pi*ufl.dot(J*inv.T*normal,v)*ds(4)+zero*(ufl.inner(U,v)+P*q)*dx(2)
               # P_f*n_f on the fluid side; solid traction is its negative.
               traction=chi("+")*ufl.dot(Pf("+"),normal("+"))+chi("-")*ufl.dot(Pf("-"),normal("-"))
@@ -150,7 +150,25 @@ jobs:
                   wall=integ((chi("+")*flux("+")+chi("-")*flux("-"))*dS(3))
                   defect=abs(sum(f)+wall)/max(abs(f[0]),1e-30)
                   disp=float(np.max(np.linalg.norm(S.x.array.reshape(-1,3),axis=1)))
-                  gcl=0.
+                  # Piecewise affine map: gradient is constant on each tetrahedron.
+                  G=fem.functionspace(m,("DG",0,(3,3)))
+                  gm=fem.Function(G)
+                  gm.interpolate(fem.Expression(ufl.grad(M),G.element.interpolation_points()))
+                  gradmax=float(np.max(np.linalg.norm(gm.x.array.reshape(-1,9),axis=1)))
+                  divnorm=integ(J*ufl.tr(gu)**2*dx(1))**.5
+                  speed2=ufl.inner(U,U)
+                  gcl=0.; kinetic_error=0.; swept_error=0.
+                  if dt:
+                      normal_flux=ufl.dot(conv,normal)
+                      kflux=0.5*speed2*normal_flux
+                      boundary_energy=sum(integ(kflux*ds(i)) for i in (4,5,6,7))+integ((chi("+")*kflux("+")+chi("-")*kflux("-"))*dS(3))
+                      kinetic=integ((J*speed2-J0*ufl.inner(U0,U0)+J0*ufl.inner(U-U0,U-U0))/(2*dt)*dx(1))
+                      test=integ(ufl.inner(J0*(U-U0)/dt+ufl.grad(U)*conv+0.5*J*ufl.tr(gu)*U,U)*dx(1))
+                      kinetic_error=abs(test-kinetic-boundary_energy)
+                      swept_error=abs(integ((J-J0)/dt*dx(1))-integ((chi("+")*ufl.dot(B("+"),normal("+"))+chi("-")*ufl.dot(B("-"),normal("-")))*dS(3)))
+                      assert kinetic_error<1e-12 and swept_error<1e-12
+                  print("AUDIT",N,dt,k+1,"gradFrobMax",gradmax,"divL2",divnorm,"kineticIdentityAbs",kinetic_error,"sweptAbs",swept_error,flush=True)
+                  assert gradmax<.1
                   if dt:
                       # Exact cellwise determinant/cofactor identity, avoiding facet distribution differentiation.
                       gcl=integ(((J-J0)/dt-ufl.inner(Cbar,ufl.grad((M-M0)/dt)))**2*dx(1))**.5
@@ -160,8 +178,8 @@ jobs:
                       S00.x.array[:]=S0.x.array; S0.x.array[:]=S.x.array; M0.x.array[:]=M.x.array; x0.x.array[:]=x.x.array
               return f[0],disp
           print("DOLFINx",dolfinx.__version__,"PETSc",PETSc.Sys.getVersion(),flush=True)
-          for n in (): run(n)
+          for n in (8,12): run(n)
           for dt in (.25,.125): run(8,dt)
-          print("PASS: stationary mesh refinement and transient discrete GCL FSI; no certified continuum error",flush=True)
+          print("PASS: generic skew ALE kinetic identity, swept volume and gradient diagnostics; no certified continuum error",flush=True)
           PY
           docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$PWD:/work" -w /work "$image" python3 benchmark.py
