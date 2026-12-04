@@ -1,0 +1,63 @@
+name: Public rectangular chamber and periodic aperture verification
+on:
+  pull_request:
+    paths: ['.github/workflows/public-room-aperture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  room:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install open source CFD
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          mkdir -p evidence
+          dpkg-query -W openfoam openfoam-examples > evidence/version.txt
+      - name: Two-grid isothermal room RANS benchmark
+        shell: bash
+        run: |
+          set -eo pipefail
+          export WM_PROJECT_DIR=/usr/share/openfoam
+          export FOAM_ETC=/usr/share/openfoam/etc
+          python3 benchmarks/rectangular-room.py
+          for c in evidence/room_coarse evidence/room_fine; do
+            cd "$c"
+            blockMesh > log.blockMesh 2>&1
+            checkMesh > log.checkMesh 2>&1
+            simpleFoam -noFunctionObjects > log.simpleFoam 2>&1
+            grep 'Mesh OK' log.checkMesh
+            grep '^End' log.simpleFoam
+            tail -20 log.simpleFoam
+            cd ../..
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rectangular-room-cfd
+          path: evidence
+          retention-days: 14
+  aperture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install open source FDTD
+        run: |
+          conda create -y -n solver_meep --override-channels -c conda-forge python=3.12 pymeep=1.35.1
+          mkdir -p evidence
+          conda list -n solver_meep --explicit > evidence/version.txt
+      - name: Periodic PEC square-aperture module
+        shell: bash
+        run: |
+          set -eo pipefail
+          conda run --no-capture-output -n solver_meep python benchmarks/periodic-aperture.py | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: periodic-aperture-fdtd
+          path: evidence
+          retention-days: 14
