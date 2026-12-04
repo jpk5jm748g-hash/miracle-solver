@@ -1,0 +1,58 @@
+"""Public generic rectangular chamber: no private project data.
+Steady isothermal RANS, eight ceiling inlet jets and eight ceiling pressure outlets.
+All geometry is an independently specified reproducible benchmark, not a site survey.
+"""
+from pathlib import Path
+import math, json
+def header(cls,name): return 'FoamFile\n{version 2.0; format ascii; class '+cls+'; object '+name+';}\n'
+def write(p,cls,name,body):
+    (p/name).write_text(header(cls,name)+body+'\n')
+def field(p,name,dim,internal,bc,vec=False):
+    write(p,'volVectorField' if vec else 'volScalarField',name,'dimensions '+dim+';\ninternalField uniform '+str(internal)+';\nboundaryField {\n'+''.join(k+' { '+v+' }\n' for k,v in bc.items())+'}\n')
+def build(tag,h):
+    root=Path('evidence')/tag
+    for q in ['system','constant','0']: (root/q).mkdir(parents=True,exist_ok=True)
+    sys,con,zero=[root/q for q in ['system','constant','0']]
+    # Cartesian block boundaries resolve every ceiling face, not just its center.
+    xs=[0,20]; ys=[0,10]
+    inlet=[]; outlet=[]
+    for x in [2.5,7.5,12.5,17.5]:
+        for y,yr in [(2.5,.5),(7.5,9.5)]:
+            inlet.append((x-.1,x+.1,y-.1,y+.1))
+            outlet.append((x-.2,x+.2,yr-.2,yr+.2))
+    for a,b,c,d in inlet+outlet: xs.extend([a,b]);ys.extend([c,d])
+    xs=sorted(set(xs));ys=sorted(set(ys));nx=len(xs);ny=len(ys)
+    def ix(i,j,k):return k*nx*ny+j*nx+i
+    def inside(x,y,rects):return any(a<x<b and c<y<d for a,b,c,d in rects)
+    verts=[(x,y,z) for z in [0,3] for y in ys for x in xs]
+    blocks=[]; bd={k:[] for k in ['inlet','outlet','walls']}
+    for j in range(ny-1):
+        for i in range(nx-1):
+            a,b,c,d=[ix(i,j,0),ix(i+1,j,0),ix(i+1,j+1,0),ix(i,j+1,0)]
+            e,f,g,k=[ix(i,j,1),ix(i+1,j,1),ix(i+1,j+1,1),ix(i,j+1,1)]
+            blocks.append('hex (%d %d %d %d %d %d %d %d) (%d %d %d) simpleGrading (1 1 1)'%(a,b,c,d,e,f,g,k,max(1,math.ceil((xs[i+1]-xs[i])/h)),max(1,math.ceil((ys[j+1]-ys[j])/h)),math.ceil(3/h)))
+            xc,yc=(xs[i]+xs[i+1])/2,(ys[j]+ys[j+1])/2
+            bd['inlet' if inside(xc,yc,inlet) else 'outlet' if inside(xc,yc,outlet) else 'walls'].append((e,f,g,k))
+            bd['walls'].append((a,d,c,b))
+            if i==0:bd['walls'].append((a,e,k,d))
+            if i==nx-2:bd['walls'].append((b,c,g,f))
+            if j==0:bd['walls'].append((a,b,f,e))
+            if j==ny-2:bd['walls'].append((d,k,g,c))
+    def fmt(v):return '('+' '.join(str(x) for x in v)+')'
+    body='convertToMeters 1;\nvertices (\n'+'\n'.join(map(fmt,verts))+'\n);\nblocks (\n'+'\n'.join(blocks)+'\n);\nedges ();\nboundary (\n'
+    for name,faces in bd.items():body+=name+' { type '+('wall' if name=='walls' else 'patch')+'; faces (\n'+'\n'.join(map(fmt,faces))+'\n); }\n'
+    write(sys,'dictionary','blockMeshDict',body+');\nmergePatchPairs ();')
+    write(sys,'dictionary','controlDict','application simpleFoam; startFrom startTime; startTime 0; stopAt endTime; endTime 500; deltaT 1; writeControl timeStep; writeInterval 500; purgeWrite 1; writeFormat ascii; writePrecision 10; writeCompression off; timeFormat general; timePrecision 6; runTimeModifiable false;')
+    write(sys,'dictionary','fvSchemes','ddtSchemes { default steadyState; } gradSchemes { default Gauss linear; } divSchemes { default none; div(phi,U) bounded Gauss upwind; div(phi,k) bounded Gauss upwind; div(phi,epsilon) bounded Gauss upwind; div((nuEff*dev2(T(grad(U))))) Gauss linear; } laplacianSchemes { default Gauss linear corrected; } interpolationSchemes { default linear; } snGradSchemes { default corrected; } wallDist { method meshWave; }')
+    write(sys,'dictionary','fvSolution','solvers { p { solver GAMG; tolerance 1e-8; relTol 0.02; smoother GaussSeidel; } "(U|k|epsilon)" { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-8; relTol 0.05; } } SIMPLE { nNonOrthogonalCorrectors 0; } relaxationFactors { fields { p 0.3; } equations { U 0.6; k 0.6; epsilon 0.6; } }')
+    write(con,'dictionary','transportProperties','transportModel Newtonian; nu [0 2 -1 0 0 0 0] 1.5e-5;')
+    write(con,'dictionary','turbulenceProperties','simulationType RAS; RAS { RASModel kEpsilon; turbulence on; printCoeffs on; }')
+    U=.30/(8*.2*.2);k=1.5*(.05*U)**2;eps=.09**.75*k**1.5/(.07*.2)
+    field(zero,'U','[0 1 -1 0 0 0 0]','(0 0 0)',{'inlet':f'type fixedValue; value uniform (0 0 {-U});','outlet':'type pressureInletOutletVelocity; value uniform (0 0 0);','walls':'type noSlip;'},True)
+    field(zero,'p','[0 2 -2 0 0 0 0]',0,{'inlet':'type zeroGradient;','outlet':'type fixedValue; value uniform 0;','walls':'type zeroGradient;'})
+    field(zero,'k','[0 2 -2 0 0 0 0]',k,{'inlet':f'type fixedValue; value uniform {k};','outlet':f'type inletOutlet; inletValue uniform {k}; value uniform {k};','walls':f'type kqRWallFunction; value uniform {k};'})
+    field(zero,'epsilon','[0 2 -3 0 0 0 0]',eps,{'inlet':f'type fixedValue; value uniform {eps};','outlet':f'type inletOutlet; inletValue uniform {eps}; value uniform {eps};','walls':f'type epsilonWallFunction; value uniform {eps};'})
+    field(zero,'nut','[0 2 -1 0 0 0 0]',0,{'inlet':'type calculated; value uniform 0;','outlet':'type calculated; value uniform 0;','walls':'type nutkWallFunction; value uniform 0;'})
+    (root/'inputs.json').write_text(json.dumps(dict(box_m=[20,10,3],inlet_rectangles=inlet,outlet_rectangles=outlet,flow_m3_s=.30,nu=1.5e-5,nominal_max_cell_m=h),indent=2))
+build('room_coarse',.65)
+build('room_fine',.40)
