@@ -42,7 +42,7 @@ def build(tag,h,opening,flow):
     body='convertToMeters 1;\nvertices (\n'+'\n'.join(map(fmt,verts))+'\n);\nblocks (\n'+'\n'.join(blocks)+'\n);\nedges ();\nboundary (\n'
     for name,faces in bd.items():body+=name+' { type '+('wall' if name=='walls' else 'patch')+'; faces (\n'+'\n'.join(map(fmt,faces))+'\n); }\n'
     write(sys,'dictionary','blockMeshDict',body+');\nmergePatchPairs ();')
-    write(sys,'dictionary','controlDict','application simpleFoam; startFrom startTime; startTime 0; stopAt endTime; endTime 1500; deltaT 1; writeControl timeStep; writeInterval 1500; purgeWrite 1; writeFormat ascii; writePrecision 10; writeCompression off; timeFormat general; timePrecision 6; runTimeModifiable false;')
+    write(sys,'dictionary','controlDict','application simpleFoam; startFrom startTime; startTime 0; stopAt endTime; endTime 2000; deltaT 1; writeControl timeStep; writeInterval 2000; purgeWrite 1; writeFormat ascii; writePrecision 10; writeCompression off; timeFormat general; timePrecision 6; runTimeModifiable false;')
     write(sys,'dictionary','fvSchemes','ddtSchemes { default steadyState; } gradSchemes { default Gauss linear; } divSchemes { default none; div(phi,U) bounded Gauss upwind; div(phi,k) bounded Gauss upwind; div(phi,epsilon) bounded Gauss upwind; div((nuEff*dev2(T(grad(U))))) Gauss linear; } laplacianSchemes { default Gauss linear corrected; } interpolationSchemes { default linear; } snGradSchemes { default corrected; } wallDist { method meshWave; }')
     write(sys,'dictionary','fvSolution','solvers { p { solver GAMG; tolerance 1e-8; relTol 0.02; smoother GaussSeidel; } "(U|k|epsilon)" { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-8; relTol 0.05; } } SIMPLE { nNonOrthogonalCorrectors 0; } relaxationFactors { fields { p 0.3; } equations { U 0.6; k 0.6; epsilon 0.6; } }')
     write(con,'dictionary','transportProperties','transportModel Newtonian; nu [0 2 -1 0 0 0 0] 1.5e-5;')
@@ -54,6 +54,6 @@ def build(tag,h,opening,flow):
     field(zero,'epsilon','[0 2 -3 0 0 0 0]',eps,{'inlet':f'type fixedValue; value uniform {eps};','outlet':f'type inletOutlet; inletValue uniform {eps}; value uniform {eps};','walls':f'type epsilonWallFunction; value uniform {eps};'})
     field(zero,'nut','[0 2 -1 0 0 0 0]',0,{'inlet':'type calculated; value uniform 0;','outlet':'type calculated; value uniform 0;','walls':'type nutkWallFunction; value uniform 0;'})
     (root/'inputs.json').write_text(json.dumps(dict(box_m=[20,10,3],inlet_rectangles=inlet,outlet_rectangles=outlet,flow_m3_s=flow,opening_m=opening,nu=1.5e-5,nominal_max_cell_m=h),indent=2))
-for opening,flow in [(.30,.36),(.40,.36),(.40,.42)]:
-    for grid,h in [('coarse',.65),('fine',.40)]:
+for opening,flow in [(.40,.54),(.40,.60),(.40,.66)]:
+    for grid,h in [('medium',.40),('fine',.25)]:
         build(f'room_{int(opening*100)}_{int(flow*100)}_{grid}',h,opening,flow)
