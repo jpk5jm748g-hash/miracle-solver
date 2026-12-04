@@ -1,0 +1,121 @@
+name: Public cubic BaTiO3 QE benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-bto-pbe-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scf-dfpt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {k: 6, w: 60, r: 600}
+          - {k: 8, w: 60, r: 600}
+          - {k: 6, w: 80, r: 800}
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'tcp,self,sm'
+      UCX_NET_DEVICES: 'all'
+    steps:
+      - name: Install pinned conda-forge QE 7.6
+        run: |
+          set -eux
+          /usr/share/miniconda/bin/conda create --yes --prefix "$RUNNER_TEMP/qe76" --override-channels -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          /usr/share/miniconda/bin/conda list --prefix "$RUNNER_TEMP/qe76" --explicit
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+          sha256sum "$RUNNER_TEMP/qe76/bin/pw.x" "$RUNNER_TEMP/qe76/bin/ph.x"
+      - name: Fetch public consistent PBE PAW library files
+        run: |
+          set -eux
+          mkdir -p pseudo
+          for f in Ba.pbe-spn-kjpaw_psl.1.0.0.UPF Ti.pbe-spn-kjpaw_psl.1.0.0.UPF O.pbe-n-kjpaw_psl.1.0.0.UPF; do
+            curl -fL --retry 2 --connect-timeout 20 --max-time 90 "https://pseudopotentials.quantum-espresso.org/upf_files/$f" -o "pseudo/$f"
+            sha256sum "pseudo/$f"
+          done
+          python3 - <<'PY'
+          import pathlib,re
+          for p in sorted(pathlib.Path('pseudo').glob('*.UPF')):
+              raw=p.read_text()
+              h=re.search(r'<PP_HEADER\b.*?/>',raw,re.S)
+              assert h and '</UPF>' in raw
+              a=dict(re.findall(r'(\w+)="([^"]*)"',h.group()))
+              assert a.get('element','').strip()==p.name.split('.')[0]
+              assert a.get('pseudo_type','').strip()=='PAW'
+              assert a.get('relativistic','').strip()=='scalar'
+              assert a.get('functional','').split()==['SLA','PW','PBX','PBC']
+              assert abs(float(a['z_valence'])-{'Ba':10,'Ti':12,'O':6}[p.name.split('.')[0]])<1e-6
+              print(p.name,a)
+          PY
+      - name: Cubic perovskite SCF and Gamma DFPT (public tutorial geometry)
+        run: |
+          set -eux
+          mkdir -p scratch
+          for e in Ba Ti O; do cp pseudo/$e.pbe-*.UPF pseudo/$e.UPF; done
+          sha256sum pseudo/Ba.UPF pseudo/Ti.UPF pseudo/O.UPF
+          cat > scf.in <<'EOF'
+          &control
+            calculation='scf', prefix='bto_public', pseudo_dir='./pseudo', outdir='./scratch',
+            tprnfor=.true., tstress=.true.
+          /
+          &system
+            ibrav=1, celldm(1)=7.5589044985, nat=5, ntyp=3,
+            ecutwfc=${{ matrix.w }}, ecutrho=${{ matrix.r }}, input_dft='PBE',
+            occupations='fixed', nbnd=26
+          /
+          &electrons
+            conv_thr=1d-10, mixing_beta=0.3, electron_maxstep=120
+          /
+          ATOMIC_SPECIES
+          Ba 137.327 Ba.UPF
+          Ti 47.867 Ti.UPF
+          O 15.999 O.UPF
+          ATOMIC_POSITIONS crystal
+          Ba 0 0 0
+          Ti 0.5 0.5 0.5
+          O 0.5 0.5 0
+          O 0.5 0 0.5
+          O 0 0.5 0.5
+          K_POINTS automatic
+          ${{ matrix.k }} ${{ matrix.k }} ${{ matrix.k }} 0 0 0
+          EOF
+          timeout 600 mpirun -np 2 pw.x -in scf.in > scf.out 2>&1 || { tail -100 scf.out; exit 1; }
+          grep -E 'convergence has been achieved|highest occupied|lowest unoccupied|! +total energy|estimated scf accuracy|total stress|JOB DONE' scf.out
+          python3 - <<'PY'
+          import re
+          s=open('scf.out').read()
+          assert 'JOB DONE' in s and 'convergence has been achieved' in s
+          m=re.search(r'highest occupied, lowest unoccupied level \(ev\):\s*([-+\d.]+)\s+([-+\d.]+)',s,re.I)
+          assert m and float(m[2])>float(m[1]), 'positive sampled KS gap required for dielectric DFPT'
+          print('sampled KS gap eV',float(m[2])-float(m[1]))
+          PY
+          cat > ph.in <<'EOF'
+          Public cubic BaTiO3 Gamma benchmark
+          &inputph
+           tr2_ph=1d-12, prefix='bto_public', outdir='./scratch',
+           fildyn='bto.dynG', epsil=.true., trans=.true., ldisp=.false.
+          /
+          0.0 0.0 0.0
+          EOF
+          timeout 1350 mpirun -np 2 ph.x -in ph.in > ph.out 2>&1 || { tail -140 ph.out; exit 1; }
+          grep -q 'JOB DONE' ph.out
+          tail -220 ph.out
+          cat bto.dynG
+      - name: Preserve public benchmark outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-bto-k${{ matrix.k }}-w${{ matrix.w }}
+          path: |
+            scf.in
+            scf.out
+            ph.in
+            ph.out
+            bto.dynG
+            pseudo/*.UPF
+          retention-days: 7
