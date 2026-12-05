@@ -1,0 +1,96 @@
+name: Public frozen Au-anatase interface reference
+on:
+  pull_request:
+    paths: ['.github/workflows/au-anatase-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe-ref
+          create-args: >-
+            qe=7.4 python=3.12 pip
+            -c conda-forge
+          init-shell: bash
+          cache-environment: false
+      - name: Generate public crystal/slab references
+        shell: bash -el {0}
+        run: |
+          set -eu
+          python -m pip install ase==3.23.0
+          mkdir -p pseudo
+          for name in Au.pbe-n-rrkjus_psl.1.0.0.UPF Ti.pbe-spn-rrkjus_psl.1.0.0.UPF O.pbe-n-rrkjus_psl.1.0.0.UPF; do
+            curl -fL --retry 2 "https://pseudopotentials.quantum-espresso.org/upf_files/$name" -o "pseudo/$name"
+          done
+          sha256sum pseudo/* | tee pseudo_sha256.txt
+          cat > make_slab.py <<'PY'
+          from ase import Atoms
+          from ase.build import surface
+          from ase.io import write
+          import numpy as np
+          # Public conventional anatase: a=3.785 A, c=9.514 A, u=.208.
+          a,c,u=3.785,9.514,.208
+          Ti=[(0,0,0),(.5,.5,.5),(0,.5,.25),(.5,0,.75)]
+          O=[(0,0,u),(.5,.5,.5+u),(0,0,1-u),(.5,.5,.5-u),
+             (0,.5,.25+u),(.5,0,.75+u),(0,.5,.25-u),(.5,0,.75-u)]
+          bulk=Atoms('Ti4O8',scaled_positions=Ti+O,cell=[a,a,c],pbc=True)
+          slab=surface(bulk,(1,0,1),2,vacuum=15.,periodic=True)
+          z=slab.positions[:,2]; top=slab.positions[np.argmax(z)]
+          bottom=slab.positions[np.argmin(z)]
+          for name,height in [('clean',None),('au24',2.4),('au28',2.8)]:
+              s=slab.copy()
+              if height:
+                  s+=Atoms('Au2',positions=[top+[0,0,height],bottom-[0,0,height]])
+              s.wrap()
+              write(name+'.xyz',s,format='extxyz')
+              pos=s.positions; assert np.min(s.get_all_distances(mic=True)+np.eye(len(s))*1e6)>1.5
+              species=sorted(set(s.get_chemical_symbols()))
+              pp={el:f'{el}.pbe-'+('spn' if el=='Ti' else 'n')+'-rrkjus_psl.1.0.0.UPF' for el in species}
+              masses={'Au':196.96657,'Ti':47.867,'O':15.999}
+              inp=f"""&CONTROL
+            calculation='scf', prefix='{name}', pseudo_dir='./pseudo', outdir='./tmp-{name}', tprnfor=.true.
+          /
+          &SYSTEM
+            ibrav=0, nat={len(s)}, ntyp={len(species)}, ecutwfc=55, ecutrho=550,
+            occupations='smearing', smearing='mv', degauss=0.02, nosym=.true.
+          /
+          &ELECTRONS
+            conv_thr=1.0d-8, mixing_beta=0.3, electron_maxstep=160
+          /
+          ATOMIC_SPECIES
+          """
+              inp+=''.join(f'{el} {masses[el]} {pp[el]}\n' for el in species)
+              inp+='CELL_PARAMETERS angstrom\n'+''.join(' '.join(f'{v:.10f}' for v in row)+'\n' for row in s.cell.array)
+              inp+='ATOMIC_POSITIONS angstrom\n'+''.join(el+' '+' '.join(f'{v:.10f}' for v in xyz)+'\n' for el,xyz in zip(s.get_chemical_symbols(),pos))
+              inp+='K_POINTS automatic\n2 2 1 0 0 0\n'
+              open(name+'.in','w').write(inp)
+              print(name,'nat',len(s),'cell',s.cell.array.tolist())
+          PY
+          python make_slab.py
+          for name in clean au24 au28; do
+            mkdir -p "tmp-$name"
+            pw.x -in "$name.in" > "$name.out" || { tail -100 "$name.out"; exit 1; }
+            grep -E 'total energy|the Fermi energy|convergence has been achieved|Total force|JOB DONE' "$name.out" | tail -8
+            grep -q 'convergence has been achieved' "$name.out"
+            grep -q 'JOB DONE' "$name.out"
+          done
+          echo 'PASS: frozen dry high-coverage reference slabs only; not relaxed nanoparticle interface or charge-transfer kernel.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: au-anatase-reference
+          path: |
+            *.in
+            *.out
+            *.xyz
+            make_slab.py
+            pseudo_sha256.txt
+          retention-days: 14
