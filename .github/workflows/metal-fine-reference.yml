@@ -1,0 +1,81 @@
+name: Public lossy-metal fine-grid reference
+on:
+  pull_request:
+    paths: ['.github/workflows/metal-fine-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build public ADDA reference
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libfftw3-dev gfortran make gcc
+          git clone --depth 1 --branch v1.4.0 https://github.com/adda-team/adda.git "$RUNNER_TEMP/adda"
+          git -C "$RUNNER_TEMP/adda" rev-parse HEAD
+          make -C "$RUNNER_TEMP/adda/src" -j2 seq EXTRA_FLAGS=-fcommon
+          echo "$RUNNER_TEMP/adda/src/seq" >> "$GITHUB_PATH"
+      - name: Matched-volume generic custom shapes
+        run: |
+          adda -V
+          f=$(find "$RUNNER_TEMP/adda" -type f -name alldir_params.dat -print -quit)
+          test -n "$f"
+          cp "$f" ./alldir_params.dat
+          sha256sum ./alldir_params.dat
+          python - <<'PY'
+          import math, pathlib, subprocess, re, json, hashlib
+          # Generic dimensionless geometry test, no research data.
+          for s in (10,12):
+              for name in ('circular','ellipse','half','full'):
+                  pts=[]
+                  R,A,B=4.,1.,0.6
+                  n=5*s
+                  for i in range(-n,n+1):
+                    for j in range(-n,n+1):
+                      u=math.hypot(i/s,j/s)-R
+                      phi=math.atan2(j,i)
+                      for k in range(-s,s+1):
+                        z=k/s
+                        if name=='circular':
+                          inside=u*u+z*z<=A*B
+                        else:
+                          theta={'ellipse':0,'half':1,'full':2}[name]*phi/2
+                          U=u*math.cos(theta)+z*math.sin(theta)
+                          Z=-u*math.sin(theta)+z*math.cos(theta)
+                          inside=(U/A)**2+(Z/B)**2<=1
+                        if inside: pts.append((i+n,j+n,k+s))
+                  g=pathlib.Path(f'{name}-{s}.geom').resolve()
+                  g.write_text('# generic shape\n'+''.join(f'{i} {j} {k}\n' for i,j,k in pts))
+                  d=pathlib.Path(f'out-{name}-{s}').resolve()
+                  cmd=['adda','-shape','read',str(g),'-eq_rad','15','-lambda','520.9','-m','0.62','2.08','-prop','1','0','0','-sym','no','-eps','7','-scat_matr','none','-Csca','-dir',str(d)]
+                  r=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+                  if r.returncode:
+                    print(r.stdout[-6000:]); raise RuntimeError(cmd)
+                  row={'shape':name,'resolution':s,'N':len(pts),'geom_sha256':hashlib.sha256(g.read_bytes()).hexdigest()}
+                  for pol in ('X','Y'):
+                    raw=(d/f'CrossSec-{pol}').read_text()
+                    def get(key): return float(re.search(r'(?m)^\s*'+key+r'\s*=\s*([0-9.Ee+\-]+)',raw).group(1))
+                    ex,ab,sc=[get(v) for v in ('Qext','Qabs','Qsca')]
+                    assert ex>=ab>=0 and sc>=0
+                    row[pol]=[ex,ab,sc,abs(ex-ab-sc)/max(ex,1e-30)]
+                  print('RESULT',json.dumps(row,sort_keys=True),flush=True)
+          print('PASS: public lossy-metal finite-grid refinement, not a continuum certificate')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fine-grid-geometry-reference
+          path: |
+            *.geom
+            out-*/CrossSec-*
+            out-*/log
+            alldir_params.dat
+          retention-days: 14
