@@ -1,0 +1,76 @@
+name: Public SiC missing gap-rumpling stencil points
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-sic-gap-rumpling-completion.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mesh: 33, d: 0.0, u: 0.05, label: m33-up}
+          - {mesh: 41, d: 0.05, u: 0.0, label: m41-dp}
+          - {mesh: 41, d: 0.0, u: -0.05, label: m41-um}
+          - {mesh: 41, d: 0.0, u: 0.05, label: m41-up}
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      MESH: ${{ matrix.mesh }}
+      DX: ${{ matrix.d }}
+      UX: ${{ matrix.u }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Two-coordinate rigid-slab force and Hessian reference
+        run: |
+          python -m pip install --disable-pip-version-check pyscf==2.8.0
+          python -m pip freeze
+          python - <<'PY'
+          import numpy as np, json, os, platform, pyscf
+          from pyscf.pbc import gto,dft
+          from pyscf.pbc.grad.krks import Gradients
+          from pyscf.lib import param
+          a=4.3581; L=a/np.sqrt(2); thick=L/2; gap=2.5
+          height=12.+2*thick+gap
+          m=int(os.environ['MESH']); mesh=[m,m+4,int(np.ceil(height/(L/m)))]
+          def slab(z0):
+              out=[]
+              for j in [0,1]:
+                  u,v,w=(0.,0.,.75) if j==0 else (.5,.5,.25)
+                  z=z0+j*thick
+                  out += [('Si',(u*L,v*a,z)),('C',((.5-u)*L,w*a,z))]
+              return out
+          atoms=slab(6.)+slab(6.+thick+gap)
+          R=np.array([r for _,r in atoms]); labels=[s for s,_ in atoms]
+          # d: increase gap by translating slabs oppositely.
+          # u: mirror-antisymmetric sublattice rumpling within each slab.
+          V=np.zeros((2,8,3)); V[0,:4,2]=-.5; V[0,4:,2]=.5
+          V[1,:,2]=[1,-1,1,-1,-1,1,-1,1]
+          h=.05; rows=[]
+          for d,u in [(float(os.environ['DX']),float(os.environ['UX']))]:
+              R1=R+d*V[0]+u*V[1]
+              cell=gto.M(atom=list(zip(labels,R1)),a=np.diag([L,a,height]),unit='Angstrom',basis='gth-szv',pseudo='gth-pbe',mesh=mesh,verbose=3)
+              mf=dft.KRKS(cell,kpts=cell.make_kpts([1,1,1])); mf.xc='pbe'; mf.conv_tol=1e-10
+              E=float(mf.kernel()); assert mf.converged and np.isfinite(E)
+              G=np.asarray(Gradients(mf).kernel())/param.BOHR
+              proj=np.einsum('ijk,jk->i',V,G)
+              row=dict(d_A=d,u_A=u,E_Ha=E,gradient_Ha_per_A=G.tolist(),projected=proj.tolist(),translation_residual=float(np.linalg.norm(G.sum(axis=0))))
+              rows.append(row); print('ROW '+json.dumps(row),flush=True)
+          out=dict(commit=os.environ['GITHUB_SHA'],python=platform.python_version(),pyscf=pyscf.__version__,mesh=mesh,rows=rows)
+          print('FINAL '+json.dumps(out),flush=True)
+          with open('sic_gap_rumpling.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sic-gap-rumpling-${{ matrix.label }}
+          path: sic_gap_rumpling.json
+          retention-days: 3
