@@ -1,0 +1,64 @@
+name: Public dimensionless guided beam 3D elasticity benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-guided-beam-fem.yml'
+permissions:
+  contents: read
+jobs:
+  fem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install FEM solver and verify standard elasticity problem
+        run: |
+          python -m pip install --disable-pip-version-check scikit-fem==11.0.0
+          python -m pip freeze
+          python - <<'PY'
+          import json, os, platform, numpy as np, skfem
+          from skfem import MeshTet, Basis, ElementVector, ElementTetP2, ElementTetP1, asm, condense, solve
+          from skfem.models.elasticity import linear_elasticity, lame_parameters
+          from skfem.models.poisson import laplace
+          E=1.; nu=.22; L=5.; delta=1.e-4
+          rows=[]
+          for nx,nt in [(10,2),(15,3),(20,4)]:
+              m=MeshTet.init_tensor(np.linspace(0,L,nx+1),np.linspace(0,1,nt+1),np.linspace(0,1,nt+1))
+              b=Basis(m,ElementVector(ElementTetP2()))
+              lam,mu=lame_parameters(E,nu)
+              K=asm(linear_elasticity(lam,mu),b)
+              left=b.get_dofs(lambda x:np.isclose(x[0],0))
+              right=b.get_dofs(lambda x:np.isclose(x[0],L))
+              D=np.union1d(left.all(),right.all())
+              ub=np.zeros(b.N)
+              ub[right.all(['u^3'])]=delta
+              assert len(right.all(['u^3']))>0
+              u=solve(*condense(K,np.zeros(b.N),x=ub,D=D))
+              r=K@u
+              k=float(u@r/delta**2)
+              I=np.setdiff1d(np.arange(b.N),D)
+              res=float(np.linalg.norm(r[I],np.inf))
+              bT=Basis(m,ElementTetP1()); KT=asm(laplace,bT)
+              lT=bT.get_dofs(lambda x:np.isclose(x[0],0)).all()
+              rT=bT.get_dofs(lambda x:np.isclose(x[0],L)).all()
+              t=np.zeros(bT.N);t[rT]=1
+              t=solve(*condense(KT,np.zeros(bT.N),x=t,D=np.union1d(lT,rT)))
+              G=float(t@(KT@t))
+              assert abs(G-1/L)<1e-9 and k>0 and res<1e-8
+              rows.append(dict(nx=nx,nt=nt,dofs=b.N,stiffness=k,beam_ratio=k*L**3,conductance=G,residual=res))
+              print(rows[-1],flush=True)
+          out=dict(commit=os.environ['GITHUB_SHA'],python=platform.python_version(),skfem=skfem.__version__,rows=rows,reference='dimensionless fixed-guided square isotropic beam; no device geometry')
+          print('FINAL '+json.dumps(out),flush=True)
+          with open('guided_beam.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guided-beam
+          path: guided_beam.json
+          retention-days: 3
