@@ -1,0 +1,75 @@
+name: Standard optical and electronic solver benchmarks
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/standard-optics-tia.yml'
+permissions:
+  contents: read
+jobs:
+  optics:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Install distribution Meep
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-meep
+          dpkg-query -W python3-meep
+      - name: Normal incidence slab benchmark
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import meep as mp, numpy as np, json, math
+          mp.verbosity(0)
+          # Generic textbook quartz-like principal-axis indices; dimensions in wavelengths.
+          # Two separate 1D Maxwell calculations at normal incidence, no proprietary geometry.
+          d=62.5
+          def field(res,n):
+              g=[] if n==1 else [mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,mp.inf,d),material=mp.Medium(index=n))]
+              sim=mp.Simulation(cell_size=mp.Vector3(0,0,72),dimensions=1,resolution=res,boundary_layers=[mp.PML(1.5)],geometry=g,sources=[mp.Source(mp.GaussianSource(1,fwidth=.12),component=mp.Ex,center=mp.Vector3(z=-33))])
+              mon=sim.add_dft_fields([mp.Ex],1,0,1,center=mp.Vector3(z=33),size=mp.Vector3())
+              sim.run(until_after_sources=500)
+              v=complex(np.asarray(sim.get_dft_array(mon,mp.Ex,0)).reshape(-1)[0])
+              sim.reset_meep()
+              return v
+          rows=[]
+          for res in [96,128,192,256]:
+              ref=field(res,1)
+              a,b=[field(res,n)/ref for n in (1.528,1.536)]
+              same=abs((a+b)/2)**2; cross=abs((a-b)/2)**2
+              assert np.isfinite([same,cross]).all()
+              rows.append(dict(resolution=res,principal_powers=[abs(a)**2,abs(b)**2],same_power=same,cross_power=cross,total=same+cross,relative_phase=float(np.angle(b/a))))
+          print('MEEP_RESULTS_JSON='+json.dumps(rows))
+          PY
+  circuit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice
+          ngspice --version
+      - name: Generic one-pole amplifier TIA AC and transient checks
+        run: |
+          cat > tia.cir <<'EOF'
+          * textbook TIA, 100k/0.5pF, assumed single-pole amplifier, not vendor model
+          I1 0 in DC 0 AC 1 PULSE(0 1u 1u 10n 10n 2u 5u)
+          Cin in 0 2p
+          Eamp x 0 0 in 100000
+          Rp x out 1k
+          Cp out 0 159.154943n
+          Rf out in 100k
+          Cf out in 0.5p
+          .control
+          ac dec 60 1k 100meg
+          meas ac gain100k FIND vm(out) AT=100k
+          meas ac gain1m FIND vm(out) AT=1meg
+          meas ac gain5m FIND vm(out) AT=5meg
+          tran 2n 8u
+          meas tran vmin MIN v(out) FROM=1u TO=3u
+          meas tran vsettled FIND v(out) AT=2.5u
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b tia.cir
