@@ -1,0 +1,116 @@
+name: DIRAC 26 public uncontracted X2C molecular mirror-pair diagnostic
+on:
+  push:
+    branches: ["solver/dirac26-pv-x2c-uncontract"]
+    paths: [".github/workflows/dirac26-pv-x2c-uncontract.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        geometry: [5950_original, 5950_mirror, 5311110_original, 5311110_mirror]
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "2"
+    steps:
+      - name: Install compiler and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran gcc g++ cmake libopenblas-dev liblapack-dev libhdf5-dev git python3 python3-numpy python3-h5py
+      - name: Fetch pinned release and record source
+        run: |
+          git clone --depth 1 --recursive --branch v26.0 https://gitlab.com/dirac/dirac.git dirac
+          git -C dirac rev-parse HEAD | tee source-sha.txt
+          test "$(cat source-sha.txt)" = 32787b278bd122a938317e1411b9e3a02786b586
+          git -C dirac submodule status --recursive > submodules.txt
+          gfortran --version > compiler.txt
+      - name: Build sequential DIRAC
+        run: |
+          set -o pipefail
+          cd dirac
+          ./setup --fc=gfortran --cc=gcc --cxx=g++ 2>&1 | tee ../configure.log
+          cmake --build build --parallel 2 2>&1 | tee ../build.log
+      - name: Fetch public PubChem 3D coordinates and mirror
+        run: |
+          mkdir -p molecular
+          cd molecular
+          for cid in 5950 5311110; do
+            curl --fail --location --retry 3 --max-time 90 "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/$cid/record/SDF?record_type=3d" -o "$cid.sdf"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          from decimal import Decimal
+          from collections import Counter
+          for cid, expected in [('5950',{'C':3,'H':7,'N':1,'O':2}),('5311110',{'C':5,'H':10,'O':5})]:
+              lines=Path(cid+'.sdf').read_text().splitlines()
+              assert 'V2000' in lines[3]
+              n=int(lines[3][:3])
+              a=[(l[31:34].strip(),*(Decimal(l[i:i+10]) for i in (0,10,20))) for l in lines[4:4+n]]
+              assert Counter(row[0] for row in a)==expected
+              assert any(z!=0 for _,x,y,z in a)
+              for sign,label in [(1,'original'),(-1,'mirror')]:
+                  rows=[f'{sym} {sign*x} {y} {z}' for sym,x,y,z in a]
+                  Path(f'{cid}_{label}.xyz').write_text(str(n)+'\nPubChem CID '+cid+'; reflected x only for mirror\n'+'\n'.join(rows)+'\n')
+          PY
+          cat > pv.inp <<'EOF'
+          **DIRAC
+          .WAVE FUNCTION
+          .PROPERTIES
+          **GENERAL
+          .CODATA
+           CODATA22
+          **INTEGRALS
+          *READIN
+          .UNCONTRACT
+          **HAMILTONIAN
+          .X2C
+          **WAVE FUNCTIONS
+          .SCF
+          *SCF
+          .ERGCNV
+           1.0E-10
+          .EVCCNV
+           1.0E-8
+          **PROPERTIES
+          .PVC
+          **MOLECULE
+          *BASIS
+          .DEFAULT
+           cc-pVDZ
+          *END OF INPUT
+          EOF
+          sha256sum *.sdf *.xyz pv.inp > input-sha256.txt
+      - name: Run paired gas phase diagnostic
+        run: |
+          set -o pipefail
+          export DIRAC_TMPDIR="$RUNNER_TEMP/dirac-scratch"
+          mkdir -p "$DIRAC_TMPDIR"
+          cd molecular
+          geom='${{ matrix.geometry }}.xyz'
+          ../dirac/build/pam --inp=pv.inp --mol="$geom" --mw=200 --aw=256 --noh5 2>&1 | tee "$geom.pam.log"
+          ls -l *.out
+          if grep -Eiq 'SEVERE ERROR|SCF.*NOT CONVERGED' *.out; then exit 1; fi
+      - name: Archive raw inputs and outputs (not a sign certificate)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dirac26-x2c-uncontract-${{ matrix.geometry }}-raw
+          path: |
+            source-sha.txt
+            compiler.txt
+            submodules.txt
+            configure.log
+            build.log
+            molecular/*.sdf
+            molecular/*.xyz
+            molecular/*.inp
+            molecular/*.txt
+            molecular/*.out
+            molecular/*.pam.log
+          if-no-files-found: warn
