@@ -1,0 +1,62 @@
+name: Public capacitive bridge transimpedance AC benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-capacitive-bridge.yml'
+permissions:
+  contents: read
+jobs:
+  circuit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice and check standard differential capacitor bridge
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+          cat > bridge.cir <<'EOF'
+          Generic balanced capacitive bridge with ideal voltage-controlled amplifier
+          Vp p 0 AC 1
+          Vm m 0 AC 1 180
+          Cs p inv 180.1f
+          Cr m inv 180f
+          Rf out inv 1meg
+          Cf out inv 1p
+          Eop out 0 0 inv 100000
+          .control
+          set noaskquit
+          ac lin 1 100k 100k
+          print vm(out) vp(out)
+          set wr_singlescale
+          wrdata bridge.dat v(out)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b bridge.cir | tee ngspice.log
+          python3 - <<'PY'
+          import cmath,math,json,os
+          w=2*math.pi*100000
+          a=100000.; cs=180.1e-15; cr=180e-15; yf=1e-6+1j*w*1e-12
+          # KCL at inv; out=-a*inv.
+          expected=-a*1j*w*(cs-cr)/(1j*w*(cs+cr)+(1+a)*yf)
+          data=[float(x) for x in open('bridge.dat').read().split()]
+          assert len(data)==3
+          actual=complex(data[1],data[2])
+          err=abs(actual-expected)/abs(expected)
+          assert err<1e-5
+          out=dict(commit=os.environ['GITHUB_SHA'],frequency_Hz=100000,expected_abs_V=abs(expected),actual_abs_V=abs(actual),relative_error=err,finite_gain=a)
+          print('FINAL '+json.dumps(out))
+          with open('bridge.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generic-capacitive-bridge
+          path: |
+            bridge.cir
+            bridge.dat
+            bridge.json
+            ngspice.log
+          retention-days: 3
