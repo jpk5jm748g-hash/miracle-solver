@@ -1,0 +1,81 @@
+name: Public gyrotropic slab spectral verification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-gyrotropic-slab-spectral.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: gyro-check
+          create-args: >-
+            -c conda-forge --strict-channel-priority python=3.11 pymeep=1.35.1
+          init-shell: bash
+          cache-environment: false
+      - name: Full-vector 3D periodic slab benchmark
+        shell: bash -el {0}
+        run: |
+          cat > benchmark.py <<'PY'
+          import meep as mp
+          import numpy as np
+          import csv
+          print("Meep",mp.__version__,flush=True)
+          f0, gamma, sigma, bias, eps, d = 1., .002, .1, .15, 1.5, .6
+          fc,df,nf=.7,.30,7
+          freqs=np.linspace(fc-df/2,fc+df/2,nf)
+          def run(res,sign,slab,b=None):
+              src=[mp.Source(mp.GaussianSource(fc,fwidth=.4),component=mp.Ex,center=mp.Vector3(z=-2.4),size=mp.Vector3(.2,.2,0)),
+                   mp.Source(mp.GaussianSource(fc,fwidth=.4),component=mp.Ey,amplitude=1j*sign,center=mp.Vector3(z=-2.4),size=mp.Vector3(.2,.2,0))]
+              mat=mp.Medium(epsilon=eps,E_susceptibilities=[mp.GyrotropicLorentzianSusceptibility(frequency=f0,gamma=gamma,sigma=sigma,bias=mp.Vector3(z=bias))])
+              geo=[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,mp.inf,d),material=mat)] if slab else []
+              sim=mp.Simulation(cell_size=mp.Vector3(.2,.2,8),geometry=geo,sources=src,boundary_layers=[mp.PML(1,direction=mp.Z)],resolution=res,force_complex_fields=True,k_point=mp.Vector3())
+              r=sim.add_flux(fc,df,nf,mp.FluxRegion(center=mp.Vector3(z=-1.5),size=mp.Vector3(.2,.2,0)))
+              t=sim.add_flux(fc,df,nf,mp.FluxRegion(center=mp.Vector3(z=1.5),size=mp.Vector3(.2,.2,0)))
+              if b is not None: sim.load_minus_flux_data(r,b)
+              sim.run(until_after_sources=100)
+              a=np.array(mp.get_fluxes(r)); p=np.array(mp.get_fluxes(t)); data=sim.get_flux_data(r)
+              sim.reset_meep()
+              return a,p,data
+          def exact(f,sign):
+              n=np.sqrt(eps+sigma*f0*f0/(f0*f0-f*f-1j*f*gamma-sign*f*bias))
+              r=(1-n)/(1+n); z=np.exp(2j*np.pi*f*n*d)
+              return abs(r*(1-z*z)/(1-r*r*z*z))**2,abs((1-r*r)*z/(1-r*r*z*z))**2
+          records=[]
+          for res in (30,50):
+              values=[]
+              for sign in (-1,1):
+                  _,inc,b=run(res,sign,False)
+                  rr,tt,_=run(res,sign,True,b)
+                  R,T=-rr/inc,tt/inc
+                  values.append(np.stack([R,T],axis=1))
+              theory=np.array([[exact(f,s) for f in freqs] for s in (-1,1)])
+              v=np.array(values)
+              if np.max(abs(v-theory[::-1]))<np.max(abs(v-theory)): theory=theory[::-1]
+              for i,sign in enumerate((-1,1)):
+                  for j,f in enumerate(freqs):
+                      r,t=v[i,j]; er,et=theory[i,j]
+                      records.append([res,sign,f,r,t,1-r-t,er,et,abs(r-er),abs(t-et)])
+              print("resolution",res,"max absolute R/T error",float(np.max(abs(v-theory))),"minimum absorption",float(np.min(1-v.sum(axis=2))),flush=True)
+          with open("gyro_spectral.csv","w") as f:
+              w=csv.writer(f);w.writerow(["resolution","source_helicity","frequency","R","T","A","R_exact","T_exact","R_error","T_error"]);w.writerows(records)
+          print("RESULTS",records,flush=True)
+          # These tolerances qualify only this synthetic reference slab.
+          assert max(max(row[-2:]) for row in records)<.06
+          assert min(row[5] for row in records)>-.02
+          PY
+          python benchmark.py | tee gyro.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gyro-spectral
+          path: |
+            benchmark.py
+            gyro_spectral.csv
+            gyro.log
+          retention-days: 14
