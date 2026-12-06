@@ -1,0 +1,44 @@
+name: Public nitride directional-coupler mode splitting
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/mpb-nitride-coupler-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-test
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+            numpy
+            -c conda-forge
+          cache-environment: true
+      - name: Generic symmetric pair supermodes
+        run: |
+          python - <<'PY'
+          import meep as mp
+          from meep import mpb
+          import numpy as np,json,platform
+          print('MPB_COUPLER_ENV',mp.__version__,platform.python_version(),flush=True)
+          # Public common SiN geometry; not a calibrated foundry stack or private mask.
+          f=1/1.55
+          for res in (24,32):
+              for gap in (.35,.55,.75,1.,1.25,1.5):
+                  geo=[mp.Block(center=mp.Vector3(y=sgn*(1.5+gap)/2),size=mp.Vector3(mp.inf,1.5,.8),material=mp.Medium(index=2.0)) for sgn in (-1,1)]
+                  ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(0,9,6)),geometry=geo,default_material=mp.Medium(index=1.444),resolution=res,num_bands=1,tolerance=1e-10)
+                  k=[]
+                  for parity in (mp.EVEN_Z|mp.EVEN_Y,mp.EVEN_Z|mp.ODD_Y):
+                      k.append(float(ms.find_k(parity,f,1,1,mp.Vector3(1),1e-9,1.83*f,1.445*f,2.001*f)[0]))
+                  dk=abs(k[0]-k[1])
+                  print('MPB_COUPLER',json.dumps(dict(resolution=res,gap_um=gap,k=k,delta_k=dk,halfbeat_um=1/(2*dk))),flush=True)
+          PY
