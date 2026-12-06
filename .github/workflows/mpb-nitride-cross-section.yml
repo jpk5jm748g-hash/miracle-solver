@@ -1,0 +1,47 @@
+name: Public oxide-clad nitride MPB cross-section reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/mpb-nitride-cross-section.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-test
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+            numpy
+            -c conda-forge
+          cache-environment: true
+      - name: Full-vector straight-waveguide reference
+        run: |
+          python - <<'PY'
+          import meep as mp
+          from meep import mpb
+          import numpy as np, json, platform
+          print('MPB_REFERENCE_ENV', mp.__version__,platform.python_version(),flush=True)
+          # Published common SiN cross section, illustrative dispersionless indices.
+          # Straight guide only; no private ring layout or research parameters.
+          freqs=np.linspace(1/1.55-.035,1/1.55+.035,7)
+          for res,cell in [(20,5),(32,5),(32,6)]:
+              ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(0,cell,cell)),
+                   geometry=[mp.Block(size=mp.Vector3(mp.inf,1.5,.8),material=mp.Medium(index=2.0))],
+                   default_material=mp.Medium(index=1.444),resolution=res,num_bands=1,tolerance=1e-9)
+              ks=[]
+              for f in freqs:
+                  k=ms.find_k(mp.EVEN_Z,f,1,1,mp.Vector3(1),1e-8,1.75*f,1.445*f,2.001*f)[0]
+                  ks.append(float(k))
+              assert np.all(np.isfinite(ks))
+              print('MPB_NITRIDE',json.dumps(dict(resolution=res,cell=cell,frequency=freqs.tolist(),k=ks)),flush=True)
+          PY
+          micromamba list
