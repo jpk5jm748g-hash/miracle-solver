@@ -1,0 +1,71 @@
+name: Public BKG decomposed SINEX diagnostics
+on:
+  pull_request:
+    paths: ['.github/workflows/public-sinex-decomposed.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  normal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 pyerfa==2.0.1.5 requests==2.32.3
+      - name: BKG normal-equation and C04 diagnostic
+        run: |
+          python - <<'PY'
+          import numpy as np,requests,hashlib,json,erfa
+          from scipy.linalg import eigh
+          from datetime import datetime,timedelta
+          def get(u):
+              r=requests.get(u,timeout=50);r.raise_for_status();return r.content
+          def block(txt,typ):
+              l=txt.splitlines();a=next((i for i,x in enumerate(l) if x.startswith('+'+typ) and (len(x)==len(typ)+1 or x[len(typ)+1].isspace())),None)
+              if a is None:return None,[]
+              b=next(i for i in range(a+1,len(l)) if l[i].startswith('-'+typ))
+              return l[a],[x.split() for x in l[a+1:b] if x.strip() and not x.startswith('*')]
+          def num(s):return float(s.replace('D','E'))
+          url='https://datacenter.iers.org/data/254/eopc04_20u24.1962-now.txt'
+          raw=get(url);rows=[]
+          for line in raw.decode('ascii','replace').splitlines():
+              try:
+                  a=[float(x) for x in line.split()]
+                  if len(a)==21 and a[0]==2026:rows.append(a)
+              except ValueError:pass
+          c=np.array(rows);assert len(c)>45 and np.all(np.diff(c[:,4])==1)
+          print('C04_SOURCE',json.dumps(dict(sha256=hashlib.sha256(raw).hexdigest(),n=len(c),mjd=[c[0,4],c[-1,4]])),flush=True)
+          root='https://www.referenzsysteme.de/data/vlbi_analysis/ivsproducts/daily_sinex/bkg2025b/'
+          for name in ['20260105-r11241_bkg2025b.snx','20260112-r11242_bkg2025b.snx','20260202-r11245_bkg2025b.snx']:
+              try:
+                  raw=get(root+name);txt=raw.decode('ascii','replace')
+                  _,est=block(txt,'SOLUTION/ESTIMATE');E={int(v[0])-1:v for v in est};p=max(E)+1
+                  ix=[i for i,v in E.items() if v[1] in ('XPO','XPOR','YPO','YPOR','UT1','LOD','NUT_X','NUT_Y')]
+                  h,rows=block(txt,'SOLUTION/DECOMPOSED_NORMAL_MATRIX');assert rows
+                  N=np.zeros((p,p))
+                  for v in rows:
+                      i,j=int(v[0])-1,int(v[1])-1
+                      for k,z in enumerate(v[2:]):
+                          N[i,j+k]=N[j+k,i]=num(z)
+                  diag=np.diag(N);g=np.flatnonzero(diag>0);d=np.sqrt(diag[g]);A=N[np.ix_(g,g)]/d[:,None]/d[None,:]
+                  ev,V=eigh(A);tol=1e-10*max(1,abs(ev[-1]));ok=ev>tol
+                  _,vec=block(txt,'SOLUTION/DECOMPOSED_NORMAL_VECTOR');assert vec
+                  b=np.zeros(p)
+                  for v in vec:b[int(v[0])-1]=num(v[-1])
+                  bs=b[g]/d;z=V[:,ok]@((V[:,ok].T@bs)/ev[ok])
+                  inds=[int(np.flatnonzero(g==i)[0]) for i in ix if i in g]
+                  report=dict(name=name,sha256=hashlib.sha256(raw).hexdigest(),normal_header=h,dimension=p,scaled_size=len(g),rank_at_tol=int(sum(ok)),tol=tol,eigen_min=float(ev[0]),eigen_max=float(ev[-1]),relative_residual=float(np.linalg.norm(A@z-bs)/max(1e-300,np.linalg.norm(bs))),eop_types=[E[i][1] for i in ix if i in g],eop_null_leakage=np.linalg.norm(V[np.ix_(inds,np.flatnonzero(~ok))],axis=1).tolist())
+                  e={v[1]:v for v in E.values() if v[1] in ('XPO','YPO','UT1','LOD','NUT_X','NUT_Y')}
+                  y,dd,ss=map(int,e['XPO'][5].split(':'));dt=datetime(2000+y,1,1)+timedelta(days=dd-1,seconds=ss)
+                  utc=erfa.dtf2d('UTC',dt.year,dt.month,dt.day,dt.hour,dt.minute,float(dt.second));tt=erfa.taitt(*erfa.utctai(*utc));mjd=sum(utc)-2400000.5
+                  assert c[0,4]<=mjd<=c[-1,4]
+                  f=lambda i:float(np.interp(mjd,c[:,4],c[:,i]))
+                  getv=lambda key:num(e[key][-2])
+                  x,y,s=erfa.xys06a(*tt);arc=180/np.pi*3600*1000
+                  dat=erfa.dat(dt.year,dt.month,dt.day,ss/86400.)
+                  report['epoch_mjd']=mjd;report['difference_to_C04']=[getv('XPO')-1000*f(5),getv('YPO')-1000*f(6),getv('UT1')+1000*dat-1000*f(7),getv('LOD')-1000*f(12),getv('NUT_X')-x*arc-1000*f(8),getv('NUT_Y')-y*arc-1000*f(9)]
+                  print('NORMAL',json.dumps(report,separators=(',',':')),flush=True)
+              except Exception as e:print('NORMAL_ERROR',name,repr(e),flush=True)
+          PY
