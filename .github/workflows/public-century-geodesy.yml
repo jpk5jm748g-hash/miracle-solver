@@ -1,0 +1,133 @@
+name: Public century lunar spin and geodetic normal equation references
+on:
+  pull_request:
+    paths: ['.github/workflows/public-century-geodesy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lunar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 rebound==5.0.0 reboundx==5.0.1 jplephem==2.23 requests==2.32.3
+      - name: Resolved lunar orbit and public constant-lag tide model
+        run: |
+          python - <<'PY'
+          import rebound,reboundx,numpy as np,requests,hashlib,json
+          from jplephem.spk import SPK
+          from pathlib import Path
+          print('VERSIONS',rebound.__version__,reboundx.__version__,np.__version__,flush=True)
+          url='https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp'
+          r=requests.get(url,timeout=70);r.raise_for_status()
+          print('SOURCE',url,hashlib.sha256(r.content).hexdigest(),flush=True)
+          Path('de440s.bsp').write_bytes(r.content);k=SPK.open('de440s.bsp')
+          au=149597870.7; yr=365.25; sec=86400*yr
+          gm=np.array([1.32712440018e20,2.203186855e13,3.24858592e14,3.98600435436e14,4.902800118e12,4.2828375816e13,1.267127641e17,3.794058484e16,5.7945564e15,6.8365271e15])
+          eps=np.deg2rad(23.43928);R=np.array([[1,0,0],[0,np.cos(eps),np.sin(eps)],[0,-np.sin(eps),np.cos(eps)]])
+          def state(i):
+              if i in [399,301]:
+                  a,b=k[0,3].compute_and_differentiate(2451545.);c,d=k[3,i].compute_and_differentiate(2451545.);return a+c,b+d
+              return k[0,i].compute_and_differentiate(2451545.)
+          initial=[state(i) for i in [10,1,2,399,301,4,5,6,7,8]]
+          def spin(p):return np.array(list(p.params['Omega']))
+          def run(tau,epsilon,gr):
+              s=rebound.Simulation();s.G=gm[0]*sec**2/(au*1000)**3
+              for m,(r,v) in zip(gm/gm[0],initial):
+                  s.add(m=m,x=(R@r/au)[0],y=(R@r/au)[1],z=(R@r/au)[2],vx=(R@v/au*yr)[0],vy=(R@v/au*yr)[1],vz=(R@v/au*yr)[2])
+              s.move_to_com();s.integrator='ias15';s.dt=0.1/yr
+              s.integrator.epsilon=epsilon
+              x=reboundx.Extras(s);f=x.load_force('tides_spin');x.add_force(f)
+              earth=s.particles[3];moon=s.particles[4];earth.r=6371./au;moon.r=1737.4/au
+              earth.params['I']=.3308*earth.m*earth.r**2;moon.params['I']=.393*moon.m*moon.r**2
+              earth.params['k2']=.3;moon.params['k2']=.024
+              earth.params['tau']=tau/sec;moon.params['tau']=0.
+              earth.params['Omega']=list(7.292115e-5*sec*(R@np.array([0.,0.,1.])))
+              moon.params['Omega']=[0.,0.,2*np.pi*yr/27.321661]
+              x.initialize_spin_ode(f)
+              if gr:
+                  g=x.load_force('gr_full');g.params['c']=299792.458*sec/au;x.add_force(g)
+              def J():return np.array(list(s.angular_momentum()))+earth.params['I']*spin(earth)+moon.params['I']*spin(moon)
+              def a():
+                  return moon.orbit(primary=earth).a*au
+              def energy():return s.energy()+x.tides_spin_energy()
+              a0=a();j0=J();e0=energy();w0=spin(earth);arr=[];eerr=[];jerr=[]
+              for i in range(1,101):
+                  s.integrate(float(i))
+                  w=spin(earth);r=np.array(earth.xyz)-np.array(s.particles[0].xyz);v=np.array(earth.vxyz)-np.array(s.particles[0].vxyz)
+                  n=np.cross(r,v);n/=np.linalg.norm(n)
+                  arr.append([float(i),*w/np.linalg.norm(w),np.rad2deg(np.arccos(np.clip(w@n/np.linalg.norm(w),-1,1))),a(),2*np.pi*sec/np.linalg.norm(w)])
+                  eerr.append((energy()-e0)/abs(e0));jerr.append(np.linalg.norm(J()-j0)/np.linalg.norm(j0))
+              arr=np.array(arr)
+              print('LUNAR',json.dumps(dict(tau_seconds=tau,epsilon=epsilon,gr=gr,years=100,samples=len(arr),obliquity_minmax_deg=[float(arr[:,4].min()),float(arr[:,4].max())],moon_a_initial_km=a0,moon_a_final_km=a(),earth_day_change_seconds=float(arr[-1,6]-2*np.pi*sec/np.linalg.norm(w0)),max_mechanical_energy_rel=float(np.max(np.abs(eerr))),final_mechanical_energy_rel=eerr[-1],max_newtonian_J_rel=float(max(jerr)),final_spin_unit=arr[-1,1:4].tolist())),flush=True)
+              return arr
+          a=run(0.,1e-10,False);b=run(600.,1e-10,False);c=run(600.,1e-12,False);d=run(600.,1e-12,True)
+          print('REFINEMENT',json.dumps(dict(max_spin_arcsec=float(np.max(np.linalg.norm(b[:,1:4]-c[:,1:4],axis=1))*206264.806247),max_a_km=float(np.max(abs(b[:,5]-c[:,5]))),gr_spin_difference_arcsec=float(np.max(np.linalg.norm(c[:,1:4]-d[:,1:4],axis=1))*206264.806247))),flush=True)
+          PY
+  sinex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 requests==2.32.3
+      - name: Read public BKG SINEX information and covariance products
+        run: |
+          python - <<'PY'
+          import numpy as np,requests,hashlib,json,re
+          from scipy.linalg import eigh
+          root='https://www.referenzsysteme.de/data/vlbi_analysis/ivsproducts/daily_sinex/bkg2025b/'
+          names=['20260105-r11241_bkg2025b.snx','20260112-r11242_bkg2025b.snx','20260202-r11245_bkg2025b.snx']
+          def block(txt,typ):
+              lines=txt.splitlines();start=next((i for i,l in enumerate(lines) if l.startswith('+'+typ) and (len(l)==len(typ)+1 or l[len(typ)+1].isspace())),None)
+              if start is None:return None,[]
+              end=next(i for i in range(start+1,len(lines)) if lines[i].startswith('-'+typ))
+              return lines[start], [l.split() for l in lines[start+1:end] if l.strip() and not l.startswith('*')]
+          def number(s):return float(s.replace('D','E').replace('d','e'))
+          for name in names:
+              try:
+                  r=requests.get(root+name,timeout=45);r.raise_for_status()
+                  txt=r.content.decode('ascii','replace');assert txt.startswith('%=SNX'),txt[:100]
+                  headers=[l for l in txt.splitlines() if l.startswith('+')]
+                  h,est=block(txt,'SOLUTION/ESTIMATE')
+                  assert len(est)>0
+                  p=max(int(v[0]) for v in est);assert p<=2500
+                  E={int(v[0])-1:v for v in est}
+                  ix=[i for i,v in E.items() if v[1] in ('XPO','YPO','UT','UT1','LOD','NUT_X','NUT_Y','NUT_LN','NUT_OB','XPOR','YPOR')]
+                  report=dict(name=name,sha256=hashlib.sha256(r.content).hexdigest(),bytes=len(r.content),dimension=p,headers=headers,eop=[E[i] for i in ix])
+                  def mat(typ):
+                      h,rows=block(txt,typ)
+                      if h is None:return h,None
+                      a=np.zeros((p,p))
+                      for v in rows:
+                          i,j=int(v[0])-1,int(v[1])-1
+                          for k,z in enumerate(v[2:]):
+                              a[i,j+k]=a[j+k,i]=number(z)
+                      return h,a
+                  h,C=mat('SOLUTION/MATRIX_ESTIMATE')
+                  if C is not None and len(ix)>0:
+                      if 'CORR' in h:
+                          sig=np.sqrt(np.maximum(np.diag(C),0)) if False else np.array([number(E[i][-1]) if i in E else 0. for i in range(p)])
+                          np.fill_diagonal(C,1.);C=C*sig[:,None]*sig[None,:]
+                      if 'COVA' in h or 'CORR' in h:
+                          c=C[np.ix_(ix,ix)];sig=np.sqrt(np.maximum(np.diag(c),0));den=np.outer(sig,sig);corr=np.divide(c,den,out=np.zeros_like(c),where=den>0)
+                          report['covariance']=dict(header=h,diagonal=np.diag(c).tolist(),correlation=corr.tolist(),eigen_min=float(np.linalg.eigvalsh(corr)[0]))
+                  h,N=mat('SOLUTION/NORMAL_EQUATION_MATRIX')
+                  if N is not None:
+                      diag=np.diag(N);good=np.flatnonzero(diag>0);d=np.sqrt(diag[good]);A=N[np.ix_(good,good)]/d[:,None]/d[None,:]
+                      ev,V=eigh(A);tol=max(1e-10,1e-10*abs(ev[-1]));null=V[:,ev<=tol]
+                      ids=[int(np.flatnonzero(good==i)[0]) for i in ix if i in good]
+                      report['normal']=dict(header=h,scaled_size=len(good),eigen_min=float(ev[0]),eigen_max=float(ev[-1]),rank_at_tol=int(sum(ev>tol)),tol=tol,eop_scaled_null_leakage=np.linalg.norm(null[ids,:],axis=1).tolist())
+                      h,v=block(txt,'SOLUTION/NORMAL_EQUATION_VECTOR')
+                      if v:
+                          rhs=np.zeros(p)
+                          for row in v:rhs[int(row[0])-1]=number(row[-1])
+                          b=rhs[good]/d;ok=ev>tol;w=V[:,ok]@((V[:,ok].T@b)/ev[ok])
+                          report['normal']['relative_residual']=float(np.linalg.norm(A@w-b)/max(np.linalg.norm(b),1e-300))
+                  print('SINEX',json.dumps(report,separators=(',',':')),flush=True)
+              except Exception as e:print('SINEX_ERROR',name,repr(e),flush=True)
+          PY
