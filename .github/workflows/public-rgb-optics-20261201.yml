@@ -1,0 +1,73 @@
+name: Public GaN Ag cylinder optical sensitivity
+on:
+  pull_request:
+    paths: ['.github/workflows/public-rgb-optics-20261201.yml']
+permissions:
+  contents: read
+jobs:
+  fdtd:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {color: blue, wavelength: '0.450', ng: '2.444', na: '0.15', ka: '2.4', depth: '0.120'}
+          - {color: green, wavelength: '0.530', ng: '2.381', na: '0.125', ka: '3.2', depth: '0.140'}
+          - {color: red, wavelength: '0.630', ng: '2.344', na: '0.135', ka: '4.0', depth: '0.180'}
+    steps:
+      - name: Install Meep
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep python3-matplotlib
+          dpkg-query -W python3-meep
+      - name: Centered dipole in finite GaN cylinder on finite Ag disk
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          COLOR: ${{ matrix.color }}
+          WAVELENGTH: ${{ matrix.wavelength }}
+          NG: ${{ matrix.ng }}
+          NA: ${{ matrix.na }}
+          KA: ${{ matrix.ka }}
+          DEPTH: ${{ matrix.depth }}
+        run: |
+          /usr/bin/python3 - <<'PY'
+          # Public optical constants from doi:10.3390/photonics13030289.
+          # Single centered dipole, 1 um diameter, 3 um height, assumed 0.15 um silver disk.
+          # Not a reproduction of the paper's ensemble or a calibrated device.
+          import meep as mp, numpy as np, os, json, math
+          mp.verbosity(0)
+          l,n,a,b,d=[float(os.environ[k]) for k in ("WAVELENGTH","NG","NA","KA","DEPTH")]
+          h=3/l;r=.5/l;t=.15/l; z0=-h/2+d/l
+          eps=(a+1j*b)**2; gamma=eps.imag/(1-eps.real); sigma=(1-eps.real)*(1+gamma**2)
+          ag=mp.Medium(epsilon=1,E_susceptibilities=[mp.DrudeSusceptibility(frequency=1,gamma=gamma,sigma=sigma)])
+          gan=mp.Medium(epsilon=n*n,D_conductivity=(20*l*1e-4)/n)
+          # alpha [cm^-1] * lambda [cm] / n approximately equals conductivity at f=1.
+          print("INPUT",json.dumps(dict(color=os.environ["COLOR"],wavelength_um=l,n=n,ag_eps=[eps.real,eps.imag],d_um=d,diameter_um=1,height_um=3,assumed_ag_um=.15,meep=mp.__version__)))
+          def face_regs(center,half):
+              regs=[]
+              for axis in range(3):
+                  for s in [-1,1]:
+                      p=list(center);p[axis]+=s*half[axis]
+                      v=[2*x for x in half];v[axis]=0
+                      regs.append(mp.FluxRegion(center=mp.Vector3(*p),size=mp.Vector3(*v),weight=s))
+              return regs
+          for res,pad,duration in [(12,.7,60),(18,.9,100)]:
+              # fixed outer observation box within the vacuum; increased padding, mesh, and time simultaneously.
+              half=[r+.35,r+.35,h/2+t+.35]
+              sim=mp.Simulation(cell_size=mp.Vector3(*(2*(x+pad+.6) for x in half)),resolution=res,
+                boundary_layers=[mp.PML(.6)],
+                geometry=[mp.Cylinder(radius=r,height=h,material=gan),
+                  mp.Cylinder(radius=r,height=t,center=mp.Vector3(z=-h/2-t/2),material=ag)],
+                sources=[mp.Source(mp.GaussianSource(1,fwidth=.35),component=mp.Ex,center=mp.Vector3(z=z0))],
+                symmetries=[mp.Mirror(mp.X,phase=-1),mp.Mirror(mp.Y)],Courant=.3)
+              outer=sim.add_flux(1,0,1,*face_regs([0,0,0],half))
+              top=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=half[2]),size=mp.Vector3(2*half[0],2*half[1],0)))
+              sim.run(until_after_sources=duration)
+              p,q=mp.get_fluxes(outer)[0],mp.get_fluxes(top)[0]
+              assert np.isfinite(p) and np.isfinite(q) and p>0
+              print("RESULT",json.dumps(dict(color=os.environ["COLOR"],resolution=res,padding=pad,duration=duration,net_outer=p,net_top=q,top_net_flux_ratio=q/p)),flush=True)
+              sim.reset_meep()
+          print("COMPLETED: two numerical configurations; no certified continuum error or LEE.")
+          PY
