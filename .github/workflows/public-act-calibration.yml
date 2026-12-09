@@ -22,7 +22,7 @@ jobs:
         run: |
           python - <<'PY'
           import os,sys,glob,hashlib,json,importlib.metadata as md
-          import numpy as np,scipy,camb,cobaya
+          import numpy as np,scipy,camb,cobaya,act_dr6_cmbonly
           from cobaya.model import get_model
           from scipy.optimize import minimize
           path=os.environ['RUNNER_TEMP']+'/cosmo'
@@ -53,13 +53,13 @@ jobs:
                       v,_=model.loglikes(dict(A_act=float(x[0]),P_act=float(x[1])))
                       return -2*np.asarray(v)
                   val0=evaluate([1,1])
-                  opt=minimize(lambda x:float(evaluate(x)[0]),[1.,1.],bounds=[(.5,1.5),(.9,1.1)],method='L-BFGS-B',options={'ftol':1e-11})
+                  opt=minimize(lambda x:float(evaluate(x)[0]),[1.,1.],bounds=[(.5,1.5),(.9,1.1)],method='Powell',options={'ftol':1e-10,'xtol':1e-10})
                   val=evaluate(opt.x)
                   assert np.all(np.isfinite(val))
                   result=dict(name=name,params=fixed,w=w,ede=ede,nuisance=opt.x.tolist(),nuisance_success=bool(opt.success),likelihood_order=list(model.likelihood),initial_components=val0.tolist(),profile_components=val.tolist(),status='success')
               except Exception as e:
                   result=dict(name=name,status='error',error=repr(e))
               print('CHECKPOINT',json.dumps(result),flush=True);results.append(result)
-          print('RESULT_JSON',json.dumps(dict(python=sys.version,camb=camb.__version__,cobaya=cobaya.__version__,numpy=np.__version__,scipy=scipy.__version__,act_package=md.version('ACT DR6 CMBonly'),act_sha256=hashlib.sha256(raw).hexdigest(),results=results,scope='fixed public cosmology points; only two ACT nuisance parameters optimized; no Planck high-l overlap, no full joint posterior or torus likelihood; no added local constraint'),separators=(',',':')))
-          assert any(r['status']=='success' for r in results)
+          print('RESULT_JSON',json.dumps(dict(python=sys.version,camb=camb.__version__,cobaya=cobaya.__version__,numpy=np.__version__,scipy=scipy.__version__,act_package=getattr(act_dr6_cmbonly,'__version__','not_exposed'),act_module_sha256=hashlib.sha256(open(act_dr6_cmbonly.__file__,'rb').read()).hexdigest(),act_sha256=hashlib.sha256(raw).hexdigest(),results=results,scope='fixed public cosmology points; only two ACT nuisance parameters optimized; no Planck high-l overlap, no full joint posterior or torus likelihood; no added local constraint'),separators=(',',':')))
+          assert all(r['status']=='success' and r['nuisance_success'] for r in results)
           PY
