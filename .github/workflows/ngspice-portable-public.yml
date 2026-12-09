@@ -1,0 +1,58 @@
+name: Portable public ngspice and PDK bundle
+on:
+  push:
+    branches: ['solver/ngspice-public-hbt-smoke']
+    paths: ['.github/workflows/ngspice-portable-public.yml']
+  pull_request:
+    paths: ['.github/workflows/ngspice-portable-public.yml']
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install official solver
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+          mkdir -p bundle/bin bundle/lib bundle/pdk bundle/share
+          cp "$(command -v ngspice)" bundle/bin/
+          ldd "$(command -v ngspice)" | tee bundle/ldd.txt
+          ldd "$(command -v ngspice)" | awk '/=> \/[^ ]+/ {print $3}' | while read -r f; do
+            case "$(basename "$f")" in libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|libgcc_s.so.*|libstdc++.so.*) ;; *) cp -L "$f" bundle/lib/;; esac
+          done
+          if [ -d /usr/share/ngspice ]; then cp -a /usr/share/ngspice bundle/share/; fi
+          dpkg-query -W ngspice > bundle/version.txt
+          dpkg -L ngspice > bundle/package-files.txt
+          pdk=e73adb4045731ddec21634146d536380057f6a26
+          echo "$pdk" > bundle/pdk/commit.txt
+          base=https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/$pdk/ihp-sg13g2/libs.tech/ngspice/models
+          for f in cornerHBT.lib sg13g2_hbt_mod.lib sg13g2_hbt_stat.lib; do
+            curl -fsSL --retry 2 "$base/$f" -o "bundle/pdk/$f"
+          done
+          if [ -f /usr/share/doc/ngspice/copyright ]; then cp /usr/share/doc/ngspice/copyright bundle/ngspice-copyright.txt; fi
+          cat > bundle/test.cir <<'EOF'
+          Portable solver RC smoke
+          V1 a 0 1
+          R1 a b 1k
+          R2 b 0 1k
+          .control
+          op
+          print v(b)
+          quit
+          .endc
+          .end
+          EOF
+          LD_LIBRARY_PATH="$PWD/bundle/lib" bundle/bin/ngspice -b bundle/test.cir | tee bundle/smoke.log
+          grep -Eq 'v\(b\) = 5\.0+e-01' bundle/smoke.log
+          (cd bundle; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          cat bundle/SHA256SUMS
+      - name: Archive portable public solver
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-public-ngspice
+          path: bundle/
+          retention-days: 14
