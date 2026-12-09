@@ -16,7 +16,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
           dpkg-query -W openfoam openfoam-examples
-      - name: Compare alternative final pressure preconditioners on public tutorial
+      - name: Audit every pressure correction under time refinement
         shell: bash
         run: |
           export WM_PROJECT_DIR=/usr/share/openfoam
@@ -24,10 +24,10 @@ jobs:
           command -v interCondensatingEvaporatingFoam
           # Debian-packaged binaries work without upstream shell initialization.
           base=/usr/share/doc/openfoam-examples/examples/multiphase/interCondensatingEvaporatingFoam/condensatingVessel
-          for method in DIC GAMG; do
+          for dt in 0.000025 0.0000125; do
+            method=DIC
             maxiter=1200
-            dt=0.000025
-            dest="$RUNNER_TEMP/condensation-$method"
+            dest="$RUNNER_TEMP/condensation-$dt"
             cp -r "$base" "$dest"
             chmod -R u+w "$dest"
             cd "$dest"
@@ -35,11 +35,11 @@ jobs:
           import pathlib,re,sys
           p=pathlib.Path("system/fvSolution"); s=p.read_text()
           print("PRESSURE_METHOD",sys.argv[2])
-          start=s.index("    p_rghFinal"); end=s.index('    "pcorr',start)
+          start=s.index("    p_rgh\n"); end=s.index('    "pcorr',start)
           method=sys.argv[2]
           if method=="DIC": body="solver PCG; preconditioner DIC;"
           else: body="solver GAMG; smoother DICGaussSeidel; nPreSweeps 2; nPostSweeps 2; nFinestSweeps 2; cacheAgglomeration false; nCellsInCoarsestLevel 10; agglomerator faceAreaPair; mergeLevels 1;"
-          s=s[:start]+f"    p_rghFinal {{ {body} tolerance 1e-9; relTol 0; maxIter {sys.argv[1]}; }}\n\n"+s[end:]; n=1
+          s=s[:start]+f"    p_rgh {{ {body} tolerance 1e-9; relTol 0; maxIter {sys.argv[1]}; }}\n    p_rghFinal {{ {body} tolerance 1e-9; relTol 0; maxIter {sys.argv[1]}; }}\n\n"+s[end:]; n=2
           print("ITERATION_CAP_REPLACEMENTS",n)
           assert n>0, "No explicit 300 iteration cap found"
           p.write_text(s)
@@ -60,9 +60,11 @@ jobs:
           p=re.findall(r"Solving for p_rgh, Initial residual = [^,]+, Final residual = ([0-9.eE+-]+), No Iterations (\d+)",s)
           assert ts and al and temp and p and re.search(r"^End\s*$",s,re.M)
           final=float(ts[-1]); alpha=list(map(float,al[-1])); T=list(map(float,temp[-1]))
-          data=dict(method=sys.argv[3],iteration_cap=int(sys.argv[2]),dt=float(sys.argv[1]),final_time=final,n_steps=len(ts),alpha=alpha,T=T,pressure_last=float(p[-1][0]),pressure_final_solve_max=max(float(v) for v,n in p[1::2]),pressure_final_solve_exceeds_1e9=sum(float(v)>1e-9 for v,n in p[1::2]),pressure_solve_count=len(p),pressure_max_iterations=max(int(n) for _,n in p),pressure_300_or_more=sum(int(n)>=300 for _,n in p),pressure_cap_hits=sum(int(n)>=int(sys.argv[2]) for _,n in p),pressure_cap_residuals=[float(v) for v,n in p if int(n)>=int(sys.argv[2])],max_final_pressure_residual=max(float(v) for v,n in p))
+          data=dict(method=sys.argv[3],iteration_cap=int(sys.argv[2]),dt=float(sys.argv[1]),final_time=final,n_steps=len(ts),alpha=alpha,T=T,pressure_last=float(p[-1][0]),pressure_final_solve_max=max(float(v) for v,n in p[1::2]),pressure_final_solve_exceeds_1e9=sum(float(v)>1e-9 for v,n in p[1::2]),pressure_solve_count=len(p),pressure_max_iterations=max(int(n) for _,n in p),pressure_300_or_more=sum(int(n)>=300 for _,n in p),pressure_cap_hits=sum(int(n)>=int(sys.argv[2]) for _,n in p),pressure_cap_residuals=[float(v) for v,n in p if int(n)>=int(sys.argv[2])],max_final_pressure_residual=max(float(v) for v,n in p),all_pressure_pass=sum(float(v)<=1e-9 for v,n in p),all_pressure_fail=sum(float(v)>1e-9 for v,n in p))
           print("REFINEMENT_JSON "+json.dumps(data,sort_keys=True),flush=True)
           assert abs(final-.001)<1e-8 and all(math.isfinite(x) for x in alpha+T)
           assert -1e-6<=alpha[1]<=alpha[2]<=1+1e-6
+          assert len(p)==2*len(ts)
+          assert all(float(v)<=1e-9 for v,n in p), "pressure residual target not satisfied"
           PY
           done
