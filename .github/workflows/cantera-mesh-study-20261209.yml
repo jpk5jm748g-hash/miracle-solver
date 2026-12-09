@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slope: [0.06, 0.03]
+        slope: [0.03]
     env:
       SLOPE: ${{ matrix.slope }}
     steps:
@@ -40,7 +40,8 @@ jobs:
           f.fuel_inlet.T=300; f.fuel_inlet.X='CH4:1'
           f.oxidizer_inlet.T=300; f.oxidizer_inlet.X='O2:1,N2:3.76'
           slope=float(os.environ['SLOPE'])
-          f.set_refine_criteria(ratio=3,slope=slope,curve=1.25*slope)
+          f.set_max_grid_points(f.flame, 4000)
+          f.set_refine_criteria(ratio=4,slope=.12,curve=.15)
           print('MESH',slope,flush=True)
           def record(tag,i):
               a=float(f.density[0]*f.velocity[0]); b=float(-f.density[-1]*f.velocity[-1])
@@ -50,12 +51,16 @@ jobs:
           for a in [1.,4.,8.,12.,15.,18.,19.]:
               f.fuel_inlet.mdot=.1*a; f.oxidizer_inlet.mdot=.2*a
               f.solve(loglevel=0,auto=(a==1.))
+          for s in [.06,slope]:
+              f.set_refine_criteria(ratio=3,slope=s,curve=1.25*s)
+              f.solve(loglevel=0,auto=False)
+              record("REFINED",s)
           record("BASE",19)
           f.two_point_control_enabled=True
           f.flame.set_bounds(spread_rate=(-1e-5,1e20))
           f.max_time_step_count=50
           accepted=[]; delta=5.
-          for i in range(10):
+          for i in range(8):
               backup=f.to_array()
               temp=float(min(f.T)+.75*(max(f.T)-min(f.T)))
               def trial(d):
