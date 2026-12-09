@@ -38,7 +38,7 @@ jobs:
           def cross(a,b): return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
           def mid(a,b): return mul(R(1,2),add(a,b))
           def norm2(a): return dot(a,a)
-          def upper(x): return str(-((-x*10**18)//1)/10**18)
+          def upper(x): return str(R(-((-x*10**18)//1),10**18))
           def audit(m,M,x,fc,N):
               def key(p):
                   k=tuple(R(round(float(t)*2*N),2*N) for t in p[:3])
@@ -115,7 +115,7 @@ jobs:
                   ctrl=[err[p] for p in t]
                   for a,b in combinations(t,2):ctrl.append(sub(mul(2,err[mid(a,b)]),mid(err[a],err[b])))
                   bnd+=vol*sum(norm2(c) for c in ctrl)/10
-              print("EXACT_R09",json.dumps({"N":N,"tetrahedra":len(tet),"fluid_cells":len(data),"faces":len(faces),"wall_faces":len(wall),"ports_faces":len(ports),"max_grad_squared_upper":upper(maxg),"min_J_lower":str((minJ*10**15//1)/10**15),"max_flux_correction_upper":upper(max(abs(h[f]-raw[f]) for f in h)),"boundary_correction_upper":upper(sum(abs(h[f]-raw[f]) for f in ports)),"reference_L2_error_squared_upper":upper(bnd),"all_divergence_exact_zero":True,"all_wall_normal_exact_zero":True,"geometry_boundary_zero":True}),flush=True)
+              print("EXACT_R09",json.dumps({"N":N,"tetrahedra":len(tet),"fluid_cells":len(data),"faces":len(faces),"wall_faces":len(wall),"ports_faces":len(ports),"max_grad_squared_upper":upper(maxg),"min_J_lower":str(R(minJ*10**15//1,10**15)),"max_flux_correction_upper":upper(max(abs(h[f]-raw[f]) for f in h)),"boundary_correction_upper":upper(sum(abs(h[f]-raw[f]) for f in ports)),"reference_L2_error_squared_upper":upper(bnd),"all_divergence_exact_zero":True,"all_wall_normal_exact_zero":True,"geometry_boundary_zero":True}),flush=True)
               with open("exact_audit.json","w") as fo:
                   json.dump({"mesh":[[[str(z) for z in p] for p in t] for t in tet],"mesh_displacements":[[[str(z) for z in p],[str(z) for z in v]] for p,v in md.items()],"velocity":[[[str(z) for z in p],[str(z) for z in v]] for p,v in ud.items()],"fluid_indices":list(map(int,fc)),"exact_bounds":{"max_gradient_squared":str(maxg),"min_J":str(minJ),"L2_error_squared":str(bnd)}},fo)
           
