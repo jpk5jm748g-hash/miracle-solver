@@ -1,0 +1,61 @@
+name: Elasticity FEM regression (public generic benchmark)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/elasticity-fem-regression.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned open-source FEM stack
+        run: python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Independent generic elasticity regression
+        shell: bash
+        run: |
+          mkdir -p results
+          python - <<'PY' | tee results/regression.log
+          import sys, platform, numpy as np, scipy, skfem, json
+          from skfem import MeshTet, Basis, ElementVector, ElementTetP1, BilinearForm, asm, condense, solve
+          from skfem.helpers import dot
+          from skfem.models.elasticity import linear_elasticity
+          from scipy.sparse.linalg import eigsh
+          print(sys.version, platform.platform(), np.__version__, scipy.__version__, skfem.__version__)
+          mesh=MeshTet().refined(2)
+          b=Basis(mesh,ElementVector(ElementTetP1()))
+          K=asm(linear_elasticity(Lambda=2.,Mu=1.),b)
+          @BilinearForm
+          def mass(u,v,w):
+              return dot(u,v)
+          M=asm(mass,b)
+          D=b.get_dofs().all()
+          # Exact affine vector displacement on a homogeneous cube with full Dirichlet data.
+          coords=mesh.p
+          exact=np.zeros(b.N)
+          exact[b.nodal_dofs[0]]=0.01*coords[0]+0.02*coords[1]
+          exact[b.nodal_dofs[1]]=-0.03*coords[1]+0.01*coords[2]
+          exact[b.nodal_dofs[2]]=0.02*coords[2]
+          u=solve(*condense(K,np.zeros(b.N),x=exact.copy(),D=D))
+          err=float(np.max(np.abs(u-exact)))
+          I=np.setdiff1d(np.arange(b.N),D)
+          Ki=K[I][:,I]; Mi=M[I][:,I]
+          vals,vecs=eigsh(Ki,k=3,M=Mi,sigma=0,which='LM')
+          residuals=[float(np.linalg.norm(Ki@vecs[:,i]-vals[i]*(Mi@vecs[:,i]))/np.linalg.norm(Ki@vecs[:,i])) for i in range(3)]
+          assert err<1e-11 and min(vals)>0 and max(residuals)<1e-8
+          result={'scope':'Generic homogeneous cube, not a specific research device; numerical regression only','ndof':b.N,'affine_max_error':err,'eigenvalues':vals.tolist(),'relative_discrete_residuals':residuals}
+          print(json.dumps(result,indent=2))
+          with open('results/regression.json','w') as f:json.dump(result,f,indent=2)
+          print('PASS')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: elasticity-generic-regression
+          path: results/
+          retention-days: 90
