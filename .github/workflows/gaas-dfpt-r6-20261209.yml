@@ -1,0 +1,96 @@
+name: Public GaAs R6 NC and independent force response
+on:
+  push:
+    branches: [benchmark/gaas-dfpt-gamma-20261201]
+    paths: ['.github/workflows/gaas-dfpt-r6-20261209.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  response:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {label: nc-force4, k: 4, cut: 80, mode: force}
+          - {label: nc-gamma4, k: 4, cut: 80, mode: gamma}
+          - {label: nc-gamma6, k: 6, cut: 100, mode: gamma}
+    steps:
+      - name: Install Quantum ESPRESSO
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y quantum-espresso
+      - name: Public NC bulk response
+        shell: bash
+        env:
+          K: ${{ matrix.k }}
+          CUT: ${{ matrix.cut }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euxo pipefail
+          export OMP_NUM_THREADS=1
+          mkdir -p bench/pseudo
+          cd bench
+          dpkg-query -W quantum-espresso > version.txt
+          for el in Ga As; do
+            curl -fL --retry 2 "https://raw.githubusercontent.com/PseudoDojo/ONCVPSP-PBE-SR/823b18f7701b6303e0e69114eaa645173f706600/$el/${el}_std.upf" -o "pseudo/$el.upf"
+          done
+          sha256sum pseudo/* > pseudo.sha256
+          git hash-object pseudo/Ga.upf | grep -x 065abc8a0840038d9eceebfd4dfca0b3073fea8f
+          git hash-object pseudo/As.upf | grep -x a0296709692addcefb8e7674fdeaff74ff0f2fdd
+          run_scf() {
+            local label="$1" ga="$2" as="$3"
+            mkdir -p "tmp_$label"
+            cat > "$label.in" <<EOF
+          &control
+            calculation='scf', prefix='GaAs', pseudo_dir='./pseudo', outdir='./tmp_$label', tprnfor=.true., tstress=.true.
+          /
+          &system
+            ibrav=2, A=5.6533, nat=2, ntyp=2, ecutwfc=$CUT, ecutrho=$((CUT*4)), occupations='fixed', nbnd=20
+          /
+          &electrons
+            conv_thr=1.0d-12, mixing_beta=0.4
+          /
+          ATOMIC_SPECIES
+          Ga 69.723 Ga.upf
+          As 74.921595 As.upf
+          ATOMIC_POSITIONS angstrom
+          Ga $ga 0.0 0.0
+          As $as 1.413325 1.413325
+          K_POINTS automatic
+          $K $K $K 0 0 0
+          EOF
+            mpirun -np 1 pw.x -in "$label.in" > "$label.out" 2>&1
+            grep -q 'JOB DONE' "$label.out"
+          }
+          run_scf base 0.0 1.413325
+          if [ "$MODE" = force ]; then
+            for label in plus minus; do
+              if [ "$label" = plus ]; then x=1.418325; g=0.005; else x=1.408325; g=-0.005; fi
+              run_scf "relative_$label" 0.0 "$x"
+              run_scf "translate_$label" "$g" "$x"
+            done
+          else
+            cat > gamma.in <<EOF
+          GaAs NC Gamma
+          &inputph
+            prefix='GaAs', outdir='./tmp_base', tr2_ph=1.0d-13, epsil=.true., ldisp=.false., fildyn='gamma.dyn'
+          /
+          0.0 0.0 0.0
+          EOF
+            mpirun -np 1 ph.x -in gamma.in > gamma.out 2>&1
+            grep -q 'JOB DONE' gamma.out
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.label }}
+          path: |
+            bench/*.in
+            bench/*.out
+            bench/*.dyn
+            bench/*.txt
+            bench/pseudo.sha256
+          retention-days: 14
