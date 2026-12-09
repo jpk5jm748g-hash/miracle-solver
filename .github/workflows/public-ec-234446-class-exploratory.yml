@@ -1,0 +1,30 @@
+name: Public EC octic exploratory data (not a proof)
+on:
+  push:
+    paths:
+      - '.github/workflows/public-ec-234446-class-exploratory.yml'
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y pari-gp
+      - name: Exploratory class data
+        shell: bash
+        run: |
+          set -eu
+          cat > field.gp <<'GP'
+          default(parisizemax, 2000000000);
+          f=x^8+77535*x^6-25320168*x^4-53425908962352;
+          f=polredabs(f);print("REDUCED=",f);
+          F=bnfinit(f); print("DISC=",F.disc); print("CYCLIC=",F.cyc); print("REG=",F.reg);print("PROVISIONAL_3_RANK=",sum(i=1,#F.cyc,F.cyc[i]%3==0));
+          print("GRH dependent; not certified");
+          quit
+          GP
+          gp -q -f field.gp 2>&1 | tee provisional.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: octic-provisional
+          path: provisional.txt
+          retention-days: 90
