@@ -1,0 +1,39 @@
+name: Generic Meep three-dimensional verification with portable MPI
+on:
+  push:
+    branches: [solver-validation-20261209]
+    paths: ['.github/workflows/generic-meep-portable-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  finite_maxwell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      UCX_TLS: tcp,self,sm
+      UCX_IB_ENABLE: "n"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - name: Install pinned solver and use portable MPI transport
+        run: |
+          python3 -m venv /tmp/mpenv
+          /tmp/mpenv/bin/pip install --only-binary=:all: pymeep==1.36.0
+          /tmp/mpenv/bin/python -c 'import meep; print("MEEP_VERSION",meep.__version__)'
+      - name: Generic finite 3D scattering and empty-domain checks
+        run: |
+          /tmp/mpenv/bin/python - <<'PY'
+          import meep as mp, numpy as np
+          def run(res, obj=False):
+              sim=mp.Simulation(cell_size=mp.Vector3(3,3,3),resolution=res,boundary_layers=[mp.PML(.5)],geometry=[mp.Sphere(radius=.3,material=mp.Medium(index=1.5))] if obj else [],sources=[mp.Source(mp.GaussianSource(1,fwidth=.4),component=mp.Ex,center=mp.Vector3(z=-.8),size=mp.Vector3(1.8,1.8,0))])
+              f=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=.8),size=mp.Vector3(1.8,1.8,0)))
+              sim.run(until_after_sources=20)
+              v=float(mp.get_fluxes(f)[0])
+              sim.reset_meep()
+              return v
+          for res in (10,14,18):
+              v0=run(res);v=run(res,True)
+              assert v0>0 and np.isfinite(v) and v>0
+              print('FINITE_3D_MONITOR_RATIO',res,v/v0,flush=True)
+          print('Generic 3D benchmark executed, not total scattering cross section')
+          PY
