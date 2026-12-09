@@ -1,0 +1,55 @@
+name: Public elliptic curve torsion-field class group check
+on:
+  push:
+    paths:
+      - '.github/workflows/public-ec-234446-classgroup.yml'
+  workflow_dispatch:
+jobs:
+  pari:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install free PARI GP
+        run: sudo apt-get update && sudo apt-get install -y pari-gp
+      - name: Class group and certification
+        shell: bash
+        run: |
+          set -euo pipefail
+          gp --version 2>&1 | tee pari-version.txt
+          cat > public-ec.gp <<'GP'
+          default(parisizemax, 2500000000);
+          default(parisize, 256000000);
+          a=-1267; b=17230; d=-4*a^3-27*b^2;
+          f=x^8+72*b*x^6-54*d*x^4-243*d^2;
+          g=3*x^4+6*a*x^2+12*b*x-a^2;
+          print("INPUT=", [a,b,d,f,g]);
+          print("IRREDUCIBLE=", [polisirreducible(f),polisirreducible(g)]);
+          f=polredabs(f);g=polredabs(g);
+          print("REDUCED=", [f,g]);
+          F=bnfinit(f,1); G=bnfinit(g,1);
+          print("F_SIGNATURE=",F.nf.sign);
+          print("G_SIGNATURE=",G.nf.sign);
+          print("F_DISC=",F.disc);
+          print("G_DISC=",G.disc);
+          print("F_CLASS=",F.clgp);
+          print("G_CLASS=",G.clgp);
+          print("F_AT_3=",idealprimedec(F,3));
+          print("G_AT_3=",idealprimedec(G,3));
+          print("F_CERT=",bnfcertify(F));
+          print("G_CERT=",bnfcertify(G));
+          print("COMPLETE");
+          quit
+          GP
+          gp -q -f public-ec.gp 2>&1 | tee pari-results.txt
+          grep -q '^COMPLETE$' pari-results.txt
+          grep -q '^F_CERT=1$' pari-results.txt
+          grep -q '^G_CERT=1$' pari-results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-ec-pari-certificate
+          path: |
+            public-ec.gp
+            pari-results.txt
+            pari-version.txt
+          retention-days: 90
