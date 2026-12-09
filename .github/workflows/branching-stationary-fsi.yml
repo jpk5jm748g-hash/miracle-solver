@@ -1,0 +1,286 @@
+name: Exact generic branching flux audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/branching-stationary-fsi.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Run pinned FEniCSx stationary FSI benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=dolfinx/dolfinx@sha256:628f40dd62c7f37962ccadc5a745f23d52c56b2ac3ad9b9b6a86c567c07aa27b
+          docker pull "$image"
+          cat > benchmark.py <<'PY'
+          import numpy as np
+          import ufl, basix.ufl, dolfinx
+          from mpi4py import MPI
+          from petsc4py import PETSc
+          from dolfinx import fem, mesh
+          from dolfinx.fem.petsc import NonlinearProblem, LinearProblem
+          from dolfinx.nls.petsc import NewtonSolver
+          
+          # Independent rational audit of binary64 nodal coefficients.
+          from fractions import Fraction as R
+          from itertools import combinations
+          from collections import defaultdict
+          import json
+          def add(a,b): return tuple(x+y for x,y in zip(a,b))
+          def sub(a,b): return tuple(x-y for x,y in zip(a,b))
+          def mul(s,a): return tuple(s*x for x in a)
+          def dot(a,b): return sum(x*y for x,y in zip(a,b))
+          def cross(a,b): return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
+          def mid(a,b): return mul(R(1,2),add(a,b))
+          def norm2(a): return dot(a,a)
+          def upper(x): return str(R(-((-x*10**18)//1),10**18))
+          def audit(m,M,x,fc,N):
+              def key(p):
+                  k=tuple(R(round(float(t)*2*N),2*N) for t in p[:3])
+                  assert max(abs(float(a)-float(b)) for a,b in zip(k,p))<1e-12
+                  return k
+              def nodal(u):
+                  p=u.function_space.tabulate_dof_coordinates()
+                  vals=u.x.array.reshape(-1,3)
+                  assert len(p)==len(vals)
+                  out={key(a):tuple(R(float(t)) for t in b) for a,b in zip(p,vals)}
+                  assert len(out)==len(p)
+                  return out
+              md=nodal(M); ud=nodal(x.sub(0).collapse())
+              xyz=[key(p) for p in m.geometry.x]
+              tet=[tuple(xyz[i] for i in row) for row in m.geometry.dofmap]
+              assert all(len(t)==4 for t in tet)
+              assert all(not any(v) for p,v in md.items() if any(a in (0,1) for a in p))
+              maxg=R(0); minJ=R(10); faces=defaultdict(list); raw={}; data={}
+              fset=set(map(int,fc))
+              unit=[tuple(R(int(i==j)) for i in range(3)) for j in range(3)]
+              for k,t in enumerate(tet):
+                  X=[sub(t[i],t[0]) for i in (1,2,3)]
+                  det=dot(X[0],cross(X[1],X[2])); assert det
+                  rows=[mul(1/det,cross(X[i],X[j])) for i,j in ((1,2),(2,0),(0,1))]
+                  dm=[sub(md[t[i]],md[t[0]]) for i in (1,2,3)]
+                  G=[tuple(sum(dm[i][a]*rows[i][b] for i in range(3)) for a in range(3)) for b in range(3)]
+                  maxg=max(maxg,sum(norm2(v) for v in G))
+                  F=[add(g,u) for g,u in zip(G,unit)]
+                  C=[cross(F[i],F[j]) for i,j in ((1,2),(2,0),(0,1))]
+                  J=dot(F[0],C[0]); minJ=min(minJ,J); assert J>0
+                  if k not in fset: continue
+                  vol=abs(det)/6
+                  def A(p): return tuple(dot(c,ud[p]) for c in C)
+                  nod={p:A(p) for p in t}
+                  for a,b in combinations(t,2): nod[mid(a,b)]=A(mid(a,b))
+                  fks=[]
+                  for i in range(4):
+                      f=tuple(sorted(p for j,p in enumerate(t) if j!=i))
+                      n=mul(R(1,2),cross(sub(f[1],f[0]),sub(f[2],f[0])))
+                      sign=1 if dot(n,sub(t[i],f[0]))<0 else -1
+                      flux=sum(dot(n,nod[mid(a,b)])/3 for a,b in combinations(f,2))
+                      if f in raw: assert raw[f]==flux
+                      raw[f]=flux
+                      faces[f].append((k,sign)); fks.append((f,sign))
+                  data[k]=(t,vol,nod,fks)
+              assert maxg<R(1,10000)
+              assert all(len(v) in (1,2) for v in faces.values())
+              boundary=[f for f,v in faces.items() if len(v)==1]
+              ports=[f for f in boundary if any(all(p[j]==val for p in f) for j,val in ((0,0),(0,1),(1,1)))]
+              wall=set(boundary)-set(ports)
+              assert all(raw[f]==0 for f in wall)
+              root=faces[ports[0]][0][0]; parent={root:None}; order=[root]; adj=defaultdict(list)
+              for f,v in faces.items():
+                  if len(v)==2:
+                      a,b=v[0][0],v[1][0]; adj[a].append((b,f));adj[b].append((a,f))
+              for k in order:
+                  for v,f in adj[k]:
+                      if v not in parent: parent[v]=(k,f);order.append(v)
+              assert len(order)==len(data)
+              h=dict(raw)
+              for k in reversed(order):
+                  f=parent[k][1] if parent[k] is not None else ports[0]
+                  fs=data[k][3]; s=dict(fs)[f]
+                  h[f]-=s*sum(si*h[fi] for fi,si in fs)
+              assert all(sum(s*h[f] for f,s in dat[3])==0 for dat in data.values())
+              assert all(h[f]==0 for f in wall)
+              bnd=R(0)
+              for t,vol,nod,fs in data.values():
+                  def rec(p):
+                      v=(R(0),)*3
+                      for i,(f,s) in enumerate(fs):v=add(v,mul(s*h[f]/(3*vol),sub(p,t[i])))
+                      return v
+                  err={p:sub(rec(p),a) for p,a in nod.items()}
+                  ctrl=[err[p] for p in t]
+                  for a,b in combinations(t,2):ctrl.append(sub(mul(2,err[mid(a,b)]),mid(err[a],err[b])))
+                  bnd+=vol*sum(norm2(c) for c in ctrl)/10
+              print("EXACT_R09",json.dumps({"N":N,"tetrahedra":len(tet),"fluid_cells":len(data),"faces":len(faces),"wall_faces":len(wall),"ports_faces":len(ports),"max_grad_squared_upper":upper(maxg),"min_J_lower":str(R(minJ*10**15//1,10**15)),"max_flux_correction_upper":upper(max(abs(h[f]-raw[f]) for f in h)),"boundary_correction_upper":upper(sum(abs(h[f]-raw[f]) for f in ports)),"reference_L2_error_squared_upper":upper(bnd),"all_divergence_exact_zero":True,"all_wall_normal_exact_zero":True,"geometry_boundary_zero":True}),flush=True)
+              with open("exact_audit.json","w") as fo:
+                  json.dump({"mesh":[[[str(z) for z in p] for p in t] for t in tet],"mesh_displacements":[[[str(z) for z in p],[str(z) for z in v]] for p,v in md.items()],"velocity":[[[str(z) for z in p],[str(z) for z in v]] for p,v in ud.items()],"fluid_indices":list(map(int,fc)),"exact_bounds":{"max_gradient_squared":str(maxg),"min_J":str(minJ),"L2_error_squared":str(bnd)}},fo)
+          
+          # Generic nondimensional, stationary, pressure-driven reference-domain FSI.
+          # All exterior solid displacement fixed; T-shaped lumen, three traction ports.
+          # Staggered fluid Navier-Stokes, neo-Hookean equilibrium, harmonic mesh extension.
+          def run(N,dt=0):
+              m=mesh.create_unit_cube(MPI.COMM_WORLD,N,N,N)
+              tdim=3; fdim=2
+              m.topology.create_connectivity(fdim,tdim)
+              m.topology.create_connectivity(tdim,fdim)
+              m.topology.create_connectivity(tdim,tdim)
+              cells=np.arange(m.topology.index_map(tdim).size_local,dtype=np.int32)
+              cc=mesh.compute_midpoints(m,tdim,cells)
+              isf=(((cc[:,1]>=.25)&(cc[:,1]<.5))|((cc[:,0]>=.5)&(cc[:,0]<.75)&(cc[:,1]>=.5)))&(cc[:,2]>=.25)&(cc[:,2]<.75)
+              fc=cells[isf]; sc=cells[~isf]
+              ct=mesh.meshtags(m,tdim,cells,np.where(isf,1,2).astype(np.int32))
+              conn=m.topology.connectivity(fdim,tdim)
+              facets=np.arange(m.topology.index_map(fdim).size_local,dtype=np.int32)
+              marked=[]; tags=[]; ext=[]
+              for i in facets:
+                  adj=conn.links(i)
+                  if len(adj)==2 and isf[adj[0]]!=isf[adj[1]]:
+                      marked.append(i); tags.append(3)
+                  if len(adj)==1:
+                      ext.append(i)
+                      if isf[adj[0]]:
+                          p=mesh.compute_midpoints(m,fdim,np.array([i],dtype=np.int32))[0]
+                          tag=4 if abs(p[0])<1e-10 else 5 if abs(p[0]-1)<1e-10 else 6 if abs(p[1]-1)<1e-10 else 7
+                          marked.append(i); tags.append(tag)
+              ft=mesh.meshtags(m,fdim,np.array(marked,dtype=np.int32),np.array(tags,dtype=np.int32))
+              ext=np.array(ext,dtype=np.int32)
+              dx=ufl.Measure("dx",domain=m,subdomain_data=ct,metadata={"quadrature_degree":8})
+              ds=ufl.Measure("ds",domain=m,subdomain_data=ft,metadata={"quadrature_degree":8})
+              dS=ufl.Measure("dS",domain=m,subdomain_data=ft,metadata={"quadrature_degree":8})
+              normal=ufl.FacetNormal(m)
+              chi=fem.Function(fem.functionspace(m,("DG",0)))
+              for c in fc: chi.x.array[chi.function_space.dofmap.cell_dofs(c)]=1.
+              V=fem.functionspace(m,("Lagrange",1,(3,)))
+              S=fem.Function(V); M=fem.Function(V)
+              S0=fem.Function(V); S00=fem.Function(V); M0=fem.Function(V); SV=fem.Function(V)
+              def loc(space,dim,ents): return fem.locate_dofs_topological(space,dim,ents)
+              vs=loc(V,3,sc); vf=loc(V,3,fc); ve=loc(V,2,ext)
+              solidbc=fem.dirichletbc(np.zeros(3,dtype=PETSc.ScalarType),np.union1d(np.setdiff1d(vf,vs),ve).astype(np.int32),V)
+              meshbc=fem.dirichletbc(S,np.union1d(vs,ve).astype(np.int32))
+              Z=ufl.TestFunction(V); Y=ufl.TrialFunction(V)
+              E=ufl.Identity(3)+ufl.grad(M); J=ufl.det(E); inv=ufl.inv(E)
+              F=ufl.variable(ufl.Identity(3)+ufl.grad(S)); det=ufl.det(F)
+              W=10*(ufl.tr(F.T*F)-3)/2-10*ufl.ln(det)+20*ufl.ln(det)**2
+              Ps=ufl.diff(W,F)
+              cell=m.basix_cell()
+              mixed=basix.ufl.mixed_element([basix.ufl.element("Lagrange",cell,2,shape=(3,)),basix.ufl.element("Lagrange",cell,1)])
+              X=fem.functionspace(m,mixed); x=fem.Function(X)
+              U,P=ufl.split(x); v,q=ufl.TestFunctions(X)
+              x0=fem.Function(X); U0,_=ufl.split(x0)
+              V0,_=X.sub(0).collapse(); Q0,_=X.sub(1).collapse()
+              uv=fem.Function(V0); pq=fem.Function(Q0)
+              ud=loc((X.sub(0),V0),3,sc)
+              qsd=loc((X.sub(1),Q0),3,sc); qfd=loc((X.sub(1),Q0),3,fc)
+              mask=~np.isin(qsd[0],qfd[0])
+              qd=[qsd[0][mask],qsd[1][mask]]
+              bcs=[fem.dirichletbc(uv,ud,X.sub(0)),fem.dirichletbc(pq,qd,X.sub(1))]
+              gu=ufl.grad(U)*inv
+              Pf=J*(-P*ufl.Identity(3)+gu+gu.T)*inv.T
+              pi=fem.Constant(m,PETSc.ScalarType(.02))
+              zero=fem.Constant(m,PETSc.ScalarType(0))
+              E0=ufl.Identity(3)+ufl.grad(M0); J0=ufl.det(E0)
+              if dt:
+                  Em=(E+E0)/2
+                  Cbar=(ufl.cofac(E0)+4*ufl.cofac(Em)+ufl.cofac(E))/6
+                  B=Cbar.T*(M-M0)/dt
+                  conv=J*inv*U-B
+                  inertia=ufl.inner(J0*(U-U0)/dt+ufl.grad(U)*conv+0.5*J*ufl.tr(gu)*U,v)
+              else:
+                  inertia=J*ufl.inner(gu*U+0.5*ufl.tr(gu)*U,v)
+              fluid=(ufl.inner(Pf,ufl.grad(v))+inertia+J*q*ufl.tr(gu))*dx(1)+pi*ufl.dot(J*inv.T*normal,v)*ds(4)+zero*(ufl.inner(U,v)+P*q)*dx(2)
+              # P_f*n_f on the fluid side; solid traction is its negative.
+              traction=chi("+")*ufl.dot(Pf("+"),normal("+"))+chi("-")*ufl.dot(Pf("-"),normal("-"))
+              solid=ufl.inner(Ps,ufl.grad(Z))*dx(2)+ufl.dot(traction,ufl.avg(Z))*dS(3)+zero*ufl.inner(S,Z)*dx(1)
+              if dt: solid+=ufl.inner((S-2*S0+S00)/dt**2,Z)*dx(2)
+              def newton(form,unk,bcs):
+                  problem=NonlinearProblem(form,unk,bcs=bcs)
+                  solver=NewtonSolver(m.comm,problem)
+                  solver.atol=1e-10; solver.rtol=1e-9; solver.max_it=20
+                  ksp=solver.krylov_solver
+                  opts=PETSc.Options(); pre=ksp.getOptionsPrefix()
+                  opts[pre+"ksp_type"]="preonly"; opts[pre+"pc_type"]="lu"; opts[pre+"pc_factor_mat_solver_type"]="mumps"; ksp.setFromOptions()
+                  return solver
+              fs=newton(fluid,x,bcs)
+              ss=newton(solid,S,[solidbc])
+              hp=LinearProblem(ufl.inner(ufl.grad(Y),ufl.grad(Z))*dx(1)+zero*ufl.inner(Y,Z)*dx(2),ufl.dot(fem.Constant(m,np.zeros(3,dtype=PETSc.ScalarType)),Z)*dx(1),bcs=[meshbc],petsc_options={"ksp_type":"preonly","pc_type":"lu"})
+              def integ(a): return float(fem.assemble_scalar(fem.form(a)))
+              steps=round(.5/dt) if dt else 1
+              for k in range(steps):
+                  if dt: pi.value=.02*(k+1)*dt/.5
+                  prev_r=None; omega=.05
+                  for it in range(180 if dt else 12):
+                      mh=hp.solve(); M.x.array[:]=mh.x.array; M.x.scatter_forward()
+                      if dt:
+                          SV.x.array[:]=(S.x.array-S0.x.array)/dt
+                          SV.x.scatter_forward(); uv.interpolate(SV); uv.x.scatter_forward()
+                      ni,ok=fs.solve(x); assert ok
+                      x.x.scatter_forward()
+                      old=S.x.array.copy()
+                      ns,ok=ss.solve(S); assert ok
+                      S.x.scatter_forward()
+                      gap=float(np.max(np.abs(S.x.array-old)))
+                      if dt and (it<5 or it%10==0): print("ITER",N,dt,k+1,it,gap,omega,flush=True)
+                      if gap<1e-9: break
+                      if dt:
+                          rr=S.x.array-old
+                          if prev_r is not None:
+                              dr=rr-prev_r
+                              den=np.dot(dr,dr)
+                              if den>0: omega=float(np.clip(-omega*np.dot(prev_r,dr)/den,.005,.35))
+                          S.x.array[:]=old+omega*rr
+                          S.x.scatter_forward()
+                          prev_r=rr.copy()
+                  assert gap<1e-9
+                  jac=fem.Function(fem.functionspace(m,("DG",0)))
+                  jac.interpolate(fem.Expression(J,jac.function_space.element.interpolation_points()))
+                  jmin=float(jac.x.array.min())
+                  flux=ufl.dot(U,J*inv.T*normal)
+                  f=[integ(flux*ds(i)) for i in (4,5,6)]
+                  wall=integ((chi("+")*flux("+")+chi("-")*flux("-"))*dS(3))
+                  defect=abs(sum(f)+wall)/max(abs(f[0]),1e-30)
+                  disp=float(np.max(np.linalg.norm(S.x.array.reshape(-1,3),axis=1)))
+                  # Piecewise affine map: gradient is constant on each tetrahedron.
+                  G=fem.functionspace(m,("DG",0,(3,3)))
+                  gm=fem.Function(G)
+                  gm.interpolate(fem.Expression(ufl.grad(M),G.element.interpolation_points()))
+                  gradmax=float(np.max(np.linalg.norm(gm.x.array.reshape(-1,9),axis=1)))
+                  divnorm=integ(J*ufl.tr(gu)**2*dx(1))**.5
+                  speed2=ufl.inner(U,U)
+                  gcl=0.; kinetic_error=0.; swept_error=0.
+                  if dt:
+                      normal_flux=ufl.dot(conv,normal)
+                      kflux=0.5*speed2*normal_flux
+                      boundary_energy=sum(integ(kflux*ds(i)) for i in (4,5,6,7))+integ((chi("+")*kflux("+")+chi("-")*kflux("-"))*dS(3))
+                      kinetic=integ((J*speed2-J0*ufl.inner(U0,U0)+J0*ufl.inner(U-U0,U-U0))/(2*dt)*dx(1))
+                      test=integ(ufl.inner(J0*(U-U0)/dt+ufl.grad(U)*conv+0.5*J*ufl.tr(gu)*U,U)*dx(1))
+                      kinetic_error=abs(test-kinetic-boundary_energy)
+                      swept_error=abs(integ((J-J0)/dt*dx(1))-integ((chi("+")*ufl.dot(B("+"),normal("+"))+chi("-")*ufl.dot(B("-"),normal("-")))*dS(3)))
+                      assert kinetic_error<1e-12 and swept_error<1e-12
+                  print("AUDIT",N,dt,k+1,"gradFrobMax",gradmax,"divL2",divnorm,"kineticIdentityAbs",kinetic_error,"sweptAbs",swept_error,flush=True)
+                  assert gradmax<.1
+                  if dt:
+                      # Exact cellwise determinant/cofactor identity, avoiding facet distribution differentiation.
+                      gcl=integ(((J-J0)/dt-ufl.inner(Cbar,ufl.grad((M-M0)/dt)))**2*dx(1))**.5
+                  print("RESULT",N,"dt",dt,"step",k+1,"fluxes",f,"wall",wall,"mass defect",defect,"max displacement",disp,"min J",jmin,"coupling gap",gap,"iterations",it+1,"GCL L2",gcl,flush=True)
+                  assert defect<1e-5 and jmin>.9 and f[0]<0 and disp>1e-8 and gcl<1e-11
+                  if dt:
+                      S00.x.array[:]=S0.x.array; S0.x.array[:]=S.x.array; M0.x.array[:]=M.x.array; x0.x.array[:]=x.x.array
+              if not dt: audit(m,M,x,fc,N)
+              return f[0],disp
+          print("DOLFINx",dolfinx.__version__,"PETSc",PETSc.Sys.getVersion(),flush=True)
+          for n in (8,): run(n)
+          # Stationary flux audit only.
+          print("PASS: exact rational RT0 conservation and discrete map audit; not a full FSI error bound",flush=True)
+          PY
+          docker run --rm -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -v "$PWD:/work" -w /work "$image" python3 benchmark.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-branch-audit
+          path: |
+            exact_audit.json
+            benchmark.py
+          retention-days: 90
