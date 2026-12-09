@@ -1,0 +1,94 @@
+name: Kira public heavy-light IBP benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-kira-heavy-light.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch published Kira 3.1 executable with catalog checksum
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,urllib.request,hashlib,pathlib
+          candidates=["https://data.mendeley.com/public-api/datasets/v3cmsnfrnn/files?version=3","https://data.mendeley.com/public-api/datasets/v3cmsnfrnn/3","https://data.mendeley.com/public-api/datasets/v3cmsnfrnn","https://api.data.mendeley.com/datasets/publics/v3cmsnfrnn/files?version=3"]
+          def fetch(url):
+              req=urllib.request.Request(url,headers={"User-Agent":"public-kira-reproducibility-benchmark/1.0","Accept":"application/json"})
+              with urllib.request.urlopen(req,timeout=15) as r: return r.read()
+          def walk(obj):
+              if isinstance(obj,dict):
+                  yield obj
+                  for v in obj.values(): yield from walk(v)
+              elif isinstance(obj,list):
+                  for v in obj: yield from walk(v)
+          for url in candidates:
+              try:
+                  obj=json.loads(fetch(url))
+                  rows=[x for x in walk(obj) if x.get("filename",x.get("name"))=="kira-3.1" and isinstance(x.get("content_details"),dict)]
+                  if not rows: print("No matching file at",url,flush=True); continue
+                  c=rows[0]["content_details"]
+                  address=c["download_url"]
+                  checksum=c["sha256_hash"]
+                  data=fetch(address); h=hashlib.sha256(data).hexdigest()
+                  if not checksum or h.lower()!=checksum.lower(): raise ValueError("catalog checksum mismatch")
+                  assert data[:4]==b'\x7fELF'
+                  pathlib.Path("kira").write_bytes(data)
+                  print("KIRA_DOWNLOAD",len(data),h,flush=True)
+                  break
+              except Exception as e: print("Catalog attempt:",url,type(e).__name__,str(e)[:200],flush=True)
+          else: raise SystemExit("No verified Kira binary obtained")
+          PY
+          chmod +x kira
+          ./kira --version
+      - name: Reduce public one-loop heavy-light family
+        run: |
+          set -euo pipefail
+          mkdir -p bench/config
+          cat > bench/config/kinematics.yaml <<'EOF'
+          kinematics:
+            incoming_momenta: [v,p]
+            kinematic_invariants: [[w,0]]
+            scalarproduct_rules:
+              - [[v,v], 1]
+              - [[p,p], 1]
+              - [[v,p], w]
+          EOF
+          cat > bench/config/integralfamilies.yaml <<'EOF'
+          integralfamilies:
+            - name: hl
+              loop_momenta: [k]
+              top_level_sectors: [7]
+              propagators:
+                - ["2*k*v", 0]
+                - ["k^2", 0]
+                - ["(k+p)^2", 1]
+          EOF
+          cat > bench/jobs.yaml <<'EOF'
+          jobs:
+            - reduce_sectors:
+                reduce:
+                  - {topologies: [hl], sectors: [7], r: 4, s: 1}
+                select_integrals:
+                  select_mandatory_recursively:
+                    - {topologies: [hl], sectors: [7], r: 3, s: 0}
+                run_firefly: true
+            - kira2form:
+                target:
+                  - [hl, targets.in]
+          EOF
+          echo 'hl[1,1,1]' > bench/targets.in
+          cd bench
+          timeout 90 ../kira --parallel=2 jobs.yaml 2>&1 | tee reduction.log
+          find results -maxdepth 4 -type f -print
+          find results -type f -name '*.dat' -size -100k -exec sh -c 'echo "$1"; head -c 5000 "$1"' sh {} \;
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kira-public-benchmark
+          path: bench/
+          retention-days: 14
