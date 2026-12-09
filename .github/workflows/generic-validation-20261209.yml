@@ -1,0 +1,85 @@
+name: Generic independent circuit and 3D electromagnetic checks
+on:
+  push:
+    branches: [solver-validation-20261209]
+    paths: ['.github/workflows/generic-validation-20261209.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  circuit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice without refreshing all apt indexes
+        run: |
+          set -e
+          timeout 90 sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 install -y --no-install-recommends ngspice
+          ngspice --version
+      - name: RC and finite-gain charge-amplifier benchmarks
+        run: |
+          set -e
+          cat > /tmp/rc.cir <<'EOF'
+          Generic RC benchmark
+          V1 in 0 PULSE(0 1 0 1n 1n 1 2)
+          R1 in out 1k
+          C1 out 0 1u
+          .tran 1u 5m
+          .meas tran v_at_tau FIND v(out) AT=1m
+          .end
+          EOF
+          ngspice -b /tmp/rc.cir | tee /tmp/rc.log
+          cat > /tmp/ctia.cir <<'EOF'
+          Generic charge amplifier benchmark
+          CG in 0 10f
+          CF in out 2f
+          EAMP raw 0 in 0 -10000
+          RPOLE raw pole 1k
+          CPOLE pole 0 31.8309886184n
+          EBUF out 0 pole 0 1
+          RLEAK in out 1e16
+          IPH 0 in PULSE(0 1n 10n 1p 1p 10n 1)
+          .options abstol=1e-17 reltol=1e-6
+          .tran .1n 2u
+          .meas tran v_read FIND v(out) AT=1u
+          .end
+          EOF
+          ngspice -b /tmp/ctia.cir | tee /tmp/ctia.log
+          python3 - <<'PY'
+          import re,math
+          def value(p,k):
+              return float(re.search(k+r'\s*=\s*([0-9.eE+-]+)',open(p).read())[1])
+          v=value('/tmp/rc.log','v_at_tau')
+          assert abs(v-(1-math.exp(-1)))<2e-4
+          v=value('/tmp/ctia.log','v_read')
+          ref=-(1e-9*(10e-9+1e-12)/2e-15)*10000/(10000+6)
+          print('Generic CTIA computed/analytic',v,ref)
+          assert abs(v-ref)<3e-5
+          print('RC and CTIA benchmarks PASS')
+          PY
+  wave:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Install prebuilt PyMeep wheel
+        run: |
+          python3 -m venv /tmp/mpenv
+          /tmp/mpenv/bin/pip install --only-binary=:all: pymeep
+          /tmp/mpenv/bin/python -c 'import meep; print(meep.__version__)'
+      - name: Generic 3D Maxwell finite dielectric scatterer benchmark
+        run: |
+          /tmp/mpenv/bin/python - <<'PY'
+          import meep as mp, numpy as np
+          def run(res, sphere=False, ref=None):
+              sim=mp.Simulation(cell_size=mp.Vector3(3,3,3),resolution=res,boundary_layers=[mp.PML(.5)],geometry=[mp.Sphere(radius=.3,material=mp.Medium(index=1.5))] if sphere else [],sources=[mp.Source(mp.GaussianSource(1,fwidth=.4),component=mp.Ex,center=mp.Vector3(z=-.8),size=mp.Vector3(2,2,0))])
+              f=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(z=.8),size=mp.Vector3(1.8,1.8,0)))
+              sim.run(until_after_sources=20)
+              v=mp.get_fluxes(f)[0]
+              sim.reset_meep()
+              return float(v)
+          for res in (12,18,24):
+              v0=run(res); v=run(res,True)
+              assert v0>0 and np.isfinite(v) and v>0
+              print('Generic 3D finite-sphere transmission monitor ratio',res,v/v0,flush=True)
+          print('3D benchmark executed; finite-monitor ratio is not total scattering cross section')
+          PY
