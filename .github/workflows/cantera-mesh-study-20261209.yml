@@ -1,0 +1,85 @@
+name: Public Cantera fixed-ratio mesh study
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cantera-mesh-study-20261209.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        slope: [0.06, 0.03]
+    env:
+      SLOPE: ${{ matrix.slope }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cantera==3.2.0 numpy==2.2.6 sympy==1.14.0
+      - name: Public mechanism and constrained continuation
+        run: |
+          python -u - <<'PY'
+          import cantera as ct,numpy as np,sympy as sp,json,hashlib,pathlib,platform,os
+          g=ct.Solution('gri30.yaml')
+          m=next(pathlib.Path(d)/'gri30.yaml' for d in ct.get_data_directories() if (pathlib.Path(d)/'gri30.yaml').is_file())
+          print("ENV",json.dumps(dict(cantera=ct.__version__,numpy=np.__version__,sympy=sp.__version__,python=platform.python_version(),sha256=hashlib.sha256(m.read_bytes()).hexdigest())),flush=True)
+          A=np.array([[g.n_atoms(i,j) for i in range(g.n_species)] for j in range(g.n_elements)])
+          N=g.product_stoich_coeffs-g.reactant_stoich_coeffs
+          assert np.all(A==np.rint(A)) and np.all(N==np.rint(N))
+          A=sp.Matrix(A.astype(int).tolist()); N=sp.Matrix(N.astype(int).tolist())
+          ids=[i for i,r in enumerate(g.reactions()) if r.reversible]
+          rev=N[:,ids]; assert A*N==sp.zeros(A.rows,N.cols)
+          piv=rev.rref()[1]; r=len(piv)
+          print("STOICH",json.dumps(dict(elements=g.element_names,species=g.species_names,rank_A=A.rank(),rank_N=N.rank(),rank_rev=r,n_rev=len(ids),basis_reaction_indices=[ids[i] for i in piv],A_shape=list(A.shape),N_shape=list(N.shape)),default=int),flush=True)
+          g.TP=300,ct.one_atm
+          f=ct.CounterflowDiffusionFlame(g,width=.02)
+          f.fuel_inlet.T=300; f.fuel_inlet.X='CH4:1'
+          f.oxidizer_inlet.T=300; f.oxidizer_inlet.X='O2:1,N2:3.76'
+          slope=float(os.environ['SLOPE'])
+          f.set_refine_criteria(ratio=3,slope=slope,curve=1.25*slope)
+          print('MESH',slope,flush=True)
+          def record(tag,i):
+              a=float(f.density[0]*f.velocity[0]); b=float(-f.density[-1]*f.velocity[-1])
+              d=dict(i=i,Tmax=float(max(f.T)),fuel_flux=a,air_flux=b,ratio=b/a,strain=float(f.strain_rate('max')),grid=len(f.grid))
+              print(tag,json.dumps(d),flush=True)
+              return d
+          for a in [1.,4.,8.,12.,15.,18.,19.]:
+              f.fuel_inlet.mdot=.1*a; f.oxidizer_inlet.mdot=.2*a
+              f.solve(loglevel=0,auto=(a==1.))
+          record("BASE",19)
+          f.two_point_control_enabled=True
+          f.flame.set_bounds(spread_rate=(-1e-5,1e20))
+          f.max_time_step_count=50
+          accepted=[]; delta=5.
+          for i in range(10):
+              backup=f.to_array()
+              temp=float(min(f.T)+.75*(max(f.T)-min(f.T)))
+              def trial(d):
+                  f.from_array(backup)
+                  f.two_point_control_enabled=True
+                  f.set_left_control_point(temp); f.set_right_control_point(temp)
+                  f.left_control_point_temperature-=delta
+                  f.right_control_point_temperature+=d-delta
+                  f.solve(loglevel=0,refine_grid=False)
+                  return record("TRIAL",i)
+              try:
+                  d0=0.; d1=.5
+                  a=trial(d0); e0=a['ratio']-2
+                  for k in range(7):
+                      if abs(e0)<1e-7:
+                          accepted.append(record("ACCEPT",i)); break
+                      b=trial(d1); e1=b['ratio']-2
+                      if abs(e1)<1e-7:
+                          accepted.append(record("ACCEPT",i)); break
+                      if abs(e1-e0)<1e-12: raise ValueError("flat ratio response")
+                      d0,d1,e0=d1,d1-float(np.clip(e1*(d1-d0)/(e1-e0),-10,10)),e1
+                  else:
+                      raise ValueError("ratio tolerance not attained")
+              except Exception as e:
+                  print("STOP",json.dumps(dict(i=i,error=str(e)[:500])),flush=True); break
+          print("SUMMARY",json.dumps(dict(accepted=len(accepted),max_fuel=max((a['fuel_flux'] for a in accepted),default=None),max_ratio_error=max((abs(a['ratio']-2) for a in accepted),default=None),slope=slope,scope="discrete numerical continuation only")),flush=True)
+          PY
