@@ -1,0 +1,106 @@
+name: Passive optical ledger and selector isolation
+on:
+  pull_request:
+    paths: ['.github/workflows/passive-optics-isolation-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  optical:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - name: Install public solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep python3-matplotlib
+          dpkg-query -W python3-meep
+      - name: Independent absorption and outgoing flux in a finite passive shell
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          /usr/bin/python3 -u - <<'PY'
+          import meep as mp, numpy as np, json
+          mp.verbosity(0)
+          # Generic wavelength-normalized benchmark, not an actual LED or a private design.
+          # A lossless core is essential for a well-defined point source.
+          epsi=.15; f0=1.5; gamma=.2; d=f0*f0-1
+          sig=epsi*(d*d+gamma*gamma)/(f0*f0*gamma)
+          epsbase=5.76-epsi*d/gamma
+          lossy=mp.Medium(epsilon=epsbase,E_susceptibilities=[mp.LorentzianSusceptibility(frequency=f0,gamma=gamma,sigma=sig)])
+          def box(sim,r):
+              regs=[]
+              for axis in range(3):
+                  for s in [-1,1]:
+                      c=[0.,0.,0.];c[axis]=s*r
+                      w=[2*r]*3;w[axis]=0
+                      regs.append(mp.FluxRegion(center=mp.Vector3(*c),size=mp.Vector3(*w),weight=s))
+              return sim.add_flux(1,0,1,*regs)
+          print("INPUT",json.dumps(dict(meep=mp.__version__,epsbase=epsbase,sigma=sig,eps_real=5.76,eps_imag=.15,core_side=.6,outer_side=1.2)))
+          for res,t in [(16,120),(24,120),(24,240),(32,240)]:
+              sim=mp.Simulation(cell_size=mp.Vector3(3,3,3),resolution=res,boundary_layers=[mp.PML(.5)],
+                geometry=[mp.Block(size=mp.Vector3(1.2,1.2,1.2),material=lossy),mp.Block(size=mp.Vector3(.6,.6,.6),material=mp.Medium(epsilon=5.76))],
+                sources=[mp.Source(mp.GaussianSource(1,fwidth=.4),component=mp.Ex,center=mp.Vector3())],
+                symmetries=[mp.Mirror(mp.X,phase=-1),mp.Mirror(mp.Y),mp.Mirror(mp.Z)])
+              inner=box(sim,.25); outer=box(sim,.8)
+              pairs=[(mp.Ex,mp.Dx),(mp.Ey,mp.Dy),(mp.Ez,mp.Dz)]
+              fields=sim.add_dft_fields([x for pair in pairs for x in pair],1,0,1,center=mp.Vector3(),size=mp.Vector3(1.4,1.4,1.4),yee_grid=True)
+              sim.run(mp.dft_ldos(1,0,1),until_after_sources=t)
+              pi,po=[mp.get_fluxes(m)[0] for m in (inner,outer)]
+              loss=sum(float(np.sum(np.imag(np.conj(sim.get_dft_array(fields,e,0))*sim.get_dft_array(fields,d,0)))) for e,d in pairs)*2*np.pi/res**3
+              work=float(-np.real(sim.ldos_Fdata[0]*np.conj(sim.ldos_Jdata[0]))/res**3)
+              assert np.isfinite([pi,po,loss,work]).all() and work>0
+              print("LEDGER",json.dumps(dict(res=res,time=t,inner=pi,outer=po,absorption=loss,work=work,escape=po/work,relative_ledger_error=abs(work-po-loss)/work,relative_inner_error=abs(pi-work)/work,passivity=(0<=po<=work and loss>=0))),flush=True)
+              sim.reset_meep()
+          print("DONE diagnostic only; grid differences and residuals are not continuum error certificates.")
+          PY
+  selector:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice -v
+      - name: Verify one-hot selector and isolated shorted standby branch
+        run: |
+          python3 - <<'PY'
+          import subprocess,re,json
+          from pathlib import Path
+          # Generic public circuit with two-pole isolation, a ballast and diode.
+          for a,b,fault in [(0,0,'normal'),(1,0,'normal'),(0,1,'normal'),(1,0,'shortB'),(0,1,'shortB'),(1,0,'openA')]:
+              da='Da pa na LED' if fault!='openA' else 'Ropen pa na 1e12'
+              db='Db pb nb LED' if fault!='shortB' else 'Rshort pb nb .01'
+              net=f"""Generic isolated LED selector
+          Vcc vcc 0 5
+          Rlimit vcc bus 220
+          Vca ca 0 {a*5}
+          Vcb cb 0 {b*5}
+          Va bus aa 0
+          Vb bus bb 0
+          Sa aa pa ca 0 ISO
+          Sb bb pb cb 0 ISO
+          {da}
+          {db}
+          Sra na 0 ca 0 ISO
+          Srb nb 0 cb 0 ISO
+          .model ISO SW(Ron=1 Roff=1e12 Vt=2.5 Vh=.1)
+          .model LED D(Is=1e-18 N=2)
+          .op
+          .control
+          run
+          print i(Va) i(Vb)
+          quit
+          .endc
+          .end
+          """
+              Path('/tmp/selector.cir').write_text(net)
+              out=subprocess.check_output(['ngspice','-b','/tmp/selector.cir'],text=True,stderr=subprocess.STDOUT)
+              ia=float(re.search(r'i\(va\)\s*=\s*([-+0-9.eE]+)',out,re.I).group(1))
+              ib=float(re.search(r'i\(vb\)\s*=\s*([-+0-9.eE]+)',out,re.I).group(1))
+              assert abs(ia)+abs(ib)<=.023 and (a or abs(ia)<1e-9) and (b or abs(ib)<1e-9)
+              if fault=='normal' and a+b==1:assert max(ia,ib)>.001
+              print("SELECTOR",json.dumps(dict(A=a,B=b,fault=fault,IA=ia,IB=ib)),flush=True)
+          print("PASS six DC scenarios for idealized switch/ballast model; no PDK qualification.")
+          PY
