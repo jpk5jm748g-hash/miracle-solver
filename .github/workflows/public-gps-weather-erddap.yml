@@ -1,0 +1,162 @@
+name: Public GPS ERDDAP subset weather benchmark
+on:
+  push:
+    branches: [public-navigation-data-audit-20261130]
+    paths: ['.github/workflows/public-gps-weather-erddap.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - run: python3 -m pip install --user --break-system-packages numpy==2.2.6 pandas==2.2.3 ppigrf==2.0.0 netCDF4==1.7.2
+      - name: Standard held-out linear GPS benchmark
+        run: |
+          python3 - <<'PY'
+          import urllib.request as ur,urllib.parse,hashlib,io,json,sys,datetime as dt,platform,concurrent.futures as cf,math,importlib.metadata as md
+          import numpy as np,pandas as pd,ppigrf,netCDF4 as nc
+          import threading
+          nc_lock=threading.Lock()
+          print("ENV",sys.version,platform.platform(),[(p,md.version(p)) for p in ("numpy","pandas","ppigrf","netCDF4")],flush=True)
+          def get(url,cap,timeout=75):
+            with ur.urlopen(url,timeout=timeout) as f:b=f.read(cap+1)
+            assert len(b)<=cap
+            return b
+          url="https://zenodo.org/api/records/15458188/files/"+urllib.parse.quote("Tracks of greater white-fronted geese annotated with geomagnetic and environmental information.csv")+"/content"
+          raw=get(url,120000000,100)
+          assert hashlib.sha256(raw).hexdigest()=="9f0afd375e5e3188bb8d3760cf1604c6f4c573ce6b4914458d81506bf5b9b57a"
+          d=pd.read_csv(io.BytesIO(raw),low_memory=False);del raw
+          print("RAW_SCHEMA",json.dumps(dict(rows=len(d),types={k:str(v) for k,v in d.dtypes.items()})),flush=True)
+          q=d[["individual-local-identifier","timestamp","location-lat","location-long","study-name"]].copy();del d
+          q.columns=["id","t","lat","lon","study"];q.t=pd.to_datetime(q.t,utc=True,format="mixed",errors="coerce")
+          q.lat=pd.to_numeric(q.lat,errors="coerce");q.lon=pd.to_numeric(q.lon,errors="coerce")
+          q=q.dropna();q=q[q.lat.between(-90,90)&q.lon.between(-180,180)]
+          q.id=q.study.astype(str)+"|"+q.id.astype(str)
+          print("CLEAN",json.dumps(dict(rows=len(q),ids=q.id.nunique(),duplicates=int(q.duplicated(["id","t"],keep=False).sum()),start=str(q.t.min()),end=str(q.t.max()))),flush=True)
+          q=q[~q.duplicated(["id","t"],keep=False)].sort_values(["id","t"]).reset_index(drop=True)
+          def dis(x,y,z,w):
+            h=np.sin((z-x)/2)**2+np.cos(x)*np.cos(z)*np.sin((w-y)/2)**2
+            return 2*np.arcsin(np.sqrt(np.clip(h,0,1)))
+          def bearing(x,y,z,w):return np.arctan2(np.sin(w-y)*np.cos(z),np.cos(x)*np.sin(z)-np.sin(x)*np.cos(z)*np.cos(w-y))
+          def step(x,y,b,l):
+            z=np.arcsin(np.clip(np.sin(x)*np.cos(l)+np.cos(x)*np.sin(l)*np.cos(b),-1,1))
+            w=y+np.arctan2(np.sin(b)*np.sin(l)*np.cos(x),np.cos(l)-np.sin(x)*np.sin(z))
+            return z,w
+          R=6371.0088
+          g=q.groupby("id",sort=False);p=g.shift(1);n=g.shift(-1)
+          t1=(q.t-p.t).dt.total_seconds().to_numpy();t2=(n.t-q.t).dt.total_seconds().to_numpy()
+          x,y,z,w,a,b=[np.deg2rad(s.to_numpy(float)) for s in (p.lat,p.lon,q.lat,q.lon,n.lat,n.lon)]
+          l=dis(x,y,z,w);h=bearing(z,w,x,y)+np.pi;speed=l*R*1000/np.maximum(t1,1)
+          ix=np.flatnonzero((t1>=240)&(t1<=3600)&(speed<=45)&(t2==300)&np.isfinite(h)&np.isfinite(a)&np.isfinite(b))
+          print("ELIGIBILITY",json.dumps(dict(n=len(ix),expected_v8=40193,dt2_300=int((t2==300).sum()),eligible_previous=int(((t1>=240)&(t1<=3600)).sum()),eligible_speed=int((speed<=45).sum()),by_year={str(k):int(v) for k,v in q.t.iloc[ix].dt.year.value_counts().items()})),flush=True)
+          assert len(ix)==40193
+          year=q.t.dt.year.to_numpy()[ix]; ids=q.id.astype(str).to_numpy()[ix]; t=q.t.iloc[ix].reset_index(drop=True)
+          held=np.array([int(hashlib.sha256(s.encode()).hexdigest()[:8],16)%3==0 for s in ids])
+          train=(year<=2019)&~held;test=(year>=2020)&held
+          assert not set(ids[train])&set(ids[test]) and train.any() and test.any()
+          print("SPLIT",json.dumps(dict(eligible=len(ix),train=int(train.sum()),test=int(test.sum()),train_ids=len(set(ids[train])),test_ids=len(set(ids[test])),train_max=int(year[train].max()),test_min=int(year[test].min()))),flush=True)
+          ix=ix[train|test];year=year[train|test];ids=ids[train|test];t=t[train|test].reset_index(drop=True);train=year<=2019;test=~train
+          lat,lon=q.lat.to_numpy()[ix],q.lon.to_numpy()[ix];z,w,a,b,h,speed,t1=z[ix],w[ix],a[ix],b[ix],h[ix],speed[ix],t1[ix]
+          B=np.zeros((len(ix),3));Bp=np.zeros_like(B)
+          for yr in np.unique(year):
+            for j in np.array_split(np.flatnonzero(year==yr),max(1,int(np.sum(year==yr)//1024)+1)):
+              for target,ii in [(B,ix[j]),(Bp,ix[j]-1)]:
+                e,n,u=ppigrf.igrf(q.lon.to_numpy()[ii],q.lat.to_numpy()[ii],0,dt.datetime(int(yr),1,1));target[j]=np.stack([np.asarray(s).reshape(-1) for s in (e,n,-u)],axis=1)
+          assert np.isfinite(B).all() and np.isfinite(Bp).all()
+          D=np.arctan2(B[:,0],B[:,1]);Dp=np.arctan2(Bp[:,0],Bp[:,1]);dD=np.arctan2(np.sin(D-Dp),np.cos(D-Dp))
+          # Previous complete UTC three-hour bin; definitive reanalysis context, not publication-time data.
+          for attempt in range(2):
+            try:
+              kb=get("https://kp.gfz.de/fileadmin/files_for_gfz_cms/Kp_ap_Ap_SN_F107_since_1932.txt",10000000,40);break
+            except Exception:
+              if attempt==1:raise
+          print("GFZ_SHA",hashlib.sha256(kb).hexdigest(),flush=True)
+          K={}
+          for line in kb.decode().splitlines():
+            if not line or line.startswith("#"):continue
+            v=line.split()
+            try:
+              day=pd.Timestamp(dt.datetime(*map(int,v[:3]),tzinfo=dt.timezone.utc));vv=list(map(float,v[7:15]))
+              if v[-1] in ("1","2") and len(vv)==8 and all(0<=f<=9 for f in vv):
+                for i,f in enumerate(vv):K[day+pd.Timedelta(hours=3*i)]=f
+            except ValueError:continue
+          kp=(t.dt.floor("3h")-pd.Timedelta(hours=3)).map(K).to_numpy()
+          assert np.isfinite(kp).all()
+          # Previous complete UTC day, nearest 2.5-degree surface-sigma grid cell.
+          days=t.dt.floor("D")-pd.Timedelta(days=1)
+          U=np.full(len(ix),np.nan);V=U.copy(); weather_error=[]
+          def fetchwind(task):
+            yr,var=task
+            i=np.flatnonzero(days.dt.year.to_numpy()==yr)
+            # Full longitude grid, bounding latitude grid and only needed date range.
+            gg=90-2.5*np.arange(73)
+            li0=np.abs(gg[None,:]-lat[i,None]).argmin(axis=1)
+            l0,l1=int(li0.min()),int(li0.max())
+            start=days.iloc[i].min().strftime("%Y-%m-%dT00:00:00Z")
+            end=days.iloc[i].max().strftime("%Y-%m-%dT00:00:00Z")
+            query=f"{var}[({start}):1:({end})][{l0}:1:{l1}][0:1:143]"
+            mirror="https://upwell.pfeg.noaa.gov/erddap/griddap/esrlNcepRe.nc?"+urllib.parse.quote(query,safe=",:()")
+            original=f"https://downloads.psl.noaa.gov/Datasets/ncep.reanalysis.dailyavgs/surface/{var}.sig995.{yr}.nc"
+            urls=[mirror,original] if yr<=2019 else [original,mirror]
+            errors=[]
+            for url in urls:
+              try:
+                raw=get(url,45000000,50)
+                with nc_lock,nc.Dataset("inmemory.nc",memory=raw) as f:
+                  vv=f[var]; assert vv.units in ("m/s","m s-1","m s**-1")
+                  ts=pd.to_datetime([str(x) for x in nc.num2date(f["time"][:],f["time"].units)],utc=True)
+                  a=np.asarray(f["lat" if "lat" in f.variables else "latitude"][:]); b=np.asarray(f["lon" if "lon" in f.variables else "longitude"][:])
+                  assert vv.shape==(len(ts),len(a),len(b))
+                  ti=ts.get_indexer(days.iloc[i]);assert (ti>=0).all()
+                  li=np.abs(a[None,:]-lat[i,None]).argmin(axis=1)
+                  lj=np.abs((b[None,:]-lon[i,None]+180)%360-180).argmin(axis=1)
+                  assert np.allclose(a[li],gg[li0])
+                  assert np.allclose(np.diff(b),2.5) and len(b)==144
+                  data=np.ma.filled(vv[:],np.nan);out=data[ti,li,lj]
+                  assert np.isfinite(out).all() and (np.abs(out)<110).all()
+                print("WIND_ENDPOINT",json.dumps(dict(year=yr,var=var,url=url,bytes=len(raw))),flush=True)
+                return yr,var,i,out,hashlib.sha256(raw).hexdigest()
+              except Exception as e: errors.append(repr(e))
+            raise RuntimeError(str(errors))
+          tasks=[(int(yr),var) for yr in np.unique(days.dt.year) for var in ("uwnd","vwnd")]
+          with cf.ThreadPoolExecutor(max_workers=8) as pool:
+            fs={pool.submit(fetchwind,task):task for task in tasks}
+            for f in cf.as_completed(fs):
+              try:
+                yr,var,i,out,sha=f.result();(U if var=="uwnd" else V)[i]=out
+                print("WIND_SOURCE",json.dumps(dict(year=yr,var=var,n=len(i),sha256=sha)),flush=True)
+              except Exception as e:
+                weather_error.append((fs[f],repr(e)));print("WIND_ERROR",fs[f],repr(e),flush=True)
+          wind_ok=np.isfinite(U)&np.isfinite(V)
+          print("WIND_COVERAGE",json.dumps(dict(n=int(wind_ok.sum()),train=int((wind_ok&train).sum()),test=int((wind_ok&test).sum()),errors=weather_error)),flush=True)
+          # Tangent log coordinates relative to transported previous course, km at a fixed 5-min horizon.
+          target_len=R*dis(z,w,a,b);target_h=bearing(z,w,a,b);angle=target_h-h
+          Y=np.stack([target_len*np.cos(angle),target_len*np.sin(angle)],axis=1)
+          base=np.stack([speed*.3,np.zeros_like(speed)],axis=1)
+          tod=(t.dt.hour+t.dt.minute/60+t.dt.second/3600).to_numpy()*np.pi/12
+          doy=t.dt.dayofyear.to_numpy()*2*np.pi/365.2425
+          geo=np.column_stack([speed,t1,z,np.sin(w),np.cos(w),np.sin(h),np.cos(h),np.sin(tod+w),np.cos(tod+w),np.sin(doy),np.cos(doy),year])
+          mag=np.column_stack([B/1e4,(B-Bp)/1e3,dD,kp])
+          weather=np.column_stack([U*np.sin(h)+V*np.cos(h),U*np.cos(h)-V*np.sin(h)])
+          def score(pred,mask):
+            leng=np.linalg.norm(pred,axis=1);scale=np.minimum(1,13.5/np.maximum(leng,1e-12));pred=pred*scale[:,None];leng=np.linalg.norm(pred,axis=1)
+            zz,ww=step(z,w,h+np.arctan2(pred[:,1],pred[:,0]),leng/R);sq=(R*dis(zz,ww,a,b))**2
+            q=pd.DataFrame({"id":ids[mask],"sq":sq[mask]});vals=q.groupby("id").sq.mean()
+            return dict(n=int(mask.sum()),ids=int(len(vals)),rmse=float(np.sqrt(q.sq.mean())),balanced_rmse=float(np.sqrt(vals.mean())),animal_mse={hashlib.sha256(str(k).encode()).hexdigest()[:12]:float(v) for k,v in vals.items()})
+          def fit(X,tr):
+            # Fixed penalty on standardized columns, equal total weight per training ID.
+            cnt=pd.Series(ids[tr]).value_counts();wt=np.array([1/cnt[i] for i in ids[tr]]);wt=wt/wt.sum()
+            mu=np.average(X[tr],axis=0,weights=wt);sd=np.sqrt(np.average((X[tr]-mu)**2,axis=0,weights=wt));sd=np.maximum(sd,1e-12)
+            Z=np.column_stack([np.ones(len(X)),(X-mu)/sd]);A=Z[tr];P=np.eye(A.shape[1])*.01;P[0,0]=0
+            coef=np.linalg.solve(A.T@(wt[:,None]*A)+P,A.T@(wt[:,None]*(Y-base)[tr]))
+            return base+Z@coef
+          def run(mask,models):
+            tr=train&mask;te=test&mask
+            if not tr.any() or not te.any():return None
+            out={"persistence":score(np.zeros_like(base),te),"constant_velocity":score(base,te)}
+            for name,X in models.items():out[name]=score(fit(X,tr),te)
+            return dict(train=int(tr.sum()),train_ids=len(set(ids[tr])),test=int(te.sum()),test_ids=len(set(ids[te])),models=out)
+          print("BENCHMARK",json.dumps(dict(all=run(np.ones(len(ix),bool),{"geo":geo,"geo_mag_kp":np.column_stack([geo,mag])}),weather=run(wind_ok,{"geo":geo,"geo_wind":np.column_stack([geo,weather]),"geo_mag_kp":np.column_stack([geo,mag]),"geo_wind_mag_kp":np.column_stack([geo,weather,mag])}))),flush=True)
+          PY
