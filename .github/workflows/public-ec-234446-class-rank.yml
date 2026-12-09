@@ -1,0 +1,46 @@
+name: Public EC class-rank upper certificates
+on:
+  push:
+    paths:
+      - '.github/workflows/public-ec-234446-class-rank.yml'
+  workflow_dispatch:
+jobs:
+  class-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        field: [quartic, octic]
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y pari-gp
+      - name: Compute and certify class rank
+        shell: bash
+        env:
+          FIELD: ${{ matrix.field }}
+        run: |
+          set -eu
+          gp --version 2>&1 | tee version.txt
+          cat > class.gp <<'GP'
+          default(parisizemax, 2000000000);
+          a=-1267; b=17230; d=-4*a^3-27*b^2;
+          if(getenv("FIELD")=="quartic",f=x^4+18*a*x^2+108*b*x-27*a^2,f=x^8+(72*b/16)*x^6-(54*d/256)*x^4-243*d^2/65536);
+          print("POL=",f); f=polredabs(f); print("REDUCED=",f);
+          F=bnfinit(f,1);
+          print("SIGN=",F.nf.sign); print("DISC=",F.disc); print("CYCLIC=",F.cyc); print("REG=",F.reg); print("3-RANK=",sum(i=1,#F.cyc,F.cyc[i]%3==0));
+          print("AT3=",idealprimedec(F,3));
+          if(getenv("FIELD")=="quartic",print("CERT=",bnfcertify(F)),print("UPPER_CERT=",bnfcertify(F,1)));
+          print("DONE");
+          quit
+          GP
+          gp -q -f class.gp 2>&1 | tee result.txt
+          grep -q '^DONE$' result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: class-rank-${{ matrix.field }}
+          path: |
+            class.gp
+            result.txt
+            version.txt
+          retention-days: 90
