@@ -1,0 +1,77 @@
+name: Public BKG constraint reconstruction
+on:
+  pull_request:
+    paths: ['.github/workflows/public-bkg-constraint.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  datum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 requests==2.32.3
+      - name: Standard SINEX constrained information diagnostic
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, requests, hashlib, json
+          from scipy.linalg import eigh
+          root='https://www.referenzsysteme.de/data/vlbi_analysis/ivsproducts/daily_sinex/bkg2025b/'
+          names=['20260105-r11241_bkg2025b.snx','20260112-r11242_bkg2025b.snx','20260202-r11245_bkg2025b.snx']
+          def block(txt,typ):
+              l=txt.splitlines(); a=next((i for i,x in enumerate(l) if x.startswith('+'+typ) and (len(x)==len(typ)+1 or x[len(typ)+1].isspace())),None)
+              if a is None: return None,[]
+              b=next(i for i in range(a+1,len(l)) if l[i].startswith('-'+typ))
+              return l[a],[x.split() for x in l[a+1:b] if x.strip() and not x.startswith('*')]
+          def num(x): return float(x.replace('D','E').replace('d','e'))
+          def matrix(rows,p,q,symmetric=False):
+              a=np.zeros((p,q))
+              for v in rows:
+                  i,j=int(v[0])-1,int(v[1])-1
+                  for k,z in enumerate(v[2:]):
+                      a[i,j+k]=num(z)
+                      if symmetric:a[j+k,i]=num(z)
+              return a
+          good=0
+          for name in names:
+              try:
+                  r=requests.get(root+name,timeout=45);r.raise_for_status();txt=r.content.decode('ascii','replace')
+                  _,est=block(txt,'SOLUTION/ESTIMATE');p=max(int(v[0]) for v in est);assert p==len(est)
+                  _,nr=block(txt,'SOLUTION/DECOMPOSED_NORMAL_MATRIX');_,cr=block(txt,'SOLUTION/MATRIX_ESTIMATE')
+                  _,br=block(txt,'SOLUTION/CONSTRAINT_EQUATION_MATRIX');_,wr=block(txt,'SOLUTION/CONSTRAINT_WEIGHT_MATRIX')
+                  _,vr=block(txt,'SOLUTION/CONSTRAINT_EQUATION_VECTOR')
+                  _,rhs=block(txt,'SOLUTION/DECOMPOSED_NORMAL_VECTOR');_,apr=block(txt,'SOLUTION/APRIORI')
+                  _,st=block(txt,'SOLUTION/STATISTICS')
+                  print('FORMAT',json.dumps(dict(name=name,br=br[:3],wr=wr[:3],vr=vr[:3],stats=st,apr=apr[:2])),flush=True)
+                  assert nr and cr and br and wr and vr and rhs and apr
+                  k=max(max(int(v[0]) for v in br),max(int(v[0]) for v in vr))
+                  N=matrix(nr,p,p,True);C=matrix(cr,p,p,True);B=matrix(br,k,p);W=matrix(wr,k,k,True)
+                  d=np.sqrt(np.diag(C));assert np.all(d>0)
+                  CS=C/d[:,None]/d[None,:];ce,U=eigh(CS);assert min(ce)>0
+                  P=B.T@W@B;H=N+P;hs=d[:,None]*H*d[None,:]
+                  L=(U*np.sqrt(ce))@U.T;wh=L@hs@L;ev=eigh(wh,eigvals_only=True)
+                  vf=float(np.mean(ev))
+                  delta=wh-vf*np.eye(p)
+                  # Compare the constrained information matrix with the published covariance,
+                  # allowing a scalar variance factor, without discarding residuals.
+                  eop_ix=[int(v[0])-1 for v in est if v[1] in ('XPO','XPOR','YPO','YPOR','UT1','LOD','NUT_X','NUT_Y')]
+                  evh=eigh(hs,eigvals_only=True)
+                  b=np.zeros(p);z=np.zeros(k);est0=np.zeros(p);apr0=np.zeros(p)
+                  for v in rhs:b[int(v[0])-1]=num(v[-1])
+                  for v in vr:z[int(v[0])-1]=num(v[1])
+                  for v in est:est0[int(v[0])-1]=num(v[-2])
+                  for v in apr:apr0[int(v[0])-1]=num(v[-2])
+                  brhs=b+B.T@W@z
+                  adjustment=est0-apr0
+                  res=d*(H@adjustment-brhs)
+                  out=dict(name=name,sha256=hashlib.sha256(r.content).hexdigest(),p=p,k=k,weight_min=float(eigh(W,eigvals_only=True)[0]),constrained_scaled_min=float(evh[0]),constrained_scaled_max=float(evh[-1]),whitened_eig_min=float(ev[0]),whitened_eig_max=float(ev[-1]),variance_factor_diagnostic=vf,relative_whitened_residual=float(np.linalg.norm(delta,2)/max(abs(vf),1e-300)),relative_rhs_residual=float(np.linalg.norm(res)/max(np.linalg.norm(d*brhs),1e-300)))
+                  if evh[0]>0:
+                      Hinv=np.linalg.solve(hs,np.eye(p));Cov=vf*(d[:,None]*Hinv*d[None,:])
+                      out['eop_rebuilt_over_published_sigma']=(np.sqrt(np.diag(Cov)[eop_ix]/np.diag(C)[eop_ix])).tolist()
+                  print('CONSTRAINT',json.dumps(out,separators=(',',':')),flush=True);good+=1
+              except Exception as e:print('CONSTRAINT_ERROR',name,repr(e),flush=True)
+          assert good>0
+          PY
