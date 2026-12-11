@@ -24,7 +24,7 @@ jobs:
           import hashlib,json,urllib.request,pathlib,platform
           import torch,flint
           from flint import arb,arb_mat,ctx
-          ctx.prec=128
+          ctx.prec=1024
           torch.set_num_threads(1)
           rev="31b56c644cc4c1a22fab966be0dff14c8e997b2f"
           url="https://huggingface.co/roneneldan/TinyStories-1M/resolve/"+rev+"/"
@@ -97,6 +97,7 @@ jobs:
               for t in range(6):
                   z,_=forward([1,2,3,4,5,6],(l,t,cb[l]))
                   rows.append({"layer":l,"position":t,"ball":str(z),"sign":1 if z>0 else -1 if z<0 else 0})
+          assert all(x["sign"] != 0 for x in rows), "at least one contrast interval includes zero or is nonfinite"
           print("ARB_RESULT "+json.dumps({"sha256":h,"revision":rev,"torch":torch.__version__,"flint":flint.__version__,"precision":ctx.prec,"python":platform.python_version(),"clean":str(clean),"donor":str(donor),"rows":rows}))
           PY
           test -s /tmp/arb_public.py
