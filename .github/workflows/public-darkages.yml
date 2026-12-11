@@ -1,0 +1,46 @@
+name: Public DarkAges deposited-energy benchmark
+on:
+  push:
+    branches: [public-darkages-deposition-20261211]
+    paths: ['.github/workflows/public-darkages.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-darkages.yml']
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Public DarkAges electron and photon injection
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/da-results
+          python -m pip install numpy==1.23.5 scipy==1.10.1 pyyaml dill future
+          python -m pip freeze > /tmp/da-results/environment.txt
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/GFAbellan/ExoCLASS.git /tmp/exoclass
+          cd /tmp/exoclass
+          git rev-parse HEAD | tee /tmp/da-results/upstream.txt
+          git sparse-checkout set DarkAgesModule
+          cd DarkAgesModule
+          du -sh transfer_functions || true
+          for channel in dirac_electron dirac_photon; do
+            for mass in 0.01 0.1 1.0; do
+              stem="$channel-$mass"
+              python bin/DarkAges --hist=decay --mass="$mass" --tdec=3e25 --spectrum "$channel" --branching 1 --use-background 67.36 0.3153 0.0000921 > "/tmp/da-results/$stem.dat" 2> "/tmp/da-results/$stem.log" || { tail -60 "/tmp/da-results/$stem.log"; exit 1; }
+              head -15 "/tmp/da-results/$stem.dat"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-darkages-deposition
+          path: /tmp/da-results/
+          retention-days: 14
