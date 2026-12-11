@@ -1,4 +1,4 @@
-name: Public SBML parametric oxygen audit
+name: Public SBML full rational certificate export
 on:
   pull_request:
     paths: ['.github/workflows/public-sbml-rational-primal-audit.yml']
@@ -25,6 +25,7 @@ jobs:
           echo '663477fd785cef863328478b4dfafbcbceabb7e50db449198ebc9ba24d8744b5  public-model/data/gems/pig_core.xml' | sha256sum -c -
           python - <<'PY'
           import cobra, sympy as sp, swiglpk, platform, json, hashlib
+          from pathlib import Path
           from fractions import Fraction as F
           from sympy.polys.matrices import DomainMatrix
           from cobra.io import read_sbml_model
@@ -39,6 +40,8 @@ jobs:
           obj=linear_reaction_coefficients(m)
           d=[R(obj.get(r,0)) for r in rxns]
           print(json.dumps({"python":platform.python_version(),"cobra":cobra.__version__,"sympy":sp.__version__,"glpk":swiglpk.glp_version(),"scope":"decimal-interpreted imported LP; generic exchange caps"}))
+          proofs={}
+          base_l=[str(R(r.lower_bound)) for r in rxns]; base_u=[str(R(r.upper_bound)) for r in rxns]
           def solve_cap(cap):
               with m:
                   m.reactions.EX_o2_e.lower_bound=-float(cap)
@@ -110,6 +113,7 @@ jobs:
                   rr=d[oxy]-sum(a*besty[k] for k,a in S[oxy].items())
                   slope=max(sp.S(0),-rr); intercept=U-slope*cap
                   print(json.dumps({"point":str(cap),"value":str(L),"slope":str(slope),"intercept":str(intercept),"flux_sha256":hashlib.sha256(json.dumps([str(x) for x in v],separators=(",",":")).encode()).hexdigest()}))
+                  proofs[str(cap)]={'value':str(L),'slope':str(slope),'intercept':str(intercept),'v':list(map(str,v)),'y':list(map(str,besty))}
                   return (cap,L,slope,intercept)
           # Each dual line bounds the entire q interval. Interpolated endpoint
           # primals attain their chord. Equal chord and dual line certify all q.
@@ -144,4 +148,46 @@ jobs:
           assert merged[0][0]==0 and merged[-1][1]==1000
           assert all(p[1]==q[0] and p[2]*p[1]+p[3]==q[2]*q[0]+q[3] for p,q in zip(merged,merged[1:]))
           print(json.dumps({"coverage":"exact full interval","solves":len(cache),"segments":[list(map(str,z)) for z in merged]}))
+          data={'scope':'decimal-interpreted imported LP, public model only','model_sha256':'663477fd785cef863328478b4dfafbcbceabb7e50db449198ebc9ba24d8744b5','metabolites':[r.id for r in mets],'reactions':[r.id for r in rxns],'S_columns':[{str(i):str(a) for i,a in c.items()} for c in S],'objective':list(map(str,d)),'l':base_l,'u':base_u,'points':proofs,'segments':[list(map(str,z)) for z in merged]}
+          Path("public-certificate.json").write_text(json.dumps(data,separators=(",",":"))+"\n")
+          print("certificate_sha256",hashlib.sha256(Path("public-certificate.json").read_bytes()).hexdigest())
           PY
+      - name: Independent certificate checker (stdlib only)
+        run: |
+          python - <<'PY'
+          from fractions import Fraction as F
+          from pathlib import Path
+          import json, hashlib
+          p=Path("public-certificate.json")
+          D=json.loads(p.read_text())
+          S=[{int(i):F(a) for i,a in c.items()} for c in D["S_columns"]]
+          d=list(map(F,D["objective"])); l0=list(map(F,D["l"])); u=list(map(F,D["u"]))
+          j0=D["reactions"].index("EX_o2_e"); n=len(D["metabolites"])
+          vals={}; lines=set()
+          for qs,P in D["points"].items():
+              q=F(qs); l=l0.copy(); l[j0]=-q
+              v=list(map(F,P["v"])); y=list(map(F,P["y"]))
+              assert len(v)==len(S)==len(l)==len(u)==len(d) and len(y)==n
+              assert all(a<=x<=b for a,x,b in zip(l,v,u))
+              bal=[F(0)]*n
+              for col,x in zip(S,v):
+                  for i,a in col.items(): bal[i]+=a*x
+              assert not any(bal)
+              L=sum(c*x for c,x in zip(d,v))
+              r=[c-sum(a*y[i] for i,a in col.items()) for c,col in zip(d,S)]
+              U=sum(max(z*a,z*b) for z,a,b in zip(r,l,u))
+              m=max(F(0),-r[j0]); b=U-m*q
+              assert L==U==F(P["value"]) and m==F(P["slope"]) and b==F(P["intercept"])
+              vals[q]=L; lines.add((m,b))
+          seg=[tuple(map(F,z)) for z in D["segments"]]
+          assert seg[0][0]==0 and seg[-1][1]==1000
+          for a,b,m,c in seg:
+              assert a<b and (m,c) in lines and vals[a]==m*a+c and vals[b]==m*b+c
+          assert all(s[1]==t[0] for s,t in zip(seg,seg[1:]))
+          print(json.dumps({"independent_exact_check":"PASS","points":len(vals),"segments":len(seg),"sha256":hashlib.sha256(p.read_bytes()).hexdigest()}))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-rational-certificate
+          path: public-certificate.json
+          retention-days: 14
