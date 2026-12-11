@@ -1,0 +1,134 @@
+name: Public GST independent-particle optical response
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-optical.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        structure: [S1, S2]
+        nk: [2, 3]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'self,sm,tcp'
+      STRUCT: ${{ matrix.structure }}
+      NK: ${{ matrix.nk }}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            qe=7.6=mpi_mpich_he3edec4_4
+            python=3.11
+            numpy
+          init-shell: bash
+          cache-environment: false
+      - name: Prepare public crystalline benchmark and verified NC potentials
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/pseudo evidence/scratch
+          micromamba list > evidence/version.txt
+          cd evidence
+          for e in Ge Sb Te; do
+            curl -fsSL --retry 2 --max-time 60 "https://raw.githubusercontent.com/Quantum-MultiScale/KSPP/main/norm-conserving/nc-sr-04/PBE/standard/upf/$e.upf" -o "pseudo/$e.upf"
+          done
+          python - <<'PY'
+          import hashlib, re, os, math,itertools
+          from pathlib import Path
+          expected={'Ge':'34444809fc832d59facc2877401c0d08e290f3f7','Sb':'c16b355d785e74991b269bbddc2b14a06254f4f0','Te':'a161ee29e565d21c0ef2c6e474189c8db183846f'}
+          z={}
+          for e,sha in expected.items():
+              b=Path(f'pseudo/{e}.upf').read_bytes()
+              assert hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==sha
+              t=b.decode();assert re.search(r'pseudo_type\s*=\s*"NC"',t,re.I)
+              z[e]=float(re.search(r'z_valence\s*=\s*"\s*([-+0-9.eE]+)',t).group(1))
+          n=2*z['Ge']+2*z['Sb']+5*z['Te']; nb=int(n/2)+20
+          structure=os.environ['STRUCT']; nk=int(os.environ['NK'])
+          a,c,z1,z2,z3,z4=(4.30,17.51,.0988,.1953,.3113,.4091) if structure=='S1' else (4.27,18.01,.1124,.2094,.3329,.4116)
+          m1,m3=('Ge','Sb') if structure=='S1' else ('Sb','Ge')
+          A=[('Te',0,0,0)]
+          for el,x,y,zp in [(m1,2/3,1/3,z1),('Te',1/3,2/3,z2),(m3,0,0,z3),('Te',2/3,1/3,z4)]:
+              A.extend([(el,x,y,zp),(el,(-x)%1,(-y)%1,1-zp)])
+          t=f"""&CONTROL
+           calculation='scf', prefix='gst', pseudo_dir='./pseudo', outdir='./scratch',
+           disk_io='medium', verbosity='high',
+          /
+          &SYSTEM
+           ibrav=0, nat=9, ntyp=3, ecutwfc=60, ecutrho=240, nbnd={nb},
+           occupations='smearing', smearing='gaussian', degauss=0.005,
+           nosym=.true., noinv=.true.,
+          /
+          &ELECTRONS
+           conv_thr=1.0d-9, electron_maxstep=160, mixing_beta=0.25,
+          /
+          ATOMIC_SPECIES
+          Ge 72.63 Ge.upf
+          Sb 121.76 Sb.upf
+          Te 127.60 Te.upf
+          CELL_PARAMETERS angstrom
+          {a} 0 0
+          {-a/2} {a*math.sqrt(3)/2} 0
+          0 0 {c}
+          ATOMIC_POSITIONS crystal
+          """
+          t+='\n'.join(f'{e} {x:.12g} {y:.12g} {z:.12g}' for e,x,y,z in A)
+          k=list(itertools.product(range(nk),range(nk),range(2)))
+          t+=f'\nK_POINTS crystal\n{len(k)}\n'
+          t+='\n'.join(f'{(i+.5)/nk-.5:.12g} {(j+.5)/nk-.5:.12g} {(l+.5)/2-.5:.12g} {1/len(k):.16g}' for i,j,l in k)+'\n'
+          Path('scf.in').write_text(t)
+          print('Valence',n,'bands',nb,'kpoints',len(k))
+          PY
+          sha256sum pseudo/* > pseudo.sha256
+      - name: SCF and finite-frequency dielectric response
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          cd evidence
+          mpiexec -n 2 pw.x -in scf.in > scf.out 2> scf.stderr
+          grep -q 'convergence has been achieved' scf.out
+          grep -q 'JOB DONE' scf.out
+          cp scratch/gst.save/data-file-schema.xml scf.xml
+          cat > eps.in <<'EOF'
+          &inputpp
+           outdir='./scratch', prefix='gst', calculation='eps',
+          /
+          &energy_grid
+           smeartype='gauss', intersmear=0.15, intrasmear=0.15,
+           wmin=0.0, wmax=6.0, nw=301,
+          /
+          EOF
+          mpiexec -n 2 epsilon.x -in eps.in > eps.out 2> eps.stderr
+          test -s epsi_gst.dat
+          test -s epsr_gst.dat
+          python - <<'PY' | tee result.json
+          import numpy as np,json
+          a=np.loadtxt('epsi_gst.dat');r=np.loadtxt('epsr_gst.dat')
+          assert a.shape[0]==301 and a.shape[1]>=4 and np.isfinite(a).all() and np.isfinite(r).all()
+          out={'samples':len(a),'energy_range_eV':[float(a[0,0]),float(a[-1,0])],'epsilon2_min':float(a[:,1:4].min()),'epsilon2_max_by_axis':a[:,1:4].max(axis=0).tolist()}
+          print(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-optical-${{ matrix.structure }}-${{ matrix.nk }}
+          path: |
+            evidence/*.in
+            evidence/*.out
+            evidence/*.stderr
+            evidence/*.xml
+            evidence/*.dat
+            evidence/*.sha256
+            evidence/result.json
+            evidence/version.txt
+          retention-days: 3
+          if-no-files-found: warn
