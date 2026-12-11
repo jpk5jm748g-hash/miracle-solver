@@ -1,0 +1,42 @@
+name: Finite-dimensional quantum tester solver smoke test
+on:
+  push:
+    branches: ["solver/tester-smoke-20261211"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==1.26.4 cvxpy==1.6.5 scs==3.2.7
+      - name: Generic two-slot channel discrimination SDP
+        run: |
+          python - <<'PY'
+          import numpy as np, cvxpy as cp, json
+          def choi(eta):
+              K=[np.diag([1,np.sqrt(eta)]),np.array([[0,np.sqrt(1-eta)],[0,0]])]
+              return sum(np.outer(x.flatten(),x.flatten().conj()) for x in K)
+          J=[np.kron(choi(e),choi(e)) for e in [0.25,0.75]]
+          T=[cp.Variable((16,16),hermitian=True) for _ in range(2)]
+          S2=cp.Variable((8,8),hermitian=True)
+          S1=cp.Variable((2,2),hermitian=True)
+          constraints=[T[0]>>0,T[1]>>0,S2>>0,S1>>0,
+             T[0]+T[1]==cp.kron(np.eye(2),S2),
+             S2[:4,:4]+S2[4:,4:]==cp.kron(np.eye(2),S1),
+             cp.trace(S1)==1]
+          objective=cp.real(sum(cp.trace(T[j]@J[j])/2 for j in range(2)))
+          problem=cp.Problem(cp.Maximize(objective),constraints)
+          problem.solve(solver='SCS',eps=1e-7,max_iters=30000,verbose=False)
+          print(json.dumps({'status':problem.status,'success_estimate':problem.value,
+            'cvxpy':cp.__version__,'numpy':np.__version__,
+            'minimum_tester_eigenvalue':min(float(np.linalg.eigvalsh(t.value).min()) for t in T),
+            'normalization_residual':float(np.linalg.norm(T[0].value+T[1].value-np.kron(np.eye(2),S2.value))),
+            'scope':'floating-point generic published tester-formulation smoke test; not an interval certificate'},indent=2))
+          assert problem.status in ('optimal','optimal_inaccurate')
+          assert 0.5-1e-5<=problem.value<=1+1e-5
+          PY
