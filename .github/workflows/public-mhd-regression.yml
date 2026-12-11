@@ -1,4 +1,4 @@
-name: Public GGFMB spline interval audit
+name: Public MAG relaxation and GGFMB provenance
 on:
   pull_request:
     branches: [main]
@@ -7,129 +7,52 @@ on:
 permissions:
   contents: read
 jobs:
-  ggfmb:
+  mag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 17
     steps:
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Audit published GFZ model spline segments
+      - name: Public Case 1 relaxation at fixed revision
         shell: bash
         run: |
           set -euxo pipefail
-          git clone https://git.gfz-potsdam.de/sec23/korte/pymagglobal.git /tmp/pymagglobal
-          cd /tmp/pymagglobal
-          git checkout e9b87bb3bf62e688579cd3c6b1663c50f179e12d
+          gfortran --version
+          git clone https://github.com/geodynamics/mag.git /tmp/mag
+          cd /tmp/mag
+          git checkout 30047d1c1b92ed2d2c089ee65a7cadba39ba1777
           git rev-parse HEAD
-          sha256sum pymagglobal/dat/GGFMB
-          python -m pip install .
-          python - <<'PY'
-          import numpy as np, scipy, pymagglobal as pm
-          from scipy.interpolate import PPoly
-          from fractions import Fraction as F
-          from math import comb, sqrt
-          import json, hashlib
-          m=pm.Model('GGFMB')
-          s=m.splines
-          assert s.k==3
-          ids=[int(m.valid_degrees_orders(1,j)[0]) for j in (0,1,-1)]
-          t=[F(float(v)) for v in s.t]
-          c=[[F(float(v)) for v in row] for row in np.moveaxis(s.c, s.axis,0)[:,ids]]
-          # For stored binary inputs, exact rational de Boor on each interval,
-          # using the interval index explicitly (the polynomials extend to endpoints).
-          def eval_seg(i,x):
-              a=[c[i-3+j][:] for j in range(4)]
-              for r in range(1,4):
-                  for j in range(3,r-1,-1):
-                      k=i-3+j
-                      alpha=(x-t[k])/(t[k+4-r]-t[k])
-                      a[j]=[(1-alpha)*u+alpha*v for u,v in zip(a[j-1],a[j])]
-              return a[3]
-          def split(b):
-              levels=[b]
-              while len(levels[-1])>1:
-                  q=levels[-1];levels.append([(x+y)/2 for x,y in zip(q,q[1:])])
-              return [v[0] for v in levels],[v[-1] for v in levels[::-1]]
-          def product_bern(a,b):
-              n=len(a)-1; k=len(b)-1
-              return [sum(a[i]*b[j-i]*F(comb(n,i)*comb(k,j-i),comb(n+k,j)) for i in range(max(0,j-k),min(n,j)+1)) for j in range(n+k+1)]
-          def coeff(i,a,b):
-              v=[eval_seg(i,a+(b-a)*F(j,3)) for j in range(4)]
-              out=[]
-              for k in range(3):
-                  f0,f1,f2,f3=[p[k] for p in v]
-                  A=27*f1-8*f0-f3;B=27*f2-f0-8*f3
-                  out.append([f0,(2*A-B)/18,(2*B-A)/18,f3])
-              return out
-          # Exact Bernstein bounds for squared dipole norm, exact endpoint signs and
-          # Descartes variation count for real axial roots within each open interval.
-          rows=[]; zroots=[]; unresolved=[]; endpoints=set()
-          def changes(b):
-              q=[(x>0)-(x<0) for x in b if x]
-              return sum(x!=y for x,y in zip(q,q[1:]))
-          def roots(a,b,g,depth=0):
-              if not g[0]: endpoints.add(a)
-              if not g[-1]: endpoints.add(b)
-              if not any(g): unresolved.append([float(a),float(b),'identically zero']);return
-              v=changes(g)
-              if not v:return
-              if b-a<=F(1,1000) and v==1:
-                  zroots.append([a,b]);return
-              if depth>=40:unresolved.append([float(a),float(b),v]);return
-              l,r=split(g);mid=(a+b)/2
-              roots(a,mid,l,depth+1);roots(mid,b,r,depth+1)
-          xlo,xhi=F(float(m.t_min)),F(float(m.t_max))
-          for i in range(3,len(t)-4):
-              a=max(t[i],xlo);b=min(t[i+1],xhi)
-              if a>=b:continue
-              g=coeff(i,a,b)
-              roots(a,b,g[0])
-              aa=max(a,F(1950-799000));bb=min(b,F(1950-770000))
-              if aa<bb:
-                  h=coeff(i,aa,bb)
-                  sq=[sum(v) for v in zip(*[product_bern(q,q) for q in h])]
-                  rows.append((aa,bb,sq))
-          assert rows
-          upper=min(min(q[0],q[-1]) for a,b,q in rows)
-          # Refine every potentially minimizing interval until all lower bounds are
-          # within one squared nT of the best exact endpoint upper bound.
-          import heapq
-          heap=[];serial=0;best_at=None
-          for a,b,q in rows:
-              for z,w in [(a,q[0]),(b,q[-1])]:
-                  if w<=upper:upper=w;best_at=z
-              heapq.heappush(heap,(min(q),serial,a,b,q));serial+=1
-          count=0
-          while heap and upper-heap[0][0]>F(1,100):
-              low,_,a,b,q=heapq.heappop(heap)
-              l,r=split(q);mid=(a+b)/2
-              if l[-1]<upper:upper=l[-1];best_at=mid
-              for aa,bb,qq in [(a,mid,l),(mid,b,r)]:
-                  if min(qq)<=upper:
-                      heapq.heappush(heap,(min(qq),serial,aa,bb,qq));serial+=1
-              count+=1
-              assert count<100000
-          lower=min(upper,heap[0][0]) if heap else upper
-          assert lower>0 and not unresolved
-          assert upper-lower<=F(1,100)
-          # Use the official evaluator as independent numerical comparison.
-          ref=F(76897000000000000000000)
-          factor=F(6371200)**3/100
-          # Outward decimal enclosures for sqrt of rational using integer square root.
-          from math import isqrt
-          def sqrt_bounds(q,scale=10**9):
-              a=isqrt(q.numerator*scale*scale//q.denominator)
-              return F(a,scale),F(a+1,scale)
-          ml=sqrt_bounds(lower)[0];mu=sqrt_bounds(upper)[1]
-          print('GGFMB_CERT',json.dumps(dict(scope='stored binary B-spline knots and coefficients; not reconstruction uncertainty',intervals=len(rows),splits=count,axial_root_intervals_ka=[[float((1950-b)/1000),float((1950-a)/1000)] for a,b in zroots],axial_endpoint_roots_ka=[float((1950-a)/1000) for a in sorted(endpoints)],unresolved=unresolved,minimum_squared_exact=[str(lower),str(upper)],minimum_nT_exact=[str(ml),str(mu)],minimum_nT=[float(ml),float(mu)],min_moment=[float(ml*factor),float(mu*factor)],ratio=[float(ml*factor/ref),float(mu*factor/ref)],best_sample_age_ka=float((1950-best_at)/1000),spline_degree=s.k,knots=len(t),source_hash=hashlib.sha256(open('pymagglobal/dat/GGFMB','rb').read()).hexdigest())))
-          print('OFFICIAL_CHECK',np.asarray(s(float(best_at)))[ids].tolist(),np.linalg.norm(np.asarray(s(float(best_at)))[ids]))
-          
-          PY
+          cd src
+          ln -sf param32s4.f param.f
+          make F77="gfortran -std=legacy -fallow-argument-mismatch"
+          mkdir -p /tmp/case1
+          cp magx par.bnch1 /tmp/case1/
+          cd /tmp/case1
+          sed -i -e "s/init=0,/init=0404,/" -e "s/treset=.false.,/treset=.true.,/" -e "s/nstep=1000,/nstep=2000,/" par.bnch1
+          cat par.bnch1
+          timeout 850 ./magx < par.bnch1 > stdout.txt
+          tail -40 stdout.txt
+          tail -35 l.bench1rrrr
+          sha256sum par.bnch1 l.bench1rrrr d3.bench1rrrr
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-mag-case1
+          path: /tmp/case1/
+          retention-days: 14
+  public-data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve licensed public coefficients
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git clone https://git.gfz-potsdam.de/sec23/korte/pymagglobal.git /tmp/pm
+          cd /tmp/pm
+          git checkout e9b87bb3bf62e688579cd3c6b1663c50f179e12d
           mkdir -p /tmp/ggfmb-public
           cp pymagglobal/dat/GGFMB pymagglobal/dat/GGFMB.license /tmp/ggfmb-public/
           git rev-parse HEAD > /tmp/ggfmb-public/source_commit.txt
           cd /tmp/ggfmb-public
+          echo 'ca5ef234af9c57e882192099131ddb913a9b12c47cd5985266a5d1d65314a941  GGFMB' | sha256sum -c -
           sha256sum GGFMB GGFMB.license > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
