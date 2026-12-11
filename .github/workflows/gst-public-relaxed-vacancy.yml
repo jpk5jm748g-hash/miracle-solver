@@ -1,0 +1,138 @@
+name: Public GST constrained vacancy relaxation
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-relaxed-vacancy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  relax:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        species: [1, 2]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      SPECIES: ${{ matrix.species }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch pinned public solver and potential
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==2.2.6
+          mkdir -p evidence /tmp/lmpdist
+          curl -fsSL --retry 2 --max-time 120 https://github.com/lammps/lammps/releases/download/stable_30Sep2026/lammps-linux-x86_64-30Sep2026.tar.gz -o /tmp/lmp.tar.gz
+          sha256sum /tmp/lmp.tar.gz > evidence/solver.sha256
+          tar -xf /tmp/lmp.tar.gz -C /tmp/lmpdist
+          exe=/tmp/lmpdist/lammps-static/bin/lmp
+          "$exe" -h > evidence/help.log
+          grep -qw pace evidence/help.log
+          echo "LMP_EXE=$exe" >> "$GITHUB_ENV"
+          cd evidence
+          curl -fsSL --retry 2 'https://zenodo.org/records/12173540/files/ACE-Indir2.yace?download=1' -o ACE-Indir2.yace
+          echo '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' | md5sum -c -
+          sha256sum ACE-Indir2.yace > potential.sha256
+      - name: Reconstruct public vacancy prototype and relax path images
+        run: |
+          set -euo pipefail
+          cd evidence
+          cat > replay.py <<'PY'
+          import numpy as np, subprocess, os, re, json
+          from pathlib import Path
+          rng=np.random.default_rng(12345)
+          reps=np.array([5,7,2]); lat=(25.3662501**3/70)**(1/3); L=reps*lat
+          fcc=np.array([[0,0,0],[0,.5,.5],[.5,0,.5],[.5,.5,0]])
+          te=np.concatenate([(fcc+j)*lat for j in np.ndindex(*reps)])
+          cat=np.concatenate([(((fcc+[.5,0,0])%1)+j)*lat for j in np.ndindex(*reps)])
+          ids=rng.permutation(280)
+          xyz=np.vstack([cat[ids[:112]],cat[ids[112:224]],te])
+          typ=np.repeat([1,2,3],[112,112,280])
+          xyz=(xyz+rng.normal(0,.015,xyz.shape))%L
+          vac=cat[ids[224:]]
+          def write(name,x):
+              with open(name,'w') as f:
+                  f.write('Public deterministic GST vacancy prototype\n\n504 atoms\n3 atom types\n\n')
+                  for length,axis in zip(L,'xyz'):f.write(f'0 {length:.16g} {axis}lo {axis}hi\n')
+                  f.write('\nMasses\n\n1 72.63\n2 121.76\n3 127.60\n\nAtoms # atomic\n\n')
+                  for i,(k,r) in enumerate(zip(typ,x),1): f.write(f'{i} {k} '+' '.join(f'{v:.16g}' for v in r)+'\n')
+          def coords(name):
+              a=Path(name).read_text().split('Atoms # atomic',1)[1].split('Velocities',1)[0]
+              a=np.array([list(map(float,l.split()[:5])) for l in a.splitlines() if len(l.split()) in (5,8) and l.split()[0].isdigit()])
+              a=a[np.argsort(a[:,0])]
+              assert len(a)==504 and np.array_equal(a[:,1],typ)
+              return a[:,2:5]
+          def run(tag,x,hold=None):
+              write(tag+'-in.data',x)
+              fix=f'group pinned id {hold}\nfix pin pinned setforce 0 0 0\n' if hold else ''
+              unfix='unfix pin\n' if hold else ''
+              deck=f"""units metal
+          boundary p p p
+          atom_style atomic
+          atom_modify map array sort 0 0.0
+          read_data {tag}-in.data
+          pair_style pace
+          pair_coeff * * ACE-Indir2.yace Ge Sb Te
+          thermo 100
+          thermo_style custom step pe fmax
+          thermo_modify format float %.16g flush yes
+          run 0
+          variable u equal pe
+          variable fm equal fmax
+          print "INITIAL_EV ${u}"
+          {fix}min_style cg
+          min_modify dmax 0.05 norm max
+          minimize 0.0 1e-5 900 5000
+          print "RELAXED_EV ${u} FREE_FORCE_MAX ${fm}"
+          {unfix}run 0
+          print "TOTAL_FORCE_MAX ${fm}"
+          write_data {tag}-out.data nocoeff
+          """
+              Path(tag+'.in').write_text(deck)
+              with open(tag+'.screen','w') as f:
+                  subprocess.run([os.environ['LMP_EXE'],'-in',tag+'.in','-log',tag+'.log'],stdout=f,stderr=subprocess.STDOUT,check=True)
+              s=Path(tag+'.screen').read_text()
+              e0=float(re.findall(r'INITIAL_EV\s+([-+0-9.eE]+)',s)[-1])
+              e,f=map(float,re.findall(r'RELAXED_EV\s+([-+0-9.eE]+)\s+FREE_FORCE_MAX\s+([-+0-9.eE]+)',s)[-1])
+              full=float(re.findall(r'TOTAL_FORCE_MAX\s+([-+0-9.eE]+)',s)[-1])
+              assert e<=e0+1e-6
+              return {'initial_eV':e0,'relaxed_eV':e,'free_force_max_eV_A':f,'total_force_max_eV_A':full,'stopping_criterion':re.findall(r'Stopping criterion\s*=\s*([^\n]+)',s)[-1].strip()}
+          base=run('base',xyz); x=coords('base-out.data')
+          mi=lambda r:r-L*np.rint(r/L)
+          inds=np.where(typ==int(os.environ['SPECIES']))[0]
+          dist=np.linalg.norm(mi(x[inds,None,:]-vac[None,:,:]),axis=2)
+          i,j=np.unravel_index(dist.argmin(),dist.shape); k=inds[i]; dv=mi(vac[j]-x[k])
+          rows=[]
+          for m,s in enumerate(np.linspace(0,1,9)):
+              xx=x.copy();xx[k]+=s*dv
+              tag=f'point-{m:02d}'
+              r=run(tag,xx,k+1)
+              out=coords(tag+'-out.data')
+              assert np.linalg.norm(mi(out[k]-xx[k]))<1e-8
+              rows.append(dict(r,s=float(s)))
+          end=run('endpoint',coords('point-08-out.data'))
+          result={'base':base,'species':int(os.environ['SPECIES']),'atom_id':int(k+1),'distance_A':float(np.linalg.norm(dv)),'rows':rows,'endpoint_unconstrained':end}
+          Path('result.json').write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+          python replay.py | tee summary.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-relaxed-vacancy-${{ matrix.species }}
+          path: |
+            evidence/*.in
+            evidence/*.data
+            evidence/*.log
+            evidence/*.screen
+            evidence/*.sha256
+            evidence/*.py
+            evidence/result.json
+          retention-days: 3
+          if-no-files-found: warn
