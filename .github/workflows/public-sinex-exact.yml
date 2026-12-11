@@ -1,0 +1,68 @@
+name: Public exact SINEX positivity
+on:
+  pull_request:
+    paths: ['.github/workflows/public-sinex-exact.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 python-flint==0.8.0 requests==2.32.3
+      - name: Exact rational congruence certificate for printed information
+        run: |
+          python - <<'PY'
+          import numpy as np, requests, hashlib, json, flint
+          from fractions import Fraction
+          from flint import fmpq, fmpq_mat
+          root='https://www.referenzsysteme.de/data/vlbi_analysis/ivsproducts/daily_sinex/bkg2025b/'
+          def block(txt,typ):
+              l=txt.splitlines();a=next(i for i,x in enumerate(l) if x.startswith('+'+typ) and (len(x)==len(typ)+1 or x[len(typ)+1].isspace()))
+              b=next(i for i in range(a+1,len(l)) if l[i].startswith('-'+typ))
+              return [x.split() for x in l[a+1:b] if x.strip() and not x.startswith('*')]
+          def rat(x):
+              q=Fraction(str(x).replace('D','E').replace('d','e'));return fmpq(q.numerator,q.denominator)
+          def matrix(rows,p,q,sym=False):
+              a=fmpq_mat(p,q)
+              for v in rows:
+                  i,j=int(v[0])-1,int(v[1])-1
+                  for k,z in enumerate(v[2:]):
+                      a[i,j+k]=rat(z)
+                      if sym:a[j+k,i]=rat(z)
+              return a
+          def as_float(A,p,q):
+              return np.array([[float(Fraction(int(A[i,j].numerator),int(A[i,j].denominator))) for j in range(q)] for i in range(p)])
+          def ceil_decimal(x,scale=10**14):
+              y=x*scale;n=int(y.numerator);d=int(y.denominator)
+              return (n+d-1)//d
+          print('FLINT_VERSION',flint.__version__,flush=True)
+          for name in ['20260105-r11241_bkg2025b.snx','20260112-r11242_bkg2025b.snx','20260202-r11245_bkg2025b.snx']:
+              r=requests.get(root+name,timeout=50);r.raise_for_status();txt=r.content.decode('ascii','replace')
+              est=block(txt,'SOLUTION/ESTIMATE');p=max(int(v[0]) for v in est)
+              br=block(txt,'SOLUTION/CONSTRAINT_EQUATION_MATRIX');wr=block(txt,'SOLUTION/CONSTRAINT_WEIGHT_MATRIX');vr=block(txt,'SOLUTION/CONSTRAINT_EQUATION_VECTOR')
+              k=max(max(int(v[0]) for v in br),max(int(v[0]) for v in vr))
+              N=matrix(block(txt,'SOLUTION/DECOMPOSED_NORMAL_MATRIX'),p,p,True)
+              C=matrix(block(txt,'SOLUTION/MATRIX_ESTIMATE'),p,p,True)
+              B=matrix(br,k,p);W=matrix(wr,k,k,True)
+              H=N+B.transpose()*W*B
+              # The approximate factor is merely a proposal. All verification below is exact.
+              Cf=as_float(C,p,p);d=np.sqrt(np.diag(Cf));CS=Cf/d[:,None]/d[None,:]
+              L=d[:,None]*np.linalg.cholesky(CS)
+              T=fmpq_mat([[rat(float(L[i,j])) if i>=j else fmpq(0) for j in range(p)] for i in range(p)])
+              assert all(T[i,i]>0 for i in range(p))
+              Q=T.transpose()*H*T
+              E=max(sum(abs(Q[i,j]-(1 if i==j else 0)) for j in range(p)) for i in range(p))
+              Eceil=ceil_decimal(E);assert Eceil<10**14
+              # Exact CH similarity check after diagonal scaling, no numerical eigenvalue needed.
+              J=C*H
+              # Diagonal scale C standard deviations, rounded as positive rationals.
+              S=[rat(float(x)) for x in d]
+              F=max(sum(abs(J[i,j]-(1 if i==j else 0))*S[j]/S[i] for j in range(p)) for i in range(p))
+              Fceil=ceil_decimal(F)
+              print('EXACT_SINEX',json.dumps(dict(name=name,sha256=hashlib.sha256(r.content).hexdigest(),dimension=p,constraints=k,congruence_inf_upper_numerator=Eceil,similarity_inf_upper_numerator=Fceil,denominator=10**14,positive=True)),flush=True)
+          PY
