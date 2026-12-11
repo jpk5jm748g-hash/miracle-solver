@@ -1,0 +1,66 @@
+name: Generic nanocurrent pulse charge ledger
+on:
+  pull_request:
+    paths: ['.github/workflows/generic-pulse-charge-ledger-20261211.yml']
+permissions:
+  contents: read
+jobs:
+  transient:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Install standard solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice python3-numpy
+          ngspice -v
+      - name: Independent current integral and capacitive charge diagnostic
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import subprocess, numpy as np, json
+          from pathlib import Path
+          # Generic ideal diode and capacitor benchmark, not a device-specific PDK.
+          for clamp,width_us in [(False,1),(True,1),(True,2),(True,10)]:
+              w=width_us*1e-6; t0=2e-6; end=t0+w+1e-9
+              off=end+1e-9
+              ctrl=f"PWL(0 5 {t0-2e-9} 5 {t0-1e-9} 0 {off} 0 {off+1e-9} 5)" if clamp else "0"
+              net=f"""Generic diode charge balance
+          Ioff 0 n DC 100p
+          Idrive 0 n PULSE(0 10n {t0} 1n 1n {w} 100u)
+          Cj n 0 5f
+          Vd n d 0
+          D1 d 0 TESTD
+          Vsh n ns 0
+          Scl ns 0 ctrl 0 CL
+          Vctrl ctrl 0 {ctrl}
+          .model TESTD D(Is=1e-24 N=2)
+          .model CL SW(Ron=1000 Roff=1e15 Vt=2.5 Vh=0.1)
+          .options abstol=1e-17 reltol=1e-7 vntol=1e-9
+          .tran 1n 16u 0 1n
+          .control
+          run
+          set wr_singlescale
+          set wr_vecnames
+          wrdata /tmp/pulse.dat v(n) i(Vd) i(Vsh)
+          quit
+          .endc
+          .end
+          """
+              Path('/tmp/pulse.cir').write_text(net)
+              subprocess.run(['ngspice','-b','/tmp/pulse.cir'],check=True,stdout=subprocess.DEVNULL)
+              z=np.loadtxt('/tmp/pulse.dat',skiprows=1)
+              t,v,d,s=z.T
+              def integ(x,a,b):
+                  mask=(t>a)&(t<b); tt=np.r_[a,t[mask],b]
+                  xx=np.r_[np.interp(a,t,x),x[mask],np.interp(b,t,x)]
+                  return np.trapz(xx,tt)
+              a=t0+1e-9; b=end
+              qin=(10e-9+100e-12)*(b-a); qd=integ(d,a,b); qs=integ(s,a,b)
+              qc=5e-15*(np.interp(b,t,v)-np.interp(a,t,v))
+              err=abs(qin-qd-qs-qc)/qin
+              dark=float(np.interp(1e-6,t,d)); darkv=float(np.interp(1e-6,t,v))
+              assert np.isfinite([qin,qd,qs,qc,err,dark]).all() and err<.01
+              if clamp: assert dark<1e-12 and abs(darkv)<1e-5
+              print("PULSE",json.dumps(dict(clamp=clamp,width_us=width_us,dark_A=dark,dark_V=darkv,input_C=qin,diode_C=qd,shunt_C=qs,capacitor_C=qc,dose_fraction=qd/qin,relative_charge_error=err)),flush=True)
+          print("PASS generic charge integration checks; not optical or transistor qualification")
+          PY
