@@ -1,0 +1,102 @@
+name: Arb GPT-Neo public checkpoint smoke
+on:
+  push:
+    branches: ['solver/arb-gptneo-smoke-20261211']
+    paths: ['.github/workflows/arb-gptneo-smoke-20261211.yml']
+permissions:
+  contents: read
+jobs:
+  certify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU solver
+        run: |
+          python -m pip install --disable-pip-version-check torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --disable-pip-version-check python-flint==0.6.0
+      - name: Public model ball-arithmetic smoke
+        shell: bash
+        run: |
+          cat > /tmp/arb_public.py <<'PY'
+          import hashlib,json,urllib.request,pathlib,platform
+          import torch,flint
+          from flint import arb,arb_mat,ctx
+          ctx.prec=128
+          torch.set_num_threads(1)
+          rev="31b56c644cc4c1a22fab966be0dff14c8e997b2f"
+          url="https://huggingface.co/roneneldan/TinyStories-1M/resolve/"+rev+"/"
+          p=pathlib.Path("pytorch_model.bin")
+          urllib.request.urlretrieve(url+"pytorch_model.bin",p)
+          h=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert h=="07f9609ea882b8163ff3b23d40e2b82cb715d409631beb15c84b164f3877dae7"
+          with urllib.request.urlopen(url+"config.json") as f: c=json.load(f)
+          w=torch.load(p,map_location="cpu",weights_only=True)
+          assert c["model_type"]=="gpt_neo" and c["activation_function"]=="gelu_new"
+          assert not any(n.endswith((".q_proj.bias",".k_proj.bias",".v_proj.bias")) for n in w)
+          d=c["hidden_size"];H=c["num_heads"];k=d//H;L=c["num_layers"]
+          def a(x):
+              n,q=float(x).as_integer_ratio()
+              return arb(n)/arb(q)
+          def mat(t):return arb_mat([[a(x) for x in row] for row in t.tolist()])
+          def make(r,s,f):return arb_mat([[f(i,j) for j in range(s)] for i in range(r)])
+          # Exact binary weights; decimal constants as specified by the mathematical graph.
+          W={};B={}
+          for name,t in w.items():
+              if ".h." in name and not name.endswith(("masked_bias","attention.bias")):
+                  if t.ndim==2:W[name]=mat(t).transpose()
+                  elif t.ndim==1:B[name]=[a(x) for x in t.tolist()]
+          for name in ("transformer.ln_f.weight","transformer.ln_f.bias"):
+              B[name]=[a(x) for x in w[name].tolist()]
+          def lin(x,p):
+              y=x*W[p+".weight"]
+              b=B.get(p+".bias")
+              return y if b is None else make(y.nrows(),y.ncols(),lambda i,j:y[i,j]+b[j])
+          def norm(x,p):
+              out=[]
+              for i in range(x.nrows()):
+                  row=[x[i,j] for j in range(d)]
+                  mean=sum(row,arb(0))/d
+                  z=[v-mean for v in row]
+                  q=(sum((v*v for v in z),arb(0))/d+arb(str(c["layer_norm_epsilon"]))).sqrt()
+                  out.append([z[j]/q*B[p+".weight"][j]+B[p+".bias"][j] for j in range(d)])
+              return arb_mat(out)
+          def gelu(x):
+              return x*(1+((2/arb.pi()).sqrt()*(x+arb("0.044715")*x*x*x)).tanh())/2
+          def forward(ids,patch=None):
+              T=len(ids)
+              x=mat(w["transformer.wte.weight"][ids])+mat(w["transformer.wpe.weight"][:T])
+              cache=[]
+              for l,kind in enumerate(c["attention_layers"]):
+                  p=f"transformer.h.{l}";q=p+".attn.attention"
+                  z=norm(x,p+".ln_1");Q,K,V=[lin(z,q+"."+s+"_proj") for s in ("q","k","v")]
+                  concat=[[arb(0) for _ in range(d)] for _ in ids]
+                  for i in range(T):
+                      js=list(range(max(0,i-c["window_size"]+1) if kind=="local" else 0,i+1))
+                      for head in range(H):
+                          rr=range(head*k,(head+1)*k)
+                          e=[sum((Q[i,j]*K[t,j] for j in rr),arb(0)).exp() for t in js]
+                          den=sum(e,arb(0))
+                          for j in rr:concat[i][j]=sum((v*V[t,j] for t,v in zip(js,e)),arb(0))/den
+                  x=x+lin(arb_mat(concat),q+".out_proj")
+                  z=lin(norm(x,p+".ln_2"),p+".mlp.c_fc")
+                  x=x+lin(make(z.nrows(),z.ncols(),lambda i,j:gelu(z[i,j])),p+".mlp.c_proj")
+                  if patch is not None and patch[0]==l:
+                      pos=patch[1];src=patch[2]
+                      x=make(T,d,lambda i,j:src[i,j] if i==pos else x[i,j])
+                  cache.append(x)
+              z=norm(x,"transformer.ln_f")
+              out=w.get("lm_head.weight",w["transformer.wte.weight"])
+              contrast=sum((z[T-1,j]*(a(out[100,j])-a(out[101,j])) for j in range(d)),arb(0))
+              return contrast,cache
+          clean,ca=forward([1,2,3,4,5,6]);donor,cb=forward([1,2,3,7,5,6])
+          rows=[]
+          for l in range(L):
+              for t in range(6):
+                  z,_=forward([1,2,3,4,5,6],(l,t,cb[l]))
+                  rows.append({"layer":l,"position":t,"ball":str(z),"sign":1 if z>0 else -1 if z<0 else 0})
+          print("ARB_RESULT "+json.dumps({"sha256":h,"revision":rev,"torch":torch.__version__,"flint":flint.__version__,"precision":ctx.prec,"python":platform.python_version(),"clean":str(clean),"donor":str(donor),"rows":rows}))
+                    PY
+          python /tmp/arb_public.py
