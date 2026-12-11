@@ -1,0 +1,50 @@
+name: Generic passive AC circuit verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-ngspice-ac.yml'
+permissions:
+  contents: read
+jobs:
+  ngspice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Check standard RLC network against complex arithmetic
+        run: |
+          cat > generic.cir <<'EOF'
+          Generic passive RLC textbook network
+          V1 in 0 AC 1
+          R1 in a 2
+          L1 a out 10u
+          C1 in out 10n
+          R2 out 0 20
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          set numdgt=15
+          ac lin 21 10000 200000
+          wrdata ac.txt v(out)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b generic.cir
+          python3 - <<'PY'
+          import math,sys
+          worst=0.; count=0
+          for line in open("ac.txt"):
+              try: f,re,im=map(float,line.split())
+              except ValueError: continue
+              w=2*math.pi*f
+              z=1/(1/(2+1j*w*1e-5)+1j*w*1e-8)
+              target=20/(20+z)
+              worst=max(worst,abs(complex(re,im)-target)); count+=1
+          print("Python",sys.version.split()[0],"points",count,"max_abs_error",worst)
+          assert count==21 and worst<1e-7
+          PY
