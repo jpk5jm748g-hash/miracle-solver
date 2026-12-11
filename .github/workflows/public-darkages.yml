@@ -1,0 +1,79 @@
+name: Public DarkAges deposited-energy benchmark
+on:
+  push:
+    branches: [public-darkages-deposition-20261211]
+    paths: ['.github/workflows/public-darkages.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-darkages.yml']
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Public DarkAges electron and photon injection
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/da-results
+          python -m pip install numpy==1.23.5 scipy==1.10.1 pyyaml dill future
+          python -m pip freeze > /tmp/da-results/environment.txt
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/GFAbellan/ExoCLASS.git /tmp/exoclass
+          cd /tmp/exoclass
+          git rev-parse HEAD | tee /tmp/da-results/upstream.txt
+          git sparse-checkout set DarkAgesModule
+          test "$(git rev-parse HEAD)" = 7c4b26e50d240f1f45f120b623aab2dba13094fd
+          cd DarkAgesModule
+          du -sh transfer_functions || true
+          ls -lh transfer_functions/original
+          sha256sum transfer_functions/original/*.dat > /tmp/da-results/source-sha256.txt
+          python - <<'PY'
+          import numpy as np, pathlib, json
+          out=pathlib.Path('/tmp/da-results')
+          files=sorted(pathlib.Path('transfer_functions/original').glob('Transfer_*.dat'))
+          data=[]
+          for f in files:
+              a=np.loadtxt(f,usecols=(0,1,2,3,4))
+              u,e,v=[np.unique(a[:,i]) for i in range(3)]
+              assert len(a)==len(u)*len(e)*len(v)
+              assert np.array_equal(a[:,0],np.repeat(u,len(e)*len(v)))
+              assert np.array_equal(a[:,1],np.tile(np.repeat(e,len(v)),len(u)))
+              assert np.array_equal(a[:,2],np.tile(v,len(u)*len(e)))
+              a=a[:,3:].reshape(len(u),len(e),len(v),2)
+              print(f.name,a.shape,'minmax',a.min(),a.max())
+              data.append((f.stem,u,e,v,a))
+          assert len(data)==6
+          u,e,v=data[0][1:4]
+          assert all(np.array_equal(r[1],u) and np.array_equal(r[2],e) and np.array_equal(r[3],v) for r in data)
+          H=lambda x:np.sqrt(.3153*x**3+.0000921*x**4+1-.3153-.0000921)
+          # Eq. 2.14 long-lived decay limit; alpha=0, monochromatic kinetic energy at exact native nodes.
+          # Transfer tables already carry the deposition-bin weights; no extra redshift step.
+          mask=v[None,:]>=u[:,None]
+          W=mask*H(u)[:,None]/H(v)[None,:]
+          selected=np.array([np.argmin(abs(e-x)) for x in [6.,7.,8.,9.,10.]])
+          summary=[]
+          for species,si in [('electron',0),('photon',1)]:
+            for j in selected:
+              curves=np.stack([(r[4][:,j,:,si]*W).sum(axis=1) for r in data],axis=1)
+              assert np.all(np.isfinite(curves))
+              np.savetxt(out/f'{species}-{j}.csv',np.column_stack([u,curves]),delimiter=',',header='one_plus_z,'+','.join(r[0] for r in data),comments='')
+              row={'species':species,'log10_kinetic_eV':float(e[j]),'points':len(u),'samples':[]}
+              for z in [100,300,1000,2000]:
+                  i=np.argmin(abs(u-(z+1)));row['samples'].append([float(u[i]),*curves[i].tolist()])
+              summary.append(row)
+          (out/'summary.json').write_text(json.dumps({'columns':[r[0] for r in data],'table_shape':list(data[0][4].shape),'rows':summary},indent=2))
+          print(json.dumps({'columns':[r[0] for r in data],'table_shape':list(data[0][4].shape),'rows':summary}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-darkages-deposition
+          path: /tmp/da-results/
+          retention-days: 14
