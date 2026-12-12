@@ -1,0 +1,146 @@
+name: Public HMP2 week alignment and held-out forecast baseline
+on:
+  push:
+    branches: ['solver/public-hmp2-week-alignment-20261212']
+    paths: ['.github/workflows/public-hmp2-week-alignment.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 pandas==2.2.3 scikit-learn==1.6.1
+      - name: Public processed assay linkage and longitudinal baselines
+        run: |
+          python - <<'PY'
+          import io, zipfile, json, hashlib, urllib.request, platform
+          import numpy as np, pandas as pd, scipy, sklearn
+          from sklearn.model_selection import GroupKFold
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.impute import SimpleImputer
+          from sklearn.pipeline import make_pipeline
+          from sklearn.linear_model import Ridge
+          print("ENV",platform.python_version(),np.__version__,pd.__version__,scipy.__version__,sklearn.__version__,flush=True)
+          def get(url,limit=80_000_000):
+              with urllib.request.urlopen(url,timeout=90) as r: raw=r.read(limit+1)
+              assert len(raw)<=limit
+              print("SOURCE",url,len(raw),hashlib.sha256(raw).hexdigest(),flush=True)
+              return raw
+          public="https://raw.githubusercontent.com/sterrettJD/poly-omics-risk/9afd1d1eb1ed1cf94fec9915e8620db855443f4a/hmp2_metadata.csv"
+          fields=["External ID","Participant ID","week_num","data_type","site_name","diagnosis"]
+          md=pd.read_csv(io.BytesIO(get(public)),usecols=fields,low_memory=False)
+          md=md.dropna(subset=["External ID","Participant ID","week_num"])
+          md["week_num"]=pd.to_numeric(md.week_num,errors="coerce")
+          md=md[md.week_num.notna() & (md.week_num>=0) & (md.week_num%1==0)]
+          md["week_num"]=md.week_num.astype(int)
+          print("ASSAY_TYPES",json.dumps(md.data_type.fillna("missing").value_counts().to_dict()),flush=True)
+          base="https://raw.githubusercontent.com/biobakery/MTX_model/075010b0c764f3c2de391e019ae6e213dcc506af/inst/extdata/"
+          def table(url,**kw):return pd.read_csv(io.BytesIO(get(url)),sep="\t",**kw)
+          R=table(base+"HMP2_pwyRNA.tsv",index_col=0); D=table(base+"HMP2_pwyDNA.tsv",index_col=0); M=table(base+"HMP2_metadata.tsv",index_col=0)
+          assert R.index.is_unique and D.index.is_unique and M.index.is_unique
+          # Assign each microbial sample only when ID and documented participant agree,
+          # with unambiguous week across all matching rows.
+          common=R.index.intersection(D.index).intersection(M.index)
+          mm=md[md["External ID"].isin(common)].copy()
+          mm=mm[mm["Participant ID"].astype(str)==mm["External ID"].map(M.subject.astype(str))]
+          q=mm.groupby("External ID").agg(g=("Participant ID","first"),w=("week_num","first"),ng=("Participant ID","nunique"),nw=("week_num","nunique"))
+          q=q[(q.ng==1)&(q.nw==1)]
+          ids=q.index.intersection(common)
+          def to_week(X,q):
+              X=X.loc[q.index].apply(pd.to_numeric,errors="coerce")
+              X.index=pd.MultiIndex.from_arrays([q.g.astype(str),q.w.astype(int)],names=["g","w"])
+              return X.groupby(level=[0,1]).mean().sort_index()
+          rr=to_week(R,q.loc[ids]); dd=to_week(D,q.loc[ids])
+          # Host biopsies: only the exact documented assay category, no methylome rows.
+          hu="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE111nnn/GSE111889/suppl/GSE111889_host_tx_counts.tsv.gz"
+          H=pd.read_csv(io.BytesIO(get(hu,25_000_000)),sep="\t",compression="gzip",index_col=0).T
+          hm=md[md.data_type.astype(str).str.lower().eq("host_transcriptomics") & md["External ID"].isin(H.index)]
+          hq=hm.groupby("External ID").agg(g=("Participant ID","first"),w=("week_num","first"),ng=("Participant ID","nunique"),nw=("week_num","nunique"))
+          hq=hq[(hq.ng==1)&(hq.nw==1)]
+          H=H.loc[hq.index].apply(pd.to_numeric,errors="coerce")
+          H=H.loc[:,np.isfinite(H).all(0)]
+          ok=(H>=0).all(1)&(H.sum(1)>0)
+          H=H.loc[ok]; hq=hq.loc[H.index]
+          H=np.log1p(H.div(H.sum(1),axis=0)*1e6)
+          hh=to_week(H,hq)
+          cbase="https://raw.githubusercontent.com/borenstein-lab/microbiome-metabolome-curated-data/89a519d8c832008fbc6e650453e83e2f04858d02/data/processed_data/iHMP_IBDMDB_2019/"
+          cm=table(cbase+"metadata.tsv")
+          cm["w"]=pd.to_numeric(cm.week_num,errors="coerce")
+          cm=cm.dropna(subset=["Sample","Subject","w"])
+          cm=cm[(cm.w>=0)&(cm.w%1==0)]
+          assert cm.Sample.is_unique
+          cm["g"]=cm.Subject.astype(str);cm["w"]=cm.w.astype(int)
+          cm=cm.set_index("Sample")
+          def report(name,idx):print("COVERAGE",name,json.dumps(dict(weeks=len(idx),participants=idx.get_level_values("g").nunique())),flush=True)
+          report("DNA_RNA",rr.index);report("host",hh.index)
+          report("host_DNA_RNA",hh.index.intersection(rr.index))
+          # Metabolite table: match exact curated sample names, then aggregate by week.
+          raw=get(cbase+"mtb.tsv.zip")
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              names=[n for n in z.namelist() if n.endswith(".tsv") and not n.startswith("__MACOSX")]
+              assert len(names)==1 and z.getinfo(names[0]).file_size<500_000_000
+              with z.open(names[0]) as f: B=pd.read_csv(f,sep="\t",index_col=0,low_memory=False)
+          B.index=B.index.astype(str); B.columns=B.columns.astype(str)
+          row=len(set(cm.index)&set(B.index));col=len(set(cm.index)&set(B.columns))
+          assert max(row,col)>0 and row!=col
+          if col>row:B=B.T
+          assert B.index.is_unique
+          bi=B.index.intersection(cm.index)
+          bb=to_week(B,cm.loc[bi,["g","w"]]);del B
+          report("metabolites",bb.index)
+          report("DNA_RNA_MBX",rr.index.intersection(bb.index))
+          report("host_DNA_RNA_MBX",hh.index.intersection(rr.index).intersection(bb.index))
+          # Forecast the next recorded biomarker conditional on a known forecast horizon.
+          # Features must be available at the starting week; no future assay is used.
+          cm["v"]=pd.to_numeric(cm.fecalcal,errors="coerce")
+          bm=cm[cm.v.notna()&(cm.v>=0)].copy();bm["v"]=np.log1p(bm.v)
+          bm=bm.groupby(["g","w"]).v.mean().reset_index().sort_values(["g","w"])
+          bm["future"]=bm.groupby("g").v.shift(-1);bm["fw"]=bm.groupby("g").w.shift(-1)
+          bm["dt"]=bm.fw-bm.w;bm=bm.dropna();bm=bm[bm.dt>0].set_index(["g","w"])
+          def compare(label,layers):
+              ix=bm.index
+              for a in layers:ix=ix.intersection(a.index)
+              b=bm.loc[ix];g=ix.get_level_values("g").to_numpy(); y=b.future.to_numpy();x=b.v.to_numpy();dt=b.dt.to_numpy()
+              print("FORECAST_COVERAGE",label,json.dumps(dict(n=len(y),participants=len(set(g)),gap_min=float(dt.min()) if len(dt) else None,gap_max=float(dt.max()) if len(dt) else None)),flush=True)
+              if len(set(g))<10:return
+              features=[a.loc[ix].to_numpy(float) for a in layers]
+              preds={k:np.zeros(len(y)) for k in ["persistence","relaxation","clinical_ridge","omics_ridge"]}
+              preds["persistence"]=x.copy()
+              def weights(g):return 1/pd.Series(g).map(pd.Series(g).value_counts()).to_numpy()
+              base=np.column_stack([x,np.log1p(dt)])
+              for tr,te in GroupKFold(5).split(base,y,g):
+                  assert not set(g[tr])&set(g[te])
+                  w=weights(g[tr]);w*=len(w)/w.sum()
+                  best=(np.inf,0,0)
+                  for k in np.r_[0,np.logspace(-3,1,241)]:
+                      e=np.exp(-k*dt[tr]);r=1-e;den=np.sum(w*r*r)
+                      mu=np.sum(w*r*(y[tr]-e*x[tr]))/den if den else np.average(y[tr],weights=w)
+                      loss=np.sum(w*(y[tr]-e*x[tr]-r*mu)**2)
+                      if loss<best[0]:best=(loss,k,mu)
+                  _,k,mu=best;e=np.exp(-k*dt[te]);preds["relaxation"][te]=e*x[te]+(1-e)*mu
+                  a=[base[tr]];b0=[base[te]]
+                  for X in features:
+                      z=X[tr];zz=X[te];keep=np.isfinite(z).mean(0)>=.8
+                      z=z[:,keep];zz=zz[:,keep]
+                      if not z.shape[1]:continue
+                      im=SimpleImputer(strategy="median");z=im.fit_transform(z);zz=im.transform(zz)
+                      cols=np.argsort(z.var(0),kind="stable")[-min(32,z.shape[1]):]
+                      a.append(z[:,cols]);b0.append(zz[:,cols])
+                  for name,A,B0 in [("clinical_ridge",base[tr],base[te]),("omics_ridge",np.hstack(a),np.hstack(b0))]:
+                      model=make_pipeline(StandardScaler(),Ridge(alpha=100))
+                      model.fit(A,y[tr],ridge__sample_weight=w)
+                      preds[name][te]=model.predict(B0)
+              w=weights(g)
+              print("FORECAST",label,json.dumps({k:float(np.sqrt(np.average((v-y)**2,weights=w))) for k,v in preds.items()}),flush=True)
+          compare("paired_DNA_RNA",[dd,rr])
+          compare("paired_DNA_RNA_MBX",[dd,rr,bb])
+          compare("all_four",[dd,rr,bb,hh])
+          PY
