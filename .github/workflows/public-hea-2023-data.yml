@@ -1,0 +1,53 @@
+name: Public published HEA thermodynamics source audit
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-hea-2023-data.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve open repository metadata and small source files
+        run: |
+          mkdir -p output
+          python3 - <<'PY' | tee output/retrieval.log
+          import urllib.request, pathlib, json, hashlib
+          root=pathlib.Path('output')
+          def get(url,limit):
+              req=urllib.request.Request(url,headers={'User-Agent':'Public scientific data reproducibility audit'})
+              with urllib.request.urlopen(req,timeout=25) as r:
+                  b=r.read(limit+1)
+              assert len(b)<=limit
+              return b
+          for rec in (7633180,7063003):
+              try:
+                  raw=get('https://zenodo.org/api/records/'+str(rec),2000000)
+                  m=json.loads(raw); (root/('record_'+str(rec)+'.json')).write_bytes(raw)
+                  print('record',rec,m.get('metadata',{}).get('title'),flush=True)
+                  for f in m.get('files',[]):
+                      key=f['key']; print(key,f.get('size'),f.get('checksum'),flush=True)
+                      if rec!=7633180 or f['size']>15000000 or not key.lower().endswith(('.json','.py','.ipynb','.md','.txt','.zip')): continue
+                      try:
+                          data=get(f['links']['self'],15000000)
+                          if f.get('checksum','').startswith('md5:'): assert hashlib.md5(data).hexdigest()==f['checksum'][4:]
+                          assert len(data)==f['size']
+                          (root/pathlib.Path(key).name).write_bytes(data)
+                          print('verified',key,hashlib.sha256(data).hexdigest(),flush=True)
+                      except Exception as e: print('ASSET ERROR',key,repr(e),flush=True)
+              except Exception as e: print('RECORD ERROR',rec,repr(e),flush=True)
+          try:
+              url='https://data.orchid-project.org/literature/systems/CO-CR-FE-MN-NI.json'
+              b=get(url,5000000);json.loads(b);(root/'orchid_quinary.json').write_bytes(b)
+              print('ORCHID',len(b),hashlib.sha256(b).hexdigest())
+          except Exception as e: print('ORCHID ERROR',repr(e))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-hea-2023-source
+          path: output/
+          retention-days: 90
