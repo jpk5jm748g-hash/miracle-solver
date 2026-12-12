@@ -1,0 +1,39 @@
+name: Public Cs spinor X2C weak response
+on:
+  push:
+    branches: [public-benchmark/cs-apv-table-2021]
+    paths:
+      - 'benchmarks/cs_spinor_x2c_pv.py'
+      - '.github/workflows/cs-spinor-x2c-pv.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  atomic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [0, 1]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - run: |
+          set -o pipefail
+          python benchmarks/cs_spinor_x2c_pv.py ${{ matrix.mode }} | tee cs-x2c-pv.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs-x2c-pv-${{ matrix.mode }}
+          path: |
+            cs-x2c-pv.json
+            cs-x2c-pv.log
