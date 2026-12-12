@@ -51,7 +51,7 @@ jobs:
           MDP dp gp tail 0 NM W=10u L=1u
           MDM dm gm tail 0 NM W=10u L=1u
           ITAIL tail 0 20u
-          BCMP cmp 0 V=0.5*(1+tanh(10000*(v(dm)-v(dp))))
+          BCMP cmp 0 V=0.5*(1+tanh(300*(v(dm)-v(dp))))
           """
               for i in range(3,-1,-1):
                   t=25+40*(3-i)
@@ -66,7 +66,7 @@ jobs:
           C{i} dac b{i} {2**i}p
           """
               deck+="""
-          .options reltol=1e-6 abstol=1e-14 vntol=1e-8
+          .options method=gear maxord=2 reltol=1e-5 abstol=1e-12 vntol=1e-7
           .tran 0.1n 199n 0 0.1n UIC
           .meas tran held FIND v(h) AT=23n
           .meas tran b0 FIND v(mem0) AT=198n
@@ -77,8 +77,14 @@ jobs:
           .end
           """
               p=root/(f'code_{code:02}.cir');p.write_text(deck)
-              run=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=30)
-              log=run.stdout+run.stderr;p.with_suffix('.log').write_text(log)
+              try:
+                  run=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=20)
+                  log=run.stdout+run.stderr
+              except subprocess.TimeoutExpired as exc:
+                  def dec(x):return x.decode(errors='replace') if isinstance(x,bytes) else (x or '')
+                  log=dec(exc.stdout)+dec(exc.stderr)+'\\nTIMEOUT\\n'
+                  run=subprocess.CompletedProcess(exc.cmd,124)
+              p.with_suffix('.log').write_text(log)
               vals={}
               for k in ['held','b0','b1','b2','b3','vdac']:
                   m=re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',log)
