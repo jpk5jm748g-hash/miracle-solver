@@ -1,0 +1,72 @@
+name: Generic passive RC benchmark
+on:
+  push:
+    branches: [solver-rc-benchmark-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+      - name: Verify generic circuit tolerance corners
+        shell: bash
+        run: |
+          mkdir -p rc-output
+          ngspice --version > rc-output/version.txt 2>&1
+          python3 --version >> rc-output/version.txt
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > rc-output/run-info.txt
+          cat > rc-output/verify.py <<'PY'
+          import csv, math, itertools, subprocess
+          from pathlib import Path
+          root=Path('rc-output')
+          rows=[]
+          for i,(r,l,c) in enumerate(itertools.product((900,1000,1100),(9000,10000,11000),(0.9e-6,1e-6,1.1e-6))):
+              stem=f'case{i:02d}'
+              deck=f"""Passive RC benchmark
+          V1 in 0 PWL(0 0 1m 0 1.001m 1 8m 1)
+          R1 in out {r}
+          RL out 0 {l}
+          C1 out 0 {c}
+          .control
+          set wr_singlescale
+          tran 2u 8m 0 2u
+          wrdata {stem}.dat v(out)
+          quit
+          .endc
+          .end
+          """
+              (root/(stem+'.cir')).write_text(deck)
+              p=subprocess.run(['ngspice','-b',stem+'.cir'],cwd=root,capture_output=True,text=True)
+              (root/(stem+'.log')).write_text(p.stdout+p.stderr)
+              p.check_returncode()
+              g=l/(r+l); tau=(r*l/(r+l))*c
+              ramp=1e-6
+              v2=g*(1+tau/ramp*math.expm1(-ramp/tau))
+              def exact(t):
+                  s=t-.001
+                  if s<=0:return 0.
+                  if s<ramp:return g*(s+tau*math.expm1(-s/tau))/ramp
+                  return g+(v2-g)*math.exp(-(s-ramp)/tau)
+              points=[list(map(float,line.split())) for line in (root/(stem+'.dat')).read_text().splitlines() if line.strip()]
+              err=max(abs(p[1]-exact(p[0])) for p in points)
+              rows.append((i,r,l,c,len(points),err))
+          with (root/'summary.csv').open('w',newline='') as f:
+              w=csv.writer(f);w.writerow(['case','R','RL','C','points','max_abs_error_V']);w.writerows(rows)
+          print('cases',len(rows),'max_error',max(r[-1] for r in rows))
+          assert len(rows)==27 and max(r[-1] for r in rows)<5e-5
+          PY
+          python3 rc-output/verify.py | tee rc-output/verification.log
+          (cd rc-output && sha256sum * > /tmp/rc-sha256.txt && mv /tmp/rc-sha256.txt SHA256SUMS.txt)
+      - name: Preserve outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-rc-benchmark
+          path: rc-output/
+          retention-days: 90
