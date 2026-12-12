@@ -1,0 +1,79 @@
+name: Rational certificate for a generic two-slot joint decision SDP
+on:
+  push:
+    branches: ["solver/rational-tester-20261212"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==1.26.4 cvxpy==1.6.5 scs==3.2.7
+      - name: Solve and check rational certificates
+        run: |
+          python - <<'PY'
+          import numpy as np, cvxpy as cp, json
+          from fractions import Fraction as F
+          I=lambda n:np.eye(n,dtype=int).astype(object)
+          def qmat(A): return np.array([[F(int(round(float(v)*10**9)),10**9) for v in row] for row in A],dtype=object)
+          def pt(A): n=len(A)//2; return A[:n,:n]+A[n:,n:]
+          def dot(A,B): return sum((a*b for a,b in zip(A.flat,B.T.flat)),F(0))
+          def pd(A):
+              A=A.copy(); piv=[]
+              assert np.array_equal(A,A.T)
+              for k in range(len(A)):
+                  d=A[k,k]
+                  if d<=0:return False
+                  piv.append(d)
+                  for i in range(k+1,len(A)):
+                      for j in range(i,len(A)):
+                          A[j,i]=A[i,j]=A[i,j]-A[i,k]*A[j,k]/d
+              return True
+          G=[(s,r) for s in [1,-1] for r in [F(1,2),F(3,4)]]
+          J=[]
+          for s,r in G:
+              v=np.array([F(1),F(0),F(0),s*r],dtype=object)
+              A=np.outer(v,v); A[1,1]+=1-r*r
+              J.append(np.kron(A,A))
+          cost=[[4*int(s!=h)+(r*r-e*e)**2 for h,e in G] for s,r in G]
+          Jf=[np.asarray(x,float) for x in J]
+          T=[cp.Variable((16,16),symmetric=True) for _ in G]
+          S=cp.Variable((8,8),symmetric=True); R=cp.Variable((2,2),symmetric=True); t=cp.Variable()
+          con=[x>>0 for x in T]+[S>>0,R>>0,sum(T)==cp.kron(np.eye(2),S),S[:4,:4]+S[4:,4:]==cp.kron(np.eye(2),R),cp.trace(R)==1]
+          for j in range(4):con+=[sum(float(cost[j][k])*cp.trace(T[k]@Jf[j]) for k in range(4))<=t]
+          p=cp.Problem(cp.Minimize(t),con);p.solve(solver='SCS',eps=1e-8,max_iters=100000)
+          assert p.status in ['optimal','optimal_inaccurate']
+          Y=cp.Variable((16,16),symmetric=True); Z=cp.Variable((4,4),symmetric=True); z=cp.Variable(); w=cp.Variable(4,nonneg=True)
+          con=[cp.sum(w)==1,Y[:8,:8]+Y[8:,8:]>>cp.kron(np.eye(2),Z),Z[:2,:2]+Z[2:,2:]>>z*np.eye(2)]
+          for k in range(4):con+=[sum(w[j]*float(cost[j][k])*Jf[j] for j in range(4))-Y>>0]
+          d=cp.Problem(cp.Maximize(z),con);d.solve(solver='SCS',eps=1e-8,max_iters=100000)
+          assert d.status in ['optimal','optimal_inaccurate']
+          raw={'T':[qmat(x.value) for x in T],'S':qmat(S.value),'R':qmat(R.value),'Y':qmat(Y.value),'Z':qmat(Z.value),'z':F(round(float(z.value)*10**9),10**9),'w':[F(round(float(x)*10**9),10**9) for x in w.value]}
+          rr=raw['R']+(1-np.trace(raw['R']))*I(2)/2
+          ss=raw['S']+np.kron(I(2)/2,np.kron(I(2),rr)-pt(raw['S']))
+          tt=[x+(np.kron(I(2),ss)-sum(raw['T']))/4 for x in raw['T']]
+          for k in range(1,10):
+              a=F(10**k,10**9)
+              r=(1-a)*rr+a*I(2)/2;s=(1-a)*ss+a*I(8)/4
+              ts=[(1-a)*x+a*I(16)/16 for x in tt]
+              if all(pd(x) for x in [r,s]+ts):break
+          else:raise AssertionError('primal repair failed')
+          assert np.trace(r)==1 and np.array_equal(pt(s),np.kron(I(2),r)) and np.array_equal(sum(ts),np.kron(I(2),s))
+          U=max(sum(cost[j][k]*dot(ts[k],J[j]) for k in range(4)) for j in range(4))
+          ww=[max(F(0),x) for x in raw['w']];ww=[x/sum(ww) for x in ww]
+          cc=[sum(ww[j]*cost[j][k]*J[j] for j in range(4)) for k in range(4)]
+          for k in range(1,10):
+              b=F(10**k,10**9);y=raw['Y']-b*I(16);zz=raw['Z']-3*b*I(4);L=raw['z']-7*b
+              if all(pd(c-y) for c in cc) and pd(pt(y)-np.kron(I(2),zz)) and pd(pt(zz)-L*I(2)):break
+          else:raise AssertionError('dual repair failed')
+          assert all(x>=0 for x in ww) and sum(ww)==1 and L<=U
+          print(json.dumps({'float_primal':p.value,'float_dual':d.value,'lower':str(L),'upper':str(U),'lower_decimal':float(L),'upper_decimal':float(U),'width':float(U-L),'primal_mix':str(a),'dual_shift':str(b),'exact_status':'PASS','cvxpy':cp.__version__,'numpy':np.__version__}))
+          # Raw rationalized matrices: integers in units 1e-9. Save full independent replay witness.
+          enc=lambda x:np.vectorize(lambda v:int(v*10**9),otypes=[object])(x).tolist()
+          print('WITNESS='+json.dumps({'T':[enc(x) for x in raw['T']],'S':enc(raw['S']),'R':enc(raw['R']),'Y':enc(raw['Y']),'Z':enc(raw['Z']),'z':int(raw['z']*10**9),'w':[int(x*10**9) for x in raw['w']]},separators=(',',':')))
+          PY
