@@ -1,0 +1,67 @@
+name: Public compact DarkHistory NN benchmark
+on:
+  push:
+    branches: [public-darkhistory-compact-20261212]
+    paths: ['.github/workflows/public-darkhistory-compact.yml']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-darkhistory-compact.yml']
+permissions:
+  contents: read
+jobs:
+  public-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Compact upstream benchmark
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '1'
+          TF_NUM_INTRAOP_THREADS: '2'
+          TF_NUM_INTEROP_THREADS: '1'
+          CUDA_VISIBLE_DEVICES: ''
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/dhcompact /tmp/dhdata
+          git clone https://github.com/hongwanliu/DarkHistory.git /tmp/dh
+          cd /tmp/dh
+          git checkout 081992597f0832ef619766058e0cab8513fd9145
+          git rev-parse HEAD | tee /tmp/dhcompact/upstream.txt
+          ls -la
+          find . -name config.py -o -name main.py
+          python -m pip install numpy==1.23.5 scipy==1.10.1 tensorflow-cpu==2.12.1 h5py matplotlib tqdm dill future astropy
+          export PYTHONPATH="/tmp/dh:${PYTHONPATH:-}"
+          curl -fsSL --connect-timeout 15 --max-time 180 https://zenodo.org/records/6819281/files/DHdata_v1_1.zip -o /tmp/dhdata/data.zip
+          echo 'c220690f6a4b9a5854e68c18ec24b4cf  /tmp/dhdata/data.zip' | md5sum -c -
+          sha256sum /tmp/dhdata/data.zip > /tmp/dhcompact/source-sha256.txt
+          unzip -q /tmp/dhdata/data.zip -d /tmp/dhdata
+          find /tmp/dhdata -maxdepth 3 -type f | head -80 || true
+          export DH_DATA_DIR=/tmp/dhdata
+          test -f "$DH_DATA_DIR/binning.p"
+          test -n "$DH_DATA_DIR"
+          python -m pip freeze > /tmp/dhcompact/environment.txt
+          grep -n "data_path_default\|tf_mode" config.py main.py | head -25 || true
+          python - <<'PY'
+          import inspect,numpy as np
+          import scipy.interpolate as si
+          # Compatibility alias for the official old data pickle, same SciPy class.
+          si.interpolate.RegularGridInterpolator=si.RegularGridInterpolator
+          from main import evolve
+          print(inspect.signature(evolve),flush=True)
+          assert 'tf_mode' in inspect.signature(evolve).parameters
+          for c in ['elec_delta','phot_delta']:
+              d=evolve(DM_process='decay',mDM=1e8,lifetime=3e25,primary=c,start_rs=3000.,end_rs=2000.,coarsen_factor=12,backreaction=True,helium_TLA=True,tf_mode='nn',use_tqdm=False)
+              a={k:np.asarray(v) for k,v in d.items() if k in ['rs','x','Tm','f','f_high','f_low']}
+              print(c,[(k,v.shape) for k,v in a.items()],flush=True)
+              assert len(a['rs'])>10
+              np.savez_compressed('/tmp/dhcompact/'+c+'.npz',**a)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-darkhistory-compact
+          path: /tmp/dhcompact
+          retention-days: 14
