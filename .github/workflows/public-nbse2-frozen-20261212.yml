@@ -1,0 +1,35 @@
+name: Public NbSe2 frozen displacement reference
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/nbse2_frozen_20261212.py'
+      - '.github/workflows/public-nbse2-frozen-20261212.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        mesh: [32, 48]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 pyscf==2.10.0
+      - run: python -u benchmarks/nbse2_frozen_20261212.py ${{ matrix.mesh }} 2>&1 | tee grid${{ matrix.mesh }}.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-grid-${{ matrix.mesh }}
+          retention-days: 90
+          path: |
+            outputs/
+            grid*.log
