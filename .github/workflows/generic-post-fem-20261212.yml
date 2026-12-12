@@ -25,6 +25,7 @@ jobs:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
         run: |
+          set -euo pipefail
           cat > evidence/benchmark.py <<'PY'
           import numpy as np, json, skfem
           from skfem import MeshTet, Basis, FacetBasis, ElementTetP1, ElementVector, asm, condense, solve, LinearForm
@@ -57,11 +58,12 @@ jobs:
               lo=L/(lam+2*mu); hi=L/E
               assert abs(heat-kappa/L)<1e-9
               assert lo-1e-8<=comp<=hi+1e-8
-              rows.append(dict(aspect=L,subdivisions_per_width=n,tets=mesh.nelements,elastic_dofs=v.N,thermal_conductance=heat,thermal_exact=kappa/L,max_temperature_error=float(np.max(np.abs(T-exactT))),compliance_FE=comp,compliance_analytical_lower=lo,compliance_analytical_upper=hi,scope='clamped bottom, uniform axial traction, free sides; not complete device'))
+              rows.append(dict(aspect=L,subdivisions_per_width=n,tets=int(mesh.nelements),elastic_dofs=int(v.N),thermal_conductance=heat,thermal_exact=kappa/L,max_temperature_error=float(np.max(np.abs(T-exactT))),compliance_FE=comp,compliance_analytical_lower=lo,compliance_analytical_upper=hi,scope='clamped bottom, uniform axial traction, free sides; not complete device'))
           with open('evidence/results.json','w') as f: json.dump(rows,f,indent=2)
           print(json.dumps(rows,indent=2))
           PY
-          python evidence/benchmark.py | tee evidence/run.log
+          python evidence/benchmark.py 2>&1 | tee evidence/run.log
+          python -c "import json; assert len(json.load(open('evidence/results.json')))==9"
       - name: Preserve evidence
         if: always()
         uses: actions/upload-artifact@v4
