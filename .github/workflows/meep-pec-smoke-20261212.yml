@@ -1,0 +1,57 @@
+name: Generic Meep PEC cavity verification
+on:
+  push:
+    branches: [solver/meep-pec-smoke-20261212]
+    paths: [.github/workflows/meep-pec-smoke-20261212.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generic-cavity:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - name: Install distribution solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-meep python3-numpy
+          dpkg-query -W python3-meep libmeep7 || dpkg-query -W python3-meep
+      - name: Independent PEC cavity test
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import meep as mp
+          import numpy as np
+          import json
+          reference = 2**0.5/2
+          rows = []
+          for res in (16,24):
+              geom=[]
+              for axis in range(3):
+                  for sign in (-1,1):
+                      center=[0.0]*3
+                      center[axis]=sign*0.6
+                      size=[1.4]*3
+                      size[axis]=0.2
+                      geom.append(mp.Block(center=mp.Vector3(*center),size=mp.Vector3(*size),material=mp.metal))
+              sim=mp.Simulation(cell_size=mp.Vector3(1.4,1.4,1.4),geometry=geom,
+                   sources=[mp.Source(mp.GaussianSource(reference,fwidth=0.2),component=mp.Ez,center=mp.Vector3())],
+                   resolution=res)
+              monitor=mp.Harminv(mp.Ez,mp.Vector3(),reference,0.18)
+              sim.run(mp.after_sources(monitor),until_after_sources=60)
+              modes=[m for m in monitor.modes if abs(m.freq-reference)<0.08]
+              assert modes, 'No matching cavity mode'
+              m=min(modes,key=lambda m:abs(m.freq-reference))
+              rows.append({'resolution':res,'frequency':float(m.freq),'relative_error':float(abs(m.freq-reference)/reference)})
+              sim.reset_meep()
+          out={'generic_reference':reference,'rows':rows,'scope':'public generic 3D PEC cavity only; no device data'}
+          print(json.dumps(out,indent=2))
+          with open('cavity-result.json','w') as f:json.dump(out,f,indent=2)
+          assert rows[-1]['relative_error']<0.03
+          PY
+      - name: Archive solver result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-pec-cavity-result
+          path: cavity-result.json
+          retention-days: 14
