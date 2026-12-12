@@ -39,9 +39,11 @@ jobs:
           sha256sum /tmp/dhdata/data.zip > /tmp/dhcompact/source-sha256.txt
           unzip -q /tmp/dhdata/data.zip -d /tmp/dhdata
           find /tmp/dhdata -maxdepth 3 -type f | head -80 || true
-          export DH_DATA_DIR=$(find /tmp/dhdata -type d -name DHdata_v1_1 | head -1)
+          export DH_DATA_DIR=/tmp/dhdata
+          test -f "$DH_DATA_DIR/binning.p"
           test -n "$DH_DATA_DIR"
           python -m pip freeze > /tmp/dhcompact/environment.txt
+          grep -n "data_path_default\|tf_mode" darkhistory/config.py darkhistory/main.py | head -25 || true
           python - <<'PY'
           import inspect,numpy as np
           from darkhistory.main import evolve
