@@ -1,0 +1,88 @@
+name: Public silicon optical anharmonic force reference
+on:
+  push:
+    paths: ['.github/workflows/public-si-optical-anharmonic-dec12.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        direction: [100, 111, 110]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+      - env:
+          DIR: ${{ matrix.direction }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/siopt "$GITHUB_WORKSPACE/results"
+          cd /tmp/siopt
+          curl -fsSL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Si.pbe-n-kjpaw_psl.1.0.0.UPF -o Si.UPF
+          sha256sum Si.UPF | tee "$GITHUB_WORKSPACE/results/pseudopotential.sha256"
+          python - <<'PY'
+          import os,math
+          from pathlib import Path
+          d=[int(x) for x in os.environ['DIR']]
+          d=[x/math.sqrt(sum(t*t for t in d)) for x in d]
+          for i,u in enumerate([-.06,-.04,-.02,0,.02,.04,.06]):
+              x,y,z=[1.3575+u*t for t in d]
+              Path(f"si{i}.in").write_text(f"""&CONTROL
+          calculation='scf', prefix='si{i}', pseudo_dir='./', outdir='./tmp', tprnfor=.true.
+          /
+          &SYSTEM
+          ibrav=0, nat=2, ntyp=1, ecutwfc=50, ecutrho=400, occupations='fixed', nosym=.true., noinv=.true.
+          /
+          &ELECTRONS
+          conv_thr=1.0d-11, mixing_beta=0.5
+          /
+          ATOMIC_SPECIES
+          Si 28.0855 Si.UPF
+          CELL_PARAMETERS angstrom
+          0 2.715 2.715
+          2.715 0 2.715
+          2.715 2.715 0
+          ATOMIC_POSITIONS angstrom
+          Si 0 0 0
+          Si {x:.12f} {y:.12f} {z:.12f}
+          K_POINTS automatic
+          4 4 4 0 0 0
+          """)
+          PY
+          for i in 0 1 2 3 4 5 6; do
+            mpirun -np 1 pw.x -in si$i.in > si$i.out
+            grep -q "JOB DONE" si$i.out
+            cp si$i.in si$i.out "$GITHUB_WORKSPACE/results/"
+            rm -rf tmp/si$i.save
+          done
+          python - <<'PY'
+          import os,math,json,re
+          from pathlib import Path
+          d=[int(x) for x in os.environ['DIR']]
+          d=[x/math.sqrt(sum(t*t for t in d)) for x in d]
+          rows=[]
+          for i,u in enumerate([-.06,-.04,-.02,0,.02,.04,.06]):
+              s=Path(f"si{i}.out").read_text()
+              f=re.findall(r"atom\s+2\s+type\s+\d+\s+force\s*=\s*([-+0-9.Ee]+)\s+([-+0-9.Ee]+)\s+([-+0-9.Ee]+)",s)
+              e=re.findall(r"!\s+total energy\s*=\s*([-+0-9.Ee]+)\s+Ry",s)
+              assert f and e
+              v=[float(x)*13.605693122994/0.529177210903 for x in f[-1]]
+              rows.append(dict(u_A=u,force_eV_A=v,projected_eV_A=sum(x*y for x,y in zip(v,d)),energy_Ry=float(e[-1])))
+          out=dict(direction=os.environ['DIR'],cutoff_Ry=50,kmesh=[4]*3,rows=rows)
+          Path(os.environ['GITHUB_WORKSPACE']+'/results/result.json').write_text(json.dumps(out,indent=2))
+          print("OPTICAL_RESULT "+json.dumps(out),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: si-optical-${{ matrix.direction }}
+          path: results
+          retention-days: 90
