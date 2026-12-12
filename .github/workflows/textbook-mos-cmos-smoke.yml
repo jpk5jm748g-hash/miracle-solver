@@ -1,0 +1,122 @@
+name: Public textbook MOS and CMOS latch checks
+on:
+  push:
+    paths:
+      - '.github/workflows/textbook-mos-cmos-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install standard free solver tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice z3 coq
+      - name: Textbook square-law arithmetic and conventional CMOS latch
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          { ngspice --version; z3 --version; coqc --version; uname -a; } > evidence/versions.txt
+          cat > evidence/mos.smt2 <<'EOF'
+          (set-logic QF_NRA)
+          (declare-const a Real)
+          (declare-const b Real)
+          (declare-const x Real)
+          (declare-const y Real)
+          (push)
+          (assert (and (>= a 0) (>= x 0) (>= y x) (<= y a)))
+          (assert (> (- (* a x) (/ (* x x) 2)) (- (* a y) (/ (* y y) 2))))
+          (check-sat)
+          (pop)
+          (push)
+          (assert (and (>= a 0) (>= b a) (>= x 0) (<= x a)))
+          (assert (> (- (* a x) (/ (* x x) 2)) (- (* b x) (/ (* x x) 2))))
+          (check-sat)
+          (pop)
+          (push)
+          (assert (and (>= a 0) (>= x 0) (<= x a)))
+          (assert (not (and (>= (- (* a x) (/ (* x x) 2)) 0) (<= (- (* a x) (/ (* x x) 2)) (/ (* a a) 2)))))
+          (check-sat)
+          (pop)
+          (exit)
+          EOF
+          z3 evidence/mos.smt2 | tee evidence/z3.log
+          test "$(grep -c '^unsat$' evidence/z3.log)" = 3
+          test "$(wc -l < evidence/z3.log)" = 3
+          cat > evidence/Textbook.v <<'EOF'
+          Require Import Reals Lra Psatz Ring.
+          Open Scope R_scope.
+          Lemma drain_monotone (a x y:R): 0<=x -> x<=y -> y<=a ->
+            a*x-x*x/2<=a*y-y*y/2.
+          Proof. intros. assert (H1:0<=(y-x)*(a-y)) by (apply Rmult_le_pos; lra).
+            pose proof (Rle_0_sqr (y-x)); unfold Rsqr in *; nra. Qed.
+          Lemma gate_monotone (a b x:R): a<=b -> 0<=x ->
+            a*x-x*x/2<=b*x-x*x/2.
+          Proof. intros. assert (H1:0<=(b-a)*x) by (apply Rmult_le_pos; lra). nra. Qed.
+          Lemma saturation_bound (a x:R): a*x-x*x/2<=a*a/2.
+          Proof. pose proof (Rle_0_sqr (a-x)); unfold Rsqr in *; nra. Qed.
+          Lemma prefix_safe (P:nat->Prop) : P O -> (forall n, P n -> P (S n)) -> forall n, P n.
+          Proof. intros H0 HS n; induction n; auto. Qed.
+          EOF
+          (cd evidence && coqc Textbook.v) 2>&1 | tee evidence/coq.log
+          test -s evidence/Textbook.vo
+          cat > evidence/latch.cir <<'EOF'
+          Conventional textbook cross-coupled CMOS inverter latch with pull-down writes
+          Vdd vdd 0 1.8
+          Vwx wx 0 PULSE(0 1.8 110n 100p 100p 60n 400n)
+          Vwy wy 0 PULSE(0 1.8 10n 100p 100p 60n 400n)
+          Mpx x y vdd vdd MP W=1u L=1u
+          Mnx x y 0 0 MN W=1u L=1u
+          Mpy y x vdd vdd MP W=1u L=1u
+          Mny y x 0 0 MN W=1u L=1u
+          Mwx x wx 0 0 MN W=20u L=1u
+          Mwy y wy 0 0 MN W=20u L=1u
+          Cx x 0 2p IC=0
+          Cy y 0 2p IC=1.8
+          Rxl x 0 1meg
+          Rxh vdd x 1meg
+          Ryl y 0 1meg
+          Ryh vdd y 1meg
+          .model MN NMOS (LEVEL=1 VTO=.45 KP=.5m GAMMA=0 LAMBDA=0)
+          .model MP PMOS (LEVEL=1 VTO=-.45 KP=.5m GAMMA=0 LAMBDA=0)
+          .tran .2n 200n 0 .2n UIC
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          run
+          wrdata evidence/trace.dat v(x) v(y) v(wx) v(wy)
+          write evidence/trace.raw time v(x) v(y) v(wx) v(wy)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b evidence/latch.cir 2>&1 | tee evidence/ngspice.log
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          rows=[]
+          for line in Path('evidence/trace.dat').read_text().splitlines():
+              try: r=list(map(float,line.split()))
+              except ValueError: continue
+              if len(r)==5: rows.append(r)
+          assert len(rows)>100
+          def near(t): return min(rows,key=lambda r:abs(r[0]-t))
+          a,b=near(90e-9),near(190e-9)
+          assert a[1]>1.6 and a[2]<.2, a
+          assert b[1]<.2 and b[2]>1.6, b
+          out={'points':len(rows),'after_write_y':a,'after_write_x':b,'scope':'finite nominal samples only'}
+          Path('evidence/summary.json').write_text(json.dumps(out,indent=2))
+          print('TEXTBOOK_MOS_COQ_Z3_NGSPICE_PASS',json.dumps(out),flush=True)
+          PY
+          (cd evidence && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: textbook-mos-cmos-evidence
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: warn
