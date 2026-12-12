@@ -1,0 +1,68 @@
+name: Generic Geant4 slab transport benchmark
+on:
+  push:
+    branches: [solver-g4-generic-slab-20261212]
+    paths: ['.github/workflows/generic-g4-slab-20261212.yml']
+permissions:
+  contents: read
+jobs:
+  slab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: g4
+          create-args: >-
+            geant4=11.3.2
+            cmake
+            cxx-compiler
+          cache-environment: false
+      - name: Build and run public regression
+        shell: micromamba-shell {0}
+        run: |
+          cd generic/g4_slab
+          cat > CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.16)
+          project(generic_slab LANGUAGES CXX)
+          find_package(Geant4 REQUIRED)
+          include(${Geant4_USE_FILE})
+          add_executable(slab slab.cc)
+          target_link_libraries(slab PRIVATE ${Geant4_LIBRARIES})
+          EOF
+          cmake -S . -B build
+          cmake --build build -j2
+          micromamba list > packages.txt
+          i=0
+          for t in 0 5 10; do
+            for e in 50 100; do
+              ./build/slab "$t" "$e" "$i" 2000 > "case_$i.log" 2>&1
+              i=$((i+1))
+            done
+          done
+          python - <<'PY'
+          import csv,glob,statistics,json
+          summary=[]
+          for p in sorted(glob.glob("events_*.csv")):
+              a=list(csv.DictReader(open(p)));assert len(a)==2000
+              d=[float(r["Si_edep_MeV"]) for r in a];s=[float(r["secondary_track_edep_MeV"]) for r in a]
+              assert all(0<=y<=x+1e-9 for x,y in zip(d,s))
+              summary.append(dict(case=a[0]["case"],al_mm=a[0]["al_mm"],energy=a[0]["proton_MeV"],n=len(a),mean_edep=statistics.mean(d),se_edep=statistics.stdev(d)/len(a)**.5,mean_secondary=statistics.mean(s),slab_neutrons=sum(int(r["slab_neutrons"]) for r in a),primary_hits=sum(int(r["primary_enters_Si"]) for r in a)))
+          assert len(summary)==6
+          print(json.dumps(summary))
+          json.dump(summary,open("summary.json","w"),indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-g4-slab-raw
+          path: |
+            generic/g4_slab/*.csv
+            generic/g4_slab/*.log
+            generic/g4_slab/*.json
+            generic/g4_slab/packages.txt
+            generic/g4_slab/slab.cc
+            generic/g4_slab/CMakeLists.txt
+            .github/workflows/generic-g4-slab-20261212.yml
+          retention-days: 90
