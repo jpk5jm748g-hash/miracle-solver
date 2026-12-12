@@ -1,0 +1,102 @@
+name: Public textbook four-bit SAR conversion reference
+on:
+  push:
+    paths:
+      - '.github/workflows/public-textbook-sar-conversion.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install free ngspice
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          ngspice --version
+          dpkg-query -W ngspice
+      - name: Generic mixed-level SAR sequential conversion at all code centers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          python3 - <<'PY'
+          import pathlib,subprocess,hashlib,json,re,math
+          root=pathlib.Path('logs')
+          cases=[]
+          for code in range(16):
+              vin=(code+.5)/16
+              deck=f"""Public textbook four-bit SAR; Level 1 sample gate and differential pair; ideal bias, DAC drivers, decision and sequencing
+          VDD dd 0 1.8
+          VIN in 0 {vin}
+          VTR tr 0 PWL(0 0 1n 0 1.1n 1.8 19n 1.8 19.1n 0 200n 0)
+          VTRB trb 0 PWL(0 1.8 1n 1.8 1.1n 0 19n 0 19.1n 1.8 200n 1.8)
+          .model NM NMOS(LEVEL=1 VTO=0.35 KP=200u LAMBDA=0.02 GAMMA=0.2 PHI=0.7)
+          .model PM PMOS(LEVEL=1 VTO=-0.35 KP=100u LAMBDA=0.02 GAMMA=0.2 PHI=0.7)
+          MN h tr in 0 NM W=20u L=1u
+          MP h trb in dd PM W=40u L=1u
+          CH h 0 1p IC=0
+          RH h 0 1e15
+          .model SW SW(RON=10 ROFF=1e15 VT=0.5 VH=0.05)
+          VRST rst 0 PWL(0 1 4n 1 4.1n 0 200n 0)
+          SRESET dac 0 rst 0 SW
+          CDUMMY dac 0 1p
+          RDAC dac 0 1e15
+          BGP gp 0 V=0.7+v(h)
+          BGM gm 0 V=0.7+v(dac)
+          RDP dd dp 20k
+          RDM dd dm 20k
+          MDP dp gp tail 0 NM W=10u L=1u
+          MDM dm gm tail 0 NM W=10u L=1u
+          ITAIL tail 0 20u
+          BCMP cmp 0 V=0.5*(1+tanh(10000*(v(dm)-v(dp))))
+          """
+              for i in range(3,-1,-1):
+                  t=25+40*(3-i)
+                  deck+=f"""
+          VTRIAL{i} trial{i} 0 PWL(0 0 {t}n 0 {t+.1}n 1 {t+30}n 1 {t+30.1}n 0 200n 0)
+          VDONE{i} done{i} 0 PWL(0 0 {t+30}n 0 {t+30.1}n 1 200n 1)
+          VCLK{i} clk{i} 0 PWL(0 0 {t+20}n 0 {t+20.1}n 1 {t+25}n 1 {t+25.1}n 0 200n 0)
+          SL{i} cmp mem{i} clk{i} 0 SW
+          CM{i} mem{i} 0 100f IC=0
+          RM{i} mem{i} 0 1e15
+          BDRV{i} b{i} 0 V=v(trial{i})+v(done{i})*v(mem{i})
+          C{i} dac b{i} {2**i}p
+          """
+              deck+="""
+          .options reltol=1e-6 abstol=1e-14 vntol=1e-8
+          .tran 0.1n 199n 0 0.1n UIC
+          .meas tran held FIND v(h) AT=23n
+          .meas tran b0 FIND v(mem0) AT=198n
+          .meas tran b1 FIND v(mem1) AT=198n
+          .meas tran b2 FIND v(mem2) AT=198n
+          .meas tran b3 FIND v(mem3) AT=198n
+          .meas tran vdac FIND v(dac) AT=198n
+          .end
+          """
+              p=root/(f'code_{code:02}.cir');p.write_text(deck)
+              run=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=30)
+              log=run.stdout+run.stderr;p.with_suffix('.log').write_text(log)
+              vals={}
+              for k in ['held','b0','b1','b2','b3','vdac']:
+                  m=re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',log)
+                  if m:vals[k]=float(m[1])
+              ok=run.returncode==0 and len(vals)==6 and all(math.isfinite(v) for v in vals.values())
+              got=sum((1<<i)*int(vals['b'+str(i)]>=.5) for i in range(4)) if ok else None
+              good=ok and got==code and abs(vals['held']-vin)<.005 and abs(vals['vdac']-code/16)<.005
+              rec=dict(expected=code,decoded=got,vin=vin,executed=ok,criterion_pass=good,values=vals,deck_sha256=hashlib.sha256(deck.encode()).hexdigest(),log_sha256=hashlib.sha256(log.encode()).hexdigest())
+              cases.append(rec)
+              print('PUBLIC_SAR_CASE',json.dumps(rec),flush=True)
+              if not ok:print(log[-2000:],flush=True)
+          (root/'results.json').write_text(json.dumps(cases,indent=2))
+          print('PUBLIC_SAR_TOTAL',sum(x['executed'] for x in cases),sum(x['criterion_pass'] for x in cases),len(cases))
+          assert all(x['executed'] and x['criterion_pass'] for x in cases)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-textbook-sar-conversion
+          path: logs
+          retention-days: 90
