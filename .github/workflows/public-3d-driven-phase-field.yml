@@ -1,0 +1,134 @@
+name: Public 3D driven diffuse-interface finite element reference
+on:
+  push:
+    branches: [bench/generic-3d-driven-phase-field-20261212]
+    paths: ['.github/workflows/public-3d-driven-phase-field.yml']
+permissions:
+  contents: read
+jobs:
+  continuum:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install DOLFINx and PETSc
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-dolfinx-real python3-petsc4py-real
+          dpkg-query -W python3-dolfinx-real python3-petsc4py-real
+      - name: 3D driven phase field, electric, thermal and elastic benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cat > evidence/phase.py <<'PY'
+          import dolfinx, ufl, basix.ufl, numpy as np, json
+          from mpi4py import MPI
+          from petsc4py import PETSc
+          from dolfinx import mesh, fem
+          from dolfinx.fem.petsc import LinearProblem
+          assert MPI.COMM_WORLD.size==1
+          def run(n):
+              domain=mesh.create_unit_cube(MPI.COMM_WORLD,n,n,n)
+              V=fem.functionspace(domain,("Lagrange",1))
+              U=fem.functionspace(domain,("Lagrange",1,(3,)))
+              W=fem.functionspace(domain,basix.ufl.mixed_element([V.ufl_element(),V.ufl_element()]))
+              X=ufl.SpatialCoordinate(domain)
+              dx=ufl.Measure("dx",domain=domain,metadata={"quadrature_degree":8})
+              integ=lambda q:float(fem.assemble_scalar(fem.form(q*dx)))
+              options={"ksp_type":"preonly","pc_type":"lu","pc_factor_mat_solver_type":"mumps"}
+              left=fem.locate_dofs_geometrical(V,lambda x:np.isclose(x[0],0.))
+              right=fem.locate_dofs_geometrical(V,lambda x:np.isclose(x[0],1.))
+              b0=fem.dirichletbc(PETSc.ScalarType(0.),left,V)
+              b1=fem.dirichletbc(PETSc.ScalarType(1.),right,V)
+              b2=fem.dirichletbc(PETSc.ScalarType(0.),right,V)
+              fd=domain.topology.dim-1
+              sides=mesh.locate_entities_boundary(domain,fd,lambda x:np.logical_or(np.isclose(x[0],0.),np.isclose(x[0],1.)))
+              udofs=fem.locate_dofs_topological(U,fd,sides)
+              ubc=fem.dirichletbc(np.zeros(3,dtype=PETSc.ScalarType),udofs,U)
+              old=fem.Function(V)
+              old.interpolate(lambda x:.8-1.6*np.exp(-np.sum((x-.5)**2,axis=0)/.05))
+              p,v=ufl.TrialFunction(V),ufl.TestFunction(V)
+              sig=.1+.45*(1+old/ufl.sqrt(1+old**2))
+              eps2=.0064; dt=.005; stab=2.; m=.1
+              def energy(c):return integ(.5*eps2*ufl.inner(ufl.grad(c),ufl.grad(c))+.5*c*c-ufl.ln(1+c*c)+np.log(2)-.5)
+              mass0=integ(old)
+              rows=[]
+              for step in range(5):
+                  phi=LinearProblem(sig*ufl.dot(ufl.grad(p),ufl.grad(v))*dx, fem.Constant(domain,PETSc.ScalarType(0))*v*dx,bcs=[b0,b1],petsc_options=options).solve()
+                  joule=sig*ufl.dot(ufl.grad(phi),ufl.grad(phi))
+                  theta=LinearProblem((ufl.dot(ufl.grad(p),ufl.grad(v))+p*v)*dx,joule*v*dx,bcs=[b0,b2],petsc_options=options).solve()
+                  d,z=ufl.TrialFunction(U),ufl.TestFunction(U)
+                  strain=lambda q:ufl.sym(ufl.grad(q))
+                  I=ufl.Identity(3)
+                  C=lambda e:2*e+ufl.tr(e)*I
+                  eigen=(.05*theta+.1*old)*I
+                  disp=LinearProblem(ufl.inner(C(strain(d)),strain(z))*dx,ufl.inner(C(eigen),strain(z))*dx,bcs=[ubc],petsc_options=options).solve()
+                  stress=C(strain(disp)-eigen)
+                  drive=.25*phi+.05*theta-.1*ufl.tr(stress)
+                  c,mu=ufl.TrialFunctions(W); a,b=ufl.TestFunctions(W)
+                  wp=old-2*old/(1+old**2)
+                  form=(c*a+dt*m*ufl.dot(ufl.grad(mu),ufl.grad(a))+mu*b-eps2*ufl.dot(ufl.grad(c),ufl.grad(b))-stab*c*b)*dx
+                  rhs=(old*a+(wp-stab*old+drive)*b)*dx
+                  sol=LinearProblem(form,rhs,petsc_options=options).solve()
+                  new=sol.sub(0).collapse(); chem=sol.sub(1).collapse()
+                  diff=new-old
+                  work=-integ(drive*diff)
+                  ediff=energy(new)-energy(old)
+                  diss=dt*m*integ(ufl.inner(ufl.grad(chem),ufl.grad(chem)))
+                  extra=(stab-1.5)*integ(diff**2)+.5*eps2*integ(ufl.inner(ufl.grad(diff),ufl.grad(diff)))
+                  row={"step":step+1,"mass_error":abs(integ(new)-mass0),"energy":energy(new),"phase_energy_inequality_residual":ediff+diss+extra-work,"electrical_power":integ(joule),"elastic_energy":.5*integ(ufl.inner(stress,strain(disp)-eigen)),"temperature_nodal_max":float(theta.x.array.max()),"phase_min":float(new.x.array.min()),"phase_max":float(new.x.array.max())}
+                  assert row["mass_error"]<1e-8 and row["phase_energy_inequality_residual"]<1e-8
+                  rows.append(row)
+                  old.x.array[:]=new.x.array
+                  old.x.scatter_forward()
+              return {"mesh_n":n,"rows":rows}
+          out={"dolfinx":dolfinx.__version__,"petsc":PETSc.Sys.getVersion(),"model":"generic nondimensional fixed-domain regularized diffuse-interface benchmark; lagged external thermal and elastic drive, not a calibrated process","cases":[run(6),run(10)]}
+          print(json.dumps(out,indent=2))
+          open("evidence/result.json","w").write(json.dumps(out,indent=2))
+          PY
+          /usr/bin/python3 evidence/phase.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-3d-driven-phase-field
+          path: evidence/
+          retention-days: 14
+  algebra:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify robust coupled scalar operating envelope
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          mkdir -p evidence
+          z3 --version | tee evidence/version.txt
+          cat > evidence/bound.smt2 <<'EOF'
+          (set-logic QF_NRA)
+          (declare-const r Real)
+          (declare-const h Real)
+          (declare-const i Real)
+          (declare-const theta Real)
+          (assert (and (<= 1 r 2) (<= 1 h 3) (<= 0 i) (<= i (/ 1 2))))
+          (assert (= theta (* h r i i)))
+          (push)
+          (assert (> theta (/ 3 2)))
+          (check-sat)
+          (pop)
+          (assert (= theta (/ 3 2)))
+          (check-sat)
+          (get-model)
+          EOF
+          z3 evidence/bound.smt2 | tee evidence/result.txt
+          test "$(sed -n '1p' evidence/result.txt)" = unsat
+          test "$(sed -n '2p' evidence/result.txt)" = sat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-smt-thermal-bound
+          path: evidence/
+          retention-days: 14
