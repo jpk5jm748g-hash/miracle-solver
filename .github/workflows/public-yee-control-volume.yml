@@ -1,0 +1,112 @@
+name: Public 3D staggered control-volume reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-yee-control-volume.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: public-meep-reference
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+            numpy
+            -c conda-forge
+          cache-environment: false
+      - name: Open-boundary 3D loaded monopoles above a dissipative half-space approximation
+        run: |
+          python - <<'PY'
+          import json, math, platform, time
+          import meep as mp
+          import numpy as np
+          # Ordinary rectangular grounded monopoles; dimensionless teaching model.
+          # No private design, ring geometry, research data, or real site inputs.
+          print("SOLVER",mp.__version__,platform.python_version(),flush=True)
+          V=mp.Vector3
+          f=.5
+          se,sm,sl=.06,2.,.5
+          def solve(res,pml,after):
+              outer=np.array([2.2,1.4,1.8])
+              wall=outer+pml+.2
+              air=mp.Medium(epsilon=1)
+              # Match the old conductivity model's complex epsilon at f only.
+              def mat(e,s):
+                  return mp.Medium(epsilon=e,E_susceptibilities=[
+                      mp.LorentzianSusceptibility(frequency=f,gamma=f,sigma=s/(2*math.pi*f))])
+              soil=mat(4.5,se)
+              wire=mat(1.,sm)
+              load=mat(1.,sl)
+              geo=[mp.Block(center=V(0,0,-wall[2]/2),size=V(2*wall[0],2*wall[1],wall[2]),material=soil)]
+              for cx in (-1.,1.):
+                  geo += [mp.Block(center=V(cx,0,-.35),size=V(.5,.5,.7),material=wire),
+                          mp.Block(center=V(cx,0,.95),size=V(.5,.5,.9),material=wire)]
+              geo += [mp.Block(center=V(1,0,.25),size=V(.5,.5,.5),material=load)]
+              sim=mp.Simulation(cell_size=V(*(2*wall)),resolution=res,geometry=geo,
+                  boundary_layers=[mp.PML(pml)],eps_averaging=False,
+                  sources=[mp.Source(mp.GaussianSource(f,fwidth=.25),component=mp.Ez,
+                                     center=V(-1,0,.25),size=V(.24,.24,.18))])
+              def closed(c,half):
+                  regions=[]
+                  for k,direction in enumerate([mp.X,mp.Y,mp.Z]):
+                      for sign in (-1,1):
+                          center=np.array(c,dtype=float)
+                          center[k]+=sign*half[k]
+                          size=2*np.array(half,dtype=float)
+                          size[k]=0
+                          regions.append(mp.FluxRegion(center=V(*center),size=V(*size),
+                              direction=direction,weight=sign))
+                  return sim.add_flux(f,0,1,*regions)
+              src=closed((-1,0,.25),(.36,.36,.18))
+              ext=closed((0,0,0),outer)
+              centers=[np.array([1.,0,.25])]*3+[np.array([0.,0,0.])]
+              halves=[np.array([.15,.15,.15]),np.array([.25,.25,.25]),np.array([.38,.38,.38]),outer]
+              fluxes=[closed(cc,hh) for cc,hh in zip(centers,halves)]
+              comps=[mp.Ex,mp.Ey,mp.Ez,mp.Dx,mp.Dy,mp.Dz]
+              box=mp.Volume(center=V(),size=V(*(2*(outer+.2))))
+              dft=sim.add_dft_fields(comps,f,0,1,where=box,yee_grid=True)
+              sim.run(until_after_sources=after)
+              pin=float(mp.get_fluxes(src)[0])
+              assert pin>0
+              totals=np.zeros((4,4))
+              raw=np.zeros(4)
+              for ec,dc in zip(comps[:3],comps[3:]):
+                  E=sim.get_dft_array(dft,ec,0); D=sim.get_dft_array(dft,dc,0)
+                  assert E.shape==D.shape
+                  p=2*math.pi*f*np.imag(np.conj(E)*D)
+                  # Use component-specific lattice coordinates, not centered metadata.
+                  dims,lo,hi=sim.get_array_slice_dimensions(component=ec,vol=box)
+                  assert tuple(dims)==E.shape,(dims,E.shape)
+                  coords=[np.linspace(a,b,n) for a,b,n in zip((lo.x,lo.y,lo.z),(hi.x,hi.y,hi.z),dims)]
+                  assert all(np.allclose(np.diff(q),1/res) for q in coords)
+                  a=p/np.maximum(np.abs(E)**2,1e-40)
+                  ids=np.argmin(abs(a[...,None]-np.array([0.,se,sl,sm])),axis=-1)
+                  for k,(cc,hh) in enumerate(zip(centers,halves)):
+                      w=[np.maximum(0,np.minimum(q+.5/res,b+d)-np.maximum(q-.5/res,b-d)) for q,b,d in zip(coords,cc,hh)]
+                      for i in range(3): assert abs(w[i].sum()-2*hh[i])<1e-7
+                      W=w[0][:,None,None]*w[1][None,:,None]*w[2][None,None,:]
+                      for i in range(4): totals[k,i]+=float(np.sum(W*p*(ids==i)))
+                      raw[k]+=float(np.sum(p*((W>0)))/res**3)
+              out=[]
+              for k,mon in enumerate(fluxes):
+                  P=-float(mp.get_fluxes(mon)[0])
+                  Pmat=float(totals[k].sum())
+                  expected=P if k!=3 else pin+P
+                  out.append(dict(box=k,flux_absorption=expected,weighted_total=Pmat,
+                     material_bins=totals[k].tolist(),relative_disagreement=abs(expected-Pmat)/max(abs(expected),abs(Pmat),1e-30)))
+              print("CONTROL_VOLUME",json.dumps(dict(resolution=res,source_flux=pin,rows=out)),flush=True)
+              assert np.all(np.isfinite(totals))
+              sim.reset_meep()
+          for cfg in [(12,1.,40),(16,1.,40),(20,1.,40)]:
+              solve(*cfg)
+          print("PASS_CONTROL_VOLUME_DIAGNOSTIC",flush=True)
+          PY
