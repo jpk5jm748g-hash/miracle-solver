@@ -28,7 +28,14 @@ jobs:
           assert len(g)==41 and len(u)==81 and np.all(rows[:,2]>0)
           A=np.empty((41,81));A[np.searchsorted(g,rows[:,0]),np.searchsorted(u,rows[:,1])]=rows[:,2]
           assert len(set(map(tuple,rows[:,:2])))==41*81
-          interp=RegularGridInterpolator((g,u),A,bounds_error=True)
+          print("TABLE_HEADER",raw.decode("ascii").splitlines()[:5],flush=True)
+          print("TABLE_AXES",g.tolist(),u.tolist(),flush=True)
+          # Sutherland table may store positive dimensionless axes rather than their logarithms.
+          # Detect strictly positive axes and convert to log10 for interpolation;
+          # otherwise preserve the signed logarithmic axes, with range assertions.
+          gg=np.log10(g) if g.min()>0 else g
+          uu=np.log10(u) if u.min()>0 else u
+          interp=RegularGridInterpolator((gg,uu),A,bounds_error=True)
           T=np.array([1e6,2.4e6,1e7])
           out={"sha256":hashlib.sha256(raw).hexdigest(),"header":raw.decode("ascii").splitlines()[:5],"python":platform.python_version(),"numpy":np.__version__,"scipy":scipy.__version__,"g_range":g[[0,-1]].tolist(),"u_range":u[[0,-1]].tolist(),"T_K":T.tolist(),"band_A":[10,32],"ions":{}}
           # Angle-integrated emissivity per n_e n_ion; standard nonrelativistic
