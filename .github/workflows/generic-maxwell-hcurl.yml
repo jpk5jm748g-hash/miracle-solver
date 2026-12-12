@@ -68,4 +68,113 @@ jobs:
           path: |
             generic_maxwell_fem.py
             generic_maxwell_fem.json
-          retention-days: 14
+          retention-days: 90
+
+  split_ring_ports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Generic dimensionless insulated split-square two-port
+        run: |
+          cat > split_ring_ports.py <<'PY'
+          """Public generic dimensionless solver benchmark, unrelated to any private design.
+          Two insulated, finite-conductivity, gapped square loops, impressed distributed
+          gap ports, PEC box, exp(+it). Same rectangular geometry on nested meshes."""
+          import json, platform
+          import numpy as np
+          import scipy, skfem
+          from scipy.sparse.linalg import splu
+          from skfem import MeshTet, Basis, ElementTetN1, BilinearForm, LinearForm, asm
+          from skfem.helpers import dot, curl
+          from pathlib import Path
+          def region(x):
+              X,Y,Z=x
+              r=np.maximum(np.abs(Y-.5),np.abs(Z-.5))
+              copper=np.zeros_like(X,dtype=bool)
+              jacket=copper.copy(); gaps=[]
+              for c in (.25,.75):
+                  core=(np.abs(X-c)<.05)&(r>.18)&(r<.30)
+                  gap=core&(Z>.68)&(np.abs(Y-.5)<.06)
+                  copper|=core&~gap
+                  jacket|=(np.abs(X-c)<.07)&(r>.16)&(r<.32)
+                  gaps.append(gap)
+              return copper,jacket,gaps
+          def sigma(x):
+              c,j,g=region(x)
+              return np.where(c,1e4,np.where(j,0.,4.))
+          def eps(x):
+              c,j,g=region(x)
+              return np.where(j,2.3,1.)
+          @BilinearForm(dtype=complex)
+          def aa(u,v,w):
+              return dot(curl(u),curl(v))+(-eps(w.x)+1j*sigma(w.x))*dot(u,v)
+          @BilinearForm
+          def loss_c(u,v,w):
+              return 1e4*region(w.x)[0]*dot(u,v)
+          @BilinearForm
+          def loss_b(u,v,w):
+              return 4.*~region(w.x)[1]*dot(u,v)
+          def rhs(k):
+              @LinearForm(dtype=complex)
+              def ff(v,w):
+                  return v[1]*region(w.x)[2][k]/(.1*.12)
+              return ff
+          def grid(nodes,h):
+              return np.concatenate([np.linspace(a,b,max(1,int(np.ceil((b-a)/h-1e-12))),endpoint=False) for a,b in zip(nodes[:-1],nodes[1:])]+[[nodes[-1]]])
+          X=[0,.18,.20,.30,.32,.68,.70,.80,.82,1]
+          Y=[0,.18,.20,.32,.34,.44,.56,.66,.68,.80,.82,1]
+          Z=[0,.18,.20,.32,.34,.66,.68,.80,.82,1]
+          def cx(A): return [[[float(z.real),float(z.imag)] for z in row] for row in A]
+          rows=[]
+          for h in (.20,.10,.075):
+              x,y,z=[grid(n,h) for n in (X,Y,Z)]
+              mesh=MeshTet.init_tensor(x,y,z)
+              b=Basis(mesh,ElementTetN1(),intorder=3)
+              A=asm(aa,b); B=np.column_stack([asm(rhs(k),b) for k in range(2)])
+              I=np.setdiff1d(np.arange(b.N),b.get_dofs().all())
+              Aii=A[I][:,I].tocsc()
+              U=np.zeros_like(B); U[I]=splu(Aii).solve(B[I])
+              Zp=1j*B.T@U
+              Dc=U.conj().T@(asm(loss_c,b)@U)
+              Db=U.conj().T@(asm(loss_b,b)@U)
+              H=(Zp+Zp.conj().T)/2
+              res=np.linalg.norm((A@U-B)[I])/np.linalg.norm(B[I])
+              rec=np.linalg.norm(Zp-Zp.T)/np.linalg.norm(Zp)
+              ledger=np.linalg.norm(H-Dc-Db)/np.linalg.norm(H)
+              mineig=np.linalg.eigvalsh(H)[0]
+              g=np.abs(Zp[0,1])**2
+              det=np.linalg.det(H.real)
+              chi=g/det
+              eta=chi/(np.sqrt(1+chi)+1)**2
+              row=dict(h=h,grid=[len(x),len(y),len(z)],tetrahedra=int(mesh.nelements),
+                       dofs=int(b.N),Z=cx(Zp),copper_loss=cx(Dc),background_loss=cx(Db),
+                       algebraic_residual=float(res),reciprocity_error=float(rec),
+                       power_ledger_error=float(ledger),min_passivity_eigenvalue=float(mineig),
+                       eta_single_tone=float(eta))
+              rows.append(row)
+              Path('split_ring_ports.json').write_text(json.dumps(dict(
+                  model='dimensionless bounded PEC split-square with impressed gap volume ports',
+                  python=platform.python_version(),numpy=np.__version__,scipy=scipy.__version__,
+                  skfem=skfem.__version__,rows=rows),indent=2))
+              print(json.dumps(row),flush=True)
+              assert res<1e-6 and rec<1e-6 and ledger<1e-6 and mineig>0 and det>0
+          print('PASS discrete algebra and power ledger; no continuum or open-boundary certification')
+          PY
+          set -o pipefail
+          python split_ring_ports.py | tee split_ring_ports.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-split-ring-ports
+          path: |
+            split_ring_ports.py
+            split_ring_ports.json
+            split_ring_ports.log
+          retention-days: 90
