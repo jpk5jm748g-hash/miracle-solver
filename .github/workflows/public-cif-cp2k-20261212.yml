@@ -1,0 +1,175 @@
+name: Public OBELiX CIF CP2K reference
+on:
+  push:
+    branches: ['solver/public-cif-cp2k-20261212']
+    paths: ['.github/workflows/public-cif-cp2k-20261212.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        cif: ['mtn','122']
+        cutoff: [400,600]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      RECORD: ${{ matrix.cif }}
+      CUT: ${{ matrix.cutoff }}
+    steps:
+      - name: Install CP2K and CIF reader
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cp2k cp2k-data
+          python3 -m pip install --quiet gemmi==0.7.3 numpy==1.26.4
+          cp2k --version
+          dpkg-query -W cp2k cp2k-data
+      - name: Construct reproducible ordered public-CIF reference
+        run: |
+          mkdir -p results
+          python3 - <<'PY'
+          import urllib.request,zipfile,io,hashlib,json,os,pathlib,collections
+          import numpy as np,gemmi
+          root=pathlib.Path('results')
+          blob=urllib.request.urlopen('https://raw.githubusercontent.com/NRC-Mila/OBELiX/main/data/downloads/all_cifs.zip',timeout=60).read()
+          assert hashlib.sha1(b'blob '+str(len(blob)).encode()+b'\0'+blob).hexdigest()=='119506ba742dfab69203cbc39d4f6c62acb52f5b'
+          record=os.environ['RECORD']; cut=int(os.environ['CUT'])
+          z=zipfile.ZipFile(io.BytesIO(blob))
+          name=next(n for n in z.namelist() if n.endswith('/'+record+'.cif'))
+          raw=z.read(name); (root/'source.cif').write_bytes(raw)
+          s=gemmi.make_small_structure_from_block(gemmi.cif.read_string(raw.decode()).sole_block())
+          L=np.array(s.cell.parameters[:3]); assert np.allclose(s.cell.parameters[3:],90)
+          groups=collections.defaultdict(list)
+          for site in s.get_all_unit_cell_sites():
+              groups[site.label].append(np.mod([site.fract.x,site.fract.y,site.fract.z],1))
+          rng=np.random.default_rng(2026)
+          host=[]; target={'Li0':3,'Li1':8,'Li2':4,'Li3':5} if record=='mtn' else {'Li0':24}
+          for lab in (['Ge4'] if record=='mtn' else ['Cl3','Cl5']):
+              g=groups[lab]; assert len(g)==4
+              e1,e2=('Ge','P') if record=='mtn' else ('Cl','S')
+              for i,x in enumerate(g): host.append((e1 if i<2 else e2,x))
+          for lab in (['P6','S7','S8','S9'] if record=='mtn' else ['P1','S2']):
+              host.extend((lab[0],x) for x in groups[lab])
+          labels=[k for k in target for _ in groups[k]]
+          pos=np.vstack([groups[k] for k in target])
+          def dist(x,y):
+              d=x[:,None,:]-y[None,:,:]; d-=np.rint(d)
+              return np.linalg.norm(d*L,axis=-1)
+          D=dist(pos,pos); np.fill_diagonal(D,np.inf)
+          hostmin=dist(pos,np.array([x for e,x in host])).min(axis=1)
+          best=None
+          for _ in range(4000):
+              ids=[]; counts=collections.Counter()
+              for i in rng.permutation(len(pos)):
+                  lab=labels[i]
+                  if counts[lab]>=target[lab] or hostmin[i]<1.55: continue
+                  if not ids or D[i,ids].min()>=1.85:
+                      ids.append(i); counts[lab]+=1
+              if counts==collections.Counter(target):
+                  score=D[np.ix_(ids,ids)].min()
+                  if best is None or score>best[0]: best=(score,ids)
+          assert best is not None
+          atoms=host+[('Li',pos[i]) for i in best[1]]
+          expected={'Li':20,'Ge':2,'P':4,'S':24} if record=='mtn' else {'Li':24,'P':4,'S':20,'Cl':4}
+          assert collections.Counter(e for e,x in atoms)==expected
+          (root/'geometry.json').write_text(json.dumps({'record':record,'cell_A':L.tolist(),'fractional_atoms':[[e,x.tolist()] for e,x in atoms],'min_Li_Li_A':float(best[0]),'seed':2026,'source_sha256':hashlib.sha256(raw).hexdigest(),'scope':'ordered public-CIF reference only'},indent=2))
+          q={'Li':3,'Ge':4,'P':5,'S':6,'Cl':7}
+          basispath=pathlib.Path('/usr/share/cp2k/BASIS_MOLOPT')
+          potpath=pathlib.Path('/usr/share/cp2k/GTH_POTENTIALS')
+          basis=basispath.read_text(); pot=potpath.read_text()
+          kinds=[]
+          for e in sorted(expected):
+              bn='DZVP-MOLOPT-SR-GTH'; pn=f'GTH-PBE-q{q[e]}'
+              assert any(line.split()[0]==e and bn in line.split()[1:] for line in basis.splitlines() if line.strip() and not line.lstrip().startswith('#')), (e,bn)
+              assert any(line.split()[0]==e and pn in line.split()[1:] for line in pot.splitlines() if line.strip() and not line.lstrip().startswith('#')), (e,pn)
+              kinds.append(f'&KIND {e}\n BASIS_SET {bn}\n POTENTIAL {pn}\n&END KIND')
+          coord='\n'.join(e+' '+' '.join(f'{v:.10f}' for v in x) for e,x in atoms)
+          kinds='\n'.join(kinds)
+          abc=' '.join(map(str,L))
+          inp=f"""&GLOBAL
+            PROJECT public_{record}_{cut}
+            RUN_TYPE ENERGY_FORCE
+            PRINT_LEVEL MEDIUM
+          &END GLOBAL
+          &FORCE_EVAL
+            METHOD Quickstep
+            &DFT
+              BASIS_SET_FILE_NAME {basispath}
+              POTENTIAL_FILE_NAME {potpath}
+              &MGRID
+                CUTOFF {cut}
+                REL_CUTOFF 80
+              &END MGRID
+              &QS
+                EPS_DEFAULT 1.0E-12
+              &END QS
+              &SCF
+                EPS_SCF 1.0E-6
+                MAX_SCF 100
+                SCF_GUESS ATOMIC
+                &OT
+                  MINIMIZER DIIS
+                  PRECONDITIONER FULL_SINGLE_INVERSE
+                &END OT
+                &OUTER_SCF
+                  MAX_SCF 8
+                  EPS_SCF 1.0E-6
+                &END OUTER_SCF
+              &END SCF
+              &XC
+                &XC_FUNCTIONAL PBE
+                &END XC_FUNCTIONAL
+              &END XC
+            &END DFT
+            &SUBSYS
+              &CELL
+                ABC {abc}
+                PERIODIC XYZ
+              &END CELL
+              &COORD
+                SCALED T
+          {coord}
+              &END COORD
+          {kinds}
+            &END SUBSYS
+            &PRINT
+              &FORCES ON
+              &END FORCES
+            &END PRINT
+          &END FORCE_EVAL
+          """
+          (root/'reference.inp').write_text(inp)
+          PY
+      - name: Execute fixed-cell DFT
+        run: |
+          cd results
+          sha256sum /usr/share/cp2k/BASIS_MOLOPT /usr/share/cp2k/GTH_POTENTIALS > data_sha256.txt
+          timeout 480 cp2k -i reference.inp -o reference.out || { tail -50 reference.out; exit 1; }
+          grep -E 'SCF run converged|ENERGY\| Total FORCE_EVAL|PROGRAM ENDED' reference.out
+          grep -q 'SCF run converged' reference.out
+          grep -q 'PROGRAM ENDED' reference.out
+          ! grep -q 'SCF run NOT converged' reference.out
+          python3 - <<'PY'
+          import os,re,json
+          s=open('reference.out').read()
+          e=float(re.findall(r'ENERGY\|.*?([-+]?\d+\.\d+)\s*$',s,re.M)[-1])
+          out={'record':os.environ['RECORD'],'cutoff_Ry':int(os.environ['CUT']),'energy_Ha':e,'scope':'fixed unrelaxed Gamma reference'}
+          print(json.dumps(out))
+          open('summary.json','w').write(json.dumps(out,indent=2))
+          PY
+      - name: Archive evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cif-${{ matrix.cif }}-${{ matrix.cutoff }}
+          path: |
+            results/*.inp
+            results/*.out
+            results/*.json
+            results/*.txt
+            results/*.cif
+          retention-days: 14
