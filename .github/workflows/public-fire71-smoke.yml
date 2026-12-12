@@ -1,0 +1,35 @@
+name: Public FIRE 7.1 upstream IBP benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-fire71-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Pull upstream versioned solver and run documented box example
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          docker pull asmirnov80/fire:7.1 2>&1 | tee evidence/pull.log
+          docker image inspect asmirnov80/fire:7.1 --format '{{json .RepoDigests}}' | tee evidence/image-digest.txt
+          docker run --rm --entrypoint /bin/bash asmirnov80/fire:7.1 -lc '
+            set -euo pipefail
+            cd /app/FIRE7
+            test -x bin/FIRE7
+            test -f examples/box.config
+            cat examples/box.config
+            timeout 120 bin/FIRE7 -c examples/box
+            find . -name "*.tables" -type f | head -20
+          ' 2>&1 | tee evidence/box.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-fire71-benchmark
+          path: evidence/
+          retention-days: 90
