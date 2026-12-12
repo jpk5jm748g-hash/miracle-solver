@@ -1,0 +1,62 @@
+name: Public standard symmetric NACA polar benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-naca-polar.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install XFOIL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xfoil xvfb xauth
+          dpkg-query -W xfoil xvfb
+      - name: Standard public airfoil screening
+        run: |
+          mkdir -p public-results
+          dpkg-query -W xfoil xvfb > public-results/versions.txt
+          xvfb-run -a python3 - <<'PY'
+          import concurrent.futures,itertools,subprocess,pathlib,json,re,os
+          root=pathlib.Path('public-results').resolve()
+          cases=list(itertools.product(['0012','0024','0048'],[1000000,5000000],[0,4,8,12]))
+          def run(case):
+              foil,Re,alpha=case
+              tag=f'NACA{foil}_Re{Re}_a{alpha}'
+              p=root/tag;p.mkdir(exist_ok=True)
+              commands=f'NACA {foil}\nPANE\nPLOP\nG\n\nOPER\nVISC {Re}\nITER 200\nPACC\npolar.txt\n\nALFA {alpha}\nPACC\n\nQUIT\n'
+              (p/'input.txt').write_text(commands)
+              status='returned'
+              try:
+                  r=subprocess.run(['xfoil'],input=commands,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,cwd=p,timeout=15,env={**os.environ,'GFORTRAN_ERROR_BACKTRACE':'0'})
+                  output=r.stdout; rc=r.returncode
+              except subprocess.TimeoutExpired as e:
+                  output=(e.stdout or b'').decode(errors='replace') if isinstance(e.stdout,bytes) else (e.stdout or '')
+                  status='timeout';rc=None
+              (p/'stdout.txt').write_text(output)
+              rows=[]
+              if (p/'polar.txt').exists():
+                  for l in (p/'polar.txt').read_text(errors='replace').splitlines():
+                      f=l.split()
+                      if len(f)>=7:
+                          try:
+                              v=list(map(float,f[:7]))
+                              if abs(v[0]-alpha)<.002 and v[2]>=0:rows.append(v)
+                          except ValueError:pass
+              return dict(foil=foil,Re=Re,alpha=alpha,process=status,returncode=rc,polar_rows=rows,has_requested_polar=bool(rows),explicit_failure=('Convergence failed' in output))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+              result=list(ex.map(run,cases))
+          (root/'results.json').write_text(json.dumps(result,indent=2))
+          print(json.dumps(result))
+          print('Requested polar points present:',sum(r['has_requested_polar'] for r in result),'/',len(result))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-naca-polar
+          path: public-results/
+          retention-days: 14

@@ -1,0 +1,67 @@
+name: Public NACA benchmark source-build retry
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-naca-retry.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Build XFOIL from public upstream fork
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gfortran libx11-dev cmake xvfb xauth
+          git clone --depth 1 https://github.com/RobotLocomotion/xfoil.git /tmp/xfoil-src
+          mkdir -p public-results
+          git -C /tmp/xfoil-src rev-parse HEAD | tee public-results/source-sha.txt
+          gfortran --version | head -1 | tee public-results/compiler.txt
+          cmake -S /tmp/xfoil-src -B /tmp/xfoil-build -DCMAKE_INSTALL_PREFIX=/tmp/xfoil-install -DCMAKE_Fortran_FLAGS="-fallow-argument-mismatch"
+          cmake --build /tmp/xfoil-build --parallel 2
+          cmake --install /tmp/xfoil-build
+          find /tmp/xfoil-install -type f | tee public-results/install.txt
+      - name: Viscous continuation and positive control
+        run: |
+          export XFOIL_BIN=/tmp/xfoil-install/bin/xfoil-6.97
+          test -x "$XFOIL_BIN"
+          xvfb-run -a python3 - <<'PY'
+          import pathlib,itertools,subprocess,os,json,math
+          root=pathlib.Path('public-results').resolve()
+          out=[]
+          for foil,re in itertools.product(['0012','0024','0048'],[1000000,5000000]):
+              p=root/f'NACA{foil}_Re{re}';p.mkdir(exist_ok=True)
+              cmd=f'NACA {foil}\nPANE\nPLOP\nG\n\nOPER\nVISC {re}\nITER 200\nPACC\npolar.txt\n\nASEQ 0 12 1\nPACC\n\nQUIT\n'
+              (p/'input.txt').write_text(cmd)
+              try:
+                  q=subprocess.run([os.environ['XFOIL_BIN']],input=cmd,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=35,cwd=p)
+                  log=q.stdout;rc=q.returncode
+              except subprocess.TimeoutExpired as e:
+                  log=(e.stdout or b'').decode(errors='replace') if isinstance(e.stdout,bytes) else (e.stdout or '');rc=None
+              (p/'stdout.txt').write_text(log)
+              rows=[]
+              if (p/'polar.txt').exists():
+                  for line in (p/'polar.txt').read_text(errors='replace').splitlines():
+                      f=line.split()
+                      if len(f)>=7:
+                          try:
+                              v=list(map(float,f[:7]))
+                              if all(math.isfinite(x) for x in v) and 0<=v[0]<=12 and v[2]>=0:rows.append(v)
+                          except ValueError:pass
+              out.append(dict(foil=foil,Re=re,returncode=rc,rows=rows,requested=[0,4,8,12],present=[a for a in [0,4,8,12] if any(abs(v[0]-a)<.002 for v in rows)],explicit_failure=('Convergence failed' in log)))
+          (root/'results.json').write_text(json.dumps(out,indent=2))
+          print(json.dumps(out))
+          PY
+      - name: Bundle all logs with safe filenames
+        if: always()
+        run: |
+          mkdir -p public-results
+          tar -czf public-naca-retry.tar.gz public-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-naca-retry
+          path: public-naca-retry.tar.gz
+          retention-days: 14
