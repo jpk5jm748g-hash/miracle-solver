@@ -1,0 +1,91 @@
+name: Public clamped-opening convergence recovery
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-opening-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Recover public reference cells
+        uses: actions/download-artifact@v4
+        with:
+          name: public-fcc-slip-cleavage
+          run-id: 47029094851
+          github-token: ${{ github.token }}
+          path: reference
+      - name: Install published-model solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lammps python3-lammps liblammps-dev python3-ase
+          mkdir -p output
+          base='https://www.ctcms.nist.gov/potentials/Download/2018--Choi-W-M-Jo-Y-H-Sohn-S-S-et-al--Co-Ni-Cr-Fe-Mn/1'
+          curl -fLsS --max-time 30 "$base/library.meam" -o library.meam
+          curl -fLsS --max-time 30 "$base/CoNiCrFeMn.meam" -o CoNiCrFeMn.meam
+          sha256sum library.meam CoNiCrFeMn.meam reference/ref_*.extxyz | tee output/assets.txt
+          lmp -h > output/version.txt
+      - name: Clamped-face local relaxation
+        run: |
+          set -euo pipefail
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          cat > run.py <<'PY'
+          import os, pathlib, json, numpy as np, ase
+          from ase.io import read,write
+          from ase.lattice.cubic import FaceCenteredCubic
+          from ase.calculators.lammpslib import LAMMPSlib
+          from ase.constraints import FixAtoms
+          from ase.optimize import BFGS, FIRE
+          p=pathlib.Path('output')
+          elements=['Co','Ni','Cr','Fe','Mn']
+          calc=LAMMPSlib(lmpcmds=['pair_style meam','pair_coeff * * '+os.path.abspath('library.meam')+' Co Ni Cr Fe Mn '+os.path.abspath('CoNiCrFeMn.meam')+' Co Ni Cr Fe Mn'],atom_types={e:i+1 for i,e in enumerate(elements)},keep_alive=True,log_file=None)
+          ideal=FaceCenteredCubic(directions=[[1,1,-2],[-1,1,0],[1,1,1]],size=(2,2,5),symbol='Ni',latticeconstant=3.59,pbc=True)
+          z=ideal.positions[:,2]; levels=np.unique(np.round(z,7)); mid=(levels[len(levels)//2-1]+levels[len(levels)//2])/2
+          top=z>mid
+          anchors=(z<=levels[1]+1e-6)|(z>=levels[-2]-1e-6)
+          assert anchors.any() and (~anchors).any()
+          ref=json.load(open('reference/summary.json'))
+          out={'scope':'public equiatomic 120-atom clamped faces; local minima from rigid starts; not physical fracture toughness, global min or relaxed stacking-fault energy','ase':ase.__version__,'anchor_indices':np.flatnonzero(anchors).tolist(),'top_indices':np.flatnonzero(top).tolist(),'cases':[]}
+          def save(): (p/'summary.json').write_text(json.dumps(out,indent=2)+'\n')
+          for old in ref['cases']:
+              seed=old['seed']
+              if seed!=113: continue
+              a=read('reference/ref_'+str(seed)+'.extxyz'); a.calc=calc
+              E0=float(a.get_potential_energy()); assert abs(E0-old['E0_eV'])<1e-5
+              area=old['area_A2']; conv=16.02176634/area
+              row={'seed':seed,'N':len(a),'E0_eV':E0,'area_A2':area,'slip':[],'opening':[]}
+              out['cases'].append(row)
+              for mode,grid in [('opening',[2.0])]:
+                  for u in grid:
+                      q=a.copy()
+                      if mode=='slip': q.positions[top,0]+=float(u)*old['partial_b_A']
+                      else:
+                          q.positions[top,2]+=u
+                          cell=q.cell.array.copy();cell[2,2]+=u;q.set_cell(cell,scale_atoms=False)
+                      q.set_constraint(FixAtoms(mask=anchors));q.calc=calc
+                      x=q.positions.copy(); Er=float(q.get_potential_energy())
+                      tag=f'{seed}_{mode}_{u:.3f}'
+                      yes=BFGS(q,logfile=str(p/(tag+'_bfgs.log')),maxstep=.06).run(fmax=2e-4,steps=1200)
+                      if not yes:
+                          yes=FIRE(q,logfile=str(p/(tag+'_fire.log')),dt=.03,maxstep=.04).run(fmax=2e-4,steps=1600)
+                      Ef=float(q.get_potential_energy());f=float(np.linalg.norm(q.get_forces(),axis=1).max())
+                      anchor_res=float(np.max(np.abs(q.positions[anchors]-x[anchors])))
+                      assert anchor_res<1e-10 and Ef<=Er+1e-7
+                      rec={'displacement':float(u),'converged':bool(yes),'free_fmax_eV_A':f,'anchor_res_A':anchor_res,'rigid_eV':Er,'relaxed_eV':Ef,'rigid_work_J_m2':(Er-E0)*conv,'relaxed_work_J_m2':(Ef-E0)*conv}
+                      row[mode].append(rec);save()
+                      print(seed,mode,rec,flush=True)
+                      if u==grid[-1]:write(str(p/(tag+'.extxyz')),q,write_results=False)
+          PY
+          cp run.py output/
+          timeout 340 /usr/bin/python3 run.py | tee output/stdout.txt
+      - name: Archive outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-opening-recovery
+          path: output/
+          retention-days: 14
