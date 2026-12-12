@@ -1,0 +1,58 @@
+name: Arb thermal Gaussian integral smoke test
+on:
+  push:
+    branches: [solver-smoke-thermal-integral-20261212]
+    paths: ['.github/workflows/arb-thermal-integral.yml']
+permissions:
+  contents: read
+jobs:
+  arb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install python-flint==0.8.0
+      - name: Enclose positive spectral integrals
+        run: |
+          set -o pipefail
+          python - <<'PY' | tee thermal-integral.txt
+          import platform,sys,flint
+          from flint import arb,ctx
+          from fractions import Fraction as F
+          ctx.prec=128
+          print(sys.version,platform.platform(),flint.__version__,ctx.prec)
+          def A(x): return arb(x.numerator)/x.denominator
+          pi=arb.pi(); J0=1/(8*pi**3)
+          E=F(2); S=10
+          def J(w,s):
+              a=A(w); x=2*pi*a
+              z=J0 if w==0 else J0*x/(x.exp()-1)
+              return z if s==-1 else z+a/(4*pi*pi)
+          def G(d): return 2*pi*S*S*(-S*S*A(d)**2).exp()
+          def box(l,u,s,N):
+              h=(u-l)/N; lo=arb(0); hi=arb(0); j0=J(l,s)
+              for i in range(N):
+                  a=l+i*h; b=a+h; j1=J(b,s)
+                  d0=E+s*a; d1=E+s*b
+                  mn=F(0) if d0*d1<=0 else min(abs(d0),abs(d1))
+                  mx=max(abs(d0),abs(d1))
+                  jlo,jhi=(j1,j0) if s==-1 else (j0,j1)
+                  lo+=jlo*G(mx); hi+=jhi*G(mn); j0=j1
+              return A(h)*lo,A(h)*hi
+          l,u,B=F(8,5),F(12,5),F(4)
+          lo,hi=box(l,u,-1,8192)
+          tail=sum((box(a,b,s,16384)[1] for a,b,s in [(F(0),l,-1),(u,B,-1),(F(0),B,1)]),arb(0))
+          D=A(B-E)
+          tail+=4*pi*S*S*((J0+A(E)/(4*pi*pi))*pi.sqrt()/(2*S)*(S*D).erfc()+(-S*S*D*D).exp()/(8*pi*pi*S*S))
+          print("window lower",lo,"upper",hi,"outside upper",tail,"outside ratio upper",tail/lo)
+          assert lo>arb("0.000021356") and hi<arb("0.000021394")
+          assert tail/lo<arb("0.000000077")
+          print("PASS: outward ball arithmetic and analytic positive-integrand envelopes")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thermal-integral
+          path: thermal-integral.txt
+          retention-days: 90
