@@ -52,11 +52,11 @@ jobs:
           Open Scope R_scope.
           Lemma drain_monotone (a x y:R): 0<=x -> x<=y -> y<=a ->
             a*x-x*x/2<=a*y-y*y/2.
-          Proof. intros. assert (H1:0<=(y-x)*(a-y)) by (apply Rmult_le_pos; lra).
+          Proof. intros Hx Hxy Hya. assert (Hpos:0<=(y-x)*(a-y)) by (apply Rmult_le_pos; lra).
             pose proof (Rle_0_sqr (y-x)); unfold Rsqr in *; nra. Qed.
           Lemma gate_monotone (a b x:R): a<=b -> 0<=x ->
             a*x-x*x/2<=b*x-x*x/2.
-          Proof. intros. assert (H1:0<=(b-a)*x) by (apply Rmult_le_pos; lra). nra. Qed.
+          Proof. intros Hab Hx. assert (Hpos:0<=(b-a)*x) by (apply Rmult_le_pos; lra). nra. Qed.
           Lemma saturation_bound (a x:R): a*x-x*x/2<=a*a/2.
           Proof. pose proof (Rle_0_sqr (a-x)); unfold Rsqr in *; nra. Qed.
           Lemma prefix_safe (P:nat->Prop) : P O -> (forall n, P n -> P (S n)) -> forall n, P n.
@@ -112,7 +112,7 @@ jobs:
           Path('evidence/summary.json').write_text(json.dumps(out,indent=2))
           print('TEXTBOOK_MOS_COQ_Z3_NGSPICE_PASS',json.dumps(out),flush=True)
           PY
-          (cd evidence && sha256sum * > SHA256SUMS.txt)
+          (cd evidence && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
