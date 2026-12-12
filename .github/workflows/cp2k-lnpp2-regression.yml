@@ -1,0 +1,90 @@
+name: Generic CP2K trivalent lanthanide regression
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cp2k-lnpp2-regression.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        element: [Pr, Nd, Dy]
+    env:
+      ELEMENT: ${{ matrix.element }}
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install CP2K
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y cp2k
+          dpkg-query -W cp2k | tee version.txt
+          command -v cp2k.psmp || command -v cp2k
+      - name: Retrieve pinned public basis and potential libraries
+        run: |
+          base=https://raw.githubusercontent.com/cp2k/cp2k/ac0226eb549c7ef1ea50d0597d545f29d4c8fc87/data
+          for f in BASIS_MOLOPT_LnPP2 LnPP2_POTENTIALS BASIS_MOLOPT GTH_POTENTIALS; do curl -fLsS --retry 2 "$base/$f" -o "$f"; done
+          test "$(git hash-object BASIS_MOLOPT_LnPP2)" = ebcc56ce65d33d38622f694d170eee3c3c41f8a8
+          test "$(git hash-object LnPP2_POTENTIALS)" = e4fc175a441fd40abac4b6b54e7e850c58d408ca
+          test "$(git hash-object BASIS_MOLOPT)" = 5040fde3ee3af9f6d2ee135f6769473abde6f832
+          test "$(git hash-object GTH_POTENTIALS)" = f35d3702fb9a3d202bd859c38c0d83dd310339cd
+          sha256sum BASIS* *POTENTIALS | tee libraries.sha256
+      - name: Generate generic isolated aquo benchmarks
+        run: |
+          python3 - <<'PY'
+          import os, math
+          from pathlib import Path
+          el=os.environ['ELEMENT']
+          x=.9572*math.sin(math.radians(104.52/2)); z=.9572*math.cos(math.radians(104.52/2))
+          for cutoff in [300,500]:
+              for name,metal,water in [('ion',True,False),('aquo',True,True),('water',False,True)]:
+                  tag=f'{name}_{cutoff}'
+                  coords=[]
+                  if metal: coords.append(f'{el} 10 10 10')
+                  if water:
+                      o=12.5 if metal else 10
+                      coords += [f'O 10 10 {o}',f'H {10+x} 10 {o+z}',f'H {10-x} 10 {o+z}']
+                  kinds=[]
+                  for elem,b,p in [(el,'DZVP-MOLOPT-GTH-q11','GTH-PBE-q11'),('O','DZVP-MOLOPT-GTH-q6','GTH-PBE-q6'),('H','DZVP-MOLOPT-GTH-q1','GTH-PBE-q1')]:
+                      if (elem==el and not metal) or (elem!=el and not water):continue
+                      kinds.extend([f'&KIND {elem}',f' BASIS_SET {b}',f' POTENTIAL {p}','&END KIND'])
+                  lines=['&GLOBAL',f' PROJECT {tag}',' RUN_TYPE ENERGY',' PRINT_LEVEL MEDIUM','&END GLOBAL','&FORCE_EVAL',' METHOD QS',' &DFT','  BASIS_SET_FILE_NAME BASIS_MOLOPT','  BASIS_SET_FILE_NAME BASIS_MOLOPT_LnPP2','  POTENTIAL_FILE_NAME GTH_POTENTIALS','  POTENTIAL_FILE_NAME LnPP2_POTENTIALS',f'  CHARGE {3 if metal else 0}','  MULTIPLICITY 1','  &MGRID',f'   CUTOFF {cutoff}','   REL_CUTOFF 50','  &END MGRID','  &QS','   EPS_DEFAULT 1.0E-12','  &END QS','  &SCF','   EPS_SCF 1.0E-7','   MAX_SCF 150','   SCF_GUESS ATOMIC','   &OT','    MINIMIZER DIIS','    PRECONDITIONER FULL_SINGLE_INVERSE','   &END OT','  &END SCF','  &XC','   &XC_FUNCTIONAL PBE','   &END XC_FUNCTIONAL','  &END XC','  &POISSON','   PERIODIC NONE','   PSOLVER WAVELET','  &END POISSON',' &END DFT',' &SUBSYS','  &CELL','   ABC 20 20 20','   PERIODIC NONE','  &END CELL','  &COORD',*coords,'  &END COORD',*kinds,' &END SUBSYS','&END FORCE_EVAL']
+                  Path(tag+'.inp').write_text('\n'.join(lines)+'\n')
+          PY
+      - name: Run public energy regressions
+        shell: bash --noprofile --norc {0}
+        run: |
+          exe=$(command -v cp2k.psmp || command -v cp2k)
+          "$exe" --version > cp2k-version.txt 2>&1
+          failed=0
+          for cutoff in 300 500; do
+            for f in water ion aquo; do
+              tag="${f}_${cutoff}"
+              timeout 85 "$exe" -i "$tag.inp" -o "$tag.out" > "$tag.stderr" 2>&1
+              rc=$?
+              echo "$tag rc=$rc" | tee -a status.txt
+              grep 'ENERGY| Total FORCE_EVAL' "$tag.out" | tail -1 | tee -a status.txt
+              if [ "$rc" != 0 ] || ! grep -q 'SCF run converged' "$tag.out" || ! grep -q 'ENERGY| Total FORCE_EVAL' "$tag.out"; then failed=1; fi
+            done
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cp2k-lnpp2-${{ matrix.element }}
+          retention-days: 14
+          path: |
+            version.txt
+            cp2k-version.txt
+            libraries.sha256
+            BASIS*
+            *POTENTIALS
+            *.inp
+            *.out
+            *.stderr
+            status.txt
