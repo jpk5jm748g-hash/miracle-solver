@@ -1,0 +1,106 @@
+name: Public SKY130 storage and sampling references
+on:
+  push:
+    paths:
+      - '.github/workflows/public-sky130-storage-sampling.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install free ngspice and retrieve pinned public models
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice unzip
+          ngspice --version
+          dpkg-query -W ngspice
+          curl -fLsS --max-time 60 -o model.zip https://codeload.github.com/chrisklaus83188/sky130-ngspice-models/zip/84a539fb024ab87ad9b46c9008c0deb298e250c0
+          sha256sum model.zip
+          unzip -q model.zip
+      - name: Textbook latch and transmission-gate sample-and-hold
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          python3 - <<'PY'
+          import pathlib,subprocess,re,json,math,hashlib
+          lib=next(pathlib.Path('.').rglob('sky130.lib.spice')).resolve()
+          root=pathlib.Path('logs')
+          N='sky130_fd_pr__nfet_01v8_lvt'
+          P='sky130_fd_pr__pfet_01v8_lvt'
+          cases=[]
+          for corner,temp in [('ss',85),('tt',27),('ff',-20)]:
+              head=f'.lib "{lib}" {corner}\n.temp {temp}\n.options reltol=1e-5 abstol=1e-14 vntol=1e-8\n'
+              decks={
+              'latch':f"""Public textbook 6T latch write reference
+          {head}
+          VDD dd 0 1.8
+          VWL wl 0 PWL(0 0 0.99u 0 1u 1.8 3u 1.8 3.01u 0 4.99u 0 5u 1.8 7u 1.8 7.01u 0 9u 0)
+          VBL bl 0 PWL(0 0 4u 0 4.01u 1.8 9u 1.8)
+          VBR br 0 PWL(0 1.8 4u 1.8 4.01u 0 9u 0)
+          XNQ q qb 0 0 {N} W=1 L=0.16
+          XPQ q qb dd dd {P} W=1.5 L=0.4
+          XNB qb q 0 0 {N} W=1 L=0.16
+          XPB qb q dd dd {P} W=1.5 L=0.4
+          XAQ q wl bl 0 {N} W=2.5 L=0.16
+          XAB qb wl br 0 {N} W=2.5 L=0.16
+          CQ q 0 10f IC=1.8
+          CB qb 0 10f IC=0
+          .ic v(q)=1.8 v(qb)=0
+          .tran 5n 9u 0 5n UIC
+          .meas tran q0 FIND v(q) AT=0.9u
+          .meas tran b0 FIND v(qb) AT=0.9u
+          .meas tran q1 FIND v(q) AT=4.8u
+          .meas tran b1 FIND v(qb) AT=4.8u
+          .meas tran q2 FIND v(q) AT=8.8u
+          .meas tran b2 FIND v(qb) AT=8.8u
+          .end
+          """,
+              'sample':f"""Public textbook CMOS transmission gate sampling
+          {head}
+          VDD dd 0 1.8
+          VS s 0 PWL(0 0.7 30n 0.7 30.1n 1.1 100n 1.1)
+          VC c 0 PWL(0 0 1n 0 1.1n 1.8 20n 1.8 20.1n 0 100n 0)
+          VCB cb 0 PWL(0 1.8 1n 1.8 1.1n 0 20n 0 20.1n 1.8 100n 1.8)
+          XN y c s 0 {N} W=2 L=0.16
+          XP y cb s dd {P} W=4 L=0.4
+          CL y 0 1p IC=0
+          .tran 50p 100n 0 50p UIC
+          .meas tran track FIND v(y) AT=19n
+          .meas tran hold0 FIND v(y) AT=25n
+          .meas tran hold1 FIND v(y) AT=90n
+          .meas tran qsource INTEG i(VS) FROM=0n TO=100n
+          .end
+          """}
+              keys={'latch':['q0','b0','q1','b1','q2','b2'],'sample':['track','hold0','hold1','qsource']}
+              for typ,deck in decks.items():
+                  name=f'{typ}_{corner}_{temp}'
+                  p=root/(name+'.cir');p.write_text(deck)
+                  run=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=100)
+                  log=run.stdout+run.stderr
+                  (root/(name+'.log')).write_text(log)
+                  vals={}
+                  for k in keys[typ]:
+                      m=re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',log)
+                      if m:vals[k]=float(m[1])
+                  ok=run.returncode==0 and len(vals)==len(keys[typ]) and all(math.isfinite(v) for v in vals.values())
+                  good=False
+                  if ok and typ=='latch':good=min(vals[k] for k in ['q0','b1','q2'])>1.44 and max(vals[k] for k in ['b0','q1','b2'])<.36
+                  if ok and typ=='sample':good=abs(vals['track']-.7)<.01 and abs(vals['hold0']-.7)<.05 and abs(vals['hold1']-vals['hold0'])<.05
+                  rec=dict(cell=typ,corner=corner,temp_C=temp,executed=ok,criterion_pass=good,values=vals,deck_sha256=hashlib.sha256(deck.encode()).hexdigest(),log_sha256=hashlib.sha256(log.encode()).hexdigest())
+                  cases.append(rec)
+                  print('PUBLIC_STORAGE_CASE',json.dumps(rec),flush=True)
+                  if not ok:print(log[-1500:],flush=True)
+          (root/'results.json').write_text(json.dumps(cases,indent=2))
+          print('PUBLIC_STORAGE_TOTAL',sum(x['executed'] for x in cases),sum(x['criterion_pass'] for x in cases),len(cases))
+          assert all(x['executed'] for x in cases)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-sky130-storage-sampling
+          path: logs
+          retention-days: 90
