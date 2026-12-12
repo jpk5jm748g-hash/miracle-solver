@@ -37,7 +37,7 @@ jobs:
           def state(c):
               return [int(c.current.getId()),float(c.current.getEnergy()/cp.EeV),float(c.getWeight()),float(c.getTrajectoryLength()/cp.Mpc)]
           def make(A,Z,E):
-              return cp.Candidate(cp.ParticleState(cp.nucleusId(A,Z),E*cp.EeV,cp.Vector3d(3.68*cp.Mpc,0,0),cp.Vector3d(-1,0,0)))
+              source=cp.Source();source.add(cp.SourcePosition(cp.Vector3d(3.68*cp.Mpc,0,0)));source.add(cp.SourceDirection(cp.Vector3d(-1,0,0)));source.add(cp.SourceParticleType(cp.nucleusId(A,Z)));source.add(cp.SourceEnergy(E*cp.EeV));c=source.getCandidate();c.setWeight(1.);assert c.getWeight()==1.;return c
           # A deterministic test of the library scheduling modes.
           class Spawn(cp.Module):
               def __init__(self):
@@ -98,12 +98,12 @@ jobs:
                                               mod.process(c.get())
                                           else:
                                               ml=cp.ModuleList();ml.add(mod);ml.process(c)
-                                      after=state(c);children=[]
+                                      after=state(c);assert before[2]==1. and after[2]==1.,(name,before,after);children=[]
                                       for x in c.secondaries:
                                           k=int(x.getSerialNumber())
                                           if k in old:continue
                                           assert k not in births and k!=r
-                                          bs=state(x);births[k]=[sn,name,bs];children.append(bs)
+                                          bs=state(x);assert bs[2]==1.,(name,bs);births[k]=[sn,name,bs];children.append(bs)
                                           queue.append(x);held.append(x)
                                       dB=B(before[0])*before[2]-B(after[0])*after[2]-sum(B(x[0])*x[2] for x in children)
                                       dE=before[1]*before[2]-after[1]*after[2]-sum(x[1]*x[2] for x in children)
@@ -115,6 +115,7 @@ jobs:
                           B_end=sum(B(x[1][0])*x[1][2] for x in ends.values())
                           E_end=math.fsum(x[1][1]*x[1][2] for x in ends.values())
                           dE=math.fsum(x[3] for x in res)
+                          assert not missing and B_end==A and abs(E-E_end-dE)<max(1e-8,steps*1e-11),(mode,A,E,trial,B_end,E_end,dE)
                           records.append(dict(mode=mode,A=A,Z=Z,E=E,trial=trial,root=r,steps=steps,births=births,ends=ends,transfer=res,missing=len(missing),B_end=B_end,E_end=E_end,energy_residual=E-E_end-dE))
                       print(mode,A,E,len(records),flush=True)
           with open("output/leaves.json","w") as f:json.dump(records,f)
