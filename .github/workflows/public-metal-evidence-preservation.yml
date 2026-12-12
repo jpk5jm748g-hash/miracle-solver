@@ -1,0 +1,69 @@
+name: Public benchmark evidence preservation
+on:
+  push:
+    branches: [bench/metal-path-bath-20261212]
+    paths: ['.github/workflows/public-metal-evidence-preservation.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Copy original public workflows and available logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/workflows evidence/jobs
+          {
+            while read -r sha file; do
+              name=$(basename "$file")
+              if git cat-file -e "$sha:$file" 2>/dev/null || git fetch origin "$sha" --quiet; then
+                if git show "$sha:$file" > "evidence/workflows/$sha-$name"; then
+                  echo "WORKFLOW OK $sha $file"
+                else
+                  rm -f "evidence/workflows/$sha-$name"
+                  echo "WORKFLOW MISSING $sha $file"
+                fi
+              else
+                echo "WORKFLOW MISSING $sha $file"
+              fi
+            done <<'EOF'
+          4ae0b59072bf0c07c752324dc09945b762bc1de0 .github/workflows/public-metal-path-bath.yml
+          bac19e8d483ff64b6d575939f0c727f8f229230d .github/workflows/public-cu-harmonic-prefactor.yml
+          2d6afb1a52c64e9df5f95b0bcca7e8589dc68579 .github/workflows/public-metal-path-refinement.yml
+          40f916f23c4e2234aaf42d97ac1d4b80fd73a104 .github/workflows/public-metal-path-refinement.yml
+          9bb473538ef34b09b51ecaf55e70e9e0a413fa08 .github/workflows/public-3d-driven-phase-field.yml
+          2798ff9edca3aa9283faa6b6729dde8e596203eb .github/workflows/public-metal-neb-circuit.yml
+          4526a4071857be8e6caadee2c43bf25c4b00f804 .github/workflows/public-hcp-vacancy.yml
+          5ad1f580fc531b50e023276db29c4d07ec2cfc87 .github/workflows/public-cu-vacancy-relax.yml
+          88e9437664988873c900a6d227132ed827aa58ee .github/workflows/public-metal-transport-neb.yml
+          d9f8e8dabc4dbd1fcb21a63bce4271bf6611bf42 .github/workflows/public-metal-pw-reference.yml
+          36b300ea5d295dc5bd109511b89351fb17bd2163 .github/workflows/public-metal-pw-reference.yml
+          33f4fa2b5cd1b72632a9d22b3e4693e6d9d82262 .github/workflows/public-cu-vacancy-reference.yml
+          127d256ea7effe9b2075039bf30018b04ed493bb .github/workflows/public-cu-vacancy-reference.yml
+          EOF
+            for id in 150503815987 150503816174 150503816203 150503816209 150504546528 150504546830 150442920171 150441324986 150441325408 150441325419 150441325582 150441325728 150440458904 150440459093 143992296377 143992296785 143994003346 143994003536 143994003539 143994003636 143159106723 143159106840 143159106956 143159106999 142460609535 142460609876 142172013257 142172013799 142172013846 142172013891 142172946524 142172946879 142172946893 142172947115 142175996094 142175996510 142175996641 142176986604; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "evidence/jobs/$id.log" 2> "evidence/jobs/$id.err"; then
+                echo "JOB LOG OK $id $(wc -c < "evidence/jobs/$id.log")"
+                if [ ! -s "evidence/jobs/$id.err" ]; then rm "evidence/jobs/$id.err"; fi
+              else
+                echo "JOB LOG UNAVAILABLE $id"
+                rm -f "evidence/jobs/$id.log"
+              fi
+            done
+          } | tee evidence/preservation.log
+          cp .github/workflows/public-metal-evidence-preservation.yml evidence/workflows/preservation.yml
+          (cd evidence; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-metal-benchmark-archive
+          path: evidence/
+          retention-days: 90
