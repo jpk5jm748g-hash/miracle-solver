@@ -1,0 +1,90 @@
+name: QE public crystal benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/qe-public-crystal-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  static-scf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - phase: B19p
+            level: 2
+          - phase: B19p
+            level: 3
+    steps:
+      - name: Install public Quantum ESPRESSO package and PAW datasets
+        run: |
+          curl --fail --location --retry 2 --max-time 60 https://micro.mamba.pm/api/micromamba/linux-64/latest -o /tmp/mamba.tar.bz2
+          tar -xjf /tmp/mamba.tar.bz2 -C /tmp bin/micromamba
+          /tmp/bin/micromamba create -y -p "$RUNNER_TEMP/qe" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          /tmp/bin/micromamba list -p "$RUNNER_TEMP/qe" | grep -E 'qe |mpich'
+          mkdir -p pseudo scratch
+          for el in Ni Ti; do
+            p="$el.pbe-spn-kjpaw_psl.1.0.0.UPF"
+            curl --fail --location --retry 2 --max-time 90 "https://pseudopotentials.quantum-espresso.org/upf_files/$p" -o "pseudo/$p"
+          done
+          sha256sum pseudo/*
+      - name: Public literature fixed-cell SCF
+        env:
+          PHASE: ${{ matrix.phase }}
+          LEVEL: ${{ matrix.level }}
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          UCX_TLS: 'self,sm,tcp'
+        run: |
+          python3 - <<'PY'
+          import os, math
+          # B19' experimental structure, Ye, Chan & Ho, PRB 56, 3678 (1997), Table II KTMO.
+          # B2 conventional CsCl cell, a=3.015 angstrom, Cayron, Crystals 12, 130 (2022).
+          phase=os.environ['PHASE']; lev=int(os.environ['LEVEL'])
+          cut=[75,90,75,90][lev]; rho=[600,720,600,720][lev]
+          if phase=='B2':
+              a=3.015
+              cell=[(a,0,0),(0,a,0),(0,0,a)]
+              atoms=[('Ni',0,0,0),('Ti',.5,.5,.5)]
+              k=[(8,8,8),(12,12,12),(12,12,12),(8,8,8)][lev]
+          else:
+              a,b,c=2.898,4.646,4.108
+              gam=math.radians(97.78)
+              cell=[(a,0,0),(b*math.cos(gam),b*math.sin(gam),0),(0,0,c)]
+              atoms=[]
+              for el,x,y in [('Ni',.0372,.6752),('Ti',.4176,.2164)]:
+                  atoms.extend([(el,x,y,.25),(el,(-x)%1,(-y)%1,.75)])
+              k=[(8,6,6),(12,8,8),(12,8,8),(8,6,6)][lev]
+          lines=["&CONTROL", " calculation='scf', prefix='benchmark', pseudo_dir='./pseudo', outdir='./scratch', tprnfor=.true., tstress=.true., disk_io='none', max_seconds=900, /",
+          "&SYSTEM",f" ibrav=0,nat={len(atoms)},ntyp=2,ecutwfc={cut},ecutrho={rho}, occupations='smearing',smearing='mv',degauss=0.02, nspin=1, /",
+          "&ELECTRONS"," conv_thr=1.0d-9, electron_maxstep=100, mixing_beta=0.3, /",
+          "ATOMIC_SPECIES","Ni 58.6934 Ni.pbe-spn-kjpaw_psl.1.0.0.UPF","Ti 47.867 Ti.pbe-spn-kjpaw_psl.1.0.0.UPF",
+          "CELL_PARAMETERS angstrom"]
+          lines+=[" ".join(f"{v:.12f}" for v in row) for row in cell]
+          lines+=["ATOMIC_POSITIONS crystal"]+[" ".join(map(str,row)) for row in atoms]+["K_POINTS automatic"," ".join(map(str,(*k,0,0,0)))]
+          open('scf.in','w').write('\n'.join(lines)+'\n')
+          PY
+          cat scf.in
+          timeout 960 /tmp/bin/micromamba run -p "$RUNNER_TEMP/qe" mpiexec -n 2 pw.x -nk 2 -in scf.in > scf.out 2>&1 || { tail -80 scf.out; exit 1; }
+          grep -E 'Program PWSCF|^!|estimated scf accuracy|convergence has been achieved|Total force|total   stress|JOB DONE' scf.out
+          grep -q 'convergence has been achieved' scf.out
+          grep -q 'JOB DONE' scf.out
+          python3 - <<'PY'
+          import re,os
+          s=open('scf.out').read()
+          energy=float(re.findall(r'!\s+total energy\s+=\s+([-\d.]+)\s+Ry',s)[-1])
+          nat=2 if os.environ['PHASE']=='B2' else 4
+          print('RESULT',os.environ['PHASE'],os.environ['LEVEL'], 'E_Ry_cell',energy,'E_Ry_atom',energy/nat)
+          PY
+      - name: Preserve public benchmark raw files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qe-${{ matrix.phase }}-${{ matrix.level }}
+          path: |
+            scf.in
+            scf.out
+          if-no-files-found: warn
+          retention-days: 90
