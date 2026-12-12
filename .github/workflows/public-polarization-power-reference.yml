@@ -80,12 +80,12 @@ jobs:
               pl_flux=-float(mp.get_fluxes(loadbox)[0])
               pin_check=float(mp.get_fluxes(src_check)[0])
               def absorption(mon):
-                  _,_,_,w=sim.get_array_metadata(dft_cell=mon)
                   result=0.
                   for ec,dc in zip(comps[:3],comps[3:]):
                       E=sim.get_dft_array(mon,ec,0)
                       D=sim.get_dft_array(mon,dc,0)
-                      result+=float(2*math.pi*f*np.sum(w*np.imag(np.conj(E)*D)))
+                      assert E.shape==D.shape, (E.shape,D.shape)
+                      result+=float(2*math.pi*f*np.sum(np.imag(np.conj(E)*D))/res**3)
                   return result
               pa,pl=absorption(dft),absorption(loc)
               assert np.all(np.isfinite([pin,pout,fg,fa,pa,pl,pl_flux])) and pin>0
