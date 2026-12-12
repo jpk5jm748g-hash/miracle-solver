@@ -1,0 +1,95 @@
+name: Generic annular thermoelastic regression
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/annular-thermoelastic-r07.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Three dimensional annular conduction and thermoelasticity
+        run: |
+          mkdir -p results
+          python - <<'PY' | tee results/annular.log
+          import numpy as np, scipy, skfem, itertools
+          from skfem import MeshTet, Basis, FacetBasis, ElementTetP2, ElementTetP1, ElementVector, BilinearForm, LinearForm, asm, condense, solve
+          from skfem.helpers import dot, grad, ddot, sym_grad, div
+          print("VERSIONS",np.__version__,scipy.__version__,skfem.__version__)
+          def ring(nr,nt,nz):
+              pts=np.array([[r*np.cos(t),r*np.sin(t),z] for r in np.linspace(1,2,nr+1) for t in np.arange(nt)*2*np.pi/nt for z in np.linspace(0,.4,nz+1)]).T
+              def idx(i,j,k):return (i*nt+j%nt)*(nz+1)+k
+              tet=[]
+              for i,j,k in itertools.product(range(nr),range(nt),range(nz)):
+                  for perm in itertools.permutations(range(3)):
+                      q=[i,j,k];v=[idx(*q)]
+                      for a in perm:
+                          q[a]+=1;v.append(idx(*q))
+                      tet.append(v)
+              return MeshTet(pts,np.array(tet).T)
+          E=1000.;nu=.3;alpha=.001;mu=E/(2*(1+nu));lam=E*nu/((1+nu)*(1-2*nu))
+          for nr,nt,nz in ((2,16,2),(3,32,3),(4,48,4)):
+              m=ring(nr,nt,nz)
+              bd=m.boundary_facets()
+              coords=m.p[:,m.facets[:,bd]]
+              z=coords[2];rr=np.sqrt(coords[0]**2+coords[1]**2)
+              top=bd[np.all(abs(z-.4)<1e-10,axis=0)]
+              bottom=bd[np.all(abs(z)<1e-10,axis=0)]
+              sides=bd[np.all(abs(rr-1)<1e-10,axis=0)|np.all(abs(rr-2)<1e-10,axis=0)]
+              assert len(top)+len(bottom)+len(sides)==len(bd)
+              t=Basis(m,ElementTetP2(),intorder=4)
+              @BilinearForm
+              def k(u,v,w):return dot(grad(u),grad(v))
+              @LinearForm
+              def src(v,w):return v
+              K=asm(k,t);f=asm(src,t)
+              D=t.get_dofs(facets=np.r_[top,bottom]).all()
+              T=solve(*condense(K,f,D=D))
+              exact=.5*t.doflocs[2]*(.4-t.doflocs[2])
+              terr=float(np.max(abs(T-exact)))
+              assert terr<1e-9
+              v=Basis(m,ElementVector(ElementTetP1()),intorder=4)
+              Tf=.5*v.global_coordinates()[2]*(.4-v.global_coordinates()[2])
+              @BilinearForm
+              def elast(u,w,q):return 2*mu*ddot(sym_grad(u),sym_grad(w))+lam*div(u)*div(w)
+              @LinearForm
+              def thermal(w,q):return (3*lam+2*mu)*alpha*Tf*div(w)
+              @LinearForm
+              def load(w,q):return .2*w[2]
+              A=asm(elast,v)
+              fp=asm(load,FacetBasis(m,v.elem,facets=top,intorder=4))
+              ft=asm(thermal,v)
+              D=v.get_dofs(facets=sides).all()
+              I=np.setdiff1d(np.arange(v.N),D)
+              U=solve(*condense(A,fp+ft,D=D))
+              # All-boundary affine thermal expansion exact test.
+              @LinearForm
+              def affine(w,q):return (3*lam+2*mu)*alpha*div(w)
+              g=asm(affine,v); d=v.get_dofs().all()
+              ex=np.zeros(v.N)
+              for j,ii in enumerate(v.split_indices()):ex[ii]=alpha*v.doflocs[j,ii]
+              exsol=solve(*condense(A,g,x=ex.copy(),D=d))
+              aerr=float(np.max(abs(exsol-ex)))
+              eps=sym_grad(v.interpolate(U));eye=np.eye(3)[:,:,None,None]
+              sig=2*mu*(eps-alpha*Tf*eye)+lam*(np.einsum('ii...->...',eps)-3*alpha*Tf)*eye
+              dev=sig-eye*np.einsum('ii...->...',sig)/3
+              vm=np.sqrt(1.5*np.einsum('ij...,ij...->...',dev,dev))
+              residual=float(np.linalg.norm((A@U-fp-ft)[I]))
+              work=float(abs(U@A@U-U@(fp+ft)))
+              print("RING",nr,nt,nz,t.N,v.N,terr,aerr,float(np.max(U[v.split_indices()[2]])),float(U@fp),float(U@ft),float(vm.max()),residual,work,flush=True)
+              assert aerr<1e-9 and residual<1e-8 and work<1e-10
+          print("PASS; generic linear elastic and steady thermal model, not hardware qualification")
+          PY
+      - name: Save verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-annular-thermoelastic
+          path: results/
+          retention-days: 90
