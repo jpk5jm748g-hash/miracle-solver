@@ -1,0 +1,101 @@
+name: Generic fixed-height stacked guide width-swap
+on:
+  push:
+    branches: ['benchmark/adiabatic-width-swap-20261212']
+    paths: ['.github/workflows/adiabatic-width-swap.yml']
+permissions:
+  contents: read
+jobs:
+  guide:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {length: 18, res: 12, gap: 0.2}
+          - {length: 32, res: 12, gap: 0.2}
+          - {length: 32, res: 16, gap: 0.2}
+          - {length: 32, res: 12, gap: 0.25}
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep python3-numpy
+      - name: Mode-normalized vector scattering
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          dpkg-query -W python3-meep python3-numpy > results/versions.txt
+          cat > results/widthswap.py <<'PY'
+          import meep as mp
+          import numpy as np
+          import json,sys,math
+          L=float(sys.argv[1]); res=int(sys.argv[2]); gap=float(sys.argv[3])
+          f=1/1.55; core=mp.Medium(index=2.0)
+          h=(.4+gap)/2; wide=1.05; narrow=.28
+          # x propagation, y stacking, z width. Fixed vertical levels.
+          # Cubic smoothstep width variation, approximated by explicit blocks.
+          nx=math.ceil(L/.2); left=-L/2; right=L/2
+          sx=L+12; sy=6; sz=5
+          def widths(t):
+              s=t*t*(3-2*t)
+              return wide+(narrow-wide)*s,narrow+(wide-narrow)*s
+          def geom(coupled):
+              arr=[]
+              for j,sign in enumerate((-1,1)):
+                  wi=widths(0)[j]; wo=widths(1)[j] if coupled else wi
+                  for a,b,w in [(-sx/2-1,left,wi),(right,sx/2+1,wo)]:
+                      arr.append(mp.Block(center=mp.Vector3((a+b)/2,sign*h,0),size=mp.Vector3(b-a,.4,w),material=core))
+                  for i in range(nx if coupled else 1):
+                      n=nx if coupled else 1
+                      a=left+L*i/n; b=left+L*(i+1)/n
+                      w=widths((i+.5)/n)[j] if coupled else wi
+                      arr.append(mp.Block(center=mp.Vector3((a+b)/2,sign*h,0),size=mp.Vector3(b-a,.4,w),material=core))
+              return arr
+          def run(coupled,minus=None):
+              sim=mp.Simulation(cell_size=mp.Vector3(sx,sy,sz),boundary_layers=[mp.PML(1)],geometry=geom(coupled),
+                   default_material=mp.Medium(index=1.444),resolution=res,
+                   sources=[mp.EigenModeSource(src=mp.GaussianSource(f,fwidth=.16),center=mp.Vector3(left-4,0,0),size=mp.Vector3(0,3.8,2.8),
+                      direction=mp.X,eig_band=1,eig_parity=mp.ODD_Z,eig_kpoint=mp.Vector3(1,0,0),
+                      eig_match_freq=True,eig_resolution=32)],
+                   symmetries=[mp.Mirror(mp.Z,phase=-1)])
+              mi=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(left-2,0,0),size=mp.Vector3(0,3.8,2.8),direction=mp.X))
+              mo=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(right+2,0,0),size=mp.Vector3(0,3.8,2.8),direction=mp.X))
+              up=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(right+2,1,0),size=mp.Vector3(0,2,2.8),direction=mp.X))
+              dn=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(right+2,-1,0),size=mp.Vector3(0,2,2.8),direction=mp.X))
+              if minus is not None: sim.load_minus_flux_data(mi,minus)
+              sim.run(until_after_sources=3*L+85)
+              vals=[float(mp.get_fluxes(m)[0]) for m in [mi,mo,up,dn]]
+              data=sim.get_flux_data(mi)
+              coeff=[]
+              for m in (mi,mo):
+                  a=sim.get_eigenmode_coefficients(m,[1],eig_parity=mp.ODD_Z,eig_resolution=32)
+                  coeff.append([float(abs(v)**2) for v in a.alpha[0,0,:]])
+              sim.reset_meep()
+              return vals,coeff,data
+          v0,a0,d=run(False); v1,a1,_=run(True,d)
+          Pin=a0[0][0]
+          assert Pin>0 and v0[0]>0
+          r=dict(length_um=L,resolution=res,gap_um=gap,wavelength_um=1.55,widths_um=[wide,narrow],
+                 reference_flux=v0,reference_mode_power=a0,coupled_flux=v1,coupled_mode_power=a1,
+                 desired_mode_power=a1[1][0]/Pin,reflected_mode_power=a1[0][1]/Pin,
+                 reference_through_mode=a0[1][0]/Pin,net_flux_transmission=v1[1]/v0[0],
+                 upper_aperture_flux=v1[2]/v0[0],lower_aperture_flux=v1[3]/v0[0],
+                 net_flux_reflection=-v1[0]/v0[0],
+                 note="Fundamental output mode power normalized to incident reference mode; finite grid/PML/time, no continuum certificate; output localization checked separately.")
+          with open("results/result.json","w") as fh:json.dump(r,fh,indent=2)
+          print("WIDTHSWAP_RESULT",json.dumps(r))
+          PY
+          /usr/bin/python3 results/widthswap.py ${{ matrix.length }} ${{ matrix.res }} ${{ matrix.gap }} | tee results/run.log
+      - name: Preserve all available results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: widthswap-${{ matrix.length }}-${{ matrix.res }}-${{ matrix.gap }}
+          path: results/
+          retention-days: 90
