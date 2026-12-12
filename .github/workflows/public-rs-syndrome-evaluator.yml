@@ -88,7 +88,9 @@ jobs:
           EOF
           iverilog -g2012 -s tb -o tb synd.sv
           vvp tb | tee evidence/hdl.log
-          yosys -Q -p 'read_verilog -sv synd.sv; hierarchy -top synd8; proc; opt; memory_collect; stat' > evidence/yosys.log
+          sed '/^module tb;/,$d' synd.sv > synth.sv
+          cp synd.sv synth.sv roots.hex input.hex expected.hex evidence/
+          yosys -Q -p 'read_verilog -sv synth.sv; hierarchy -top synd8; proc; opt; memory_collect; stat' > evidence/yosys.log
           tail -25 evidence/yosys.log
           cp synd.sv roots.hex input.hex expected.hex evidence/
           sha256sum evidence/* > manifest.sha256
