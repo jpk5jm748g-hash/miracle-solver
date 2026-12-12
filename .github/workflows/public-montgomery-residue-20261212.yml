@@ -1,0 +1,67 @@
+name: Public Montgomery residue qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-montgomery-residue-20261212.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install standard tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 iverilog yosys
+          z3 --version
+          iverilog -V 2>/dev/null | sed -n '1,2p'
+          yosys -V
+      - name: Public textbook Montgomery arithmetic
+        run: |
+          set -eu
+          cat > bound.smt2 <<'EOF'
+          (set-logic QF_LIA)
+          (declare-const x Int)
+          (assert (and (<= 0 x) (<= x 11075584)))
+          (define-fun m () Int (mod (* x 3327) 65536))
+          (define-fun s () Int (+ x (* 3329 m)))
+          (define-fun t () Int (div s 65536))
+          (assert (or (not (= (mod s 65536) 0)) (< t 0) (>= t 6658)))
+          (check-sat)
+          EOF
+          test "$(z3 bound.smt2)" = unsat
+          echo 'Montgomery divisibility and range UNSAT'
+          cat > mont.v <<'EOF'
+          module mont(input [11:0] a,b, output [11:0] y);
+          wire [23:0] x=a*b;
+          wire [15:0] m=x[15:0]*16'd3327;
+          wire [28:0] s={5'b0,x}+m*29'd3329;
+          wire [12:0] t=s[28:16];
+          assign y=(t >= 13'd3329) ? (t-13'd3329) : t;
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+          reg [11:0] a,b;
+          wire [11:0] y;
+          mont dut(a,b,y);
+          integer i,j;
+          reg [63:0] expected;
+          initial begin
+            for(i=0;i<3329;i=i+1) begin
+              for(j=0;j<3329;j=j+1) begin
+                a=i; b=j; expected=i*j*64'd169%64'd3329; #1;
+                if(y!==expected[11:0]) $fatal(1,"mismatch");
+              end
+            end
+            $display("Montgomery 11082241 canonical products PASS");
+            $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o sim mont.v tb.v
+          vvp sim
+          yosys -Q -p 'read_verilog mont.v; synth -top mont; check; stat' > synth.log
+          tail -n 35 synth.log
