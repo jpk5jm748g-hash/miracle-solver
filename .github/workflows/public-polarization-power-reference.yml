@@ -1,0 +1,105 @@
+name: Public 3D Yee-grid polarization power reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-polarization-power-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: public-meep-reference
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+            numpy
+            -c conda-forge
+          cache-environment: false
+      - name: Open-boundary 3D loaded monopoles above a dissipative half-space approximation
+        run: |
+          python - <<'PY'
+          import json, math, platform, time
+          import meep as mp
+          import numpy as np
+          # Ordinary rectangular grounded monopoles; dimensionless teaching model.
+          # No private design, ring geometry, research data, or real site inputs.
+          print("SOLVER",mp.__version__,platform.python_version(),flush=True)
+          V=mp.Vector3
+          f=.5
+          se,sm,sl=.06,2.,.5
+          def solve(res,pml,after):
+              outer=np.array([2.2,1.4,1.8])
+              wall=outer+pml+.2
+              air=mp.Medium(epsilon=1)
+              # Match the old conductivity model's complex epsilon at f only.
+              def mat(e,s):
+                  return mp.Medium(epsilon=e,E_susceptibilities=[
+                      mp.LorentzianSusceptibility(frequency=f,gamma=f,sigma=s/(2*math.pi*f))])
+              soil=mat(4.5,se)
+              wire=mat(1.,sm)
+              load=mat(1.,sl)
+              geo=[mp.Block(center=V(0,0,-wall[2]/2),size=V(2*wall[0],2*wall[1],wall[2]),material=soil)]
+              for cx in (-1.,1.):
+                  geo += [mp.Block(center=V(cx,0,-.35),size=V(.5,.5,.7),material=wire),
+                          mp.Block(center=V(cx,0,.95),size=V(.5,.5,.9),material=wire)]
+              geo += [mp.Block(center=V(1,0,.25),size=V(.5,.5,.5),material=load)]
+              sim=mp.Simulation(cell_size=V(*(2*wall)),resolution=res,geometry=geo,
+                  boundary_layers=[mp.PML(pml)],eps_averaging=False,
+                  sources=[mp.Source(mp.GaussianSource(f,fwidth=.25),component=mp.Ez,
+                                     center=V(-1,0,.25),size=V(.24,.24,.18))])
+              def closed(c,half):
+                  regions=[]
+                  for k,direction in enumerate([mp.X,mp.Y,mp.Z]):
+                      for sign in (-1,1):
+                          center=np.array(c,dtype=float)
+                          center[k]+=sign*half[k]
+                          size=2*np.array(half,dtype=float)
+                          size[k]=0
+                          regions.append(mp.FluxRegion(center=V(*center),size=V(*size),
+                              direction=direction,weight=sign))
+                  return sim.add_flux(f,0,1,*regions)
+              src=closed((-1,0,.25),(.36,.36,.18))
+              ext=closed((0,0,0),outer)
+              loadbox=closed((1,0,.25),(.25,.25,.25))
+              src_check=closed((-1,0,.25),(.42,.42,.20))
+              lower=sim.add_flux(f,0,1,mp.FluxRegion(center=V(0,0,-.9),size=V(0,2.8,1.8),direction=mp.X))
+              upper=sim.add_flux(f,0,1,mp.FluxRegion(center=V(0,0,.9),size=V(0,2.8,1.8),direction=mp.X))
+              comps=[mp.Ex,mp.Ey,mp.Ez,mp.Dx,mp.Dy,mp.Dz]
+              dft=sim.add_dft_fields(comps,f,0,1,center=V(),size=V(*(2*outer)),yee_grid=True)
+              loc=sim.add_dft_fields(comps,f,0,1,center=V(1,0,.25),size=V(.5,.5,.5),yee_grid=True)
+              sim.run(until_after_sources=after)
+              pin,pout,fg,fa=[float(mp.get_fluxes(m)[0]) for m in (src,ext,lower,upper)]
+              pl_flux=-float(mp.get_fluxes(loadbox)[0])
+              pin_check=float(mp.get_fluxes(src_check)[0])
+              def absorption(mon):
+                  _,_,_,w=sim.get_array_metadata(dft_cell=mon)
+                  result=0.
+                  for ec,dc in zip(comps[:3],comps[3:]):
+                      E=sim.get_dft_array(mon,ec,0)
+                      D=sim.get_dft_array(mon,dc,0)
+                      result+=float(2*math.pi*f*np.sum(w*np.imag(np.conj(E)*D)))
+                  return result
+              pa,pl=absorption(dft),absorption(loc)
+              assert np.all(np.isfinite([pin,pout,fg,fa,pa,pl,pl_flux])) and pin>0
+              out=dict(resolution=res,pml=pml,after=after,source_flux=pin,outer_flux=pout,
+                  ground_crossing_flux=fg,air_crossing_flux=fa,polarization_absorption=pa,
+                  load_polarization_absorption=pl,load_fraction=pl/pin,
+                  relative_budget_residual=abs(pin-pout-pa)/pin,
+                  load_flux=pl_flux,load_flux_fraction=pl_flux/pin,
+                  source_box_relative_difference=abs(pin_check-pin)/pin,
+                  load_flux_volume_relative_difference=abs(pl_flux-pl)/max(abs(pl_flux),abs(pl),1e-30),
+                  diagnostic_only=True)
+              print("POLARIZATION_3D",json.dumps(out),flush=True)
+              sim.reset_meep()
+          for cfg in [(8,1.,40),(12,1.,40),(16,1.,40)]:
+              solve(*cfg)
+          print("PASS_POLARIZATION_DIAGNOSTIC",flush=True)
+          PY
