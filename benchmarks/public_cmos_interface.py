@@ -50,10 +50,12 @@ def dac(case):
  met=[("pre","meas tran pre FIND v(top) AT=14.8n"),("post","meas tran post FIND v(top) AT=39n"),("refmin","meas tran refmin MIN v(ref) FROM=14n TO=40n"),("topmax","meas tran topmax MAX v(top) FROM=14n TO=40n"),("topmin","meas tran topmin MIN v(top) FROM=14n TO=40n")]
  return finish(l,met,p,40)
 def translate(case):
- c,t,v,cm,d,cap=case
+ c,t,v,cm,d,cap,H=case
  a=cm+d/2;b=cm-d/2
- l=head(c,t,v)+[f"Vip ip0 0 {a}",f"Vin in0 0 {b}","Rip ip0 ip 50","Rin in0 inn 50","Vcm cm 0 .9","Vlo vl 0 .05",f"Vhi vh 0 {v-.08}"]
+ l=head(c,t,v)+[f"Vip ip0 0 {a}",f"Vin in0 0 {b}","Rip ip0 ips 50","Rin in0 ins 50",f"Chp ip 0 {H}p",f"Chn inn 0 {H}p","Rhp ip 0 1e14","Rhn inn 0 1e14","Vcm cm 0 .9","Vlo vl 0 .05",f"Vhi vh 0 {v-.08}"]
  p=[("dd","VDD"),("ip0","Vip"),("in0","Vin"),("cm","Vcm"),("vl","Vlo"),("vh","Vhi")]
+ p.append(clk(l,"track",[(0,1),(3.4,1),(3.5,0)],v))
+ l += tg("trackp","ips","ip","track","trackb",10,20)+tg("trackn","ins","inn","track","trackb",10,20)
  p.append(clk(l,"rst",[(0,1),(3,1),(3.1,0)],v))
  p.append(clk(l,"old",[(0,1),(4,1),(4.1,0)],v))
  p.append(clk(l,"new",[(0,0),(4.4,0),(4.5,1)],v))
@@ -68,7 +70,7 @@ def translate(case):
        "Xn1 op on x 0 sky130_fd_pr__nfet_01v8 W=8 L=.15","Xn2 on op y 0 sky130_fd_pr__nfet_01v8 W=8 L=.15","Xp1 op on vh dd sky130_fd_pr__pfet_01v8 W=16 L=.15","Xp2 on op vh dd sky130_fd_pr__pfet_01v8 W=16 L=.15",
        "Xrx x pr vh dd sky130_fd_pr__pfet_01v8 W=8 L=.15","Xry y pr vh dd sky130_fd_pr__pfet_01v8 W=8 L=.15","Xrp op pr vh dd sky130_fd_pr__pfet_01v8 W=8 L=.15","Xrn on pr vh dd sky130_fd_pr__pfet_01v8 W=8 L=.15","Cop op 0 12f","Con on 0 12f"]
  for n in ["x","y","op","on"]:l += [f"Ru{n} {n} vh 150k",f"Rd{n} {n} vl 150k"]
- met=[(name,f"meas tran {name} FIND v({node}) AT={at}n") for name,node,at in [("gp0","gp",9),("gn0","gn",9),("gp1","gp",13),("gn1","gn",13),("op1","op",14.8),("on1","on",14.8)]]
+ met=[(name,f"meas tran {name} FIND v({node}) AT={at}n") for name,node,at in [("gp0","gp",9),("gn0","gn",9),("gp1","gp",13),("gn1","gn",13),("op1","op",14.8),("on1","on",14.8),("heldp","ip",9),("heldn","inn",9),("heldp2","ip",13),("heldn2","inn",13)]]
  for n in ["gp","gn","op","on","x","y","tail"]:
   met += [(n+"min",f"meas tran {n}min MIN v({n}) FROM=8n TO=16n"),(n+"max",f"meas tran {n}max MAX v({n}) FROM=8n TO=16n")]
  return finish(l,met,p,18)
@@ -99,7 +101,7 @@ def run(z):
 def main():
  kind,partition=sys.argv[1],int(sys.argv[2]); c,t,v=[("ss",0,1.62),("tt",27,1.8),("ff",85,1.95)][partition]
  if kind=="dac": cases=[(c,t,v,a,b) for a,b in [(0,1),(2047,2048),(4095,0),(0,4095)]]
- elif kind=="translate":cases=[(c,t,v,cm,d,cap) for cm,d,cap in [(.45,122.07e-6,400),(.9,122.07e-6,400),(1.35,122.07e-6,400),(.9,-122.07e-6,400),(.9,122.07e-6,100),(.9,122.07e-6,1000)]]
+ elif kind=="translate":cases=[(c,t,v,cm,d,cap,H) for cm,d,cap,H in [(.45,122.07e-6,400,10),(.9,122.07e-6,400,10),(1.35,122.07e-6,400,10),(.9,-122.07e-6,400,10),(.9,30e-6,400,10),(.9,-30e-6,400,10),(.9,122.07e-6,2000,10),(.9,122.07e-6,4000,100)]]
  else:cases=[(c,t,v,a,b) for a,b in [(.9,.95),(.4,.9),(.9,1.4),(1.4,.4)]]
  results=[]
  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
