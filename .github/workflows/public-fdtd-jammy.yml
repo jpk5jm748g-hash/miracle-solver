@@ -1,0 +1,65 @@
+name: Public 3D FDTD retry
+on:
+  push:
+    branches: [solver-photonics-3d-20261212]
+    paths: ['.github/workflows/public-fdtd-jammy.yml']
+permissions:
+  contents: read
+jobs:
+  fdtd-3d:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - name: Install Meep
+        run: |
+          mkdir -p out
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep 2>&1 | tee out/install.log
+          test ${PIPESTATUS[0]} -eq 0
+          mkdir -p out
+          dpkg-query -W python3-meep > out/versions.txt
+      - name: Finite-width step scattering with PML
+        run: |
+          cat > out/step.py <<'PY'
+          import meep as mp
+          import json
+          import numpy as np
+          import sys
+          r=int(sys.argv[1])
+          f=1/1.55
+          df=0.12
+          cell=mp.Vector3(7,3,3)
+          si=mp.Medium(index=3.473)
+          ox=mp.Medium(index=1.444)
+          def calc(step, ref=None):
+              g=[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,.5,.22),material=si)]
+              if step:
+                  g.append(mp.Block(center=mp.Vector3(1.75,0,0),size=mp.Vector3(3.5,.7,.22),material=si))
+              src=mp.EigenModeSource(mp.GaussianSource(f,fwidth=df),center=mp.Vector3(-2,0,0),size=mp.Vector3(0,1.6,1.6),direction=mp.X,eig_band=1,eig_match_freq=True)
+              sim=mp.Simulation(cell_size=cell,resolution=r,boundary_layers=[mp.PML(.7)],geometry=g,default_material=ox,sources=[src])
+              refl=sim.add_flux(f,.06,5,mp.FluxRegion(center=mp.Vector3(-1.3,0,0),size=mp.Vector3(0,1.5,1.5)))
+              tran=sim.add_flux(f,.06,5,mp.FluxRegion(center=mp.Vector3(1.7,0,0),size=mp.Vector3(0,1.5,1.5)))
+              if ref is not None: sim.load_minus_flux_data(refl,ref)
+              sim.run(until_after_sources=80)
+              a=np.array(mp.get_fluxes(refl)); b=np.array(mp.get_fluxes(tran))
+              data=sim.get_flux_data(refl) if ref is None else None
+              sim.reset_meep()
+              return a,b,data
+          a,b,data=calc(False)
+          c,d,_=calc(True,data)
+          assert np.all(b>0)
+          rec=dict(resolution=r, frequencies=np.linspace(f-.03,f+.03,5).tolist(),incident_flux=b.tolist(),reference_input_flux=a.tolist(),reflected_flux=c.tolist(),transmitted_flux=d.tolist(),T=(d/b).tolist(),R=(-c/b).tolist())
+          print("RESULT "+json.dumps(rec))
+          with open(f"out/fdtd-{r}.json","w") as fp:json.dump(rec,fp,indent=2)
+          PY
+          set -euo pipefail
+          for r in 16 24; do
+            /usr/bin/python3 out/step.py "$r" > "out/fdtd-$r.log" 2>&1
+            grep '^RESULT ' "out/fdtd-$r.log"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fdtd-3d-step
+          path: out/
+          retention-days: 90
