@@ -1,0 +1,86 @@
+name: Public marine tracking and IGRF benchmark
+on:
+  push:
+    branches: [public-navigation-data-audit-20261130]
+    paths: ['.github/workflows/public-marine-igrf-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: python3 -m pip install --user --break-system-packages numpy==2.2.6 pandas==2.2.3 ppigrf==2.0.0
+      - name: Verify public historical Fastloc GPS and reference magnetic fields
+        run: |
+          python3 - <<'PY'
+          import urllib.request as ur,hashlib,io,json,datetime as dt,sys,platform,importlib.metadata as md
+          import numpy as np,pandas as pd,ppigrf
+          print("ENV",sys.version,platform.platform(),[(s,md.version(s)) for s in ["numpy","pandas","ppigrf"]],flush=True)
+          urls=["https://datadryad.org/downloads/file_stream/4482908","https://datadryad.org/api/v2/files/4482908/download"]
+          errors=[]
+          for url in urls:
+            try:
+              with ur.urlopen(ur.Request(url,headers={"User-Agent":"Public scientific data audit"}),timeout=25) as f:raw=f.read(3000001)
+              assert 10000<len(raw)<=3000000
+              q=pd.read_csv(io.BytesIO(raw),low_memory=False)
+              assert {"ID","DateTime","Latitude","Longitude"}<=set(q.columns)
+              break
+            except Exception as e:errors.append((url,repr(e)));q=None
+          print("DOWNLOAD_ERRORS",json.dumps(errors),flush=True)
+          assert q is not None
+          print("SOURCE",json.dumps(dict(url=url,sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw),rows=len(q),columns=list(q.columns),ids=int(q.ID.nunique()),date_examples=q.DateTime.astype(str).head(5).tolist())),flush=True)
+          assert q.ID.nunique()==55
+          # Fail on ambiguous non-ISO dates unless day/month ordering is evidenced by an unambiguous date.
+          ss=q.DateTime.astype(str).str.strip()
+          if ss.str.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}").all(): dayfirst=False
+          else:
+            ab=ss.str.extract(r"^(\d{1,2})[-/](\d{1,2})[-/]\d{2,4}")
+            f=pd.to_numeric(ab[0],errors="coerce");s=pd.to_numeric(ab[1],errors="coerce")
+            assert (f.gt(12).any()) != (s.gt(12).any()),"ambiguous date format"
+            dayfirst=bool(f.gt(12).any())
+          d=pd.DataFrame(dict(id=q.ID.astype(str),t=pd.to_datetime(ss,format="mixed",utc=True,dayfirst=dayfirst,errors="coerce"),lat=pd.to_numeric(q.Latitude,errors="coerce"),lon=pd.to_numeric(q.Longitude,errors="coerce")))
+          d=d.dropna();d=d[d.lat.between(-90,90)&d.lon.between(-180,180)]
+          dup=int(d.duplicated(["id","t"],keep=False).sum());d=d[~d.duplicated(["id","t"],keep=False)].sort_values(["id","t"]).reset_index(drop=True)
+          print("COHORT",json.dumps(dict(rows=len(d),ids=int(d.id.nunique()),duplicate_rows=dup,start=str(d.t.min()),end=str(d.t.max()),dayfirst=dayfirst)),flush=True)
+          R=6371.0088
+          def dis(x,y,z,w):
+            hh=np.sin((z-x)/2)**2+np.cos(x)*np.cos(z)*np.sin((w-y)/2)**2
+            return 2*np.arcsin(np.sqrt(np.clip(hh,0,1)))
+          def bearing(x,y,z,w):return np.arctan2(np.sin(w-y)*np.cos(z),np.cos(x)*np.sin(z)-np.sin(x)*np.cos(z)*np.cos(w-y))
+          def step(x,y,b,l):
+            z=np.arcsin(np.clip(np.sin(x)*np.cos(l)+np.cos(x)*np.sin(l)*np.cos(b),-1,1));w=y+np.arctan2(np.sin(b)*np.sin(l)*np.cos(x),np.cos(l)-np.sin(x)*np.sin(z));return z,w
+          lat=np.deg2rad(d.lat.to_numpy());lon=np.deg2rad(d.lon.to_numpy());year=d.t.dt.year.to_numpy()
+          decl=np.empty(len(d))
+          for yr in np.unique(year):
+            ii=np.flatnonzero(year==yr)
+            for j in range(0,len(ii),2048):
+              ix=ii[j:j+2048];e,n,u=ppigrf.igrf(d.lon.to_numpy()[ix],d.lat.to_numpy()[ix],0,dt.datetime(int(yr),1,1))
+              decl[ix]=np.arctan2(np.asarray(e).reshape(-1),np.asarray(n).reshape(-1))
+          assert np.isfinite(decl).all()
+          print("FIELD_POSITIONS",len(decl),flush=True)
+          for H in (12,24):
+            rr=[];interpolated=0;exact=0
+            for g,df in d.groupby("id",sort=False):
+              ix=df.index.to_numpy();t=df.t.astype("int64").to_numpy()/1e9
+              for j in range(1,len(ix)):
+                a,b=ix[j-1:j+1];gap=t[j]-t[j-1];target=t[j]+H*3600
+                if not 3600<=gap<=48*3600:continue
+                length=dis(lat[a],lon[a],lat[b],lon[b]);speed=R*1000*length/gap
+                if speed>3:continue
+                k=np.searchsorted(t,target)
+                if k>=len(t):continue
+                if t[k]==target: x,y=lat[ix[k]],lon[ix[k]];exact+=1
+                else:
+                  if k<=j or target-t[k-1]>3*3600 or t[k]-target>3*3600:continue
+                  u,v=ix[k-1:k+1];f=(target-t[k-1])/(t[k]-t[k-1]);x,y=step(lat[u],lon[u],bearing(lat[u],lon[u],lat[v],lon[v]),f*dis(lat[u],lon[u],lat[v],lon[v]));interpolated+=1
+                h0=bearing(lat[a],lon[a],lat[b],lon[b]);h=bearing(lat[b],lon[b],lat[a],lon[a])+np.pi
+                length=length*H*3600/gap
+                def err(ang):
+                  z,w=step(lat[b],lon[b],ang,length);return float(R*dis(z,w,x,y))**2
+                rr.append([g,float(R*dis(lat[b],lon[b],x,y))**2,err(h),err(h0),err(h0+decl[b]-decl[a])])
+            assert rr
+            z=pd.DataFrame(rr,columns=["id","persist","transport","geo","mag"]);means=z.groupby("id").mean();gain=means.geo-means.mag
+            print("MARINE",json.dumps(dict(hours=H,origins=len(z),ids=len(means),exact=exact,interpolated=interpolated,pooled_rmse={k:float(np.sqrt(z[k].mean())) for k in means},balanced_rmse={k:float(np.sqrt(means[k].mean())) for k in means},positive=int((gain>0).sum()),negative=int((gain<0).sum()),mean_gain=float(gain.mean()),min_gain=float(gain.min()),max_gain=float(gain.max()))),flush=True)
+          PY
