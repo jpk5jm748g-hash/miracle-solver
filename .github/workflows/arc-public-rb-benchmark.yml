@@ -36,17 +36,24 @@ jobs:
           print(json.dumps(result),flush=True)
           assert np.isfinite(c6) and abs(c6+138.88)/138.88<0.02
           (out/"results.json").write_text(json.dumps(result,indent=2))
-          for nrange, lrange, cutoff in [(2,2,5e9),(3,3,10e9)]:
+          for nrange, lrange, cutoff in [(2,2,5e9),(3,3,10e9),(4,4,15e9)]:
               b=PairStateInteractions(Rubidium87(),53,0,0.5,53,0,0.5,0.5,0.5)
               b.defineBasis(math.pi/2,0.,nrange,lrange,cutoff,Bz=8.5e-4)
               label=f"n{nrange}_l{lrange}"
               h=b.matDiagonal.copy()
-              for i,m in enumerate(b.matR): h=h+m/(2.0**(i+3))
+              for i,m in enumerate(b.matR): h=h+m/((2.0e-6)**(i+3))
               save_npz(out/(label+"_H_GHz.npz"),h.tocsr())
+              save_npz(out/(label+"_diagonal_GHz.npz"),b.matDiagonal.tocsr())
+              for i,m in enumerate(b.matR): save_npz(out/(label+f"_C{i+3}_GHz_m{i+3}.npz"),m.tocsr())
               (out/(label+"_basis.json")).write_text(json.dumps(np.asarray(b.basisStates).tolist()))
               d=h-h.getH()
               herm=float(np.max(np.abs(d.data))) if d.nnz else 0.0
               b.diagonalise(np.array([2.0,2.1,2.2]),min(80,h.shape[0]-2),progressOutput=False)
+              from scipy.linalg import eigh
+              evfull,vfull=eigh(h.toarray())
+              wfull=abs(vfull[b.originalPairStateIndex,:])**2
+              k=int(np.argmax(wfull))
+              assert abs(float(evfull[k])-float(b.y[0][int(np.argmax(b.highlight[0]))])) < 1e-5
               rows=[]
               for R,ev,ov in zip([2.,2.1,2.2],b.y,b.highlight):
                   j=int(np.argmax(ov))
