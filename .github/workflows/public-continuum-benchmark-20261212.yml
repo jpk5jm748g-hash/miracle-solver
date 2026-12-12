@@ -1,0 +1,46 @@
+name: Public atomic continuum benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-continuum-benchmark-20261212.yml']
+permissions:
+  contents: read
+jobs:
+  continuum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install public atomic software and data
+        run: |
+          python -m pip install 'ChiantiPy==0.16.1' numpy scipy matplotlib
+          curl --fail --location --max-time 180 https://download.chiantidatabase.org/CHIANTI_11.0.2_database.tar.gz -o "$RUNNER_TEMP/chianti.tar.gz"
+          sha256sum "$RUNNER_TEMP/chianti.tar.gz"
+          mkdir -p "$RUNNER_TEMP/chianti"
+          tar -xzf "$RUNNER_TEMP/chianti.tar.gz" -C "$RUNNER_TEMP/chianti"
+          ROOT=$(find "$RUNNER_TEMP/chianti" -type d -name ioneq | head -1)
+          test -n "$ROOT"
+          echo "XUVTOP=$(dirname "$ROOT")" >> "$GITHUB_ENV"
+      - name: Compute public per-ion free-free and free-bound spectra
+        run: |
+          python - <<'PY'
+          import numpy as np, json, platform, importlib.metadata as md
+          import ChiantiPy.core as ch
+          T=np.array([1e6,2.4e6,1e7])
+          out={"python":platform.python_version(),"packages":{x:md.version(x) for x in ["ChiantiPy","numpy","scipy"]},"T_K":T.tolist(),"band_A":[10.,32.],"ions":{}}
+          for name in ["h_2","he_2","he_3","o_7","o_8","o_9"]:
+              ion=ch.continuum(name,temperature=T,em=np.ones(3))
+              vals=[]
+              for n in [513,1025]:
+                  w=np.linspace(10.,32.,n)
+                  ion.freeFree(w,includeAbund=False,includeIoneq=False)
+                  ff=np.asarray(ion.FreeFree["intensity"]).reshape(3,n)
+                  ion.freeBound(w,includeAbund=False,includeIoneq=False)
+                  fb=np.asarray(ion.FreeBound["intensity"]).reshape(3,n)
+                  assert np.isfinite(ff).all() and np.isfinite(fb).all() and np.min(ff)>=0 and np.min(fb)>=0
+                  vals.append({"n":n,"free_free_band":np.trapezoid(ff,w,axis=1).tolist(),"free_bound_band":np.trapezoid(fb,w,axis=1).tolist()})
+              out["ions"][name]={"quadratures":vals,"flux_default":str(ion.Defaults.get("flux"))}
+          print("CONTINUUM_JSON_START");print(json.dumps(out));print("CONTINUUM_JSON_END")
+          PY
