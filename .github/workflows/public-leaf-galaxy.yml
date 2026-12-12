@@ -1,0 +1,179 @@
+name: Public CRPropa explicit genealogy and galactic rigidity benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-leaf-galaxy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  leaves:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: crcheck
+          python-version: '3.11'
+          channels: conda-forge,crpropa
+          channel-priority: strict
+          auto-activate-base: false
+      - name: Verify explicit scheduling of public library candidates
+        shell: bash -el {0}
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          conda install -y -c conda-forge crpropa::crpropa=3.3.1
+          conda list --explicit > environment.txt
+          mkdir -p output
+          cat > leaves.py <<'PY'
+          import crpropa as cp
+          import json,math
+          from collections import deque
+          cp.Random.instance().seed(12122026)
+          def B(p):
+              p=int(p)
+              return ((abs(p)//10)%1000)*(1 if p>0 else -1) if abs(p)>1000000000 else (1 if p in (2212,2112) else -1 if p in (-2212,-2112) else 0)
+          def state(c):
+              return [int(c.current.getId()),float(c.current.getEnergy()/cp.EeV),float(c.getWeight()),float(c.getTrajectoryLength()/cp.Mpc)]
+          def make(A,Z,E):
+              return cp.Candidate(cp.ParticleState(cp.nucleusId(A,Z),E*cp.EeV,cp.Vector3d(3.68*cp.Mpc,0,0),cp.Vector3d(-1,0,0)))
+          # A deterministic test of the library scheduling modes.
+          class Spawn(cp.Module):
+              def __init__(self):
+                  cp.Module.__init__(self);self.birth=set();self.ends=set()
+              def process(self,c):
+                  sn=int(c.getSerialNumber())
+                  if c.current.getId()==cp.nucleusId(4,2):
+                      for _ in range(2):
+                          c.addSecondary(cp.nucleusId(1,1),c.current.getEnergy()/4)
+                      self.birth.update(int(x.getSerialNumber()) for x in c.secondaries)
+                      c.current.setId(cp.nucleusId(2,1));c.current.setEnergy(c.current.getEnergy()/2)
+                  c.setActive(False);self.ends.add(sn)
+          synthetic=[]
+          for first in (True,False):
+              for wait in (True,False):
+                  m=Spawn();s=cp.ModuleList();s.add(m);c=make(4,2,40)
+                  root=int(c.getSerialNumber());s.run(c,True,first,wait)
+                  synthetic.append(dict(first=first,wait=wait,births=len(m.birth),ends=len(m.ends),missing=len((m.birth|{root})-m.ends)))
+          print("SYNTHETIC",synthetic,flush=True)
+          with open("output/scheduling.json","w") as f:json.dump(synthetic,f)
+          # Explicit work queue, bypassing native recursive scheduling.
+          # Keep all parent candidates alive until a history is complete.
+          records=[]
+          for mode in ("rectilinear","sphere3d"):
+              mods=[]
+              if mode=="rectilinear":
+                  mods.append(("propagation",cp.SimplePropagation(.001*cp.Mpc,.05*cp.Mpc)))
+              else:
+                  mods.append(("propagation",cp.PropagationCK(cp.UniformMagneticField(cp.Vector3d(0,0,cp.nG)),1e-5,.001*cp.kpc,.02*cp.Mpc)))
+              for j,bg in enumerate([cp.CMB(),cp.IRB_Finke22()]):
+                  mods.extend([("disintegration"+str(j),cp.PhotoDisintegration(bg,True)),("pion"+str(j),cp.PhotoPionProduction(bg,True,True,True)),("pair"+str(j),cp.ElectronPairProduction(bg,True))])
+              mods.append(("decay",cp.NuclearDecay(True,True,True)))
+              cut=cp.MinimumEnergy(1e18*cp.eV);mods.append(("energy_cut",cut))
+              mods.append(("length_cut",cp.MaximumTrajectoryLength(8*cp.Mpc)))
+              obs=cp.Observer()
+              obs.add(cp.Observer1D() if mode=="rectilinear" else cp.ObserverSurface(cp.Sphere(cp.Vector3d(0,0,0),.25*cp.Mpc)))
+              obs.setDeactivateOnDetection(True);mods.append(("observer",obs))
+              for A,Z in [(1,1),(4,2),(14,7),(56,26)]:
+                  for E in (40.,100.,200.):
+                      for trial in range(4):
+                          root=make(A,Z,E);r=int(root.getSerialNumber());queue=deque([root]);held=[root]
+                          births={};ends={};res=[];steps=0;processed=set()
+                          while queue:
+                              c=queue.popleft();sn=int(c.getSerialNumber())
+                              assert sn not in processed
+                              processed.add(sn);reason="inactive_at_birth"
+                              while c.isActive():
+                                  steps+=1
+                                  if steps>300000:raise RuntimeError("history step budget")
+                                  for name,mod in mods:
+                                      if not c.isActive():break
+                                      before=state(c)
+                                      old={int(x.getSerialNumber()) for x in c.secondaries}
+                                      mod.process(c)
+                                      after=state(c);children=[]
+                                      for x in c.secondaries:
+                                          k=int(x.getSerialNumber())
+                                          if k in old:continue
+                                          assert k not in births and k!=r
+                                          bs=state(x);births[k]=[sn,name,bs];children.append(bs)
+                                          queue.append(x);held.append(x)
+                                      dB=B(before[0])*before[2]-B(after[0])*after[2]-sum(B(x[0])*x[2] for x in children)
+                                      dE=before[1]*before[2]-after[1]*after[2]-sum(x[1]*x[2] for x in children)
+                                      if children or abs(dE)>1e-12 or dB:
+                                          res.append([sn,name,dB,dE])
+                                      if not c.isActive():reason=name
+                              ends[sn]=[reason,state(c)]
+                          missing=(set(births)|{r})-set(ends)
+                          B_end=sum(B(x[1][0])*x[1][2] for x in ends.values())
+                          E_end=math.fsum(x[1][1]*x[1][2] for x in ends.values())
+                          dE=math.fsum(x[3] for x in res)
+                          records.append(dict(mode=mode,A=A,Z=Z,E=E,trial=trial,root=r,steps=steps,births=births,ends=ends,transfer=res,missing=len(missing),B_end=B_end,E_end=E_end,energy_residual=E-E_end-dE))
+                      print(mode,A,E,len(records),flush=True)
+          with open("output/leaves.json","w") as f:json.dump(records,f)
+          print("SUMMARY",len(records),"births",sum(len(x["births"]) for x in records),"ends",sum(len(x["ends"]) for x in records),"missing",sum(x["missing"] for x in records),"B mismatch",sum(x["B_end"]!=x["A"] for x in records),"energy residual max",max(abs(x["energy_residual"]) for x in records),flush=True)
+          PY
+          python -u leaves.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-explicit-leaves
+          path: |
+            output/
+            leaves.py
+            environment.txt
+          retention-days: 14
+  galaxy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: crcheck
+          python-version: '3.11'
+          channels: conda-forge,crpropa
+          channel-priority: strict
+          auto-activate-base: false
+      - name: Public regular-field rigidity map
+        shell: bash -el {0}
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          conda install -y -c conda-forge crpropa::crpropa=3.3.1
+          conda list --explicit > environment.txt
+          mkdir -p output
+          cat > galaxy.py <<'PY'
+          import crpropa as cp
+          import math,csv
+          N=192
+          golden=math.pi*(3-math.sqrt(5))
+          dirs=[]
+          for i in range(N):
+              z=1-2*(i+.5)/N;p=i*golden;s=math.sqrt(1-z*z)
+              dirs.append(cp.Vector3d(s*math.cos(p),s*math.sin(p),z))
+          def xyz(v):return [float(v.x),float(v.y),float(v.z)]
+          with open("output/map.csv","w",newline="") as f:
+              w=csv.writer(f);w.writerow(["field","level","R_EeV","i","nx","ny","nz","bx","by","bz","px_kpc","py_kpc","pz_kpc","length_kpc","hit","energy_ratio"])
+              for model in ("JF12","JF12sol"):
+                  field=cp.JF12Field() if model=="JF12" else cp.JF12FieldSolenoidal()
+                  for level,tol,h in [(0,1e-4,100.),(1,1e-5,50.)]:
+                      sim=cp.ModuleList();sim.add(cp.PropagationCK(field,tol,.1*cp.parsec,h*cp.parsec))
+                      obs=cp.Observer();obs.add(cp.ObserverSurface(cp.Sphere(cp.Vector3d(0),20*cp.kpc)));obs.setDeactivateOnDetection(True);obs.setFlag("hit","1")
+                      sim.add(obs);sim.add(cp.MaximumTrajectoryLength(200*cp.kpc))
+                      for R in (2.5,5.,10.,20.,40.,80.):
+                          for i,n in enumerate(dirs):
+                              c=cp.Candidate(cp.ParticleState(-cp.nucleusId(1,1),R*cp.EeV,cp.Vector3d(-8.5,0,0)*cp.kpc,n));sim.run(c)
+                              w.writerow([model,level,R,i,*xyz(n),*xyz(c.current.getDirection()),*xyz(c.current.getPosition()/cp.kpc),c.getTrajectoryLength()/cp.kpc,int(c.hasProperty("hit")),c.current.getEnergy()/(R*cp.EeV)])
+                          f.flush();print("MAP",model,level,R,N,flush=True)
+          PY
+          python -u galaxy.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-galactic-map
+          path: |
+            output/
+            galaxy.py
+            environment.txt
+          retention-days: 14
