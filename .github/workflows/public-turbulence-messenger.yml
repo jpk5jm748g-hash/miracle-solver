@@ -1,0 +1,152 @@
+name: Public JF12 random field and cascade response benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-turbulence-messenger.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  turbulence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: crcheck
+          python-version: '3.11'
+          channels: conda-forge,crpropa
+          channel-priority: strict
+          auto-activate-base: false
+      - name: Random field finite ensemble
+        shell: bash -el {0}
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          conda install -y -c conda-forge crpropa::crpropa=3.3.1
+          conda list --explicit > environment.txt
+          mkdir -p output
+          cat > turbulence.py <<'PY'
+          import crpropa as cp
+          import math,csv,gc
+          N=48;golden=math.pi*(3-math.sqrt(5))
+          dirs=[]
+          for i in range(N):
+              z=1-2*(i+.5)/N;p=i*golden;s=math.sqrt(1-z*z);dirs.append(cp.Vector3d(s*math.cos(p),s*math.sin(p),z))
+          def xyz(v):return [float(v.x),float(v.y),float(v.z)]
+          with open("output/turbulent.csv","w",newline="") as f:
+              w=csv.writer(f);w.writerow(["seed","level","R_EeV","i","nx","ny","nz","bx","by","bz","px_kpc","py_kpc","pz_kpc","length_kpc","hit","energy_ratio"])
+              for seed in (0,9127,14309,24611):
+                  field=cp.JF12Field()
+                  if seed:
+                      field.randomStriated(seed);field.randomTurbulent(seed)
+                      assert field.isUsingTurbulentField() and field.isUsingStriatedField()
+                  for level,tol,h in [(0,1e-5,20.),(1,1e-6,5.)]:
+                      sim=cp.ModuleList();sim.add(cp.PropagationCK(field,tol,.01*cp.parsec,h*cp.parsec))
+                      obs=cp.Observer();obs.add(cp.ObserverSurface(cp.Sphere(cp.Vector3d(0),20*cp.kpc)));obs.setDeactivateOnDetection(True);obs.setFlag("hit","1")
+                      sim.add(obs);sim.add(cp.MaximumTrajectoryLength(200*cp.kpc))
+                      for R in (5.,10.,20.,40.):
+                          for i,n in enumerate(dirs):
+                              c=cp.Candidate(cp.ParticleState(-cp.nucleusId(1,1),R*cp.EeV,cp.Vector3d(-8.5,0,0)*cp.kpc,n));c.setWeight(1.);sim.run(c)
+                              w.writerow([seed,level,R,i,*xyz(n),*xyz(c.current.getDirection()),*xyz(c.current.getPosition()/cp.kpc),c.getTrajectoryLength()/cp.kpc,int(c.hasProperty("hit")),c.current.getEnergy()/(R*cp.EeV)])
+                          f.flush();print("MAP",seed,level,R,N,flush=True)
+                      del sim,obs
+                  del field;gc.collect()
+          PY
+          python -u turbulence.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-turbulent-field
+          path: |
+            output/
+            turbulence.py
+            environment.txt
+          retention-days: 14
+  cascades:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: crcheck
+          python-version: '3.11'
+          channels: conda-forge,crpropa
+          channel-priority: strict
+          auto-activate-base: false
+      - name: Unthinned public EM and nuclear terminal ledger
+        shell: bash -el {0}
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          conda install -y -c conda-forge crpropa::crpropa=3.3.1
+          conda list --explicit > environment.txt
+          mkdir -p output
+          cat > cascade.py <<'PY'
+          import crpropa as cp
+          import math,json
+          from collections import deque
+          cp.Random.instance().seed(12122026)
+          def B(p):
+              p=int(p)
+              return ((abs(p)//10)%1000)*(1 if p>0 else -1) if abs(p)>1000000000 else (1 if p in (2212,2112) else -1 if p in (-2212,-2112) else 0)
+          def st(c):
+              return [int(c.current.getId()),float(c.current.getEnergy()/cp.EeV),float(c.getWeight()),float(c.getTrajectoryLength()/cp.Mpc)]
+          mods=[("prop",cp.SimplePropagation(.001*cp.Mpc,.05*cp.Mpc))]
+          for j,bg in enumerate([cp.CMB(),cp.IRB_Finke22()]):
+              mods.extend([("dis"+str(j),cp.PhotoDisintegration(bg,True)),("pion"+str(j),cp.PhotoPionProduction(bg,True,True,True)),("pair"+str(j),cp.ElectronPairProduction(bg,True))])
+          mods.append(("decay",cp.NuclearDecay(True,True,True)))
+          for j,bg in enumerate([cp.CMB(),cp.IRB_Finke22(),cp.URB_Protheroe96()]):
+              mods.extend([("EMpair"+str(j),cp.EMPairProduction(bg,True,0.)),("IC"+str(j),cp.EMInverseComptonScattering(bg,True,0.))])
+          for j,bg in enumerate([cp.CMB(),cp.IRB_Finke22()]):
+              mods.extend([("double"+str(j),cp.EMDoublePairProduction(bg,True,0.)),("triplet"+str(j),cp.EMTripletPairProduction(bg,True,0.))])
+          mods.append(("cut",cp.MinimumEnergy(1e16*cp.eV)));mods.append(("length",cp.MaximumTrajectoryLength(8*cp.Mpc)))
+          obs=cp.Observer();obs.add(cp.Observer1D());obs.setDeactivateOnDetection(True);mods.append(("observer",obs))
+          rows=[]
+          for pid,E in [(22,1.),(11,1.),(cp.nucleusId(1,1),40.),(cp.nucleusId(1,1),100.),(cp.nucleusId(4,2),100.),(cp.nucleusId(56,26),200.)]:
+              for trial in range(2):
+                  source=cp.Source();source.add(cp.SourcePosition(3.68*cp.Mpc));source.add(cp.SourceDirection(cp.Vector3d(-1,0,0)));source.add(cp.SourceParticleType(pid));source.add(cp.SourceEnergy(E*cp.EeV));root=source.getCandidate();root.setWeight(1.)
+                  r=int(root.getSerialNumber());queue=deque([root]);held=[root];birth={};end={};trans=[];steps=0
+                  while queue:
+                      c=queue.popleft();sn=int(c.getSerialNumber());reason="inactive_birth"
+                      while c.isActive():
+                          steps+=1
+                          if steps>1500000:raise RuntimeError("step budget")
+                          for name,mod in mods:
+                              if not c.isActive():break
+                              before=st(c);old={int(x.getSerialNumber()) for x in c.secondaries}
+                              try:mod.process(c)
+                              except TypeError:
+                                  if hasattr(c,'get'):mod.process(c.get())
+                                  else:
+                                      ml=cp.ModuleList();ml.add(mod);ml.process(c)
+                              after=st(c);children=[]
+                              for x in c.secondaries:
+                                  k=int(x.getSerialNumber())
+                                  if k in old:continue
+                                  assert k not in birth and k!=r
+                                  bs=st(x);birth[k]=[sn,name,bs];children.append(bs);queue.append(x);held.append(x)
+                              assert before[2]==1 and after[2]==1 and all(x[2]==1 for x in children)
+                              dB=B(before[0])-B(after[0])-sum(B(x[0]) for x in children)
+                              dE=before[1]-after[1]-math.fsum(x[1] for x in children)
+                              if children or dE or dB:trans.append([sn,name,dB,dE])
+                              if not c.isActive():reason=name
+                      assert sn not in end;end[sn]=[reason,st(c)]
+                  assert set(end)==(set(birth)|{r})
+                  B_end=sum(B(x[1][0]) for x in end.values());E_end=math.fsum(x[1][1] for x in end.values());dE=math.fsum(x[3] for x in trans)
+                  assert abs(E-E_end-dE)<1e-7 and B_end==B(pid)
+                  rows.append(dict(pid=pid,E=E,trial=trial,root=r,steps=steps,births=birth,ends=end,transfer=trans,B_end=B_end,E_end=E_end,residual=E-E_end-dE))
+                  with open("output/cascade.json","w") as f:json.dump(rows,f)
+                  print("CASE",pid,E,trial,len(birth),len(end),B_end,E-E_end-dE,flush=True)
+          print("SUMMARY",len(rows),sum(len(x["ends"]) for x in rows),flush=True)
+          PY
+          python -u cascade.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cascade-ledger
+          path: |
+            output/
+            cascade.py
+            environment.txt
+          retention-days: 14
