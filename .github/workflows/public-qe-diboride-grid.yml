@@ -1,0 +1,89 @@
+name: Public diboride QE independent grid
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-qe-diboride-grid.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        metal: [Zr, Hf]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install solver and archive environment
+        run: |
+          mkdir -p evidence/pseudo
+          sudo apt-get update -qq
+          sudo apt-get install -y quantum-espresso
+          dpkg-query -W quantum-espresso > evidence/version.txt
+          uname -a >> evidence/version.txt
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" >> evidence/version.txt
+      - name: Public PSlibrary fixed-cell independent cutoff and k-grid
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd evidence
+          metal=${{ matrix.metal }}
+          for name in B.pbe-n-kjpaw_psl.1.0.0.UPF "${metal}.pbe-spn-kjpaw_psl.1.0.0.UPF"; do
+            curl -fLsS --retry 1 --max-time 40 "https://pseudopotentials.quantum-espresso.org/upf_files/$name" -o "pseudo/$name"
+            grep -q PP_HEADER "pseudo/$name"
+          done
+          sha256sum pseudo/* | tee pseudo.sha256
+          mkdir -p scratch
+          python3 - "$metal" <<'PY'
+          import math, sys
+          m=sys.argv[1]
+          a,c,mass=(3.17,3.55,91.224) if m=='Zr' else (3.15,3.52,178.49)
+          for cut,k in [(65,6),(80,6),(65,8),(80,8)]:
+              open(f'{m}_{cut}_{k}.in','w').write(f"""&control
+          calculation='scf', prefix='{m}_{cut}_{k}', pseudo_dir='./pseudo', outdir='./scratch', tstress=.true., tprnfor=.true.
+          /
+          &system
+          ibrav=0, nat=3, ntyp=2, ecutwfc={cut}, ecutrho={8*cut}, occupations='smearing', smearing='mv', degauss=0.02
+          /
+          &electrons
+          conv_thr=1.0d-9, electron_maxstep=100, mixing_beta=0.3
+          /
+          ATOMIC_SPECIES
+          {m} {mass} {m}.pbe-spn-kjpaw_psl.1.0.0.UPF
+          B 10.81 B.pbe-n-kjpaw_psl.1.0.0.UPF
+          CELL_PARAMETERS angstrom
+          {a} 0 0
+          {-a/2} {a*math.sqrt(3)/2} 0
+          0 0 {c}
+          ATOMIC_POSITIONS crystal
+          {m} 0 0 0
+          B 0.3333333333333333 0.6666666666666667 0.5
+          B 0.6666666666666667 0.3333333333333333 0.5
+          K_POINTS automatic
+          {k} {k} {k} 0 0 0
+          """)
+          PY
+          for input in "$metal"_*.in; do
+            echo "PUBLIC_INPUT=$input"
+            timeout 120 pw.x -in "$input" > "$input.out" || { tail -50 "$input.out"; exit 1; }
+            grep -E 'Program PWSCF|convergence has been achieved|! *total energy|total stress|JOB DONE' "$input.out"
+            grep -q 'JOB DONE' "$input.out"
+            grep -q 'convergence has been achieved' "$input.out"
+          done
+      - name: Hash outputs and remove scratch
+        if: always()
+        run: |
+          rm -rf evidence/scratch
+          if [ -d evidence ]; then
+            cd evidence
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-qe-grid-${{ matrix.metal }}
+          path: evidence/
+          retention-days: 90
