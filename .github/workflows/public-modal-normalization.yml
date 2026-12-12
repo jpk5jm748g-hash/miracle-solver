@@ -1,0 +1,61 @@
+name: Public modal normalization cross-check
+on:
+  push:
+    paths: ['.github/workflows/public-modal-normalization.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calibration:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Meep full-domain dipole and pure guided-mode calibration
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-meep python3-numpy python3-scipy python3-matplotlib python3-h5py
+          dpkg-query -W python3-meep
+          /usr/bin/python3 - <<'PY'
+          import meep as mp,numpy as np,json,os
+          mp.verbosity(0);rows=[]
+          for res,dp,duration,kind,sy in [(18,.6,55,'dipole',False),(24,.6,55,'dipole',False),(24,.6,55,'dipole',True),(24,.6,55,'guided',False),(24,.6,55,'guided',True),(24,.85,80,'dipole',False)]:
+              x,y,z=1.6,1.05,.90
+              if kind=='guided':
+                  # Guided incidence, only transverse mirrors compatible with a one-way source.
+                  sources=[mp.EigenModeSource(src=mp.GaussianSource(1.35,fwidth=.4),
+                      center=mp.Vector3(-1.45,0,0),size=mp.Vector3(0,2*y,2*z),direction=mp.X,eig_band=1,
+                      eig_parity=mp.ODD_Y+mp.EVEN_Z,eig_match_freq=True)]
+              else:
+                  sources=[mp.Source(mp.GaussianSource(1.35,fwidth=.40),component=mp.Ey,center=mp.Vector3())]
+              sym=[mp.Mirror(mp.Y,phase=-1),mp.Mirror(mp.Z,phase=1)] if sy else []
+              # No longitudinal mirror; both ports independently measured.
+              sim=mp.Simulation(cell_size=mp.Vector3(2*(x+.25+dp),2*(y+.25+dp),2*(z+.25+dp)),
+                  boundary_layers=[mp.PML(dp)],resolution=res,geometry=[mp.Block(size=mp.Vector3(mp.inf,.42,.30),material=mp.Medium(index=2.0))],
+                  sources=sources,symmetries=sym)
+              def port(xp):return mp.ModeRegion(center=mp.Vector3(xp,0,0),size=mp.Vector3(0,2*y,2*z),direction=mp.X)
+              XR=sim.add_mode_monitor(1.35,.2,3,port(x));XL=sim.add_mode_monitor(1.35,.2,3,port(-x))
+              YR=sim.add_flux(1.35,.2,3,mp.FluxRegion(center=mp.Vector3(0,y,0),size=mp.Vector3(2*x,0,2*z),direction=mp.Y))
+              YL=sim.add_flux(1.35,.2,3,mp.FluxRegion(center=mp.Vector3(0,-y,0),size=mp.Vector3(2*x,0,2*z),direction=mp.Y))
+              ZR=sim.add_flux(1.35,.2,3,mp.FluxRegion(center=mp.Vector3(0,0,z),size=mp.Vector3(2*x,2*y,0),direction=mp.Z))
+              ZL=sim.add_flux(1.35,.2,3,mp.FluxRegion(center=mp.Vector3(0,0,-z),size=mp.Vector3(2*x,2*y,0),direction=mp.Z))
+              sim.run(until_after_sources=duration)
+              px,nx,py,ny,pz,nz=[np.asarray(mp.get_fluxes(a)) for a in [XR,XL,YR,YL,ZR,ZL]]
+              # ModeRegion full plane; documented unit-power modes.
+              R=np.abs(sim.get_eigenmode_coefficients(XR,[1],eig_parity=mp.ODD_Y+mp.EVEN_Z).alpha[0])**2
+              L=np.abs(sim.get_eigenmode_coefficients(XL,[1],eig_parity=mp.ODD_Y+mp.EVEN_Z).alpha[0])**2
+              total=px-nx+py-ny+pz-nz
+              row=dict(res=res,pml=dp,duration=duration,kind=kind,transverse_mirror=sy,freq=mp.get_flux_freqs(XR),
+                  right_flux=px.tolist(),left_flux=nx.tolist(),total=total.tolist(),right_modes=R.tolist(),left_modes=L.tolist(),
+                  ratio_right_net=((R[:,0]-R[:,1])/px).tolist(),ratio_left_net=((L[:,1]-L[:,0])/(-nx)).tolist(),
+                  guided_fraction=((R[:,0]+L[:,1])/total).tolist() if kind=='dipole' else None)
+              print('ROW '+json.dumps(row),flush=True);rows.append(row)
+              assert np.isfinite(R).all() and np.isfinite(L).all() and np.min(px)>0
+              sim.reset_meep()
+          print('RESULT_JSON '+json.dumps(dict(solver=mp.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          PY
