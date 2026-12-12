@@ -1,0 +1,87 @@
+name: Generic axisymmetric metric conservation (pinned community mirror)
+on:
+  push:
+    branches: ['solver/axis-mirror-public-20261212']
+    paths: ['.github/workflows/axis-mirror-public.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  axis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install CPU Basilisk
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc make gawk git
+          git init basilisk-mirror
+          cd basilisk-mirror
+          git remote add origin https://github.com/comphy-lab/basilisk-C.git
+          git fetch --depth=1 origin 7a7dba1c4e82f3c982f87b958d3855b0659a4bf6
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 7a7dba1c4e82f3c982f87b958d3855b0659a4bf6
+          git rev-parse HEAD
+          cd basilisk-source/src
+          ln -sf config.gcc config
+          make -k >/tmp/build.log 2>&1 || tail -10 /tmp/build.log
+          make qcc
+          echo "BASILISK=$PWD" >> "$GITHUB_ENV"
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Separate regridding from between-step volume changes
+        run: |
+          set -euxo pipefail
+          cat > audit.c <<'EOF'
+          #include "grid/quadtree.h"
+          #include "axi.h"
+          #include "navier-stokes/centered.h"
+          #include "two-phase.h"
+          #include "tension.h"
+          #include <stdlib.h>
+          int lev=7, adaptive=0;
+          double v0, prev, regrid=0., between=0., maxregrid=0., maxbetween=0., maxdef=0.;
+          double volume() {
+            double v=0.;
+            foreach(reduction(+:v)) v+=f[]*dv();
+            return 2.*pi*v;
+          }
+          int main(int argc,char **argv) {
+            lev=atoi(argv[1]); adaptive=atoi(argv[2]);
+            size(.5); origin(0.,0.); periodic(right);
+            init_grid(adaptive?32:(1<<lev));
+            rho1=1.; rho2=.1; mu1=.001; mu2=.001; f.sigma=1.;
+            TOLERANCE=1e-8;
+            run();
+          }
+          event init(t=0) {
+            if (adaptive)
+              refine(fabs(y-.05*(1.+.2*cos(4.*pi*x))) < 2.*Delta && level<lev);
+            fraction(f,.05*(1.+.2*cos(4.*pi*x))-y);
+            v0=prev=volume();
+          }
+          event adapt(i++) {
+            double b=volume();
+            double transport=b-prev;
+            between+=transport; maxbetween=max(maxbetween,fabs(transport));
+            if(adaptive) adapt_wavelet((scalar *){f,u},(double[]){.005,.03,.03},lev,5);
+            double a=volume(), d=a-b;
+            regrid+=d; maxregrid=max(maxregrid,fabs(d));
+            prev=a; maxdef=max(maxdef,fabs(a-v0)/v0);
+          }
+          event report(t=0;t<=.075;t+=.005) {
+            double v=volume(), lo=0., hi=0.;
+            foreach(reduction(+:lo) reduction(+:hi)) {
+              if(fabs(x-.25)<.015) lo+=2.*pi*f[]*dv();
+              if(fabs(x-.125)<.015) hi+=2.*pi*f[]*dv();
+            }
+            fprintf(stdout,"METRIC lev=%d amr=%d t=%.8g v0=%.15g v=%.15g rel=%.9g regrid=%.15g between=%.15g pending=%.15g maxregrid=%.9g maxbetween=%.9g maxdef=%.9g ledger=%.9g neck=%.12g lobe=%.12g\n",lev,adaptive,t,v0,v,fabs(v-v0)/v0,regrid,between,v-prev,maxregrid/v0,maxbetween/v0,maxdef,fabs(v-v0-regrid-between-(v-prev))/v0,lo,hi);
+            fflush(stdout);
+          }
+          event end(t=.075){return 1;}
+          EOF
+          qcc -disable-dimensions -O2 audit.c -o audit -lm
+          ./audit 6 0
+          ./audit 7 0
+          ./audit 7 1
+          ./audit 8 1
