@@ -1,0 +1,76 @@
+name: Public ocean loading reference and data verification
+on:
+  pull_request:
+    paths: ['.github/workflows/public-ocean-fingerprint-check-20261212.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install published geodesy toolkit
+        run: pip install gravity-toolkit==1.2.7 requests==2.32.3
+      - name: Run public sea level solver and acquire public datasets
+        run: |
+          mkdir -p result
+          python - <<'PY'
+          import gravity_toolkit as gt, numpy as np, requests, pathlib, json, hashlib, concurrent.futures, importlib.metadata as md, shutil
+          p=pathlib.Path('result')
+          audit={'versions':{k:md.version(k) for k in ['gravity-toolkit','numpy','scipy','requests']},'files':{},'downloads':{}}
+          f=gt.utilities.get_data_path(['data','landsea_hd.nc'])
+          shutil.copy(f,p/'landsea_hd.nc')
+          landsea=gt.spatial().from_netCDF4(f,date=False,varname='LSMASK')
+          lon=np.array(landsea.lon); lat=np.array(landsea.lat)
+          mask=(np.array(landsea.data)!=0).astype(float)
+          if mask.shape==(len(lat),len(lon)): mask=mask.T
+          assert mask.shape==(len(lon),len(lat))
+          # Standard published solver, idealized negative 1000 Gt point surface load
+          # at 69 N, 50 W. Coefficients are fully normalized, total potential.
+          for L in [24,48]:
+              love=gt.load_love_numbers(L,LOVE_NUMBERS=0,REFERENCE='CM',FORMAT='tuple')
+              h,k,l=love
+              u=gt.units(lmax=L); rho=u.rho_e; rad=u.rad_e
+              P=gt.plm_holmes(L,np.array([np.sin(np.deg2rad(69.))]))[0][:,:,0]
+              m=np.arange(L+1)
+              mass=-1e18 # grams
+              c=P*np.cos(m*np.deg2rad(-50.))[None,:]*(3*mass/(4*np.pi*rho*rad**3))*((1+k)/(2*np.arange(L+1)+1))[:,None]
+              s=P*np.sin(m*np.deg2rad(-50.))[None,:]*(3*mass/(4*np.pi*rho*rad**3))*((1+k)/(2*np.arange(L+1)+1))[:,None]
+              c[0,0]=3*mass/(4*np.pi*rho*rad**3)
+              sea={}
+              for pol in [False,True]:
+                  z=gt.sea_level_equation(c,s,lon,lat,mask,LMAX=L,LOVE=love,DENSITY=1.028,POLAR=pol,ITERATIONS=20)
+                  assert np.isfinite(z).all()
+                  sea['polar_'+str(pol)]=z
+              np.savez_compressed(p/f'reference_L{L}.npz',lon=lon,lat=lat,mask=mask,c=c,s=s,h=h,k=k,l=l,rad_cm=rad,rho_gcc=rho,**sea)
+              print('REFERENCE',L,rad,rho,[(k,float(v.min()),float(v.max())) for k,v in sea.items()])
+          def acquire(spec):
+              doi,names=spec
+              try:
+                  base='https://dataverse.geus.dk'
+                  r=requests.get(base+'/api/datasets/:persistentId/',params={'persistentId':'doi:'+doi},timeout=30);r.raise_for_status()
+                  meta=r.json(); (p/('metadata_'+doi.split('/')[-1]+'.json')).write_text(json.dumps(meta,indent=2))
+                  found=[]
+                  for f in meta['data']['latestVersion']['files']:
+                      d=f['dataFile'];name=d['filename']
+                      if name not in names: continue
+                      if d.get('filesize',0)>60000000: continue
+                      r=requests.get(base+'/api/access/datafile/'+str(d['id']),timeout=90);r.raise_for_status()
+                      b=r.content; (p/name).write_bytes(b)
+                      found.append({'name':name,'id':d['id'],'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest(),'md5':hashlib.md5(b).hexdigest(),'expected_checksum':d.get('checksum'),'head':b[:500].decode(errors='replace')})
+                  return doi,found
+              except Exception as e:return doi,{'error':str(e)}
+          specs=[('10.22008/FK2/OHI23Z',['MB_SMB_D_BMB_ann.csv','MB_region.nc']),('10.22008/FK2/GQJJEA',['GR_2011_2020.txt'])]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as e:audit['downloads']=dict(e.map(acquire,specs))
+          for f in p.iterdir():audit['files'][f.name]=hashlib.sha256(f.read_bytes()).hexdigest()
+          (p/'audit.json').write_text(json.dumps(audit,indent=2))
+          print(json.dumps(audit,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-ocean-reference
+          path: result/
+          retention-days: 90
