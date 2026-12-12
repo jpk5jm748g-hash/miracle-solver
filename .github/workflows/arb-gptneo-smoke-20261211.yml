@@ -143,3 +143,18 @@ jobs:
           name: arb-readout-public
           path: arb_readout.json
           retention-days: 14
+      - name: Preserve public upstream checkpoint for offline validation
+        shell: bash
+        run: |
+          test -s pytorch_model.bin
+          test -s config.json
+          mkdir -p public-upstream
+          cp pytorch_model.bin config.json public-upstream/
+          printf '%s\n' 'Source: https://huggingface.co/roneneldan/TinyStories-1M' 'Authors: Ronen Eldan and Yuanzhi Li (TinyStories).' 'Revision: 31b56c644cc4c1a22fab966be0dff14c8e997b2f' 'Owner license confirmation: https://huggingface.co/roneneldan/TinyStories-1M/discussions/15 (MIT).' 'Unmodified upstream checkpoint; no private data.' > public-upstream/PROVENANCE.txt
+          sha256sum public-upstream/pytorch_model.bin public-upstream/config.json
+      - name: Transfer public checkpoint artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tinystories-1m-upstream
+          path: public-upstream/
+          retention-days: 14
