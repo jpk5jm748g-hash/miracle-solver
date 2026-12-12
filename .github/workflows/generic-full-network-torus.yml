@@ -1,0 +1,115 @@
+name: Generic double-cover LC and closed torus benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-full-network-torus.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  circuit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice python3-numpy
+          ngspice --version
+      - name: Full periodic cube double cover (generic components)
+        run: |
+          mkdir -p outputs
+          python3 - <<'PY'
+          import itertools, math, numpy as np, subprocess, json
+          L,C,R,Cp,Rg,Rd=47e-6,22e-9,.5,4e-12,1e6,6800.
+          ns=list(itertools.product(range(3),repeat=3))
+          def n(s,p): return s+''.join(map(str,p))
+          results=[]
+          for twist in (0,1):
+              lines=['Generic cubic graph double cover','V1 srcp 0 AC 0.5','V2 srcm 0 AC 0.5 180','Rsrcp srcp p000 6800','Rsrcm srcm m000 6800']
+              for s in ('p','m'):
+                  for p in ns:
+                      u=n(s,p);lines += [f'C{u} {u} 0 22n',f'RG{u} {u} 0 1Meg']
+                      for axis in range(3):
+                          q=list(p);q[axis]=(q[axis]+1)%3
+                          t=('m' if s=='p' else 'p') if twist and axis==0 and p[axis]==2 else s
+                          v=n(t,q);tag=u+str(axis);w='i'+tag
+                          lines += [f'R{tag} {u} {w} .5',f'L{tag} {w} {v} 47u',f'CP{tag} {u} {v} 4p']
+              name=f'outputs/case{twist}'
+              lines += ['.control','set wr_singlescale','set wr_vecnames','set numdgt=15','ac lin 2001 80k 550k','let diff=v(p000)-v(m000)','wrdata '+name+'.txt mag(diff)','quit','.endc','.end']
+              open(name+'.cir','w').write('\n'.join(lines)+'\n')
+              with open(name+'.log','w') as log: subprocess.run(['ngspice','-b',name+'.cir'],stdout=log,stderr=subprocess.STDOUT,check=True)
+              arr=np.loadtxt(name+'.txt',skiprows=1); f=arr[:,0]; y=arr[:,-1]
+              eig=np.array([sum(2-2*math.cos(2*math.pi*(k+(0.5 if twist and a==0 else 0))/3) for a,k in enumerate(p)) for p in ns])
+              w=2*math.pi*f[:,None];Y=1/Rg+1j*w*C+eig[None,:]*(1/(R+1j*w*L)+1j*w*Cp)
+              Z=2*np.mean(1/Y,axis=1);ref=np.abs(Z/(2*Rd+Z))
+              err=float(np.max(np.abs(y-ref)));assert len(f)==2001 and err<2e-6,(twist,err)
+              result=dict(twist=twist,nodes=54,inductors=162,points=len(f),max_abs_gain_error=err)
+              results.append(result);print('GENERIC_LC_RESULT',json.dumps(result),flush=True)
+          json.dump(results,open('outputs/circuit_summary.json','w'),indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-full-network
+          path: outputs/
+          retention-days: 90
+  torus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-test
+          create-args: >-
+            python=3.11 pymeep numpy scipy -c conda-forge
+          cache-environment: true
+      - name: Generic 3D closed PEC torus vs weighted disk Ritz
+        shell: bash -el {0}
+        run: |
+          mkdir -p outputs
+          python - <<'PY' | tee outputs/torus.log
+          import math,json,numpy as np,meep as mp
+          from scipy.linalg import eigh
+          from scipy.special import roots_legendre
+          R=2.4
+          print('Meep',mp.__version__,flush=True)
+          a,b=roots_legendre(32);a=(a+1)/2;b=b/2
+          t=np.arange(96)*2*np.pi/96
+          x=(a[:,None]*np.cos(t)).ravel();y=(a[:,None]*np.sin(t)).ravel()
+          w=np.broadcast_to((b*a*2*np.pi/96)[:,None],(32,96)).ravel()/(R+x)
+          powers=[(i,j) for i in range(7) for j in range(7-i)]
+          F=np.column_stack([x**i*y**j for i,j in powers])
+          X=np.column_stack([i*x**(i-1)*y**j if i else 0*x for i,j in powers])
+          Y=np.column_stack([j*x**i*y**(j-1) if j else 0*y for i,j in powers])
+          eig=eigh(X.T@(w[:,None]*X)+Y.T@(w[:,None]*Y),F.T@(w[:,None]*F),eigvals_only=True)
+          ref=math.sqrt(eig[1])/(2*math.pi)
+          def material(p): return mp.air if (math.hypot(p.x,p.y)-R)**2+p.z*p.z<1 else mp.metal
+          def amp(p,axis):
+              rr=math.hypot(p.x,p.y)
+              if rr<.01:return 0.
+              a=math.exp(-((rr-R-.5)**2+p.z*p.z)/.07)
+              return a*(-p.y/rr if axis==0 else p.x/rr)
+          out=[]
+          for res in (8,12,16):
+              size=mp.Vector3(7.5,7.5,3)
+              loc=mp.Vector3(R+.5,0,0)
+              h=mp.Harminv(mp.Hy,loc,ref,.14)
+              src=[mp.Source(mp.GaussianSource(ref,fwidth=.15),component=c,center=mp.Vector3(),size=size,amp_func=lambda p,k=k:amp(p,k)) for k,c in enumerate([mp.Hx,mp.Hy])]
+              sim=mp.Simulation(cell_size=size,resolution=res,material_function=material,sources=src,eps_averaging=False)
+              sim.run(mp.after_sources(h),until_after_sources=75)
+              modes=[m for m in h.modes if m.freq>0 and abs(m.amp)>1e-7]
+              assert modes
+              m=min(modes,key=lambda m:abs(m.freq-ref))
+              record=dict(resolution=res,frequency=float(m.freq),ritz_reference=ref,relative_difference=abs(m.freq/ref-1),harminv_error=float(abs(m.err)))
+              out.append(record);print('GENERIC_TORUS_RESULT',json.dumps(record),flush=True)
+              sim.reset_meep()
+          json.dump(out,open('outputs/torus_summary.json','w'),indent=2)
+          assert out[-1]['relative_difference']<.08,out
+          PY
+          micromamba list > outputs/environment.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-closed-torus
+          path: outputs/
+          retention-days: 90
