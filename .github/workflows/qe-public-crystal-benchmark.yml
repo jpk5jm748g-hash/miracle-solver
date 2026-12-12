@@ -8,14 +8,14 @@ permissions:
 jobs:
   static-scf:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - phase: B2
+          - phase: B19p
             level: 2
-          - phase: B2
+          - phase: B19p
             level: 3
     steps:
       - name: Install public Quantum ESPRESSO package and PAW datasets
@@ -56,8 +56,8 @@ jobs:
               atoms=[]
               for el,x,y in [('Ni',.0372,.6752),('Ti',.4176,.2164)]:
                   atoms.extend([(el,x,y,.25),(el,(-x)%1,(-y)%1,.75)])
-              k=[(8,6,6),(12,8,8)][lev]
-          lines=["&CONTROL", " calculation='scf', prefix='benchmark', pseudo_dir='./pseudo', outdir='./scratch', tprnfor=.true., tstress=.true., disk_io='none', max_seconds=180, /",
+              k=[(8,6,6),(12,8,8),(12,8,8),(8,6,6)][lev]
+          lines=["&CONTROL", " calculation='scf', prefix='benchmark', pseudo_dir='./pseudo', outdir='./scratch', tprnfor=.true., tstress=.true., disk_io='none', max_seconds=900, /",
           "&SYSTEM",f" ibrav=0,nat={len(atoms)},ntyp=2,ecutwfc={cut},ecutrho={rho}, occupations='smearing',smearing='mv',degauss=0.02, nspin=1, /",
           "&ELECTRONS"," conv_thr=1.0d-9, electron_maxstep=100, mixing_beta=0.3, /",
           "ATOMIC_SPECIES","Ni 58.6934 Ni.pbe-spn-kjpaw_psl.1.0.0.UPF","Ti 47.867 Ti.pbe-spn-kjpaw_psl.1.0.0.UPF",
@@ -67,7 +67,7 @@ jobs:
           open('scf.in','w').write('\n'.join(lines)+'\n')
           PY
           cat scf.in
-          timeout 210 /tmp/bin/micromamba run -p "$RUNNER_TEMP/qe" mpiexec -n 2 pw.x -nk 2 -in scf.in > scf.out 2>&1 || { tail -80 scf.out; exit 1; }
+          timeout 960 /tmp/bin/micromamba run -p "$RUNNER_TEMP/qe" mpiexec -n 2 pw.x -nk 2 -in scf.in > scf.out 2>&1 || { tail -80 scf.out; exit 1; }
           grep -E 'Program PWSCF|^!|estimated scf accuracy|convergence has been achieved|Total force|total   stress|JOB DONE' scf.out
           grep -q 'convergence has been achieved' scf.out
           grep -q 'JOB DONE' scf.out
@@ -78,3 +78,13 @@ jobs:
           nat=2 if os.environ['PHASE']=='B2' else 4
           print('RESULT',os.environ['PHASE'],os.environ['LEVEL'], 'E_Ry_cell',energy,'E_Ry_atom',energy/nat)
           PY
+      - name: Preserve public benchmark raw files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qe-${{ matrix.phase }}-${{ matrix.level }}
+          path: |
+            scf.in
+            scf.out
+          if-no-files-found: warn
+          retention-days: 90
