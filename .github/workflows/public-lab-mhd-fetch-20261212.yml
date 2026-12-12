@@ -1,0 +1,120 @@
+name: Public laboratory and simulation archive probe
+on:
+  push:
+    branches: [public-lab-mhd-fetch-20261212]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preserve earlier public retrieval logs and recipes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p archive
+          for job in 150503192149 150503959692; do
+            curl -fsSL --max-time 20 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/jobs/$job/logs" -o "archive/job_$job.log" || true
+          done
+          for run in 48934119422 48934355538; do
+            curl -fsSL --max-time 20 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/$run" -o "archive/run_$run.json" || true
+          done
+          curl -fsSL --max-time 20 https://raw.githubusercontent.com/jpk5jm748g-hash/miracle-solver/179cdce862d5b0888fb232291139f51d2ff3d92d/.github/workflows/public-archive-fetch-20261212.yml -o archive/galileo_workflow.yml || true
+          curl -fsSL --max-time 20 https://raw.githubusercontent.com/jpk5jm748g-hash/miracle-solver/d31658c2144fd89a8d3bf6e774a3fc812d51f768/.github/workflows/public-ephemeris-fetch-20261212.yml -o archive/spice_workflow.yml || true
+      - name: Probe public data
+        run: |
+          python -m pip install requests==2.32.5
+          cat > archive/probe.py <<'PY'
+          import requests,json,io,zipfile,pathlib,re,os
+          d=pathlib.Path(__file__).parent
+          s=requests.Session(); s.headers['User-Agent']='Public scientific archive verification'
+          urls=[
+            'https://data.mendeley.com/public-api/datasets/g43xkvm3gx/files?folder_id=root&version=6',
+            'https://data.mendeley.com/public-api/datasets/g43xkvm3gx/versions/6',
+            'https://data.mendeley.com/public-api/datasets/g43xkvm3gx',
+            'https://api.mendeley.com/datasets/g43xkvm3gx/versions/6',
+          ]
+          def walk(j):
+            if isinstance(j,dict):
+              yield j
+              for v in j.values():yield from walk(v)
+            elif isinstance(j,list):
+              for v in j:yield from walk(v)
+          def download(url,name,maxbytes=12000000):
+            with s.get(url,timeout=30,stream=True) as r:
+              r.raise_for_status()
+              if int(r.headers.get('Content-Length','0'))>maxbytes:raise ValueError('oversize')
+              b=bytearray()
+              for x in r.iter_content(65536):
+                b.extend(x)
+                if len(b)>maxbytes:raise ValueError('oversize')
+              (d/name).write_bytes(b);print('DOWNLOADED',name,len(b),flush=True)
+          for i,u in enumerate(urls):
+            try:
+              r=s.get(u,timeout=18); print('CATALOGUE',i,r.status_code,flush=True)
+              (d/f'brine_catalogue_{i}.txt').write_text(r.text[:500000])
+              if not r.ok:continue
+              for obj in walk(r.json()):
+                name=obj.get('filename',obj.get('name',''))
+                if not isinstance(name,str) or not name.lower().endswith(('.xlsx','.xls','.csv')):continue
+                c=obj.get('content_details',{})
+                link=c.get('download_url') or obj.get('download_url')
+                if isinstance(link,str) and link.startswith('https://'):
+                  try:download(link,'brine_'+pathlib.Path(name).name)
+                  except Exception as e:print('BRINE ERROR',repr(e))
+            except Exception as e:print('CATALOGUE ERROR',repr(e),flush=True)
+          class RemoteZip(io.RawIOBase):
+            def __init__(self,url):
+              self.url=url; self.pos=0; self.total=0
+              with s.get(url,headers={'Range':'bytes=0-0','Accept-Encoding':'identity'},stream=True,timeout=20) as r:
+                if r.status_code!=206:raise ValueError(f'Range unavailable {r.status_code}')
+                self.n=int(r.headers['Content-Range'].split('/')[-1])
+            def seekable(self):return True
+            def readable(self):return True
+            def tell(self):return self.pos
+            def seek(self,x,w=0):
+              self.pos=x if w==0 else self.pos+x if w==1 else self.n+x
+              if self.pos<0:raise ValueError('negative offset')
+              return self.pos
+            def read(self,n=-1):
+              if n<0:n=self.n-self.pos
+              n=min(n,self.n-self.pos)
+              if n<=0:return b''
+              if self.total+n>22000000:raise ValueError('transfer cap')
+              with s.get(self.url,headers={'Range':f'bytes={self.pos}-{self.pos+n-1}','Accept-Encoding':'identity'},stream=True,timeout=30) as r:
+                if r.status_code!=206:raise ValueError('Range not honored')
+                b=r.content
+              if len(b)!=n:raise ValueError('unexpected range length')
+              self.pos+=n;self.total+=n;return b
+          for key in ['E04MHD.zip','E14MHD.zip']:
+            try:
+              z=RemoteZip('https://zenodo.org/api/records/15113801/files/'+key+'/content')
+              with zipfile.ZipFile(z) as f:
+                entries=[{'name':a.filename,'size':a.file_size,'compressed_size':a.compress_size,'crc':a.CRC} for a in f.infolist()]
+                (d/(key+'_directory.json')).write_text(json.dumps(entries,indent=2))
+                print(key,'members',len(entries),flush=True)
+                eligible=[a for a in f.infolist() if 0<a.file_size<=2000000 and a.filename.lower().endswith(('.txt','.csv','.dat','.tab','.ini','.log','.md','.out','.h','.c'))]
+                eligible.sort(key=lambda a:(not bool(re.search('track|mag|traj|flyby|readme|config|param',a.filename,re.I)),a.file_size))
+                out=d/(key+'_selected');out.mkdir(exist_ok=True)
+                used=0
+                for a in eligible[:25]:
+                  if used+a.file_size>10000000:continue
+                  target=out/pathlib.Path(a.filename).name
+                  if target.exists():continue
+                  target.write_bytes(f.read(a));used+=a.file_size; print('MEMBER',a.filename,a.file_size,flush=True)
+            except Exception as e:print('MHD ERROR',key,repr(e),flush=True)
+          PY
+          python archive/probe.py 2>&1 | tee archive/probe.log
+          python -m pip freeze > archive/requirements.txt
+          sha256sum archive/* 2>/dev/null > archive/probe_sha256.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-lab-mhd-probe
+          path: archive/
+          retention-days: 90
