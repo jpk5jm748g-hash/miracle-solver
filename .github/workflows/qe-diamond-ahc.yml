@@ -1,0 +1,102 @@
+name: QE public diamond AHC empty band diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-diamond-ahc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ahc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mesh: 4, cutoff: 40, bands: 16}
+          - {mesh: 4, cutoff: 40, bands: 24}
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install pinned QE 7.5
+        run: |
+          source /usr/share/miniconda/etc/profile.d/conda.sh
+          conda create -y -n qe --override-channels -c conda-forge 'qe=7.5=h19104ac_2'
+          conda activate qe
+          echo "$CONDA_PREFIX/bin" >> "$GITHUB_PATH"
+          mkdir -p ahc-results
+          conda list --explicit > ahc-results/conda-lock.txt
+          command -v pw.x ph.x q2r.x matdyn.x postahc.x
+      - name: Fetch upstream versioned public regression inputs
+        run: |
+          mkdir -p ahc-results/work ahc-results/pseudo
+          cd ahc-results/work
+          url=https://raw.githubusercontent.com/QEF/q-e/qe-7.5/test-suite/ph_ahc_diam
+          for file in diam.scf.in diam.ph.in diam.q2r.in diam.matdyn1.in diam.nscf.in diam.ahc1.in diam.postahc1.in; do
+            curl -fsSL --retry 2 "$url/$file" -o "$file"
+          done
+          curl -fsSL --retry 2 https://raw.githubusercontent.com/QEF/q-e/qe-7.5/pseudo/C.UPF -o ../pseudo/C.UPF
+          sha256sum *.in ../pseudo/C.UPF > ../upstream.sha256
+          sed -i 's@../../pseudo/@../pseudo/@g' diam.scf.in diam.nscf.in
+          sed -i -E 's/(ecutwfc *= *)20/\1${{ matrix.cutoff }}/' diam.scf.in diam.nscf.in
+          sed -i -E 's/(nq[123] *= *)3/\1${{ matrix.mesh }}/' diam.ph.in diam.ahc1.in
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('diam.nscf.in')
+          p.write_text(p.read_text().split('K_POINTS crystal')[0]+'K_POINTS crystal\n1\n0.0 0.0 0.0 1.0\n')
+          PY
+          sed -i -E 's/(nbnd *= *)9/\1${{ matrix.bands }}/' diam.nscf.in
+          cat diam.nscf.in
+      - name: Upstream coarse diamond SCF and DFPT
+        run: |
+          cd ahc-results/work
+          pw.x -in diam.scf.in > diam.scf.out
+          grep -q 'JOB DONE' diam.scf.out
+          ph.x -in diam.ph.in > diam.ph.out
+          grep -q 'JOB DONE' diam.ph.out
+          q2r.x -in diam.q2r.in > diam.q2r.out
+          python - <<'PY'
+          from pathlib import Path
+          lines=Path('diam.dyn0').read_text().splitlines()
+          n=int(lines[1].strip())
+          q=lines[2:2+n]
+          assert len(q)==n
+          p=Path('diam.matdyn1.in')
+          p.write_text(p.read_text().split('/')[0]+'/\n'+str(n)+'\n'+'\n'.join(q)+'\n')
+          PY
+          matdyn.x -in diam.matdyn1.in > diam.matdyn1.out
+          pw.x -in diam.nscf.in > diam.nscf.out
+          grep -q 'JOB DONE' diam.nscf.out
+      - name: AHC electron phonon and self energy
+        run: |
+          cd ahc-results/work
+          ph.x -in diam.ahc1.in > diam.ahc1.out
+          grep -q 'JOB DONE' diam.ahc1.out
+          for eta in 0.1360570398 0.05 0.02; do
+            sed -E "s/(eta_eV *= *).*/\1$eta/; /amass_amu/i\  use_irr_q = .true.," diam.postahc1.in > "post_eta_$eta.in"
+            postahc.x -in "post_eta_$eta.in" > "post_eta_$eta.out"
+            grep -q 'JOB DONE' "post_eta_$eta.out"
+            grep 'SUM(wtq)' "post_eta_$eta.out"
+            grep -q "The off-diagonal self-energy matrix is not computed" "post_eta_$eta.out"
+            grep -A 10 "Start postahc output" "post_eta_$eta.out" || true
+          done
+          sha256sum ahc_dir.1/* > ../ahc-binaries.sha256
+          tail -50 post_eta_0.02.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe-r6-q${{ matrix.mesh }}-c${{ matrix.cutoff }}-b${{ matrix.bands }}
+          path: |
+            ahc-results/*.txt
+            ahc-results/*.sha256
+            ahc-results/work/*.in
+            ahc-results/work/*.out
+            ahc-results/work/*.dat
+            ahc-results/work/*.dyn*
+            ahc-results/work/*.modes*
+            ahc-results/work/*.ifc
+            ahc-results/work/ahc_dir.1/*.bin
+            ahc-results/pseudo/C.UPF
+          retention-days: 90
