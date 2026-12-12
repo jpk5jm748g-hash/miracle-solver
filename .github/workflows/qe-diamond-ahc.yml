@@ -1,4 +1,4 @@
-name: QE diamond Gamma star weighted AHC mesh and broadening
+name: QE public diamond AHC empty band diagnostic
 on:
   pull_request:
     paths:
@@ -14,9 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mesh: 3, cutoff: 20}
-          - {mesh: 4, cutoff: 20}
-          - {mesh: 4, cutoff: 40}
+          - {mesh: 4, cutoff: 40, bands: 16}
+          - {mesh: 4, cutoff: 40, bands: 24}
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
@@ -48,6 +47,8 @@ jobs:
           p=Path('diam.nscf.in')
           p.write_text(p.read_text().split('K_POINTS crystal')[0]+'K_POINTS crystal\n1\n0.0 0.0 0.0 1.0\n')
           PY
+          sed -i -E 's/(nbnd *= *)9/\1${{ matrix.bands }}/' diam.nscf.in
+          cat diam.nscf.in
       - name: Upstream coarse diamond SCF and DFPT
         run: |
           cd ahc-results/work
@@ -86,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qe-gamma-ahc-q${{ matrix.mesh }}-c${{ matrix.cutoff }}
+          name: qe-r6-q${{ matrix.mesh }}-c${{ matrix.cutoff }}-b${{ matrix.bands }}
           path: |
             ahc-results/*.txt
             ahc-results/*.sha256
@@ -95,6 +96,7 @@ jobs:
             ahc-results/work/*.dat
             ahc-results/work/*.dyn*
             ahc-results/work/*.modes*
+            ahc-results/work/*.ifc
             ahc-results/work/ahc_dir.1/*.bin
             ahc-results/pseudo/C.UPF
-          retention-days: 14
+          retention-days: 90
