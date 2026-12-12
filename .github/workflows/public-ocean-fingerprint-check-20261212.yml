@@ -31,7 +31,7 @@ jobs:
           # Standard published solver, idealized negative 1000 Gt point surface load
           # at 69 N, 50 W. Coefficients are fully normalized, total potential.
           for L in [24,48]:
-              love=gt.load_love_numbers(L,LOVE_NUMBERS=0,REFERENCE='CM',FORMAT='tuple')
+              love=gt.load_love_numbers(L,LOVE_NUMBERS=0,REFERENCE='CF',FORMAT='tuple')
               h,k,l=love
               u=gt.units(lmax=L); rho=u.rho_e; rad=u.rad_e
               P=gt.plm_holmes(L,np.array([np.sin(np.deg2rad(69.))]))[0][:,:,0]
@@ -43,7 +43,7 @@ jobs:
               sea={}
               for pol in [False,True]:
                   z=gt.sea_level_equation(c,s,lon,lat,mask,LMAX=L,LOVE=love,DENSITY=1.028,POLAR=pol,ITERATIONS=20)
-                  assert np.isfinite(z).all()
+                  assert np.isfinite(z).all(), ('nonfinite sea level', L, pol)
                   sea['polar_'+str(pol)]=z
               np.savez_compressed(p/f'reference_L{L}.npz',lon=lon,lat=lat,mask=mask,c=c,s=s,h=h,k=k,l=l,rad_cm=rad,rho_gcc=rho,**sea)
               print('REFERENCE',L,rad,rho,[(k,float(v.min()),float(v.max())) for k,v in sea.items()])
@@ -70,6 +70,7 @@ jobs:
           print(json.dumps(audit,indent=2))
           PY
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: public-ocean-reference
           path: result/
