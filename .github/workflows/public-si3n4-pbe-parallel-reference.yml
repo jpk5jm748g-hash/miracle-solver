@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   reference:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 18
     strategy:
       fail-fast: false
@@ -28,7 +28,7 @@ jobs:
           python -m pip install numpy==1.26.4 ase==3.30.0
           dpkg-query -W cp2k cp2k-data
           cp2k --version
-          command -v cp2k.psmp
+          command -v cp2k.psmp || command -v cp2k
           nproc
           mpirun --version
       - name: Download published structure archive
@@ -151,7 +151,8 @@ jobs:
         run: |
           n='${{ matrix.case }}'
           set +e
-          timeout 850 mpirun --oversubscribe -np 4 cp2k.psmp -i "$n.inp" -o "$n.out" > mpi.log 2>&1
+          bin="$(command -v cp2k.psmp || command -v cp2k)"
+          timeout 850 mpirun --oversubscribe -np 4 "$bin" -i "$n.inp" -o "$n.out" > mpi.log 2>&1
           rc=$?
           set -e
           echo "CP2K_CASE $n exit=$rc"
