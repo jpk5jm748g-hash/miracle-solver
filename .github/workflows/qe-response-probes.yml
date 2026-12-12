@@ -1,0 +1,217 @@
+name: Public chromia strict SOC and dielectric diagnostics
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-response-probes.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pw:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        axis: [z, x]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            qe=7.6=mpi_openmpi_hdb26816_104
+            python=3.12
+          init-shell: bash
+      - name: Scalar charge density then fully relativistic SOC
+        env:
+          OMP_NUM_THREADS: 1
+          AXIS: ${{ matrix.axis }}
+        run: |
+          micromamba list > environment.txt
+          mkdir -p pseudo scratch
+          base=https://pseudopotentials.quantum-espresso.org/upf_files
+          for sym in Cr O; do
+            if [[ "$sym" == Cr ]]; then suf=pbe-spn-rrkjus_psl.1.0.0.UPF; else suf=pbe-n-rrkjus_psl.1.0.0.UPF; fi
+            curl -fL --retry 2 "$base/$sym.$suf" -o "pseudo/${sym}S.UPF"
+            curl -fL --retry 2 "$base/$sym.rel-$suf" -o "pseudo/${sym}R.UPF"
+          done
+          sha256sum pseudo/*.UPF > pseudo.sha256
+          python3 - <<'PY'
+          import math,os
+          ah,ch=4.9607,13.599
+          a=math.sqrt(ah*ah/3+ch*ch/9); ca=(ch*ch/9-ah*ah/6)/(a*a)
+          u,v=.3476,.5556
+          pos=[(s,(z,z,z)) for z,s in zip([.5-u,u,1-u,.5+u],['CrA','CrB','CrA','CrB'])]
+          o=(v,.5-v,.25)
+          for sign in (1,-1):
+              for i in range(3):
+                  pos.append(('O',tuple((sign*o[(i+j)%3])%1 for j in range(3))))
+          # Scalar and full-relativistic pseudopotentials are distinct; the saved scalar density is only an initial guess.
+          # At Gamma this is a numerical diagnostic, not a Brillouin-zone anisotropy or ME response certificate.
+          for soc in (False,True):
+              f='R' if soc else 'S'
+              mag="nspin=2, starting_magnetization(1)=0.25, starting_magnetization(2)=-0.25,"
+              if soc:
+                  a1,b1,b2=(0,180,0) if os.environ['AXIS']=='z' else (90,90,180)
+                  mag=f"noncolin=.true., lspinorb=.true., lforcet=.true., starting_magnetization(1)=0.25, starting_magnetization(2)=0.25, angle1(1)={a1}, angle1(2)={b1}, angle2(2)={b2}, report=5,"
+              start="startingpot='file', startingwfc='atomic+random'," if soc else ""
+              species=f'CrA 51.9961 Cr{f}.UPF\nCrB 51.9961 Cr{f}.UPF\nO 15.999 O{f}.UPF'
+              inp=f"""&CONTROL
+           calculation='scf', prefix='chromia', pseudo_dir='./pseudo', outdir='./scratch',
+           tstress=.true., tprnfor=.true.
+          /
+          &SYSTEM
+           ibrav=5, celldm(1)={a/0.529177210903:.12f}, celldm(4)={ca:.12f},
+           nat=10, ntyp=3, ecutwfc=60, ecutrho=600,
+           {mag}
+           occupations='smearing', smearing='mv', degauss=0.005, nosym=.true.
+          /
+          &ELECTRONS
+           conv_thr={1e-6 if soc else 1e-8:.1e}, mixing_beta={.18 if soc else .3}, electron_maxstep=100, {start}
+          /
+          ATOMIC_SPECIES
+          {species}
+          ATOMIC_POSITIONS crystal
+          """
+              inp+=''.join(s+' '+' '.join(f'{x:.8f}' for x in p)+'\n' for s,p in pos)
+              inp+='K_POINTS automatic\n1 1 1 0 0 0\n'
+              open('probe.in' if soc else 'warm.in','w').write(inp)
+          PY
+          set +e
+          timeout 240 mpirun -np 2 pw.x -in warm.in > warm.out 2> warm.stderr
+          rc=$?
+          echo "$rc" > warm-exit-code.txt
+          tail -n 60 warm.out
+          if [[ "$rc" != 0 ]] || ! grep -q 'convergence has been achieved' warm.out || ! grep -q 'JOB DONE' warm.out; then exit 1; fi
+          cp scratch/chromia.save/data-file-schema.xml warm-schema.xml
+          timeout 240 mpirun -np 2 pw.x -in probe.in > probe.out 2> probe.stderr
+          rc=$?
+          echo "$rc" > exit-code.txt
+          tail -n 100 probe.out
+          tail -n 20 probe.stderr
+          set -e
+          test "$rc" = 0
+          grep -q 'convergence has been achieved' probe.out
+          grep -q 'JOB DONE' probe.out
+          cp scratch/chromia.save/data-file-schema.xml loose-schema.xml
+          sed -e 's/conv_thr=1.0e-06/conv_thr=1.0e-08/' -e "s/startingwfc='atomic+random'/startingwfc='file'/" -e 's/lforcet=.true./lforcet=.false./' probe.in > strict.in
+          grep -q 'conv_thr=1.0e-08' strict.in
+          set +e
+          timeout 300 mpirun -np 2 pw.x -in strict.in > strict.out 2> strict.stderr
+          rc=$?
+          set -e
+          echo "$rc" > strict-exit-code.txt
+          tail -n 90 strict.out
+          test "$rc" = 0
+          grep -q 'convergence has been achieved' strict.out
+          grep -q 'JOB DONE' strict.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe-strict-${{ matrix.axis }}
+          path: |
+            *.in
+            *.out
+            *.stderr
+            *exit-code.txt
+            environment.txt
+            pseudo.sha256
+            warm-schema.xml
+            loose-schema.xml
+            scratch/chromia.save/data-file-schema.xml
+          if-no-files-found: warn
+  dielectric:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            qe=7.6=mpi_openmpi_hdb26816_104
+            python=3.12
+          init-shell: bash
+      - name: Scalar Cr2O3 Gamma response diagnostic
+        env:
+          OMP_NUM_THREADS: 1
+        run: |
+          micromamba list > environment.txt
+          mkdir -p pseudo scratch
+          base=https://pseudopotentials.quantum-espresso.org/upf_files
+          curl -fL --retry 2 "$base/Cr.pbe-spn-kjpaw_psl.1.0.0.UPF" -o pseudo/Cr.UPF
+          curl -fL --retry 2 "$base/O.pbe-n-kjpaw_psl.1.0.0.UPF" -o pseudo/O.UPF
+          sha256sum pseudo/*.UPF > pseudo.sha256
+          cat > scf.in <<'EOF'
+          &CONTROL
+           calculation='scf', prefix='chromia', pseudo_dir='./pseudo', outdir='./scratch', tstress=.true., tprnfor=.true.
+          /
+          &SYSTEM
+           ibrav=0, nat=10, ntyp=3, ecutwfc=50, ecutrho=500,
+           nspin=2, starting_magnetization(1)=0.25, starting_magnetization(2)=-0.25, tot_magnetization=0,
+           occupations='fixed', nosym=.true.
+          /
+          &ELECTRONS
+           conv_thr=1.0d-9, mixing_beta=0.25, electron_maxstep=100
+          /
+          ATOMIC_SPECIES
+          CrA 51.9961 Cr.UPF
+          CrB 51.9961 Cr.UPF
+          O 15.999 O.UPF
+          CELL_PARAMETERS bohr
+           4.669301425 -2.695838549 8.691732254
+           0.000000000 5.391677097 8.691732254
+          -4.669301425 -2.695838549 8.691732254
+          ATOMIC_POSITIONS crystal
+          CrA .1546822 .1546822 .1546822
+          CrB .3453195 .3453195 .3453195
+          CrA .6546804 .6546804 .6546804
+          CrB .8453178 .8453178 .8453178
+          O .5616358 .9383645 .25
+          O .9383645 .25 .5616358
+          O .25 .5616358 .9383645
+          O .4383642 .0616355 .75
+          O .0616355 .75 .4383642
+          O .75 .4383642 .0616355
+          K_POINTS automatic
+          1 1 1 0 0 0
+          EOF
+          cat > ph.in <<'EOF'
+          Coarse chromia dielectric/Born response probe
+          &INPUTPH
+           prefix='chromia', outdir='./scratch', tr2_ph=1.0d-12,
+           epsil=.true., trans=.false., zeu=.true., fildyn='chromia.dyn',
+           verbosity='high', alpha_mix(1)=0.3
+          /
+          0.0 0.0 0.0
+          EOF
+          timeout 240 mpirun -np 2 pw.x -in scf.in > scf.out 2> scf.stderr || { tail -n 80 scf.out; exit 1; }
+          grep -q 'convergence has been achieved' scf.out
+          set +e
+          timeout 450 mpirun -np 2 ph.x -in ph.in > ph.out 2> ph.stderr
+          rc=$?
+          set -e
+          echo "$rc" > ph-exit-code.txt
+          tail -n 150 ph.out
+          tail -n 30 ph.stderr
+          test "$rc" = 0
+          grep -q 'JOB DONE' ph.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe-r07-dielectric
+          path: |
+            *.in
+            *.out
+            *.stderr
+            *exit-code.txt
+            environment.txt
+            pseudo.sha256
+            chromia.dyn*
+            scratch/chromia.save/data-file-schema.xml
+          if-no-files-found: warn
