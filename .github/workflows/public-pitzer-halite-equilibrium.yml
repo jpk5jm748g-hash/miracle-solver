@@ -1,0 +1,81 @@
+name: Public Pitzer halite solubility benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/public-pitzer-halite-equilibrium.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned solver wrapper and record environment
+        run: |
+          mkdir -p evidence
+          cp .github/workflows/public-pitzer-halite-equilibrium.yml evidence/workflow.yml
+          python -m pip install phreeqpy==0.6.0 2>&1 | tee evidence/install.log
+          python -m pip freeze > evidence/environment.txt
+          uname -a >> evidence/environment.txt
+      - name: Solve generic pure NaCl aqueous equilibria
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 https://raw.githubusercontent.com/phreeqc-dev/phreeqc/f62e3c2a2fc9422b7403083cfd47be27dd0a28fe/database/pitzer.dat -o evidence/pitzer.dat
+          sha256sum evidence/pitzer.dat > evidence/database.sha256
+          cat > evidence/verify.py <<'PY'
+          from phreeqpy.iphreeqc.phreeqc_dll import IPhreeqc
+          from pathlib import Path
+          import json, math
+          out=[]
+          for temp in (15,25,35):
+              for molality in (1,3,5,None):
+                  p=IPhreeqc()
+                  p.load_database(str(Path('evidence/pitzer.dat').resolve()))
+                  assert not p.get_error_string().strip(),p.get_error_string()
+                  spec=f"Na {molality}\nCl {molality}" if molality is not None else ""
+                  phase="EQUILIBRIUM_PHASES 1\n Halite 0 100\n" if molality is None else ""
+                  inp=f"""SOLUTION 1
+                  temp {temp}
+                  pH 7
+                  units mol/kgw
+                  {spec}
+                  {phase}
+                  SELECTED_OUTPUT
+                  -reset false
+                  -high_precision true
+                  -totals Na Cl
+                  -saturation_indices Halite
+                  USER_PUNCH
+                  -headings aw
+                  -start
+                  10 PUNCH ACT("H2O")
+                  -end
+                  END"""
+                  a=p.run_string(inp)
+                  z=p.get_selected_output_array()
+                  v=dict(zip([str(x).strip() for x in z[0]],z[-1]))
+                  m=v['Na(mol/kgw)'];cl=v['Cl(mol/kgw)'];aw=v['aw'];si=v['si_Halite']
+                  assert abs(m-cl)<1e-7 and 0<aw<=1
+                  if molality is None:
+                      assert abs(si)<1e-6 and 5<m<7
+                  else:
+                      assert abs(m-molality)<1e-7 and si<0
+                  out.append(dict(temperature_C=temp,input_molality=molality,Na_mol_kgw=m,Cl_mol_kgw=cl,NaCl_kg_kgw=m*0.05844277,water_activity=aw,halite_SI=si))
+                  Path('evidence/input_'+str(temp)+'_'+str(molality)+'.pqi').write_text(inp)
+          Path('evidence/result.json').write_text(json.dumps(out,indent=2))
+          print('PUBLIC_RESULT',json.dumps(out))
+          print('PASS: generic NaCl equilibria only, no plant or kinetics certification')
+          PY
+          python evidence/verify.py 2>&1 | tee evidence/solver.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-pitzer-halite-equilibrium
+          path: evidence/
+          retention-days: 90
