@@ -1,0 +1,231 @@
+name: Public metal path continuation and noncommuting bath reference
+on:
+  push:
+    branches: [bench/metal-path-bath-20261212]
+    paths: ['.github/workflows/public-metal-path-bath.yml']
+permissions:
+  contents: read
+jobs:
+  hcp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        element: [Co,Ru]
+    env:
+      ELEMENT: ${{ matrix.element }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'self,sm,tcp'
+      UCX_NET_DEVICES: 'lo'
+    steps:
+      - name: Install QE and preserve environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence scratch
+          exec > >(tee evidence/install.log) 2>&1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/qe76" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          ./bin/micromamba list -p "$RUNNER_TEMP/qe76"
+          uname -a
+          dpkg-query -W quantum-espresso-data-sssp
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+      - name: Continue previously published constrained midpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,pathlib,hashlib
+          e=os.environ['ELEMENT']
+          name,a,ratio,mass={'Co':('Co_pbe_v1.2.uspp.F.UPF',4.74,1.62,58.933),'Ru':('Ru_ONCV_PBE-1.0.oncvpsp.upf',5.11,1.58,101.07)}[e]
+          p=pathlib.Path('/usr/share/espresso/pseudo')/name
+          pos={'Co':[(.3868233901,.2736496721,.4999999984),(-.0202317589,.4595330310,-.0000000002),(.3424745549,.7198920263,.4999999994),(.8358284584,.1716593367,.5000000016),(.5985404472,.6970852347,.0000000005),(.8774169004,.7198915740,.4999999999),(.25,0,0)],
+          'Ru':[(.3712227883,.2424455709,.5),(-.0234934545,.4530131399,0),(.3529030773,.7310795874,.5),(.8449684936,.1899370632,.5),(.5522872188,.6045745197,-.0000000001),(.8781765334,.7310797201,.4999999999),(.25,0,0)]}[e]
+          pathlib.Path('evidence/pseudo.sha256').write_text(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n')
+          spin='nspin=2, starting_magnetization(1)=0.5,' if e=='Co' else ''
+          s=f"""&CONTROL
+           calculation='relax', prefix='{e}', pseudo_dir='{p.parent}', outdir='./scratch',
+           nstep=28, tprnfor=.true., etot_conv_thr=1.d-5, forc_conv_thr=2.d-3,
+          /
+          &SYSTEM
+           ibrav=4, celldm(1)={2*a}, celldm(3)={ratio/2}, nat=7, ntyp=1,
+           ecutwfc=35, ecutrho=280, occupations='smearing', smearing='mv',
+           degauss=0.03, nosym=.true., {spin}
+          /
+          &ELECTRONS
+           conv_thr=1.d-8, electron_maxstep=120, mixing_beta=0.25,
+          /
+          &IONS
+           ion_dynamics='bfgs',
+          /
+          ATOMIC_SPECIES
+          {e} {mass} {p.name}
+          ATOMIC_POSITIONS crystal
+          """
+          for i,(x,y,z) in enumerate(pos):
+              s+=f'{e} {x:.12f} {y:.12f} {z:.12f} '+('0 0 0\n' if i==6 else '1 1 1\n')
+          s+='K_POINTS automatic\n2 2 2 0 0 0\n'
+          pathlib.Path('evidence/cell.in').write_text(s)
+          PY
+          set +e
+          timeout 650s mpiexec -n 4 pw.x -in evidence/cell.in > evidence/cell.out 2>&1
+          status=$?
+          set -e
+          echo "$status" > evidence/exit_code.txt
+          grep -E 'Program PWSCF|! *total energy|Total force|bfgs converged|End of BFGS|JOB DONE|convergence NOT' evidence/cell.out || true
+          tail -45 evidence/cell.out
+          test "$status" -eq 0
+          grep -q 'bfgs converged' evidence/cell.out
+          grep -q 'JOB DONE' evidence/cell.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-hcp-continuation-${{ matrix.element }}
+          path: evidence/
+          retention-days: 90
+  cu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'self,sm,tcp'
+      UCX_NET_DEVICES: 'lo'
+    steps:
+      - name: Install QE and preserve environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence scratch
+          exec > >(tee evidence/install.log) 2>&1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/qe76" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          ./bin/micromamba list -p "$RUNNER_TEMP/qe76"
+          uname -a
+          dpkg-query -W quantum-espresso-data-sssp
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+      - name: Continue five images from public earlier path output
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,hashlib
+          p=pathlib.Path('/usr/share/espresso/pseudo/Cu.paw.z_11.ld1.psl.v1.0.0-low.upf')
+          pathlib.Path('evidence/pseudo.sha256').write_text(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n')
+          a=6.83*.529177210903
+          fixed=[[0,a/2,a/2],[-a/2,a,a/2],[-a/2,0,a/2],[-a,a/2,a/2],[-a/2,a/2,a],[-a,a,a]]
+          coords=[fixed+[[-a/2,a/2,0]],
+          [[.0639521082,1.8135767471,1.9849570763],[-1.8135430852,3.5503392450,1.6292616684],[-1.8135504061,-.0639675200,1.9850144413],[-3.5503421182,1.8135728747,1.6293119681],[-1.8441714447,1.8441784560,3.6142954862],[-3.5464353371,3.5463838698,3.6142866846],[-1.3883469653,1.3883827042,.0000003887]],
+          [[.0508263504,1.8579707684,2.0652486955],[-1.8579681963,3.5634452368,1.5490289476],[-1.8579595472,-.0508235517,2.0652615461],[-3.5634423204,1.8579736340,1.5490401071],[-1.8719878228,1.8719972590,3.6142750283],[-3.5494129567,3.5494352188,3.6142752753],[-.9035729074,.9035654458,.0000019021]],
+          [[.0064250595,1.8710888204,1.9850131873],[-1.8710830963,3.6078577171,1.6292703318],[-1.8710944448,-.0064099485,1.9850246947],[-3.6078392962,1.8710770256,1.6292843380],[-1.8749589341,1.8749272964,3.6142603430],[-3.5772863404,3.5772989644,3.6142873997],[-.4187737170,.4188000214,-.0000125811]],
+          fixed+[[0,0,0]]]
+          s="""BEGIN
+          BEGIN_PATH_INPUT
+          &PATH
+           restart_mode='from_scratch', string_method='neb', nstep_path=14,
+           num_of_images=5, opt_scheme='broyden', CI_scheme='auto',
+           first_last_opt=.false., path_thr=0.08, ds=0.2,
+          /
+          END_PATH_INPUT
+          BEGIN_ENGINE_INPUT
+          &CONTROL
+           prefix='cu', pseudo_dir='"""+str(p.parent)+"""', outdir='./scratch', tprnfor=.true.,
+          /
+          &SYSTEM
+           ibrav=2, celldm(1)=13.66, nat=7, ntyp=1,
+           ecutwfc=35, ecutrho=280, occupations='smearing', smearing='mv',
+           degauss=0.03, nosym=.true.,
+          /
+          &ELECTRONS
+           conv_thr=1.d-8, electron_maxstep=100, mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          Cu 63.546 """+p.name+"""
+          BEGIN_POSITIONS
+          """
+          for tag,pos in zip(['FIRST_IMAGE']+['INTERMEDIATE_IMAGE']*3+['LAST_IMAGE'],coords):
+              s+=tag+'\nATOMIC_POSITIONS angstrom\n'
+              s+=''.join('Cu %.10f %.10f %.10f\n'%tuple(x) for x in pos)
+          s+="END_POSITIONS\nK_POINTS automatic\n2 2 2 0 0 0\nEND_ENGINE_INPUT\nEND\n"
+          pathlib.Path('evidence/cu_neb.in').write_text(s)
+          PY
+          set +e
+          timeout 780s mpiexec -n 4 neb.x -ni 2 -inp evidence/cu_neb.in > evidence/cu_neb.out 2>&1
+          status=$?
+          set -e
+          echo "$status" > evidence/exit_code.txt
+          tail -150 evidence/cu_neb.out
+          for f in cu.dat cu.int cu.path cu.xyz cu.axsf; do
+            if [ -f "$f" ]; then cp "$f" evidence/; fi
+          done
+          find scratch -name PW.out -exec sh -c 'for f do cp "$f" "evidence/$(basename "$(dirname "$f")")_PW.out"; done' sh {} +
+          test "$status" -eq 0
+          grep -qi 'convergence achieved' evidence/cu_neb.out
+          grep -q 'JOB DONE' evidence/cu_neb.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu-neb-five-continuation
+          path: evidence/
+          retention-days: 90
+  bath:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install quantum dynamics reference solver
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pip install qutip==5.2.1 numpy==2.2.6 scipy==1.15.3 2>&1 | tee evidence/install.log
+          python -m pip freeze > evidence/environment.txt
+      - name: Noncommuting two-qubit reset bath reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > evidence/bath.py <<'PY'
+          import numpy as np, qutip as qt, scipy, json
+          from scipy.linalg import expm
+          I=qt.qeye(2); X,Y,Z=qt.sigmax(),qt.sigmay(),qt.sigmaz()
+          HS=.3*Z; HB=.2*X
+          H=qt.tensor(HS,I)+qt.tensor(I,HB)+.2*qt.tensor(X,X)+.14*qt.tensor(Z,Y)
+          Gamma=40.
+          cb=[np.sqrt(Gamma/4)*qt.tensor(I,p) for p in (X,Y,Z)]
+          cr=[np.sqrt(2/Gamma)*.2*X,np.sqrt(2/Gamma)*.14*Z]
+          times=np.linspace(0,2,41)
+          rho=qt.ket2dm((qt.basis(2,0)+1j*qt.basis(2,1)).unit())
+          initial=qt.tensor(rho,I/2)
+          opts={'atol':1e-12,'rtol':1e-10,'nsteps':10000}
+          exact=qt.mesolve(H,initial,times,cb,[],options=opts).states
+          reduced=qt.mesolve(HS,rho,times,cr,[],options=opts).states
+          L=qt.liouvillian(H,cb).full()
+          init=qt.operator_to_vector(initial).full().ravel()
+          c=.68;a=.6;d=1.68
+          rows=[]
+          for t,rr,ss in zip(times,exact,reduced):
+              mm=expm(t*L)@init
+              full=rr.full()
+              err=float(np.linalg.norm(rr.ptrace(0).full()-ss.full()))
+              bound=c*c/Gamma**2*(1+t*(a+c*c/Gamma+d))
+              indep=float(np.linalg.norm(mm.reshape((4,4),order='F')-full))
+              rows.append(dict(t=float(t),error=err,analytic_bound=bound,independent_expm_error=indep,min_eigenvalue=float(np.linalg.eigvalsh(full).min()),trace_error=float(abs(np.trace(full)-1))))
+              assert err<=bound+1e-9 and indep<1e-8 and rows[-1]['min_eigenvalue']>=-1e-10
+          out=dict(qutip=qt.__version__,scipy=scipy.__version__,gamma=Gamma,c_upper=c,a_upper=a,d_upper=d,rows=rows,max_error=max(r['error'] for r in rows),max_expm_error=max(r['independent_expm_error'] for r in rows),model='two-qubit unital reset reservoir; dimensionless, not an ab initio metal bath')
+          print(json.dumps({k:v for k,v in out.items() if k!='rows'},indent=2))
+          open('evidence/result.json','w').write(json.dumps(out,indent=2))
+          PY
+          python evidence/bath.py 2>&1 | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-qutip-reset-bath
+          path: evidence/
+          retention-days: 90
