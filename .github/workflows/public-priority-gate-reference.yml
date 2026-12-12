@@ -1,0 +1,61 @@
+name: Public two-stage priority arbiter reference
+on:
+  push:
+    paths:
+      - '.github/workflows/public-priority-gate-reference.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install simulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y iverilog
+          iverilog -V > simulator-version.txt 2>&1
+      - name: Exhaustive generic arbitration truth table
+        shell: bash
+        run: |
+          cat > priority.sv <<'EOF'
+          module priority_gate(input enable, first_hit, second_hit, order,
+                               output late_enable, valid, result);
+            assign late_enable=enable & ~first_hit;
+            assign valid=enable & (first_hit|second_hit);
+            assign result=valid ? (first_hit ? order : ~order) : 1'b0;
+          endmodule
+          module tb;
+            reg en,a,b,o; wire late,v,y;
+            priority_gate dut(en,a,b,o,late,v,y);
+            integer i;
+            initial begin
+              for(i=0;i<16;i=i+1) begin
+                {en,a,b,o}=i; #1;
+                if (!en) begin
+                  if ({late,v,y}!==3'b000) $fatal;
+                end else if(a) begin
+                  if(late!==0 || v!==1 || y!==o) $fatal;
+                end else if(b) begin
+                  if(late!==1 || v!==1 || y!==~o) $fatal;
+                end else begin
+                  if(late!==1 || v!==0 || y!==0) $fatal;
+                end
+              end
+              $display("PASS priority gate 16/16"); $finish;
+            end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o sim priority.sv
+          set -o pipefail
+          vvp sim | tee simulation.log
+          sha256sum priority.sv simulator-version.txt simulation.log > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: priority-gate-reference
+          path: |
+            priority.sv
+            simulator-version.txt
+            simulation.log
+            SHA256SUMS
+          retention-days: 90
