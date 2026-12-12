@@ -1,0 +1,108 @@
+name: Public Cu EMT harmonic prefactor reference
+on:
+  push:
+    branches: [bench/metal-path-bath-20261212]
+    paths: ['.github/workflows/public-cu-harmonic-prefactor.yml']
+permissions:
+  contents: read
+jobs:
+  harmonic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        cells: [2,3]
+    env:
+      CELLS: ${{ matrix.cells }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install atomistic solver
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pip install ase==3.26.0 numpy==2.2.6 scipy==1.15.3 2>&1 | tee evidence/install.log
+          python -m pip freeze > evidence/environment.txt
+      - name: Refine EMT path and compute two-step harmonic spectra
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > evidence/harmonic.py <<'PY'
+          import os,json,ase,numpy as np
+          from ase.build import bulk
+          from ase.calculators.emt import EMT
+          from ase.mep import NEB
+          from ase.optimize import FIRE
+          from ase.io import write
+          from ase.geometry import find_mic
+          from scipy.linalg import null_space
+          n=int(os.environ['CELLS'])
+          a=3.615
+          full=bulk('Cu','fcc',a=a,cubic=True).repeat((n,n,n))
+          v=np.argmin(np.linalg.norm(full.positions,axis=1))
+          hop=np.argmin(np.linalg.norm(full.positions-np.array([0,a/2,a/2]),axis=1))
+          initial=full.copy(); del initial[v]; h=hop-int(v<hop)
+          initial.calc=EMT()
+          assert FIRE(initial,logfile='evidence/endpoint.log').run(fmax=.001,steps=700)
+          lattice=np.delete(full.positions,v,axis=0)
+          dest=lattice.copy(); dest[h]=full.positions[v]
+          inv=full.positions[hop]+full.positions[v]-initial.positions
+          invref=full.positions[hop]+full.positions[v]-lattice
+          end=initial.copy(); used=[]
+          for i,p in enumerate(dest):
+              _,d=find_mic(invref-p,initial.cell,pbc=True)
+              j=int(np.argmin(d)); assert d[j]<1e-6
+              shift,_=find_mic(inv[j]-p,initial.cell,pbc=True)
+              end.positions[i]=p+shift; used.append(j)
+          assert len(set(used))==len(initial)
+          end.calc=EMT()
+          assert FIRE(end,logfile='evidence/endpoint_final.log').run(fmax=.001,steps=700)
+          images=[initial]+[initial.copy() for _ in range(5)]+[end]
+          for im in images: im.calc=EMT()
+          neb=NEB(images,climb=True,method='improvedtangent')
+          neb.interpolate(mic=True)
+          opt=FIRE(neb,logfile='evidence/neb.log',trajectory='evidence/neb.traj')
+          ok=opt.run(fmax=.0025,steps=800)
+          es=np.array([im.get_potential_energy() for im in images])
+          saddle=images[int(es.argmax())]
+          write('evidence/final_images.extxyz',images)
+          fneb=float(np.linalg.norm(neb.get_forces(),axis=1).max())
+          fsad=float(np.linalg.norm(saddle.get_forces(),axis=1).max())
+          assert ok and fneb<=.002501 and fsad<=.005
+          N=len(initial); mass=63.546
+          trans=np.tile(np.eye(3),(N,1)); Q=null_space(trans.T)
+          def hess(at,delta):
+              x=at.positions.copy()
+              H=np.zeros((3*N,3*N))
+              for j in range(3*N):
+                  dx=np.zeros(3*N); dx[j]=delta
+                  at.positions[:]=x+dx.reshape(N,3); fp=at.get_forces().ravel().copy()
+                  at.positions[:]=x-dx.reshape(N,3); fm=at.get_forces().ravel().copy()
+                  H[:,j]=-(fp-fm)/(2*delta)
+              at.positions[:]=x
+              return Q.T@((H+H.T)/2)@Q/mass,float(np.linalg.norm(H-H.T,2))
+          rows=[]; mats={}
+          conv=np.sqrt(1.602176634e-19/(1e-20*1.66053906660e-27))/(2*np.pi)
+          for idx,delta in enumerate((.005,.0025)):
+              Hm,am=hess(initial,delta); Hs,ass=hess(saddle,delta)
+              lm=np.linalg.eigvalsh(Hm); ls=np.linalg.eigvalsh(Hs)
+              assert lm.min()>0 and (ls<0).sum()==1 and ls[1]>0
+              freq=conv*np.exp(.5*(np.log(lm).sum()-np.log(ls[1:]).sum()))
+              mats[f'min_{idx}']=Hm;mats[f'saddle_{idx}']=Hs
+              rows.append(dict(delta_A=delta,prefactor_Hz=float(freq),min_smallest=float(lm[0]),saddle_negative=float(ls[0]),saddle_smallest_positive=float(ls[1]),endpoint_antisym=am,saddle_antisym=ass,endpoint_eigenvalues=lm.tolist(),saddle_eigenvalues=ls.tolist()))
+          np.savez_compressed('evidence/hessians.npz',**mats)
+          out=dict(ase=ase.__version__,sites=len(full),atoms=N,barrier_eV=float(es.max()-es[0]),fmax_neb_eV_A=fneb,fmax_saddle_eV_A=fsad,endpoint_mismatch_eV=float(abs(es[-1]-es[0])),rows=rows,hessian_change={k:float(np.linalg.norm(mats[k+'_0']-mats[k+'_1'],2)) for k in ('min','saddle')},scope='classical EMT and finite-difference harmonic reference; no DFT, no certified finite-difference Hessian error')
+          print(json.dumps({**out,'rows':[{k:v for k,v in r.items() if not k.endswith('eigenvalues')} for r in rows]},indent=2))
+          open('evidence/result.json','w').write(json.dumps(out,indent=2))
+          PY
+          python evidence/harmonic.py 2>&1 | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu-harmonic-${{ matrix.cells }}
+          path: evidence/
+          retention-days: 90
