@@ -1,0 +1,45 @@
+name: Generic Icarus Verilog installation and smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/generic-iverilog-v1.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Install and verify generic HDL solver
+        shell: bash
+        run: |
+          mkdir -p out
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+          iverilog -V > out/version.txt 2>&1
+          cat > out/smoke.sv <<'SV'
+          module xor_word(input logic [3:0] a,b, output logic [3:0] y);
+            assign y=a^b;
+          endmodule
+          module tb;
+            logic [3:0] a,b,y;
+            xor_word dut(a,b,y);
+            initial begin
+              for(integer i=0;i<16;i++) for(integer j=0;j<16;j++) begin
+                a=i;b=j;#1;
+                if(y!==(a^b)) $fatal(1,"mismatch");
+              end
+              $display("generic XOR smoke 256 cases PASS");$finish;
+            end
+          endmodule
+          SV
+          iverilog -g2012 -s tb -o /tmp/hdl_smoke out/smoke.sv
+          vvp /tmp/hdl_smoke | tee out/run.txt
+          printf '%s\n' "$GITHUB_SHA" > out/commit.txt
+          (cd out && sha256sum version.txt smoke.sv run.txt commit.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generic-iverilog-smoke
+          path: out/
+          retention-days: 90
