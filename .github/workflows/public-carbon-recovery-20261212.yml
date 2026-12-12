@@ -1,0 +1,37 @@
+name: Public carbon archive reconstruction
+on:
+  push:
+    branches: [public-rl-benchmark-20261212]
+    paths: ['.github/workflows/public-carbon-recovery-20261212.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Recover previously verified public inputs byte-for-byte
+        run: |
+          set -euxo pipefail
+          mkdir -p data
+          curl -fsSL --retry 1 --connect-timeout 15 --max-time 90 --max-filesize 80000000 'https://api.repository.cam.ac.uk/server/api/core/bitstreams/84ad133a-5a19-4c7b-8564-11d98ed2d3ed/content' -o data/cam.zip
+          for f in Figures-files.zip Input-files-metalwalls.zip; do
+            curl -fsSL --retry 1 --connect-timeout 15 --max-time 90 --max-filesize 5000000 "https://zenodo.org/records/5564144/files/$f?download=1" -o "data/$f"
+          done
+          cd data
+          cat > expected_sha256.txt <<'EOF'
+          78a6080f376eb2b2762ddf31fff798fb449a2ffe2e843d470f1657e99258b779  cam.zip
+          69df3eea330abdd9171882fd710e7c841854de8b72a5f8a19e2ab6c598de2580  Figures-files.zip
+          e09508a18dc9ab3431642b7876e79cf8b09a24d3d32d476b5f2a44dd7b90581e  Input-files-metalwalls.zip
+          EOF
+          sha256sum -c expected_sha256.txt
+          for f in *.zip; do unzip -tq "$f"; done
+          ls -l
+      - name: Archive recovered public source bytes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: carbon-source-recovery
+          path: data/
+          retention-days: 90
