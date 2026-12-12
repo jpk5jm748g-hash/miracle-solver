@@ -30,7 +30,7 @@ def finish(lines,metrics,ports,horizon,step=.01):
  return "\n".join(lines)+"\n",names
 def dac(case):
  c,t,v,k0,k1=case
- l=head(c,t,v)+["Vcm cm 0 .4","Vref rs 0 1","Rref rs ref .2","Cref ref 0 100p","Rtop top cm 1e14","Ctop top 0 100f"]
+ l=head(c,t,v)+["Vcm cm 0 .4","Vref rs 0 1","Rref rs ref .2","Cref ref 0 100p","Rtop top cm 1e14","Ctop top 0 1.5625f"]
  p=[("dd","VDD"),("cm","Vcm"),("rs","Vref")]
  p.append(clk(l,"rst",[(0,1),(4,1),(4.1,0)],v))
  l+=tg("reset","top","cm","rst","rstb",2,4)
@@ -40,8 +40,9 @@ def dac(case):
   bit0=(k0>>j)&1;bit1=(k1>>j)&1
   for bit,name,rail in [(1,f"h{j}","ref"),(0,f"l{j}","0")]:
    init=int(bit0==bit); final=int(bit1==bit)
-   vals=[(0,init),(14.9,init),(15,0),(15.3,0),(15.4,final)]
-   if init==final: vals=[(0,init),(40,init)]
+   at_reset=int(bit==0)
+   vals=[(0,at_reset),(4.8,at_reset),(4.9,0),(5.2,0),(5.3,init),(14.9,init),(15,0),(15.3,0),(15.4,final)]
+   if init==final: vals=vals[:6]+[(40,init)]
    p.append(clk(l,name,vals,v))
    l+=tg(name+"sw",b,rail,name,name+"b",4,8)
   l+=[f"Cbit{j} top {b} {100*(2**j)/64}f",f"Rb{j} {b} 0 1e14"]
