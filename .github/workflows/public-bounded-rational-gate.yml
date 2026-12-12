@@ -1,0 +1,123 @@
+name: Public bounded rational gate and timeout verification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-bounded-rational-gate.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install public HDL solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iverilog yosys
+          iverilog -V
+          yosys -V
+      - name: Generic bounded rejection selector fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > bounded_gate.v <<'EOF'
+          module bounded_gate #(parameter integer MAX_DRAWS=32)(
+            input wire clk,rst,start,word_valid,out_ready,
+            input wire [10:0] denominator,numerator,
+            input wire [9:0] word,
+            output wire req,valid,busy,
+            output reg value,timeout,invalid
+          );
+            localparam IDLE=0,DRAW=1,OUT=2;
+            reg [1:0] state;
+            reg [10:0] d,n;
+            reg [$clog2(MAX_DRAWS+1)-1:0] count;
+            assign req=state==DRAW;
+            assign valid=state==OUT;
+            assign busy=state!=IDLE;
+            always @(posedge clk) begin
+              if(rst) begin state<=IDLE;d<=0;n<=0;count<=0;value<=0;timeout<=0;invalid<=0;end
+              else case(state)
+                IDLE: if(start) begin
+                  d<=denominator;n<=numerator;count<=0;value<=0;timeout<=0;invalid<=0;
+                  if(denominator==0 || denominator>1024 || numerator>denominator) begin invalid<=1;state<=OUT;end
+                  else if(numerator==0 || numerator==denominator) begin value<=numerator!=0;state<=OUT;end
+                  else state<=DRAW;
+                end
+                DRAW: if(word_valid) begin
+                  if({1'b0,word}<d) begin value<={1'b0,word}<n;state<=OUT;end
+                  else if(count==MAX_DRAWS-1) begin timeout<=1;value<=0;state<=OUT;end
+                  else count<=count+1'b1;
+                end
+                OUT: if(out_ready) state<=IDLE;
+                default: begin invalid<=1;state<=OUT;end
+              endcase
+            end
+          endmodule
+          EOF
+          cat > tb.sv <<'EOF'
+          module tb;
+          reg clk=0;always #5 clk=~clk;
+          reg rst=1,start=0,word_valid=0,out_ready=0;
+          reg [10:0] denominator=0,numerator=0;
+          reg [9:0] word=0;
+          wire req,valid,busy,value,timeout,invalid;
+          bounded_gate dut(.*);
+          task tick;begin @(negedge clk);end endtask
+          task launch(input integer d,n);begin denominator=d;numerator=n;start=1;tick();start=0;end endtask
+          task send(input integer w);begin
+            if(!req)$fatal(1,"no request");
+            word=w;word_valid=1;tick();word_valid=0;
+          end endtask
+          task finish(input integer v,t,b);begin
+            if(!valid||value!==v[0]||timeout!==t[0]||invalid!==b[0])$fatal(1,"result");
+            tick();if(!valid||value!==v[0]||timeout!==t[0]||invalid!==b[0])$fatal(1,"stall");
+            out_ready=1;tick();out_ready=0;if(busy)$fatal(1,"idle");
+          end endtask
+          integer d,n,w,k,checks;
+          initial begin
+            tick();rst=0;checks=0;
+            // Test each 10-bit word at each selected legal denominator.
+            for(d=2;d<=1024;d=d+17)begin
+              n=d/2;
+              for(w=0;w<1024;w=w+1)begin
+                launch(d,n);send(w);
+                if(w<d)finish(w<n,0,0);
+                else begin
+                  if(!req||valid)$fatal(1,"reject");
+                  send(0);finish(1,0,0);
+                end
+                checks=checks+1;
+              end
+              launch(d,n);
+              for(k=0;k<32;k=k+1)begin
+                if(!req||valid)$fatal(1,"early timeout");
+                send(1023);
+              end
+              finish(0,1,0);checks=checks+1;
+            end
+            launch(1024,1);send(1023);finish(0,0,0);
+            launch(1024,0);finish(0,0,0);
+            launch(1024,1024);finish(1,0,0);
+            launch(0,0);finish(0,0,1);
+            launch(5,6);finish(0,0,1);
+            launch(1025,1);finish(0,0,1);
+            $display("PASS_BOUNDED_GATE transactions=%0d",checks+6);$finish;
+          end
+          endmodule
+          EOF
+          sha256sum bounded_gate.v tb.sv | tee evidence.log
+          iverilog -g2012 -s tb -o sim bounded_gate.v tb.sv
+          vvp sim | tee -a evidence.log
+          yosys -p 'read_verilog bounded_gate.v; synth -top bounded_gate; check; stat' | tee -a evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-bounded-gate-evidence
+          path: |
+            bounded_gate.v
+            tb.sv
+            evidence.log
+          retention-days: 90
+          if-no-files-found: warn
