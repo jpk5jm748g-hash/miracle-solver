@@ -1,0 +1,68 @@
+name: Public HEA published phase-hull regression
+on:
+  push:
+    branches: [materials-public-benchmark-20261130]
+    paths: ['.github/workflows/public-hea-compounds.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Retrieve pinned published assets
+        run: |
+          mkdir -p output
+          base='https://raw.githubusercontent.com/wch3n/mpea_stability/c791e3ed5bf1c6af66536a63ea82746cc3f28e95'
+          for file in omegas.json im_aflow_icsd.json im_aflow_lib.json im_eform.json; do
+            curl -fLsS --max-time 45 "$base/model_params/$file" -o "output/$file"
+          done
+          curl -fLsS --max-time 45 "$base/run_stability.py" -o output/upstream_run_stability.py
+          curl -fLsS --max-time 45 "$base/LICENSE" -o output/LICENSE
+          sha256sum output/*.json output/upstream_run_stability.py > output/assets.txt
+          python3 -m venv /tmp/hea
+          /tmp/hea/bin/pip install --quiet pymatgen
+          /tmp/hea/bin/pip freeze > output/environment.txt
+      - name: Independent published-grid hull for equimolar public reference
+        run: |
+          cat > benchmark.py <<'PY'
+          from pymatgen.analysis.phase_diagram import PhaseDiagram,PDEntry
+          from pymatgen.core import Composition
+          from itertools import combinations
+          from math import log
+          import json, pathlib
+          p=pathlib.Path('output'); names=['Co','Cr','Fe','Mn','Ni']
+          om=json.load(open(p/'omegas.json'))
+          compounds=[]
+          for fn in ['im_aflow_icsd.json','im_aflow_lib.json']:
+              data=json.load(open(p/fn))
+              for key,rs in data.items():
+                  if not set(key.split('-'))<=set(names) or not 2<=len(key.split('-'))<=3: continue
+                  for i,r in enumerate(rs):
+                      c=Composition(r['unit_cell_formula'])
+                      assert set(c.get_el_amt_dict())<=set(names)
+                      compounds.append(PDEntry(c,r['total_energy'],name=fn+':'+key+':'+str(i)))
+          res=[]
+          for T in [773,973,1373,1423]:
+              entries=[]; target=None
+              for n in range(1,6):
+                  for el in combinations(names,n):
+                      for phase in ['FCC','BCC','HCP']:
+                          e=sum(om['elements'][phase][i] for i in el)/n+sum(om['omegas'][phase]['-'.join(sorted([i,j]))] for i,j in combinations(el,2))/n**2-8.61733262e-5*T*log(n)
+                          c=Composition({i:1 for i in el}); item=PDEntry(c,n*e,name=phase+':'+','.join(el));entries.append(item)
+                          if n==5 and phase=='FCC':target=item
+              for typ,es in [('parent',entries),('parent_plus_compounds',entries+compounds)]:
+                  pd=PhaseDiagram(es); decomp,eh=pd.get_decomp_and_e_above_hull(target,allow_negative=True)
+                  row={'T_K':T,'set':typ,'entry_count':len(es),'compound_count':len(compounds),'fcc_excess_eV_atom':float(eh),'decomposition':[{'name':e.name,'composition':e.composition.fractional_composition.get_el_amt_dict(),'weight':float(w),'energy_eV_atom':float(e.energy_per_atom)}for e,w in decomp.items()]}
+                  res.append(row);print(json.dumps(row),flush=True)
+          (p/'reference_results.json').write_text(json.dumps(res,indent=2)+'\n')
+          PY
+          cp benchmark.py output/
+          /tmp/hea/bin/python benchmark.py | tee output/benchmark.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-hea-compound-regression
+          path: output/
+          retention-days: 90
