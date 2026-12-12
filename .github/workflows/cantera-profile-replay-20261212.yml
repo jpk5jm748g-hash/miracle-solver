@@ -1,0 +1,100 @@
+name: Public Cantera saved-profile replay
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cantera-profile-replay-20261212.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cantera==3.2.0 numpy==2.2.6 PyYAML==6.0.2
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-flame-profiles
+          run-id: 48915705453
+          github-token: ${{ github.token }}
+          path: input
+      - name: Public saved-state independent replay
+        run: |
+          mkdir -p evidence
+          cat > evidence/replay.py <<'PY'
+          import cantera as ct,numpy as np,yaml,pathlib,hashlib,json,platform,traceback
+          from fractions import Fraction as F
+          p=pathlib.Path('input/public_flame_profiles.yaml')
+          data=yaml.safe_load(p.read_text())
+          m=next(pathlib.Path(d)/'gri30.yaml' for d in ct.get_data_directories() if (pathlib.Path(d)/'gri30.yaml').is_file())
+          meta=dict(cantera=ct.__version__,numpy=np.__version__,python=platform.python_version(),profile_sha256=hashlib.sha256(p.read_bytes()).hexdigest(),mechanism_sha256=hashlib.sha256(m.read_bytes()).hexdigest())
+          print('ENV',json.dumps(meta),flush=True)
+          thermo=yaml.load(m.read_text(),Loader=yaml.BaseLoader)
+          jumps=[]
+          for sp in thermo['species']:
+              th=sp['thermo']
+              if th['model']!='NASA7' or len(th['data'])<2: continue
+              for j in range(len(th['data'])-1):
+                  T=F(th['temperature-ranges'][j+1]);lo,hi=[list(map(F,a)) for a in th['data'][j:j+2]]
+                  cp=lambda a:sum(a[i]*T**i for i in range(5))
+                  hp=lambda a:sum(a[i]*T**(i+1)/F(i+1) for i in range(5))+a[5]
+                  dp=lambda a:sum(i*a[i]*T**(i-1) for i in range(1,5))
+                  jumps.append(dict(species=sp['name'],T=str(T),cp_jump=str(cp(hi)-cp(lo)),h_jump=str(hp(hi)-hp(lo)),dcp_jump=str(dp(hi)-dp(lo))))
+          pathlib.Path('evidence/nasa7_jumps.json').write_text(json.dumps(jumps,indent=2))
+          print('NASA',json.dumps(dict(interfaces=len(jumps),nonzero_cp=sum(F(r['cp_jump'])!=0 for r in jumps),nonzero_dcp=sum(F(r['dcp_jump'])!=0 for r in jumps),temperatures=sorted(set(r['T'] for r in jumps)))),flush=True)
+          def diag(f):
+              f.eval(rdt=0.)
+              residual={}
+              for dom in f.domains:
+                  d={}
+                  for n in dom.component_names:
+                      a=np.asarray(dom.residuals(n),dtype=float)
+                      if a.size: d[str(n)]=float(np.max(np.abs(a)))
+                  residual[dom.name]=d
+              return dict(residuals=residual,Tmax=float(max(f.T)),grid=len(f.grid),minY=float(np.min(f.Y)),sumY=float(np.max(np.abs(f.Y.sum(axis=0)-1)),),fuel=float(f.density[0]*f.velocity[0]),air=float(-f.density[-1]*f.velocity[-1]))
+          rows=[]
+          for i in [0,1,2,3,4,7,9]:
+              name=f'state_{i}'
+              rec=dict(i=i)
+              try:
+                  g=ct.Solution('gri30.yaml'); f=ct.CounterflowDiffusionFlame(g,width=.02)
+                  f.restore(str(p),name=name)
+                  rec['controlled_restored']=diag(f)
+                  mf=float(data[name]['fuel_inlet']['mass-flux'])
+                  original_T=f.T.copy()
+                  f.two_point_control_enabled=False
+                  f.fuel_inlet.mdot=mf;f.oxidizer_inlet.mdot=2*mf
+                  rec['original_before']=diag(f)
+                  # This is a floating-point correction, not a validated root enclosure.
+                  f.flame.set_steady_tolerances(default=(1e-8,1e-12))
+                  f.max_time_step_count=25
+                  try:
+                      f.solve(loglevel=0,refine_grid=False,auto=False)
+                      rec['original_after']=diag(f)
+                      rec['T_change_Linf']=float(np.max(np.abs(original_T-f.T)))
+                      rec['classification']='hot' if max(f.T)>1200 else 'other'
+                      f.save('evidence/corrected_profiles.yaml',name=name,overwrite=True)
+                  except Exception as e:
+                      rec['correction_error']=str(e)
+              except Exception as e:
+                  rec['replay_error']=str(e)
+                  traceback.print_exc()
+              rows.append(rec)
+              pathlib.Path('evidence/results.json').write_text(json.dumps(dict(meta=meta,rows=rows),indent=2))
+              def short(x):
+                  return dict(Tmax=x['Tmax'],grid=x['grid'],fuel=x['fuel'],air=x['air'],minY=x['minY'],sumY=x['sumY'],T=x['residuals'].get('flame',{}).get('T'))
+              brief={k:short(v) if k in ('controlled_restored','original_before','original_after') else v for k,v in rec.items()}
+              print('REPLAY',json.dumps(brief),flush=True)
+          print('DONE',len(rows),flush=True)
+          PY
+          python -u evidence/replay.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-profile-replay-evidence
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: warn
