@@ -1,0 +1,182 @@
+name: Public Si3N4 parallel PBE endpoint reference
+on:
+  push:
+    paths:
+      - '.github/workflows/public-si3n4-pbe-parallel-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [q0_R0, q0_Rm, qm_R0, qm_Rm]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CP2K and ASE
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y cp2k openmpi-bin
+          python -m pip install numpy==1.26.4 ase==3.30.0
+          dpkg-query -W cp2k cp2k-data
+          cp2k --version
+          command -v cp2k.psmp
+          nproc
+          mpirun --version
+      - name: Download published structure archive
+        run: |
+          curl -fL --retry 1 --connect-timeout 15 --max-time 60 'https://zenodo.org/records/18887677/files/HSE_struc.tar.gz?download=1' -o HSE_struc.tar.gz
+          echo '9afdde6fb284dfa471b74db4eeea5947e89815d2d2b92ae0c4eac9a3fb177564  HSE_struc.tar.gz' | sha256sum -c -
+          sha256sum HSE_struc.tar.gz
+      - name: Restore explicitly archived ABC lengths and generate inputs
+        run: |
+          python - <<'PY'
+          import io, tarfile, re, pathlib, collections, json, numpy as np
+          from ase.io import read
+          groups=collections.defaultdict(dict)
+          with tarfile.open('HSE_struc.tar.gz') as ar:
+              for m in ar.getmembers():
+                  if not m.isfile() or not m.name.endswith('.xyz'): continue
+                  path=pathlib.PurePosixPath(m.name)
+                  i=int(re.search(r'(\d+)\.xyz$',path.name).group(1))
+                  raw=ar.extractfile(m).read().decode()
+                  header=raw.splitlines()[1].split()
+                  assert header[0]=='ABC' and len(header)==4
+                  abc=np.array([float(x) for x in header[1:]])
+                  assert np.isfinite(abc).all() and min(abc)>0
+                  # CP2K ABC convention, 90 degree angles: explicit cubic-cell diagnostic.
+                  assert np.max(abc)-np.min(abc)<1e-8
+                  a=read(io.StringIO(raw),format='extxyz',index=-1)
+                  assert len(a)==280 and np.count_nonzero(a.numbers==14)==120 and np.count_nonzero(a.numbers==7)==160
+                  a.set_cell(np.diag(abc)); a.set_pbc(True)
+                  groups[path.parent.name][i]=a
+          ids=sorted(set(groups['q0'])&set(groups['q-1'])&set(groups['q+1']))
+          assert len(ids)==100
+          for tag in ['q-1','q+1']:
+              rms=[]; peak=[]; eligible=[]
+              for i in ids:
+                  a,b=groups['q0'][i],groups[tag][i]
+                  if not np.array_equal(a.numbers,b.numbers) or not np.allclose(a.cell.array,b.cell.array,rtol=0,atol=1e-8): continue
+                  v=b.get_scaled_positions(wrap=False)-a.get_scaled_positions(wrap=False)
+                  v-=np.rint(v)
+                  d=v@a.cell.array
+                  rms.append(float(np.sqrt(np.mean(np.sum(d*d,axis=1)))))
+                  peak.append(float(np.max(np.linalg.norm(d,axis=1))))
+                  eligible.append(i)
+              print(json.dumps({'tag':tag,'same_ABC_and_species_order':len(eligible),'minimum_image_RMS_A':{'min':min(rms),'median':float(np.median(rms)),'max':max(rms)},'max_atom_displacement_A':{'median':float(np.median(peak)),'max':max(peak)},'scope':'orthogonal ABC convention, same index only; not proof of atom identity or path'},sort_keys=True))
+              if tag=='q-1': selected=eligible[0]
+          a,b=groups['q0'][selected],groups['q-1'][selected]
+          abc=' '.join(str(float(x)) for x in a.cell.lengths())
+          datadir=pathlib.Path('/usr/share/cp2k')
+          basis=next(datadir.rglob('BASIS_MOLOPT'))
+          pot=next(datadir.rglob('GTH_POTENTIALS'))
+          print(json.dumps({'selected_id':selected,'ABC_A':abc,'basis':str(basis),'potential':str(pot),'scope':'PBE fixed-geometry numerical diagnostic, not HSE or corrected charge transition levels'}))
+          for q,atom,geo in [(0,a,'R0'),(0,b,'Rm'),(-1,a,'R0'),(-1,b,'Rm')]:
+              name=('q0' if q==0 else 'qm')+'_'+geo
+              coords='\n'.join(f'{s} {x:.12f} {y:.12f} {z:.12f}' for s,(x,y,z) in zip(atom.get_chemical_symbols(),atom.positions))
+              inp=f"""&GLOBAL
+            PROJECT {name}
+            RUN_TYPE ENERGY
+            PRINT_LEVEL MEDIUM
+          &END GLOBAL
+          &FORCE_EVAL
+            METHOD QS
+            &DFT
+              BASIS_SET_FILE_NAME {basis}
+              POTENTIAL_FILE_NAME {pot}
+              UKS TRUE
+              CHARGE {q}
+              MULTIPLICITY {1 if q==0 else 2}
+              &MGRID
+                CUTOFF 350
+                REL_CUTOFF 50
+              &END MGRID
+              &QS
+                METHOD GPW
+                EPS_DEFAULT 1.0E-10
+              &END QS
+              &SCF
+                SCF_GUESS ATOMIC
+                EPS_SCF 1.0E-6
+                MAX_SCF 30
+                &OT ON
+                  MINIMIZER DIIS
+                  PRECONDITIONER FULL_SINGLE_INVERSE
+                  ENERGY_GAP 0.001
+                &END OT
+                &OUTER_SCF
+                  EPS_SCF 1.0E-6
+                  MAX_SCF 3
+                &END OUTER_SCF
+              &END SCF
+              &XC
+                &XC_FUNCTIONAL PBE
+                &END XC_FUNCTIONAL
+              &END XC
+            &END DFT
+            &SUBSYS
+              &CELL
+                ABC {abc}
+                ALPHA_BETA_GAMMA 90 90 90
+                PERIODIC XYZ
+              &END CELL
+              &COORD
+          {coords}
+              &END COORD
+              &KIND Si
+                ELEMENT Si
+                BASIS_SET DZVP-MOLOPT-SR-GTH
+                POTENTIAL GTH-PBE-q4
+              &END KIND
+              &KIND N
+                ELEMENT N
+                BASIS_SET DZVP-MOLOPT-SR-GTH
+                POTENTIAL GTH-PBE-q5
+              &END KIND
+            &END SUBSYS
+          &END FORCE_EVAL
+          """
+              pathlib.Path(name+'.inp').write_text(inp)
+          PY
+          sha256sum *.inp
+      - name: Run one PBE fixed-geometry case
+        run: |
+          n='${{ matrix.case }}'
+          set +e
+          timeout 850 mpirun --oversubscribe -np 4 cp2k.psmp -i "$n.inp" -o "$n.out" > mpi.log 2>&1
+          rc=$?
+          set -e
+          echo "CP2K_CASE $n exit=$rc"
+          tail -65 "$n.out" || true
+          cat mpi.log
+          python - "$n" "$rc" <<'PY'
+          import json, pathlib, re, sys
+          n,rc=sys.argv[1],int(sys.argv[2])
+          p=pathlib.Path(n+'.out')
+          s=p.read_text(errors='replace') if p.exists() else ''
+          es=re.findall(r'ENERGY\| Total FORCE_EVAL.*?(-?\d+\.\d+(?:[Ee][+-]?\d+)?)\s*$',s,re.M)
+          ok=rc==0 and bool(es) and 'PROGRAM ENDED' in s and 'SCF run converged' in s and 'SCF run NOT converged' not in s
+          d={'case':n,'exit':rc,'converged':ok,'energy_Ha':es[-1] if ok else None,'scope':'PBE fixed-geometry endpoint diagnostic; no charge correction, saddle or accuracy certificate'}
+          pathlib.Path('result.json').write_text(json.dumps(d,indent=2))
+          print('RESULT '+json.dumps(d))
+          if not ok: raise SystemExit('No certified converged output')
+          PY
+      - name: Preserve raw output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pbe-${{ matrix.case }}
+          path: |
+            *.inp
+            *.out
+            mpi.log
+            result.json
+          retention-days: 90
