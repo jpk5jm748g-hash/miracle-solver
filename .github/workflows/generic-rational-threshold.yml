@@ -1,0 +1,113 @@
+name: Generic rational threshold RTL verification
+on:
+  push:
+    branches: ['solver/rtl-rational-threshold-20261212']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install open-source EDA tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog yosys
+      - name: Verify standard rational threshold comparator
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cat > out/rational_threshold.sv <<'RTL'
+          module rational_threshold #(parameter W=16, K=16)(
+            input wire clk, rst, start, bit_valid, bit_in,
+            input wire [W-1:0] num, den,
+            output reg busy, done, value, error
+          );
+            localparam CW=$clog2(K+1);
+            reg [W-1:0] rem, den_reg;
+            reg [CW-1:0] count;
+            wire [W:0] doubled={1'b0,rem} << 1;
+            wire digit=doubled >= {1'b0,den_reg};
+            wire [W:0] next_rem=digit ? doubled-{1'b0,den_reg} : doubled;
+            always @(posedge clk) begin
+              if (rst) begin
+                busy<=0; done<=0; value<=0; error<=0;
+                rem<=0; den_reg<=0; count<=0;
+              end else begin
+                done<=0;
+                if (!busy && start) begin
+                  error<=0; value<=0; count<=0;
+                  if (den==0 || num>den) begin error<=1; done<=1; end
+                  else if (num==0 || num==den) begin value<=(num==den); done<=1; end
+                  else begin rem<=num; den_reg<=den; busy<=1; end
+                end else if (busy && bit_valid) begin
+                  count<=count+1'b1; rem<=next_rem[W-1:0];
+                  if (bit_in!=digit) begin
+                    value<=digit && !bit_in; busy<=0; done<=1;
+                  end else if (next_rem==0 || count==K-1) begin
+                    value<=0; busy<=0; done<=1;
+                  end
+                end
+              end
+            end
+          endmodule
+          RTL
+          cat > out/tb.sv <<'TB'
+          module tb;
+            reg clk=0; always #5 clk=~clk;
+            reg rst=1,start=0,bit_valid=0,bit_in=0;
+            reg [7:0] num=0,den=0;
+            wire busy,done,value,error;
+            rational_threshold #(.W(8),.K(8)) dut(.*);
+            integer n,d,u,tests=0;
+            task run_case(input integer nn,dd,uu);
+              integer i,expected;
+              begin
+                @(negedge clk); start=1; num=nn; den=dd;
+                @(negedge clk); start=0;
+                i=7;
+                if (busy && (uu%2==1)) begin
+                  @(negedge clk);
+                  if (!busy || done) $fatal(1,"stall");
+                end
+                while (busy) begin
+                  if (i<0) $fatal(1,"cap");
+                  bit_valid=1; bit_in=(uu>>i)&1;
+                  @(negedge clk); bit_valid=0; i=i-1;
+                end
+                expected=(uu*dd < (256*nn/dd)*dd);
+                if (!done || error || value!==expected[0]) $fatal(1,"n=%d d=%d u=%d",nn,dd,uu);
+                tests=tests+1;
+              end
+            endtask
+            initial begin
+              repeat(2) @(negedge clk); rst=0;
+              for(d=1;d<=31;d=d+1)
+                for(n=0;n<=d;n=n+1)
+                  for(u=0;u<256;u=u+1) run_case(n,d,u);
+              for(u=0;u<256;u=u+1) begin run_case(1,255,u); run_case(254,255,u); end
+              @(negedge clk); start=1; num=1; den=0;
+              @(negedge clk); start=0;
+              if(!done || !error || busy) $fatal(1,"invalid");
+              $display("PASS %0d comparator cases plus invalid denominator",tests);
+              $finish;
+            end
+          endmodule
+          TB
+          iverilog -V > out/versions.txt 2>&1
+          yosys -V >> out/versions.txt
+          cat out/versions.txt
+          iverilog -g2012 -s tb -o /tmp/threshold.vvp out/rational_threshold.sv out/tb.sv
+          vvp /tmp/threshold.vvp | tee out/simulation.log
+          yosys -Q -p 'read_verilog -sv out/rational_threshold.sv; synth -top rational_threshold; check; stat; write_verilog -noattr out/generic_netlist.v' > out/synthesis.log 2>&1
+          tail -60 out/synthesis.log
+          sha256sum out/* > /tmp/checksums
+          mv /tmp/checksums out/SHA256SUMS.txt
+      - name: Preserve solver outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-threshold-results
+          path: out/
+          retention-days: 90
