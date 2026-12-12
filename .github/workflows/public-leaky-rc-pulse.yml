@@ -1,0 +1,81 @@
+name: Public leaky RC pulse energy balance
+on:
+  push:
+    paths:
+      - '.github/workflows/public-leaky-rc-pulse.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install native circuit solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Generate generic current-driven RC pulse and check energy ledger
+        run: |
+          python - <<'PY'
+          import math, pathlib
+          R=100.; C=1e-6; G=1e-4; V=1.; tau=.002; dwell=.004
+          end=2*tau+dwell
+          omega=math.sqrt(G*(1+R*G)/(R*C*C))
+          def ramp(t):
+              return V*math.sinh(omega*t)/math.sinh(omega*tau),V*omega*math.cosh(omega*t)/math.sinh(omega*tau)
+          def current(t):
+              if t<tau: v,d=ramp(t)
+              elif t<tau+dwell: v,d=V,0.
+              elif t<=end: v,d=ramp(max(0.,end-t)); d=-d
+              else: v,d=0.,0.
+              return C*d+G*v
+          dt=1e-6; times={i*dt for i in range(round(end/dt)+1)}
+          for b in (tau,tau+dwell,end):
+              times.update((b-1e-9,b,b+1e-9))
+          times.add(end+dt)
+          pairs='\n'.join('+ %.12g %.14g'%(t,current(t)) for t in sorted(times))
+          net=f"""Generic passive RC pulse, ideal four-quadrant current source
+          Idrive 0 src PWL(
+          {pairs}
+          + )
+          Rser src gate {R}
+          Cgate gate 0 {C} IC=0
+          Rleak gate 0 {1/G}
+          Bseries pr 0 V=(V(src)-V(gate))^2/{R}
+          Bleak pl 0 V=V(gate)^2*{G}
+          Binput pi 0 V=V(src)*(V(src)-V(gate))/{R}
+          .options reltol=1e-8 abstol=1e-13 vntol=1e-9
+          .tran {dt} {end+dt} 0 {dt/2} UIC
+          .meas tran er INTEG V(pr) FROM=0 TO={end+dt}
+          .meas tran el INTEG V(pl) FROM=0 TO={end+dt}
+          .meas tran ein INTEG V(pi) FROM=0 TO={end+dt}
+          .meas tran vfinal FIND V(gate) AT={end+dt}
+          .meas tran vmax MAX V(gate)
+          .end
+          """
+          pathlib.Path('pulse.cir').write_text(net)
+          expected=2*math.sqrt(R*C*C*G*(1+R*G))*V*V/math.tanh(omega*tau)+G*(1+R*G)*V*V*dwell
+          pathlib.Path('expected.txt').write_text(str(expected))
+          PY
+          sha256sum pulse.cir
+          ngspice -b pulse.cir > run.log 2>&1
+          tail -35 run.log
+          python - <<'PY'
+          import re,json,math
+          s=open('run.log').read()
+          d={}
+          for k in ('er','el','ein','vfinal','vmax'):
+              m=re.search(r'^'+k+r'\s*=\s*([-+\d.eE]+)',s,re.M)
+              assert m,k
+              d[k]=float(m[1])
+          expected=float(open('expected.txt').read())
+          err=abs(d['er']+d['el']-expected)/expected
+          balance=abs(d['ein']-d['er']-d['el']-0.5e-6*d['vfinal']**2)
+          assert err<.002 and balance<expected*.002 and abs(d['vmax']-1)<.002 and abs(d['vfinal'])<.002
+          print('REFERENCE '+json.dumps(dict(d,analytic_loss_J=expected,relative_loss_error=err,balance_abs_J=balance,scope='generic ideal-source RC benchmark only'),sort_keys=True))
+          PY
