@@ -1,0 +1,117 @@
+name: Historical SPK roundtrip regression
+on:
+  push:
+    paths:
+      - '.github/workflows/historical-spk-roundtrip-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  historical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4 spiceypy==6.0.0
+      - name: Download public past-only ephemerides
+        run: |
+          mkdir -p output
+          curl -fL --max-time 80 -o output/de440s.bsp https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
+          curl -fL --max-time 30 -o output/naif0012.tls https://naif.jpl.nasa.gov/pub/naif/generic_kernels/lsk/naif0012.tls
+          python - <<'PY'
+          import urllib.request, urllib.parse, json, base64, pathlib
+          p={"format":"json","COMMAND":"'101955;'","EPHEM_TYPE":"SPK","START_TIME":"'2018-12-31'","STOP_TIME":"'2020-10-05'","OBJ_DATA":"NO"}
+          url="https://ssd.jpl.nasa.gov/api/horizons.api?"+urllib.parse.urlencode(p)
+          pathlib.Path("output/request.txt").write_text(url)
+          with urllib.request.urlopen(url,timeout=90) as f: raw=f.read()
+          pathlib.Path("output/horizons_response.json").write_bytes(raw)
+          data=json.loads(raw)
+          if "spk" not in data: raise RuntimeError(str(data)[:1000])
+          pathlib.Path("output/target.bsp").write_bytes(base64.b64decode(data["spk"]))
+          print("SPK_ID",data["spk_file_id"],data.get("signature"))
+          PY
+          sha256sum output/* | tee output/input_hashes.txt
+      - name: Historical two-leg light-time regression
+        run: |
+          python - <<'PY'
+          import spiceypy as sp, numpy as np, json, math, sys, pathlib
+          from datetime import datetime
+          print("VERSIONS",sys.version,sp.__version__,sp.tkvrsn("TOOLKIT"),np.__version__)
+          for fn in ["naif0012.tls","de440s.bsp","target.bsp"]: sp.furnsh("output/"+fn)
+          obj=list(sp.spkobj("output/target.bsp"))
+          assert len(obj)==1, obj
+          target=str(obj[0]); c=sp.clight()
+          # Public historical observation epochs, Farnocchia et al., Icarus 369 (2021), Table 1.
+          dates="""2019-01-03 16:56:56
+          2019-01-16 16:18:02
+          2019-01-27 16:17:43
+          2019-02-03 16:17:32
+          2019-02-11 16:17:22
+          2019-02-24 16:27:11
+          2019-06-19 15:54:34
+          2019-07-04 17:21:14
+          2019-07-14 17:34:29
+          2019-07-24 16:18:22
+          2019-08-03 16:31:05
+          2019-08-14 17:27:43
+          2019-08-23 17:07:16
+          2019-09-02 16:14:15
+          2019-09-13 16:09:34
+          2019-11-05 15:56:18
+          2019-11-18 16:03:36
+          2019-11-27 16:11:37
+          2019-12-08 15:00:57
+          2019-12-19 16:08:42
+          2019-12-30 16:18:47
+          2020-01-08 16:36:16
+          2020-01-28 16:38:43
+          2020-02-17 17:01:03
+          2020-03-17 16:25:49
+          2020-03-30 16:25:35
+          2020-05-04 15:25:28
+          2020-05-15 16:25:30
+          2020-05-30 16:25:47
+          2020-06-14 17:15:48
+          2020-07-15 18:49:33
+          2020-07-27 15:12:01
+          2020-09-04 19:48:09
+          2020-09-13 15:43:38
+          2020-09-25 19:04:08
+          2020-10-03 19:14:18""".splitlines()
+          def pos(body,t): return sp.spkpos(body,t,"J2000","NONE","0")[0]
+          def root(emitter,receiver,t):
+              pr=pos(receiver,t)
+              def f(d): return d-np.linalg.norm(pos(emitter,t-d)-pr)/c
+              a,b=0.,2000.
+              assert f(a)<=0 and f(b)>=0
+              for _ in range(53):
+                  m=(a+b)/2
+                  if f(m)>0: b=m
+                  else:a=m
+              return (a+b)/2
+          rows=[]
+          for epoch in dates:
+              t=sp.str2et(epoch+" UTC")
+              _,down=sp.spkpos(target,t,"J2000","CN","EARTH")
+              _,up=sp.spkpos("EARTH",t-down,"J2000","CN",target)
+              d=root(target,"EARTH",t)
+              u=root("EARTH",target,t-d)
+              err=abs(d+u-down-up)
+              assert err<2e-7,err
+              # Scalar outputs only; no future trajectory or intervention.
+              row={"epoch_utc":epoch.replace(" ","T"),"roundtrip_flat_s":float(d+u),"twice_down_s":float(2*d),"root_spice_difference_s":float(err)}
+              rows.append(row)
+              print("HISTORICAL_ROW",json.dumps(row,separators=(",",":")))
+          assert len(rows)==36
+          pathlib.Path("output/historical_rows.json").write_text(json.dumps(rows,indent=2))
+          print("MAX_CROSSCHECK_S",max(x["root_spice_difference_s"] for x in rows))
+          PY
+      - name: Preserve public regression evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-spk-regression
+          path: output/
+          retention-days: 90
