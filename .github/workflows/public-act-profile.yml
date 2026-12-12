@@ -1,0 +1,85 @@
+name: Public ACT DR6 acoustic calibration profile
+on:
+  pull_request:
+    paths: ['.github/workflows/public-act-profile.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+jobs:
+  profiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [lcdm_free, lcdm_73, ede_free, ede_73]
+    env:
+      CASE: ${{ matrix.case }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install camb==2.0.5 cobaya==3.6.2 numpy==2.5.5 scipy==1.18.1 py-bobyqa==1.5.0 "git+https://github.com/ACTCollaboration/DR6-ACT-lite.git@627aeafb88ae5ad1aa66b406bea2d65cfa66a27d"
+      - run: cobaya-install act_dr6_cmbonly bao.desi_dr2 planck_2018_lowl.EE sn.pantheonplus -p "$RUNNER_TEMP/cosmo" --skip camb
+      - name: Optimize standard public models on one common dataset
+        run: |
+          python - <<'PY' | tee profile.log
+          import os,json,sys,hashlib,glob
+          import camb,cobaya,numpy as np,scipy,pybobyqa
+          from cobaya.model import get_model
+          case=os.environ['CASE'];ede=case.startswith('ede');fixed=case.endswith('73')
+          keys=['H0','ombh2','omch2','As','ns','tau','A_act','P_act']
+          start=[68.3,.0225,.118,2.1e-9,.97,.055,1.,1.]
+          if ede: start=[71.,.0227,.126,2.12e-9,.982,.055,1.,1.]
+          if fixed: start[0]=73.04
+          scale=[3,.001,.012,.25e-9,.025,.02,.01,.015]
+          low=[55,.019,.085,1.5e-9,.88,.015,.95,.93];high=[85,.027,.18,2.8e-9,1.10,.12,1.05,1.07]
+          extra={'mnu':.06,'omk':0,'lens_potential_accuracy':1}
+          if ede:
+              keys+=['fde_zc','zc','theta_i'];start+=[.09 if fixed else .07,3500.,2.7];scale+=[.05,1000.,.3];low+=[.005,2000.,1.5];high+=[.18,6000.,3.05]
+              extra.update(dark_energy_model='EarlyQuintessence',n=3,use_zc=True)
+          if fixed:
+              keys=keys[1:];start=start[1:];scale=scale[1:];low=low[1:];high=high[1:]
+          start,scale,low,high=map(np.array,(start,scale,low,high))
+          params={k:{'prior':{'min':float(a),'max':float(b)}} for k,a,b in zip(keys,low,high)}
+          if fixed: params['H0']=73.04
+          path=os.environ['RUNNER_TEMP']+'/cosmo'
+          likes=['act_dr6_cmbonly','bao.desi_dr2','planck_2018_lowl.EE','sn.pantheonplus']
+          model=get_model(dict(packages_path=path,theory={'camb':{'extra_args':extra}},likelihood={k:None for k in likes},params=params))
+          assert set(model.parameterization.sampled_params())==set(keys)
+          best=[float('inf'),None,None];calls=0;failures=0
+          def obj(x):
+              global calls,failures
+              calls+=1
+              v=dict(zip(keys,map(float,start+scale*x)))
+              try:
+                  ll,_=model.loglikes(v); terms=(-2*np.asarray(ll)).tolist()
+                  f=float(sum(terms))
+              except Exception as e:
+                  failures+=1
+                  if failures<4:print('EVALUATION_ERROR',repr(e),flush=True)
+                  return 1e12
+              if np.isfinite(f) and f<best[0]:
+                  best[:]=[f,v,terms]
+                  print('IMPROVED',json.dumps(dict(calls=calls,J=f,params=v,components=terms)),flush=True)
+              return f if np.isfinite(f) else 1e12
+          initial=obj(np.zeros(len(keys)))
+          assert np.isfinite(initial) and initial<1e12
+          opt=pybobyqa.solve(obj,np.zeros(len(keys)),bounds=((low-start)/scale,(high-start)/scale),rhobeg=.12,rhoend=.003,maxfun=90,seek_global_minimum=False)
+          if fixed:best[1]['H0']=73.04
+          fits=glob.glob(path+'/data/ACTDR6CMBonly/**/*.fits',recursive=True);assert len(fits)==1
+          result=dict(case=case,python=sys.version,camb=camb.__version__,cobaya=cobaya.__version__,numpy=np.__version__,scipy=scipy.__version__,act_sha256=hashlib.sha256(open(fits[0],'rb').read()).hexdigest(),likelihood_order=likes,initial=initial,best=best[0],params=best[1],components=best[2],calls=calls,failures=failures,flag=opt.flag,message=opt.msg,scope='bounded local search; ACT high-l, Planck low-E only, DESI and uncalibrated SN; no SH0ES prior; fixed 73.04 is a diagnostic only; not global profile or joint posterior')
+          open('result.json','w').write(json.dumps(result,indent=2))
+          print('RESULT_JSON',json.dumps(result,separators=(',',':')))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-act-${{ matrix.case }}
+          path: |
+            result.json
+            profile.log
+          retention-days: 90
