@@ -1,0 +1,83 @@
+name: Public libome polarized Mellin benchmark
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['.github/workflows/libome-public-moments.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  libome:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Install GSL and compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgsl-dev g++ pkg-config
+          rustc --version
+          cargo --version
+          g++ --version
+          pkg-config --modversion gsl
+      - name: Compile and evaluate public OME moments
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p public_ome/src
+          cd public_ome
+          cat > Cargo.toml <<'EOF'
+          [package]
+          name = "public-ome-bench"
+          version = "0.1.0"
+          edition = "2024"
+          [dependencies]
+          libome-rs = { version = "=0.0.1", features = ["mellin"] }
+          EOF
+          cat > src/main.rs <<'EOF'
+          use libome_rs::*;
+          type F = fn(i32,f64,f64,f64,f64,f64) -> IntegrationResult;
+          fn main() {
+              let fs: [(&str,F);8]=[
+                  ("NSodd",PolAqqQNSOdd::mellin_moment),
+                  ("NSeven",PolAqqQNSEven::mellin_moment),
+                  ("QqPS",PolAQqPS::mellin_moment),
+                  ("qqQPS",PolAqqQPS::mellin_moment),
+                  ("Qg",PolAQg::mellin_moment),
+                  ("qgQ",PolAqgQ::mellin_moment),
+                  ("gqQ",PolAgqQ::mellin_moment),
+                  ("ggQ",PolAggQ::mellin_moment),
+              ];
+              println!("name,N,a_s,LM,nf,eps_abs,eps_rel,status,value,estimated_abs_error");
+              for (n,a,l) in [(3,0.1,10.),(5,0.1,10.),(7,0.1,10.),
+                                (1,0.1,10.),(1,0.,0.),(1,0.05,0.),(1,0.1,0.),(1,0.15,0.),
+                                (1,0.05,-1.),(1,0.1,-1.),(1,0.15,-1.),
+                                (1,0.05,1.),(1,0.1,1.),(1,0.15,1.)] {
+                  for (name,f) in fs.iter() {
+                      for tol in [1e-8,1e-10] {
+                          let r=f(n,a,l,3.,tol,tol);
+                          println!("{},{},{:.17e},{:.17e},3,{:.1e},{:.1e},{:?},{:.17e},{:.17e}",name,n,a,l,tol,tol,r.status,r.value,r.abs_error);
+                      }
+                  }
+              }
+          }
+          EOF
+          cargo generate-lockfile
+          cargo build --release --locked
+          ./target/release/public-ome-bench > public_moments.csv
+          cat public_moments.csv
+          { rustc --version; cargo --version; g++ --version; pkg-config --modversion gsl; cargo tree --locked; } > environment.txt
+          sha256sum Cargo.toml Cargo.lock src/main.rs public_moments.csv environment.txt > SHA256SUMS.txt
+      - name: Preserve public benchmark inputs and outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-libome-moments
+          retention-days: 90
+          path: |
+            public_ome/Cargo.toml
+            public_ome/Cargo.lock
+            public_ome/src/main.rs
+            public_ome/public_moments.csv
+            public_ome/environment.txt
+            public_ome/SHA256SUMS.txt
