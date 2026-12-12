@@ -1,0 +1,71 @@
+name: Generic 3D thermoelastic column benchmark
+on:
+  push:
+    branches: [qe-bulk-sic-benchmark-20261202]
+    paths: [.github/workflows/generic-post-fem-20261212.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install specialized finite element library
+        run: |
+          python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+          mkdir -p evidence
+          python -m pip freeze > evidence/environment.txt
+          echo "$GITHUB_SHA" > evidence/commit.txt
+      - name: Generic dimensionless post benchmark
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          cat > evidence/benchmark.py <<'PY'
+          import numpy as np, json, skfem
+          from skfem import MeshTet, Basis, FacetBasis, ElementTetP1, ElementVector, asm, condense, solve, LinearForm
+          from skfem.models.poisson import laplace
+          from skfem.models.elasticity import linear_elasticity, lame_parameters
+          E, nu, kappa = 1., .25, 1.
+          lam, mu = lame_parameters(E, nu)
+          rows=[]
+          @LinearForm
+          def load(v,w):
+              return -v[2]
+          for L in (5.,10.,20.):
+            for n in (2,3,4):
+              mesh=MeshTet.init_tensor(np.linspace(0,1,n+1),np.linspace(0,1,n+1),np.linspace(0,L,int(L*n)+1))
+              bottom=mesh.facets_satisfying(lambda x: np.isclose(x[2],0),boundaries_only=True)
+              top=mesh.facets_satisfying(lambda x: np.isclose(x[2],L),boundaries_only=True)
+              b=Basis(mesh,ElementTetP1())
+              K=asm(laplace,b)*kappa
+              Dt=b.get_dofs(top).all(); Db=b.get_dofs(bottom).all()
+              x=np.zeros(b.N); x[Dt]=1.
+              T=solve(*condense(K,np.zeros(b.N),x=x,D=np.r_[Dt,Db]))
+              heat=float(T @ (K@T))
+              exactT=b.doflocs[2]/L
+              v=Basis(mesh,ElementVector(ElementTetP1()))
+              A=asm(linear_elasticity(lam,mu),v)
+              f=asm(load,FacetBasis(mesh,ElementVector(ElementTetP1()),facets=top))
+              u=solve(*condense(A,f,D=v.get_dofs(bottom).all()))
+              comp=float(f@u)
+              # Uniform stress is statically admissible. Uniform constrained axial strain is kinematically admissible.
+              lo=L/(lam+2*mu); hi=L/E
+              assert abs(heat-kappa/L)<1e-9
+              assert lo-1e-8<=comp<=hi+1e-8
+              rows.append(dict(aspect=L,subdivisions_per_width=n,tets=mesh.nelements,elastic_dofs=v.N,thermal_conductance=heat,thermal_exact=kappa/L,max_temperature_error=float(np.max(np.abs(T-exactT))),compliance_FE=comp,compliance_analytical_lower=lo,compliance_analytical_upper=hi,scope='clamped bottom, uniform axial traction, free sides; not complete device'))
+          with open('evidence/results.json','w') as f: json.dump(rows,f,indent=2)
+          print(json.dumps(rows,indent=2))
+          PY
+          python evidence/benchmark.py | tee evidence/run.log
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-post-fem-evidence
+          path: evidence/
+          retention-days: 14
