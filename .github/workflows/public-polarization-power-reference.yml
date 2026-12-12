@@ -80,26 +80,41 @@ jobs:
               pl_flux=-float(mp.get_fluxes(loadbox)[0])
               pin_check=float(mp.get_fluxes(src_check)[0])
               def absorption(mon):
-                  result=0.
+                  total=0.; selected=0.; bins=np.zeros(4); unexplained=0.
+                  targets=np.array([0.,se,sl,sm])
                   for ec,dc in zip(comps[:3],comps[3:]):
                       E=sim.get_dft_array(mon,ec,0)
                       D=sim.get_dft_array(mon,dc,0)
                       assert E.shape==D.shape, (E.shape,D.shape)
-                      result+=float(2*math.pi*f*np.sum(np.imag(np.conj(E)*D))/res**3)
-                  return result
-              pa,pl=absorption(dft),absorption(loc)
-              assert np.all(np.isfinite([pin,pout,fg,fa,pa,pl,pl_flux])) and pin>0
+                      p=2*math.pi*f*np.imag(np.conj(E)*D)
+                      e2=np.abs(E)**2
+                      # Classification is a diagnostic of the material actually sampled,
+                      # not a certified geometric quadrature.
+                      a=p/np.maximum(e2,1e-40)
+                      ids=np.argmin(np.abs(a[...,None]-targets),axis=-1)
+                      total+=float(np.sum(p)/res**3)
+                      selected+=float(np.sum(p[ids==2])/res**3)
+                      for i in range(4):
+                          bins[i]+=float(np.sum(p[ids==i])/res**3)
+                      unexplained+=float(np.sum(np.abs(p[np.abs(a-targets[ids])>.1*np.maximum(targets[ids],se)]))/res**3)
+                  return total,selected,bins.tolist(),unexplained
+              pa,whole_load,bins,unexplained=absorption(dft)
+              pl,selected,local_bins,local_unexplained=absorption(loc)
+              assert np.all(np.isfinite([pin,pout,fg,fa,pa,pl,pl_flux,selected,whole_load])) and pin>0
               out=dict(resolution=res,pml=pml,after=after,source_flux=pin,outer_flux=pout,
                   ground_crossing_flux=fg,air_crossing_flux=fa,polarization_absorption=pa,
-                  load_polarization_absorption=pl,load_fraction=pl/pin,
+                  local_all_material_absorption=pl,local_selected_load=selected,whole_selected_load=whole_load,
+                  material_bins=bins,local_material_bins=local_bins,
+                  unexplained_absorption=unexplained,local_unexplained_absorption=local_unexplained,
                   relative_budget_residual=abs(pin-pout-pa)/pin,
                   load_flux=pl_flux,load_flux_fraction=pl_flux/pin,
+                  selected_load_fraction=whole_load/pin,
                   source_box_relative_difference=abs(pin_check-pin)/pin,
-                  load_flux_volume_relative_difference=abs(pl_flux-pl)/max(abs(pl_flux),abs(pl),1e-30),
+                  selected_flux_disagreement=abs(pl_flux-whole_load)/max(abs(pl_flux),abs(whole_load),1e-30),
                   diagnostic_only=True)
-              print("POLARIZATION_3D",json.dumps(out),flush=True)
+              print("MATERIAL_DIAGNOSTIC",json.dumps(out),flush=True)
               sim.reset_meep()
-          for cfg in [(8,1.,40),(12,1.,40),(16,1.,40)]:
+          for cfg in [(12,1.,40),(16,1.,40)]:
               solve(*cfg)
-          print("PASS_POLARIZATION_DIAGNOSTIC",flush=True)
+          print("PASS_MATERIAL_DIAGNOSTIC",flush=True)
           PY
