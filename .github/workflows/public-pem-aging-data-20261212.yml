@@ -1,0 +1,34 @@
+name: Public PEM polarization data integrity
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-pem-aging-data-20261212.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dataset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Fetch published CC BY 4.0 dataset
+        run: |
+          mkdir -p output
+          curl --fail --location --retry 1 --connect-timeout 15 --max-time 60 'https://zenodo.org/records/7054555/files/Reference%20polarization%20curve_ageing.csv?download=1' -o output/reference.csv
+          echo '17a7f16e3bbc5041703a4599cefd771e  output/reference.csv' | md5sum -c
+          sha256sum output/reference.csv
+          python3 - <<'PY'
+          import csv,sys,base64,pathlib
+          p=pathlib.Path('output/reference.csv')
+          print(sys.version)
+          print('PUBLIC_DATA_BYTES',p.stat().st_size)
+          print('PUBLIC_DATA_FIRST_LINES',repr(p.read_text(encoding='utf-8-sig',errors='replace').splitlines()[:5]))
+          b=base64.b64encode(p.read_bytes()).decode()
+          for i in range(0,len(b),180): print('PUBLIC_DATA_B64',i//180,b[i:i+180])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: public-pem-polarization-original
+          path: output/
+          retention-days: 90
