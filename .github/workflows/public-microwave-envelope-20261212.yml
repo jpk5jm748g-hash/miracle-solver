@@ -1,0 +1,101 @@
+name: Standard microwave LC and RC envelope benchmark
+on:
+  push:
+    branches: [public-microwave-envelope-20261212]
+permissions:
+  contents: read
+jobs:
+  spice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Install public open-source simulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ngspice
+          mkdir -p output
+          ngspice --version | tee output/version.txt
+          dpkg-query -W ngspice | tee -a output/version.txt
+      - name: Standard linear circuit transfer checks
+        run: |
+          python3 - <<'PY'
+          import math, cmath, pathlib, subprocess, json
+          p=pathlib.Path('output')
+          def run(name, deck, ref):
+              net=p/(name+'.cir'); net.write_text(deck)
+              r=subprocess.run(['ngspice','-b',str(net.resolve())],text=True,capture_output=True,cwd=p)
+              (p/(name+'.log')).write_text(r.stdout+r.stderr)
+              assert r.returncode==0,r.stderr
+              raw=(p/(name+'.dat')).read_text().splitlines()
+              points=[]; err=0.
+              for line in raw:
+                  try: v=list(map(float,line.split()))
+                  except ValueError: continue
+                  if not v: continue
+                  assert len(v)==5,v
+                  f=v[0]; a,b=complex(*v[1:3]),complex(*v[3:5]); aa,bb=ref(f)
+                  err=max(err,abs(a-aa),abs(b-bb))
+                  points.append([f,a.real,a.imag,b.real,b.imag])
+              assert len(points)==11 and err<2e-6,(name,len(points),err)
+              return dict(name=name,count=len(points),max_abs_error=err,points=points)
+          results=[]
+          for name,x in [('rc_positive',.6),('rc_negative',1-math.sqrt(2))]:
+              C=1/(2*math.pi*5e6)
+              deck=f'''Standard cross-coupled RC envelope
+          I0 0 a AC 1
+          Ra a 0 1
+          Rb b 0 1
+          Ca a 0 {C:.17g}
+          Cb b 0 {C:.17g}
+          Ga a 0 b 0 {-x:.17g}
+          Gb b 0 a 0 {-x:.17g}
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          ac lin 11 1 100001
+          wrdata {name}.dat v(a) v(b)
+          quit
+          .endc
+          .end
+          '''
+              def ref(f):
+                  d=1+1j*f/5e6
+                  return d/(d*d-x*x),x/(d*d-x*x)
+              results.append(run(name,deck,ref))
+          f0=5e9; w=2*math.pi*f0; L=2e-9; C=1/(w*w*L); k=2*math.pi*10e6; beta=.995; R0=50.
+          Ge=beta*k*C; Gi=(1-beta)*k*C; Cc=1/(w*math.sqrt(R0/Ge-R0*R0)); C0=C-Cc/(1+(w*R0*Cc)**2); Ri=1/Gi
+          name='passive_lc'
+          deck=f'''Standard capacitively coupled parallel resonator
+          V0 src 0 AC 1
+          R0 src port 50
+          Cc port a {Cc:.17g}
+          L0 a 0 {L:.17g}
+          C0 a 0 {C0:.17g}
+          Ri a 0 {Ri:.17g}
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          ac lin 11 4.995e9 5.005e9
+          wrdata {name}.dat v(port) v(a)
+          quit
+          .endc
+          .end
+          '''
+          def ref(f):
+              s=2j*math.pi*f
+              Z=1/(Gi+s*C0+1/(s*L)); Zc=1/(s*Cc)
+              a=Z/(50+Zc+Z); port=(Zc+Z)/(50+Zc+Z)
+              return port,a
+          # Resonator node voltage can exceed unity; absolute error tolerance still explicit.
+          results.append(run(name,deck,ref))
+          obj=dict(results=results,passive=dict(L=L,C0=C0,Cc=Cc,Ri=Ri),python=__import__('platform').python_version())
+          (p/'results.json').write_text(json.dumps(obj,indent=2))
+          print(json.dumps(obj))
+          PY
+      - name: Preserve raw decks and solver outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-spice-raw
+          path: output/
+          retention-days: 90
