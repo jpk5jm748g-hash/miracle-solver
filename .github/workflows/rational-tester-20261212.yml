@@ -19,13 +19,13 @@ jobs:
           python - <<'PY'
           import numpy as np, cvxpy as cp, json
           from fractions import Fraction as F
-          I=lambda n:np.eye(n,dtype=int).astype(object)
+          I=lambda n:np.array([[F(int(i==j)) for j in range(n)] for i in range(n)],dtype=object)
           def qmat(A): return np.array([[F(int(round(float(v)*10**9)),10**9) for v in row] for row in A],dtype=object)
           def pt(A): n=len(A)//2; return A[:n,:n]+A[n:,n:]
           def dot(A,B): return sum((a*b for a,b in zip(A.flat,B.T.flat)),F(0))
           def pd(A):
               A=A.copy(); piv=[]
-              assert np.array_equal(A,A.T)
+              assert np.array_equal(A,A.T) and all(isinstance(v,F) for v in A.flat)
               for k in range(len(A)):
                   d=A[k,k]
                   if d<=0:return False
