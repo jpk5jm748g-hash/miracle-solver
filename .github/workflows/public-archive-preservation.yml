@@ -1,0 +1,74 @@
+name: Public geophysical archive preservation
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-archive-preservation.yml']
+permissions:
+  contents: read
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'obspy==1.4.2' 'numpy==1.26.4' 'scipy==1.13.1'
+      - name: Recover publicly archived geophysical input files
+        run: |
+          mkdir -p evidence
+          python - <<'PY' | tee evidence/run.log
+          import concurrent.futures as cf,hashlib,json,urllib.request,urllib.parse
+          from pathlib import Path
+          from obspy import UTCDateTime
+          out=Path("evidence")
+          base="https://service.earthscope.org"
+          origin=UTCDateTime("2023-02-06T01:18:10.79")
+          start=origin-120;end=origin+1450
+          jobs=[]
+          jobs.append(("GOCO06s.gfc","https://icgem.gfz.de/getmodel/gfc/32ec2884630a02670476f752d2a2bf1c395d8c8d6d768090ed95b4f04b0d5863/GOCO06s.gfc","351d9d20b84cd2c0f52ce77146b1e3b774f408200b579ffaf98593cf3d271819"))
+          jobs.append(("ANMO_R3.mseed",base+"/fdsnws/dataselect/1/query?net=IU&sta=ANMO&loc=00&cha=BHZ&starttime=2023-02-06T01:25:00&endtime=2023-02-06T01:45:00","6343336c2ddda3a001fdd398ef81a391432d17b8b8a9b59ff20b7e495dd6d877"))
+          jobs.append(("ANMO_R3_sample.mseed",base+"/fdsnws/dataselect/1/query?net=IU&sta=ANMO&loc=00&cha=BHZ&starttime=2023-02-06T01:25:00&endtime=2023-02-06T01:26:00","00c71cabb44b15717a9955869881c170a28a6b3d764f3709b5a6b998d9bcfecc"))
+          stations=[
+          ("ANMO",825.1161434468062,"e6a8304995ae6a1dcdc00279bab7c6e179405144693e11072baf1e9bb8da149a","2b780f57ffa6605e3b5c22360e05c35879e460c4d6a90e0bdc5f57f343b61fc7","831cd1cf01e8ffe0508d29d7b7f169f9efbe2b28fff4ebc557e9461ca4e6f16e","e98c4ae7e89b68ab1d9e2e94969b977406f8f359338c47a54cc0f5901f265863"),
+          ("HRV",713.2813087567586,"147f73c2b8b7816a52175cfa5b1f0d6b69773a505c1d8925e0176f2dde33a712","2ed2517d422c8d399922020071ae4e7eaaf31fcece7cd09edce36639bd0507c2","9c9ba72f35598cc69967f4d40f0957a3b02bbec765a441e40eb7755ecccdf3cd","a7859a8e98db264f06f81e3e873f592b779d498fa427d3703f369e35c4a76785"),
+          ("COLA",714.8752428773105,"37ff461e06156bfd69718350d6a8ca4b3d2691f4fdcfbbc0451a9ec07b18b280","bc9770c2e0fd7ebc1d4601f24ae3c02c9edea1ff1775ad737f7a8e5b27ab6156","cd521adc737f46c387c97650bc1ff859607b0493824c3ed33c00f7c4f5869793","4293bcaa9b71da03de843fa1627cf04db2e16a94a45fa1ab76ac8a378db582f6"),
+          ("KONO",353.28816751586663,"c28b56c9f0b291f133b50d1d321232e5b9da17d8a3261122f34a8cab94a65906","b9df298f6e83ad9335f3b735232d07bc07aed96218716c91f25d06bd72a558e6","e76737238de95d019bf0a4b649d88b4edd443ce73fc405aeca766bd9a5a0fe57","0fae7fd194bd2e69dd1095215575d44c068ab701e3d447fd6202dd3910d857f4"),
+          ("TATO",674.7098832586363,"04de88680616003c086e8dbdf5ba9ec4c5fc8ddab66c255fbbcae0e973c575eb","c49829a0203417f640c109c21680760eb58c6d9d8cfe015c92d9fee079f6c2fc","d4ca268a17db0cee1daaebe65553a3a9a64612f1a1244defcacd6071bd4b2849","4a0d73df08f6c082c6509111869be6e075dbf4811ba55ad527158118d42bc92a"),
+          ("MAJO",705.7328657629685,"ad26fa3d045f2b2fc7611eb5dd5d5d1692b4b405fd8ddd2123c55c9083640168","e00494f856e891e4a29b5dd2cec97b145ebc59673f8aa88f05ff35df53302e9a","d29194db88d9d1e2eb82c0cf182bf7d9db1a2b616170b749b577c9b65cb65be1","f8f3f32e6dc78158676b97972cc0423aa404203c9311ad206b80493d82f0cf32")]
+          def url(path,p):return base+path+"?"+urllib.parse.urlencode(p)
+          for sta,a,raw,xml,ak,prem in stations:
+              p=dict(net="IU",sta=sta,loc="00",cha="BHZ",starttime=str(start),endtime=str(end),nodata=404)
+              jobs.append((sta+"_R4.mseed",url("/fdsnws/dataselect/1/query",p),raw))
+              jobs.append((sta+"_R4.xml",url("/fdsnws/station/1/query",dict(p,level="response",format="xml")),xml))
+              for model,sha in [("ak135f_5s",ak),("prem_a_5s",prem)]:
+                  q=dict(model=model,format="miniseed",network="IU",station=sta,components="Z",units="velocity",dt=1,origintime=str(origin),starttime=str(origin+float(a-130)-60),endtime=str(origin+float(a+180)+60),sourcelatitude=37.55,sourcelongitude=37.45,sourcedepthinmeters=15050,sourcemomenttensor="-3.71e19,-5.11e20,5.48e20,-1.41e20,1.35e20,1.30e20")
+                  jobs.append((sta+"_"+model+"_R4.mseed",url("/irisws/syngine/1/query",q),sha))
+          def get(job):
+              name,u,expected=job
+              try:
+                  with urllib.request.urlopen(u,timeout=55) as response: raw=response.read(25000000)
+                  sha=hashlib.sha256(raw).hexdigest()
+                  if sha!=expected:
+                      name="RECOVERED_DIFFERENT_"+name
+                  (out/name).write_bytes(raw)
+                  return dict(name=name,url=u,expected_sha256=expected,sha256=sha,exact_match=sha==expected,bytes=len(raw))
+              except Exception as e:
+                  return dict(name=name,url=u,expected_sha256=expected,error=repr(e))
+          with cf.ThreadPoolExecutor(max_workers=4) as pool:
+              results=list(pool.map(get,jobs))
+          (out/"manifest.json").write_text(json.dumps(results,indent=2))
+          print("ARCHIVE_RESULT",json.dumps({"requested":len(results),"matches":sum(x.get("exact_match",False) for x in results),"different":sum(x.get("exact_match")==False for x in results),"errors":sum("error" in x for x in results)}))
+          PY
+      - name: Record environment and checksums
+        if: always()
+        run: |
+          python -m pip freeze > evidence/environment.txt
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > evidence/run_metadata.txt
+          (cd evidence && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-geophysical-input-evidence
+          path: evidence/
+          retention-days: 90
