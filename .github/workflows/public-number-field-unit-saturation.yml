@@ -1,0 +1,47 @@
+name: Public number field unit saturation
+on:
+  push:
+    paths:
+      - '.github/workflows/public-number-field-unit-saturation.yml'
+  workflow_dispatch:
+jobs:
+  pari:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends pari-gp
+      - name: Exact unit and cubic character witnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          gp --version 2>&1 | tee version.txt
+          cat > unit.gp <<'GP'
+          default(parisizemax,1000000000);
+          default(realprecision,80);
+          f=x^8-4*x^7+7*x^6-7*x^5-1421*x^4+2849*x^3+26938*x^2-28363*x-162128;
+          B=bnfinit(f,1);
+          U=vector(#B.fu,i,lift(B.fu[i]));
+          print("POL=",f);print("DISC=",B.disc);print("INDEX=",B.nf.index);print("UNITS=",U);
+          for(i=1,#U,if(denominator(nfalgtobasis(B,U[i]))!=1,error("not integral"));if(abs(nfeltnorm(B,U[i]))!=1,error("not unit")));
+          print("INTEGRAL_UNITS=1");
+          print("PROVISIONAL_CLASS=",B.cyc);print("REG_NUMERIC=",B.reg);
+          M=matrix(0,#U);
+          forprime(q=7,10000,if(q%3==1 && B.nf.index%q && B.disc%q, R=polrootsmod(f,q);z=Mod(znprimroot(q),q)^((q-1)/3);for(j=1,#R,v=vector(#U,i,if(denominator(U[i])%q==0,error("bad denominator"),w=subst(U[i],x,R[j])^((q-1)/3);if(w==1,0,if(w==z,1,if(w==z^2,2,error("nonunit residue"))))));N=matconcat([M;Mat(v)]);if(matrank(Mod(N,3))>matsize(M)[1],M=N;print("WITNESS=",[q,lift(R[j]),lift(z),v]));if(matsize(M)[1]==#U,break));if(matsize(M)[1]==#U,break)));
+          print("MATRIX=",M);print("RANK=",matrank(Mod(M,3)));
+          if(matrank(Mod(M,3))!=4,error("insufficient rank"));
+          print("SATURATION_CERTIFIED=1");
+          print("COMPLETE");
+          quit
+          GP
+          gp -q -f unit.gp 2>&1 | tee unit-results.txt
+          grep -q '^SATURATION_CERTIFIED=1$' unit-results.txt
+          grep -q '^COMPLETE$' unit-results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-unit-saturation
+          path: |
+            unit.gp
+            unit-results.txt
+            version.txt
+          retention-days: 90
