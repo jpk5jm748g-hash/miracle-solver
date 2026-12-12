@@ -1,0 +1,111 @@
+name: Standard passive-network ngspice benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/standard-passive-ngspice.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Install specialist simulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Run standard AC and diode bridge tests
+        run: |
+          mkdir -p evidence
+          cd evidence
+          ngspice --version > version.txt
+          cat > star.cir <<'EOF'
+          Generic passive four-terminal resistive-inductive junction
+          V1 src1 0 AC 1
+          V2 src2 0 AC 1
+          RS1 src1 p1 50
+          RS2 src2 p2 50
+          R1 p1 n1 .1
+          L1 n1 star 1n
+          R2 p2 n2 .1
+          L2 n2 star 1n
+          R3 star n3 .1
+          L3 n3 p3 1n
+          R4 star n4 .1
+          L4 n4 p4 1n
+          RL3 p3 0 50
+          RL4 p4 0 50
+          CP star 0 1p
+          RP star 0 100k
+          .control
+          set wr_singlescale
+          set numdgt=15
+          ac lin 91 10meg 100meg
+          wrdata star.dat v(p3) v(p4)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b star.cir > star.log 2>&1
+          for F in 10 100; do
+          cat > bridge_${F}.cir <<EOF
+          Generic full-wave bridge with synthetic SPICE diode parameters
+          V1 src 0 SIN(0 2 ${F}meg)
+          RS src p 50
+          D1 p dp DTEST
+          D2 0 dp DTEST
+          D3 dn p DTEST
+          D4 dn 0 DTEST
+          RL dp dn 100
+          .model DTEST D(IS=1e-7 N=1.1 RS=1 CJO=1p VJ=.5 M=.5 BV=20 IBV=1u)
+          .options reltol=1e-6 abstol=1e-12
+          .tran .1n 3u 2u .1n
+          .control
+          set wr_singlescale
+          set numdgt=15
+          run
+          wrdata bridge_${F}.dat v(src) v(p) v(dp,dn)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b bridge_${F}.cir > bridge_${F}.log 2>&1
+          done
+          python3 - <<'PY' | tee summary.json
+          import math, cmath, json
+          def rows(path):
+              return [list(map(float,line.split())) for line in open(path) if line.strip()]
+          ac=rows('star.dat')
+          assert len(ac)==91
+          error=0
+          for f,re1,im1,re2,im2 in ac:
+              z=.1+1j*2*math.pi*f*1e-9
+              y=1e-5+1j*2*math.pi*f*1e-12
+              v=100/((50+z)*(4+y*(50+z)))
+              error=max(error,abs(complex(re1,im1)-v),abs(complex(re2,im2)-v))
+          assert error<1e-9,error
+          out={'star_max_voltage_error':error,'bridge':{}}
+          for F in (10,100):
+              r=rows(f'bridge_{F}.dat')
+              assert len(r)>1000
+              duration=r[-1][0]-r[0][0]
+              def mean(fn):
+                  return sum((b[0]-a[0])*(fn(a)+fn(b))/2 for a,b in zip(r,r[1:]))/duration
+              load=mean(lambda x:x[3]**2/100)
+              available=2**2/(8*50)
+              reflected=mean(lambda x:(2*x[2]-x[1])**2/(4*50))
+              incident=mean(lambda x:x[1]**2/(4*50))
+              loss=incident-reflected-load
+              assert load>0 and load<=available*1.001 and loss>=-1e-6
+              out['bridge'][str(F)]={'load_W':load,'available_W':available,'efficiency':load/available,'input_return_W':reflected,'residual_dissipation_W':loss,'samples':len(r)}
+          print(json.dumps(out))
+          PY
+      - name: Preserve raw solver results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: standard-ngspice-evidence
+          path: evidence/
+          retention-days: 90
