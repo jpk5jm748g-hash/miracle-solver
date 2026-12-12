@@ -1,0 +1,56 @@
+name: Public silicon strip supermode reference
+on:
+  push:
+    branches: [solver-public-coupler-20261212]
+    paths: ['.github/workflows/public-strip-supermode.yml']
+permissions:
+  contents: read
+jobs:
+  mpb:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - name: Install public eigenmode solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-meep python3-matplotlib mpb
+          /usr/bin/python3 -c 'import meep; from meep import mpb; print("MEEP",meep.__version__)'
+      - name: Public textbook symmetric two-strip reference
+        run: |
+          cat > modes.py <<'PY'
+          import meep as mp
+          from meep import mpb
+          import json, math
+          # Generic public SOI-like strip reference, homogeneous oxide,
+          # no unpublished circuit or system design inputs.
+          f=1/1.55
+          records=[]
+          for r in (24,32,48):
+              for gap in (.2,.3):
+                  gg=[mp.Block(center=mp.Vector3(0,s*(.5+gap)/2,0),size=mp.Vector3(mp.inf,.5,.22),material=mp.Medium(index=3.48)) for s in (-1,1)]
+                  ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(0,3.5,3)),geometry=gg,default_material=mp.Medium(index=1.444),resolution=r,num_bands=1,tolerance=1e-9)
+                  ks=[]
+                  for par in (mp.EVEN_Y,mp.ODD_Y):
+                      k=ms.find_k(mp.EVEN_Z+par,f,1,1,mp.Vector3(1,0,0),1e-7,2.4*f,1.45*f,3.49*f)[0]
+                      ks.append(float(k))
+                  dn=abs(ks[0]-ks[1])/f
+                  row=dict(resolution=r,gap_um=gap,neff_even=ks[0]/f,neff_odd=ks[1]/f,L3dB_um=1.55/(4*dn))
+                  assert min(ks)/f>1.444 and dn>0
+                  records.append(row)
+                  print("REFERENCE_RESULT",json.dumps(row),flush=True)
+          with open("modes.json","w") as fobj: json.dump(records,fobj,indent=2)
+          print("REFERENCE_ONLY: periodic transverse box; no bends, material loss, fabrication or full-device qualification")
+          PY
+          set -o pipefail
+          OMP_NUM_THREADS=2 /usr/bin/python3 modes.py | tee modes.log
+      - name: Preserve solver results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-strip-supermodes
+          path: |
+            modes.py
+            modes.json
+            modes.log
+          retention-days: 90
+          if-no-files-found: warn
