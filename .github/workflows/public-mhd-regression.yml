@@ -1,0 +1,70 @@
+name: Public MAG high precision point and drift regression
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-mhd-regression.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [refined, higher]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-mag-restart-refined
+          path: /tmp/previous
+          github-token: ${{ github.token }}
+          run-id: 48916314585
+      - name: Public spectral grid restart with high precision diagnostic export
+        shell: bash
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euxo pipefail
+          gfortran --version
+          git clone https://github.com/geodynamics/mag.git /tmp/mag
+          cd /tmp/mag
+          git checkout 30047d1c1b92ed2d2c089ee65a7cadba39ba1777
+          git rev-parse HEAD
+          cd src
+          rm -f param.f
+          cp param32s4.f param.f
+          if [ "$VARIANT" = higher ]; then
+            sed -i 's/nn=25,ni=48,nj=096,nnaf=23/nn=41,ni=96,nj=192,nnaf=39/' param.f
+          else
+            sed -i 's/nn=25,ni=48,nj=096,nnaf=23/nn=33,ni=64,nj=128,nnaf=31/' param.f
+          fi
+          # Change only ASCII graph output precision, not evolution equations.
+          sed -i -e 's/f7\.2/f14.8/g' -e 's/f7\.3/f14.8/g' -e 's/f7\.5/f14.8/g' -e 's/f8\.5/f14.9/g' -e 's/f9\.5/f14.9/g' -e 's/e12\.5/e19.12/g' graphout.f
+          make F77="gfortran -std=legacy -fallow-argument-mismatch"
+          mkdir -p /tmp/output
+          cp magx par.bnch1 param.f graphout.f /tmp/output/
+          cd /tmp/output
+          cp /tmp/previous/d3.restart restart.original
+          sha256sum restart.original > input_sha256.txt
+          sed -i -e 's/infile="d3.bench1rrr"/infile="restart.original"/' -e 's/nstep=1000,/nstep=60,/' -e 's/outfile="bench1rrrr"/outfile="point"/' -e 's/dtmax=1.5E-4,/dtmax=7.5E-5, dtstart=7.5E-5,/' par.bnch1
+          cat par.bnch1
+          set +e
+          timeout 400 ./magx < par.bnch1 > stdout.txt 2> stderr.txt
+          rc=$?
+          set -e
+          cat stderr.txt
+          tail -25 stdout.txt
+          if [ -f l.point ]; then tail -20 l.point; fi
+          echo "MAG_EXIT=$rc"
+          rm -f magx restart.original
+          sha256sum * > SHA256SUMS
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-mag-point-${{ matrix.variant }}
+          path: /tmp/output/
+          retention-days: 90
