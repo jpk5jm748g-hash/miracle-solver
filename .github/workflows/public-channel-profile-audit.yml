@@ -1,0 +1,75 @@
+name: Public channel profile archival audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-channel-profile-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Acquire and audit published plane-channel profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+          python3 --version
+          printf 'GITHUB_SHA=%s\nGITHUB_RUN_ID=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          python3 - <<'PY'
+          import urllib.request, pathlib, json, hashlib
+          from fractions import Fraction as F
+          root=pathlib.Path('evidence')
+          sources=[
+            'https://turbulence.oden.utexas.edu/channel2015/data/LM_Channel_5200_{kind}.dat',
+            'https://lee.me.uh.edu/wp-content/uploads/2023/06/LM_Channel_5200_{kind}.txt'
+          ]
+          def parse(raw,n):
+            rows=[]
+            for line in raw.decode().splitlines():
+              s=line.strip()
+              if not s or s.startswith(('%','#')): continue
+              a=list(map(F,s.split()))
+              assert len(a)==n
+              rows.append(a)
+            assert rows and all(a[0]<b[0] for a,b in zip(rows,rows[1:]))
+            return rows
+          result={}
+          for kind,n in [('mean_prof',6),('vel_fluc_prof',9)]:
+            for base in sources:
+              url=base.format(kind=kind)
+              try:
+                with urllib.request.urlopen(url,timeout=25) as response:
+                  raw=response.read(2000000)
+                rows=parse(raw,n)
+                assert len(rows)>=700
+                (root/(kind+'.dat')).write_bytes(raw)
+                result[kind]={'url':url,'rows':len(rows),'sha256':hashlib.sha256(raw).hexdigest()}
+                print(kind,result[kind])
+                break
+              except Exception as e:
+                print('FAILED SOURCE',url,repr(e))
+            else:
+              raise RuntimeError('No valid profile source: '+kind)
+          m=parse((root/'mean_prof.dat').read_bytes(),6)
+          c=parse((root/'vel_fluc_prof.dat').read_bytes(),9)
+          assert len(m)==len(c) and all(a[:2]==b[:2] for a,b in zip(m,c))
+          r=max(abs(a[3]-b[5]-(1-a[0])) for a,b in zip(m,c))
+          result['max_total_stress_residual']={'exact':str(r),'decimal':float(r)}
+          result['covered_interval']=[str(m[0][0]),str(m[-1][0])]
+          result['citation']='Lee and Moser, JFM 774 (2015), 395-415, doi:10.1017/jfm.2015.268'
+          result['scope']='Published statistics audit, not a DNS simulation or statistical error certificate.'
+          (root/'audit.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          PY
+          } 2>&1 | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-channel-profiles
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: warn
