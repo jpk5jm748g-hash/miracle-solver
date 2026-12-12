@@ -1,0 +1,63 @@
+name: Generic FEniCSx duct and elasticity verification
+on:
+  push:
+    paths: ['.github/workflows/generic-fenicsx-duct-elasticity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Create public textbook benchmark
+        run: |
+          cat > benchmark.py <<'PY'
+          import numpy as np, ufl, dolfinx, json
+          from mpi4py import MPI
+          from dolfinx import fem, mesh
+          from dolfinx.fem.petsc import LinearProblem
+          from petsc4py import PETSc
+          print("dolfinx",dolfinx.__version__,"PETSc",PETSc.Sys.getVersion(),flush=True)
+          def solve(n):
+              m=mesh.create_rectangle(MPI.COMM_WORLD,[[0.,0.],[2.,1.]],[2*n,n])
+              V=fem.functionspace(m,("Lagrange",1))
+              u,v=ufl.TrialFunction(V),ufl.TestFunction(V)
+              facets=mesh.locate_entities_boundary(m,1,lambda x: np.ones(x.shape[1],dtype=bool))
+              bc=fem.dirichletbc(PETSc.ScalarType(0),fem.locate_dofs_topological(V,1,facets),V)
+              a=ufl.inner(ufl.grad(u),ufl.grad(v))*ufl.dx
+              l=v*ufl.dx
+              p=LinearProblem(a,l,bcs=[bc],petsc_options_prefix="duct_",petsc_options={"ksp_type":"preonly","pc_type":"lu"})
+              uh=p.solve()
+              flux=fem.assemble_scalar(fem.form(uh*ufl.dx))
+              diss=fem.assemble_scalar(fem.form(ufl.inner(ufl.grad(uh),ufl.grad(uh))*ufl.dx))
+              # Unit viscosity and pressure gradient; rectangular duct Fourier flux.
+              exact=2/12*(1-192/(2*np.pi**5)*sum(np.tanh(j*np.pi)/j**5 for j in range(1,2000,2)))
+              return dict(n=n,flux=float(flux),exact=float(exact),relative_error=float(abs(flux-exact)/exact),energy_residual=float(abs(flux-diss)))
+          rows=[solve(n) for n in (8,16,32,64)]
+          print(json.dumps(rows,indent=2),flush=True)
+          assert rows[-1]["relative_error"] < .005
+          assert rows[-1]["relative_error"] < rows[0]["relative_error"]
+          assert max(x["energy_residual"] for x in rows)<1e-8
+          # Generic 3D linear elasticity affine manufactured solution.
+          m=mesh.create_unit_cube(MPI.COMM_WORLD,8,8,8)
+          V=fem.functionspace(m,("Lagrange",1,(3,)))
+          u,v=ufl.TrialFunction(V),ufl.TestFunction(V)
+          eps=lambda w: ufl.sym(ufl.grad(w))
+          sig=lambda w: 2*eps(w)+ufl.tr(eps(w))*ufl.Identity(3)
+          exact=fem.Function(V); exact.interpolate(lambda x: np.vstack((.01*x[0],-.003*x[1],.002*x[2])))
+          facets=mesh.locate_entities_boundary(m,2,lambda x: np.ones(x.shape[1],dtype=bool))
+          bc=fem.dirichletbc(exact,fem.locate_dofs_topological(V,2,facets))
+          f=fem.Constant(m,np.zeros(3,dtype=PETSc.ScalarType))
+          p=LinearProblem(ufl.inner(sig(u),eps(v))*ufl.dx,ufl.dot(f,v)*ufl.dx,bcs=[bc],petsc_options_prefix="elastic_",petsc_options={"ksp_type":"preonly","pc_type":"lu"})
+          uh=p.solve()
+          err=float(np.max(np.abs(uh.x.array-exact.x.array)))
+          print("affine_elasticity_max_dof_error",err,flush=True)
+          assert err<1e-9
+          print("GENERIC BENCHMARK PASS")
+          PY
+      - name: Run on standard free public runner
+        run: |
+          docker pull dolfinx/dolfinx:stable
+          docker image inspect dolfinx/dolfinx:stable --format '{{json .RepoDigests}}'
+          docker run --rm -v "$PWD:/work" -w /work dolfinx/dolfinx:stable python3 benchmark.py
