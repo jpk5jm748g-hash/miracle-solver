@@ -1,0 +1,52 @@
+name: Public four-port Touchstone regression
+on:
+  push:
+    paths:
+      - '.github/workflows/public-four-port-touchstone-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fourport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download public component model
+        run: |
+          mkdir -p evidence
+          curl --fail --location --retry 1 --max-time 30 'https://innovativepp.com/wp-content/drawings/ipp-7063_s-parameters_sim.s4p' -o evidence/ipp-7063_s-parameters_sim.s4p
+          sha256sum evidence/*.s4p | tee evidence/input.sha256
+      - name: Install open-source network solver
+        run: |
+          python -m venv /tmp/rf
+          /tmp/rf/bin/pip install 'scikit-rf==1.8.0'
+          /tmp/rf/bin/pip freeze > evidence/environment.txt
+      - name: Public model validation
+        run: |
+          /tmp/rf/bin/python - <<'PY' | tee evidence/results.json
+          import skrf as rf,numpy as np,json,csv,hashlib
+          p='evidence/ipp-7063_s-parameters_sim.s4p'
+          n=rf.Network(p)
+          assert n.nports==4 and len(n.f)>1 and np.all(np.diff(n.f)>0)
+          assert np.all(np.isfinite(n.s)) and np.allclose(n.z0,50)
+          s=n.s
+          sig=np.linalg.svd(s,compute_uv=False)[:,0]
+          sym=np.max(np.abs(s-s.transpose(0,2,1)),axis=(1,2))
+          # Datasheet defines J1 and J2 as combining output/isolation, J3/J4 as inputs.
+          # Generic phase-conjugate excitation, matched remaining ports.
+          h=s[:,0,2:4]
+          norms=np.linalg.norm(h,axis=1)
+          a=h.conj()/norms[:,None]
+          b=np.einsum('fij,fj->fi',s[:,:,2:4],a)
+          pow=np.abs(b)**2
+          with open('evidence/sample_results.csv','w') as f:
+              w=csv.writer(f);w.writerow(['frequency_hz','sigma_max','reciprocity_error','J1_power','J2_power','J3_power','J4_power'])
+              w.writerows(np.column_stack((n.f,sig,sym,pow)))
+          print(json.dumps(dict(points=len(n.f),min_Hz=float(n.f[0]),max_Hz=float(n.f[-1]),max_singular_value=float(sig.max()),max_reciprocity_error=float(sym.max()),matched_J1_gain_min=float(pow[:,0].min()),matched_J1_gain_max=float(pow[:,0].max()),matched_J2_leak_max=float(pow[:,1].max()),file_sha256=hashlib.sha256(open(p,'rb').read()).hexdigest(),scope='public vendor simulated model samples only; no device or layout inference'),indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-four-port-evidence
+          path: evidence/
+          retention-days: 90
