@@ -1,0 +1,179 @@
+name: Public metal and constriction benchmarks
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/metal-neck-benchmarks.yml']
+permissions:
+  contents: read
+jobs:
+  fem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install scikit-fem==11.0.0 numpy==1.26.4 scipy==1.13.1
+      - name: Public 3D constriction FEM
+        run: |
+          mkdir -p output
+          cat > output/constriction.py <<'PY'
+          import numpy as np, json, scipy, skfem, platform
+          from skfem import MeshTet, Basis, ElementTetP1, asm, condense, solve
+          from skfem.models.poisson import laplace
+          from pathlib import Path
+          rows=[]
+          for n in (4,8,16,24):
+              grid=np.linspace(0,1,n+1)
+              for case in ('cube','neck'):
+                  mesh=MeshTet.init_tensor(grid,grid,grid)
+                  if case=='neck':
+                      c=mesh.p[:,mesh.t].mean(axis=1)
+                      remove=(c[2]>.25)&(c[2]<.75)&((c[0]<.25)|(c[0]>.75)|(c[1]<.25)|(c[1]>.75))
+                      mesh=mesh.remove_elements(np.flatnonzero(remove))
+                  basis=Basis(mesh,ElementTetP1())
+                  K=asm(laplace,basis)
+                  z=basis.doflocs[2]
+                  D=np.flatnonzero(np.isclose(z,0)|np.isclose(z,1))
+                  u=solve(*condense(K,np.zeros(basis.N),x=np.where(np.isclose(z,1),1.,0.),D=D))
+                  r=K@u
+                  P=float(u@r)
+                  top=float(r[np.isclose(z,1)].sum())
+                  bottom=float(r[np.isclose(z,0)].sum())
+                  grad=basis.interpolate(u).grad[:,:,0]
+                  norm=np.linalg.norm(grad,axis=0)
+                  vols=basis.dx.sum(axis=1)
+                  c=mesh.p[:,mesh.t].mean(axis=1)
+                  core=(c[2]>.25)&(c[2]<.75)
+                  row=dict(n=n,case=case,elements=int(mesh.nelements),dofs=int(basis.N),energy=P,top_flux=top,bottom_flux=bottom,free_residual=float(np.max(np.abs(r[np.setdiff1d(np.arange(basis.N),D)]))),max_element_grad=float(norm.max()),central_rms=float(np.sqrt(np.sum(vols[core]*norm[core]**2)/vols[core].sum())))
+                  if case=='cube': assert abs(P-1)<1e-9
+                  else: assert .25-1e-9<=P<=.4+1e-9
+                  assert abs(top+bottom)<1e-9 and abs(top-P)<1e-9
+                  np.savez_compressed('output/'+case+'_'+str(n)+'.npz',p=mesh.p,t=mesh.t,u=u,element_grad=grad,element_volume=vols)
+                  rows.append(row);print('RESULT '+json.dumps(row),flush=True)
+          Path('output/results.json').write_text(json.dumps(dict(solver=skfem.__version__,numpy=np.__version__,scipy=scipy.__version__,python=platform.python_version(),rows=rows),indent=2))
+          PY
+          python output/constriction.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-3d-constriction
+          path: output/
+          retention-days: 90
+  emt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install ase==3.26.0 numpy==1.26.4 scipy==1.13.1
+      - name: Public larger Cu vacancy NEB
+        run: |
+          mkdir -p output
+          cat > output/neb.py <<'PY'
+          import numpy as np, ase, json, scipy
+          from ase.build import bulk
+          from ase.calculators.emt import EMT
+          from ase.optimize import FIRE
+          from ase.mep import NEB
+          from ase.geometry import find_mic
+          from ase.io import write
+          from pathlib import Path
+          rows=[]
+          for size in [3,4]:
+              a=3.615
+              perfect=bulk('Cu','fcc',a=a,cubic=True).repeat((size,)*3);perfect.calc=EMT()
+              per=perfect.get_potential_energy()/len(perfect)
+              initial=perfect.copy(); del initial[0]; initial.calc=EMT()
+              ok0=FIRE(initial,logfile='output/start_'+str(size)+'.log').run(fmax=.002,steps=400)
+              final=initial.copy(); j=int(np.argmin(np.linalg.norm(find_mic(final.positions,final.cell,pbc=True)[0],axis=1)))
+              final.positions[j]=np.zeros(3); final.calc=EMT()
+              ok1=FIRE(final,logfile='output/end_'+str(size)+'.log').run(fmax=.002,steps=400)
+              images=[initial]+[initial.copy() for _ in range(5)]+[final]
+              for im in images: im.calc=EMT()
+              neb=NEB(images,climb=True,method='improvedtangent');neb.interpolate(mic=True)
+              ok=FIRE(neb,logfile='output/neb_'+str(size)+'.log').run(fmax=.005,steps=600)
+              es=[float(im.get_potential_energy()) for im in images]
+              row=dict(size=size,natoms=len(initial),initial_converged=bool(ok0),final_converged=bool(ok1),neb_converged=bool(ok),formation_eV=es[0]-len(initial)*per,barrier_eV=max(es)-es[0],endpoint_difference_eV=es[-1]-es[0],max_neb_force_eV_A=float(np.max(np.linalg.norm(neb.get_forces(),axis=1))),energies_eV=es)
+              rows.append(row);print('RESULT '+json.dumps(row),flush=True)
+              write('output/path_'+str(size)+'.extxyz',images)
+              Path('output/results.json').write_text(json.dumps(dict(ase=ase.__version__,scipy=scipy.__version__,numpy=np.__version__,rows=rows),indent=2))
+              assert ok and ok0 and ok1
+          PY
+          python output/neb.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu-emt-size
+          path: output/
+          retention-days: 90
+  qe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install QE and verify Cu potential
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq quantum-espresso
+          dpkg-query -W quantum-espresso
+          mkdir -p output
+          cd output
+          curl -fL --retry 2 --max-time 45 https://pseudopotentials.quantum-espresso.org/upf_files/Cu.pbe-dn-rrkjus_psl.1.0.0.UPF -o Cu.UPF
+          echo "ced7a7020b8bc4565d599466918a99e7b4183300cb1882086c642fa4e138178a  Cu.UPF" | sha256sum -c -
+      - name: Fine-grid constrained midpoint relaxation
+        run: |
+          cd output
+          cat > cu.in <<'EOF'
+          &CONTROL
+            calculation='relax', prefix='cu', pseudo_dir='./', outdir='./', disk_io='low', tprnfor=.true., nstep=12, etot_conv_thr=1d-5, forc_conv_thr=1d-3
+          /
+          &SYSTEM
+            ibrav=0, nat=7, ntyp=1, ecutwfc=65, ecutrho=520, occupations='smearing', smearing='mv', degauss=0.02
+          /
+          &ELECTRONS
+            conv_thr=1d-8, mixing_beta=0.3, electron_maxstep=100
+          /
+          &IONS
+            ion_dynamics='bfgs'
+          /
+          ATOMIC_SPECIES
+          Cu 63.546 Cu.UPF
+          CELL_PARAMETERS angstrom
+          0 3.615 3.615
+          3.615 0 3.615
+          3.615 3.615 0
+          ATOMIC_POSITIONS angstrom
+          Cu -0.9037500000 -0.9037500000 0.0000000000 0 0 0
+          Cu 1.7559448383 0.0515551617 1.5649716306 1 1 1
+          Cu 3.6665551617 1.7559448383 2.0500283694 1 1 1
+          Cu 0.0515551617 1.7559448383 1.5649716306 1 1 1
+          Cu 1.7559448383 3.6665551617 2.0500283694 1 1 1
+          Cu 1.7462558460 1.7462558460 3.6150000000 1 1 1
+          Cu 3.6762441540 3.6762441540 3.6150000000 1 1 1
+          K_POINTS automatic
+          3 3 3 0 0 0
+          EOF
+          timeout 360 mpirun --oversubscribe --bind-to none -np 2 pw.x -nk 2 -in cu.in > cu.out 2>&1 || status=$?
+          tail -100 cu.out
+          echo "exit=${status:-0}"
+          test "${status:-0}" = 0
+          grep -i 'bfgs converged' cu.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu-qe-fine
+          path: |
+            output/cu.in
+            output/cu.out
+            output/Cu.UPF
+          retention-days: 90
