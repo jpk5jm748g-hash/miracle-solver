@@ -1,0 +1,95 @@
+name: Public standard cell timing and connectivity
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/standard-cell-sta.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Install free solvers and public PDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends opensta yosys python3-venv
+          mkdir -p "$RUNNER_TEMP/evidence"
+          dpkg-query -W opensta yosys | tee "$RUNNER_TEMP/evidence/versions.txt"
+          python3 -m venv "$RUNNER_TEMP/volare-env"
+          "$RUNNER_TEMP/volare-env/bin/pip" install volare==0.20.6
+          export PDK_ROOT="$RUNNER_TEMP/pdk"
+          "$RUNNER_TEMP/volare-env/bin/volare" enable --pdk sky130 c6d73a35f524070e85faff4a6a9eef49553ebc2b
+          libdir="$PDK_ROOT/sky130A/libs.ref/sky130_fd_sc_hd/lib"
+          test -d "$libdir"
+          echo "LIBDIR=$libdir" >> "$GITHUB_ENV"
+      - name: Analyze standard textbook three-register chain
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/evidence"
+          cat > chain.v <<'EOF'
+          module chain(input clk, input d, output q);
+            wire n1,n2;
+            sky130_fd_sc_hd__dfxtp_1 u0(.CLK(clk),.D(d),.Q(n1));
+            sky130_fd_sc_hd__dfxtp_1 u1(.CLK(clk),.D(n1),.Q(n2));
+            sky130_fd_sc_hd__dfxtp_1 u2(.CLK(clk),.D(n2),.Q(q));
+          endmodule
+          EOF
+          python3 - <<'PY'
+          import os,pathlib,re,subprocess,hashlib,json
+          p=pathlib.Path(os.environ['LIBDIR'])
+          libs=sorted(p.glob('*.lib'))
+          candidates=[x for x in libs if '__tt_' in x.name and '1v80' in x.name]
+          assert candidates, [x.name for x in libs]
+          selected=[candidates[0]]
+          for tag in ('__ss_','__ff_'):
+              c=[x for x in libs if tag in x.name and ('1v60' in x.name or '1v65' in x.name or '1v80' in x.name)]
+              if c:selected.append(c[0])
+          for k,lib in enumerate(selected):
+              print('LIBRARY',lib.name,hashlib.sha256(lib.read_bytes()).hexdigest(),flush=True)
+              y=subprocess.run(['yosys','-Q','-p',f'read_liberty -lib {lib}; read_verilog chain.v; hierarchy -check -top chain; check -assert; stat -liberty {lib}'],capture_output=True,text=True,check=True)
+              pathlib.Path(f'yosys_{k}.txt').write_text(y.stdout+y.stderr)
+              print(y.stdout[-2200:],flush=True)
+              for period in (2,5,10):
+                  tcl=f'''read_liberty {lib}
+          read_verilog chain.v
+          link_design chain
+          create_clock -name clk -period {period} [get_ports clk]
+          set_clock_uncertainty 0.05 [get_clocks clk]
+          set_input_transition 0.05 [get_ports {{clk d}}]
+          set_input_delay -clock clk -max 0.2 [get_ports d]
+          set_input_delay -clock clk -min 0.05 [get_ports d]
+          set_output_delay -clock clk -max 0.2 [get_ports q]
+          set_output_delay -clock clk -min 0.0 [get_ports q]
+          set_load 0.01 [get_ports q]
+          report_checks -from [get_pins u0/Q] -to [get_pins u1/D] -path_delay max -format full
+          report_checks -from [get_pins u0/Q] -to [get_pins u1/D] -path_delay min -format full
+          report_checks -from [get_pins u1/Q] -to [get_pins u2/D] -path_delay max -format full
+          report_checks -from [get_pins u1/Q] -to [get_pins u2/D] -path_delay min -format full
+          exit
+          '''
+                  f=pathlib.Path(f'case_{k}_{period}.tcl');f.write_text(tcl)
+                  r=subprocess.run(['sta','-exit',str(f)],capture_output=True,text=True,timeout=50)
+                  log=r.stdout+r.stderr
+                  pathlib.Path(f'case_{k}_{period}.log').write_text(log)
+                  print(log,flush=True)
+                  slacks=re.findall(r'([-+0-9.]+)\s+slack\s+\((?:MET|VIOLATED)\)',log)
+                  assert r.returncode==0 and len(slacks)==4 and 'Error:' not in log,log
+                  print('STA_POINT',json.dumps({'lib':lib.name,'period_ns':period,'slacks_ns':[float(s) for s in slacks],'scope':'ideal clocks, no extracted parasitics, standard three-register chain'}),flush=True)
+          PY
+          sha256sum ./* > checksums.txt
+      - name: Preserve public benchmark data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: standard-cell-timing-evidence
+          path: ${{ runner.temp }}/evidence
+          retention-days: 90
+          if-no-files-found: warn
