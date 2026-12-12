@@ -1,0 +1,79 @@
+name: Public PWM RL periodic benchmark
+on:
+  push:
+    branches: [public-rl-benchmark-20261212]
+    paths: ['.github/workflows/public-rl-benchmark-20261212.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ngspice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install standard open source circuit simulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ngspice
+          ngspice --version
+      - name: Independent public generic RL PWM checks
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          python3 - <<'PY'
+          import math, pathlib, subprocess, json
+          P=pathlib.Path('results')
+          # Generic normalized circuit examples, not a private device.
+          # Exact ideal PWM initial state; SPICE finite rise/fall times.
+          results=[]
+          for j,(L,R,f,D,U) in enumerate([(10e-6,.02,40000,.4,1.5),(4e-6,.01,100000,.6,3.1),(20e-6,.04,20000,.5,2.5),(5e-6,.015,80000,.25,1.4)]):
+              V=5.;T=1/f;t1=T*D;t2=T-t1;k=R/L
+              a=math.exp(-k*t1);b=math.exp(-k*t2);eh=(V-U)/R;el=-U/R
+              i0=(b*(1-a)*eh+(1-b)*el)/(1-a*b)
+              i1=eh+(i0-eh)*a
+              def sq(e,x,t):return e*e*t+2*e*x*(-math.expm1(-k*t))/k+x*x*(-math.expm1(-2*k*t))/(2*k)
+              mean=(V*D-U)/R
+              rms=math.sqrt((sq(eh,i0-eh,t1)+sq(el,i1-el,t2))/T)
+              rise=T*1e-6
+              net=f"""* Generic ideal two-state PWM RL
+          Vpulse a 0 PULSE(0 {V} 0 {rise} {rise} {t1-rise} {T})
+          R1 a b {R}
+          L1 b c {L} IC={i0}
+          Vload c 0 {U}
+          .tran {T/1000} {4*T} 0 {T/1000} UIC
+          .control
+          run
+          meas tran iavg AVG i(L1) from={3*T} to={4*T}
+          meas tran irms RMS i(L1) from={3*T} to={4*T}
+          meas tran imin MIN i(L1) from={3*T} to={4*T}
+          meas tran imax MAX i(L1) from={3*T} to={4*T}
+          set wr_vecnames
+          set wr_singlescale
+          wrdata case{j}.dat i(L1) v(a)
+          quit
+          .endc
+          .end
+          """
+              p=P/f'case{j}.cir';p.write_text(net)
+              s=subprocess.run(['ngspice','-b',p.name],cwd=P,check=True,capture_output=True,text=True)
+              raw=s.stdout+'\n'+s.stderr;(P/f'case{j}.log').write_text(raw)
+              import re
+              vals={name:float(re.search(r'^'+name+r'\s*=\s*([-+0-9.eE]+)',raw,re.M).group(1)) for name in ['iavg','irms','imin','imax']}
+              expect=dict(iavg=mean,irms=rms,imin=i0,imax=i1)
+              err=max(abs(vals[x]-expect[x]) for x in vals)
+              assert err<.02,(j,err,vals,expect)
+              item=dict(case=j,parameters=dict(L=L,R=R,f=f,D=D,U=U),analytic=expect,spice=vals,max_abs_A=err)
+              results.append(item);print('RL_RESULT',json.dumps(item))
+          (P/'summary.json').write_text(json.dumps(results,indent=2))
+          PY
+          ngspice --version > results/solver_version.txt
+          cp /etc/os-release results/os-release.txt
+          sha256sum results/* > CHECKSUMS.txt
+          mv CHECKSUMS.txt results/
+      - name: Preserve raw inputs and outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-rl-benchmark
+          path: results/
+          retention-days: 90
