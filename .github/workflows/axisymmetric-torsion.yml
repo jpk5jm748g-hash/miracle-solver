@@ -1,0 +1,58 @@
+name: Generic vector torsional guide benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/axisymmetric-torsion.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  torsion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install scikit-fem==11.0.0 numpy==2.2.6 scipy==1.15.3
+      - name: Axisymmetric azimuthal displacement finite elements
+        run: |
+          python - <<'PY'
+          import numpy as np, scipy, skfem, platform
+          from skfem import MeshTri, Basis, FacetBasis, ElementTriP1, BilinearForm, LinearForm, asm
+          from skfem.helpers import dot, grad
+          from scipy.sparse.linalg import spsolve
+          print(platform.platform(), skfem.__version__, np.__version__, scipy.__version__)
+          L=.25; Z0=1.; Z1=2.; Z2=4.; k=2*np.pi
+          P=np.array([[np.cos(k*L),1j*np.sin(k*L)/Z1],[1j*Z1*np.sin(k*L),np.cos(k*L)]])
+          A=np.column_stack((P@np.array([1.,-Z0]),-np.array([1.,Z2])))
+          refl,trans=np.linalg.solve(A,-P@np.array([1.,Z0]))
+          err=[]
+          @BilinearForm(dtype=complex)
+          def bulk(u,v,w):
+              return w.x[0]**3*Z1*(dot(grad(u),grad(v))-k*k*u*v)
+          @BilinearForm(dtype=complex)
+          def boundary(u,v,w):
+              return w.x[0]**3*u*v
+          @LinearForm(dtype=complex)
+          def inc(v,w):
+              return -2j*k*Z0*w.x[0]**3*v
+          for n in (8,16,32,64):
+              mesh=MeshTri.init_tensor(np.linspace(0,1,n+1),np.linspace(0,L,n+1))
+              elem=ElementTriP1(); B=Basis(mesh,elem,intorder=6)
+              left=FacetBasis(mesh,elem,facets=mesh.facets_satisfying(lambda x:np.isclose(x[1],0)),intorder=6)
+              right=FacetBasis(mesh,elem,facets=mesh.facets_satisfying(lambda x:np.isclose(x[1],L)),intorder=6)
+              H=asm(bulk,B)-1j*k*(Z0*asm(boundary,left)+Z2*asm(boundary,right))
+              u=spsolve(H,asm(inc,left))
+              x,z=B.doflocs
+              exact=(1+refl)*np.cos(k*z)+1j*Z0/Z1*(1-refl)*np.sin(k*z)
+              e=np.max(abs(u-exact)); err.append(e)
+              ul=u[np.isclose(z,0)]; ur=u[np.isclose(z,L)]
+              # Endpoint traces may contain small transverse errors; use the
+              # analytical modal value for comparison, not a fake flux certificate.
+              res=np.linalg.norm(H@u-asm(inc,left))/np.linalg.norm(asm(inc,left))
+              print(f'n={n} dofs={B.N} max_nodal_error={e:.12g} residual={res:.12g} left_error={max(abs(ul-1-refl)):.12g} right_error={max(abs(ur-trans)):.12g}')
+              assert res<1e-8
+          assert err[-1]<0.01 and err[-1]<err[0]/8
+          print('AXISYMMETRIC TORSIONAL VECTOR FEM PASS')
+          PY
