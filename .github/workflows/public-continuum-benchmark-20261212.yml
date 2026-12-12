@@ -1,0 +1,64 @@
+name: Public atomic continuum benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-continuum-benchmark-20261212.yml']
+permissions:
+  contents: read
+jobs:
+  continuum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Download public SolarSoft Gaunt table and integrate thermal free-free band
+        run: |
+          python -m pip install numpy scipy
+          curl -fsSL --max-time 45 https://hesperia.gsfc.nasa.gov/ssw/packages/chianti/dbase/continuum/gffgu.dat -o gffgu.dat
+          python - <<'PY'
+          import hashlib,json,platform,numpy as np,scipy
+          from scipy.interpolate import RegularGridInterpolator
+          raw=open("gffgu.dat","rb").read()
+          # CHIANTI gffRead convention: 5 header lines, 41 x 81 rows (log10 gamma^2, log10 u, gff).
+          rows=np.array([list(map(float,l.split()[:3])) for l in raw.decode("ascii").splitlines()[5:5+41*81]])
+          assert rows.shape==(41*81,3)
+          g=np.unique(rows[:,0]);u=np.unique(rows[:,1])
+          assert len(g)==41 and len(u)==81 and np.all(rows[:,2]>0)
+          A=np.empty((41,81));A[np.searchsorted(g,rows[:,0]),np.searchsorted(u,rows[:,1])]=rows[:,2]
+          assert len(set(map(tuple,rows[:,:2])))==41*81
+          print("TABLE_HEADER",raw.decode("ascii").splitlines()[:5],flush=True)
+          print("TABLE_AXES",g.tolist(),u.tolist(),flush=True)
+          # Sutherland table may store positive dimensionless axes rather than their logarithms.
+          # Detect strictly positive axes and convert to log10 for interpolation;
+          # otherwise preserve the signed logarithmic axes, with range assertions.
+          gg=np.log10(g) if g.min()>0 else g
+          uu=np.log10(u) if u.min()>0 else u
+          interp=RegularGridInterpolator((gg,uu),A,bounds_error=True)
+          T=np.array([1e6,2.4e6,1e7])
+          out={"sha256":hashlib.sha256(raw).hexdigest(),"header":raw.decode("ascii").splitlines()[:5],"python":platform.python_version(),"numpy":np.__version__,"scipy":scipy.__version__,"g_range":g[[0,-1]].tolist(),"u_range":u[[0,-1]].tolist(),"T_K":T.tolist(),"band_A":[10,32],"ions":{}}
+          # Angle-integrated emissivity per n_e n_ion; standard nonrelativistic
+          # Maxwellian coefficient 6.8e-38 erg cm^3 s^-1 Hz^-1.
+          h=6.62607015e-27;k=1.380649e-16;c=2.99792458e10;Ry=13.605693122994*1.602176634e-12
+          for Z in range(1,9):
+              vals=[]
+              for n in (513,1025):
+                  nu=np.linspace(c/(32e-8),c/(10e-8),n);U=h*nu[None,:]/(k*T[:,None])
+                  G=np.broadcast_to(np.log10(Z*Z*Ry/(k*T[:,None])),U.shape)
+                  gf=interp(np.stack((G,np.log10(U)),axis=-1))
+                  spec=6.8e-38*Z**2*T[:,None]**-.5*np.exp(-U)*gf
+                  band=np.trapezoid(spec,nu,axis=1)
+                  assert np.all(band>0)
+                  vals.append({"n":n,"band_erg_cm3_s":band.tolist(),"gaunt_minmax":[float(gf.min()),float(gf.max())]})
+              out["ions"][str(Z)]=vals
+          print("FF_JSON_START");print(json.dumps(out));print("FF_JSON_END")
+          with open("continuum-results.json","w") as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-free-free-table-results
+          path: |
+            continuum-results.json
+            gffgu.dat
+          retention-days: 90
