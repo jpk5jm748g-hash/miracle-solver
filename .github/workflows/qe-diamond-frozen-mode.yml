@@ -1,0 +1,73 @@
+name: Public diamond frozen optical mode reference
+on:
+  push:
+    paths:
+      - '.github/workflows/qe-diamond-frozen-mode.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        a: ['3.5668','3.21012']
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      LATTICE: ${{ matrix.a }}
+    steps:
+      - name: Install public plane-wave solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y quantum-espresso
+          dpkg-query -W quantum-espresso
+      - name: Diamond frozen displacement energy and force response
+        run: |
+          mkdir -p evidence scratch
+          curl -fL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/C.pbe-n-kjpaw_psl.1.0.0.UPF -o C.pbe-n-kjpaw_psl.1.0.0.UPF
+          sha256sum C.pbe-n-kjpaw_psl.1.0.0.UPF | tee evidence/pseudo.sha256
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess,re
+          a=float(os.environ['LATTICE']); p=pathlib.Path('evidence'); rows=[]
+          for cut,k in [(50,4),(70,6)]:
+              for d in [0.,-.02,.02,-.04,.04,-.08,.08]:
+                  name=f'c{cut}_d{d:+.2f}'
+                  inp=f"""&CONTROL
+          calculation='scf',prefix='c',outdir='./scratch',pseudo_dir='./',tstress=.true.,tprnfor=.true.,
+          /
+          &SYSTEM
+          ibrav=2,A={a},nat=2,ntyp=1,ecutwfc={cut},ecutrho={cut*8},occupations='fixed',
+          /
+          &ELECTRONS
+          conv_thr=1.0d-11,mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          C 12.011 C.pbe-n-kjpaw_psl.1.0.0.UPF
+          ATOMIC_POSITIONS angstrom
+          C 0 0 0
+          C {-a/4+d:.12f} {a/4:.12f} {a/4:.12f}
+          K_POINTS automatic
+          {k} {k} {k} 0 0 0
+          """
+                  f=p/(name+'.in');f.write_text(inp);o=p/(name+'.out')
+                  with o.open('w') as h:
+                      r=subprocess.run(['pw.x','-in',str(f)],stdout=h,stderr=subprocess.STDOUT)
+                  s=o.read_text()
+                  if r.returncode or 'JOB DONE' not in s or 'convergence has been achieved' not in s:
+                      print(s[-4000:]);raise RuntimeError(name)
+                  e=float(re.findall(r'!\s+total energy\s+=\s*([-+\d.Ee]+)',s)[-1])
+                  force=re.findall(r'atom\s+2\s+type\s+1\s+force\s*=\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)',s)
+                  assert force
+                  row=dict(a_A=a,dx_A=d,cut_Ry=cut,k=k,energy_Ry=e,force2_Ry_bohr=list(map(float,force[-1])))
+                  rows.append(row);(p/'results.json').write_text(json.dumps(rows,indent=2))
+                  print('RESULT '+json.dumps(row),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diamond-mode-${{ matrix.a }}
+          path: evidence
+          retention-days: 7
