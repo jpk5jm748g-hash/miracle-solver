@@ -91,7 +91,13 @@ jobs:
                                       if not c.isActive():break
                                       before=state(c)
                                       old={int(x.getSerialNumber()) for x in c.secondaries}
-                                      mod.process(c)
+                                      try:
+                                          mod.process(c)
+                                      except TypeError:
+                                          if hasattr(c,'get'):
+                                              mod.process(c.get())
+                                          else:
+                                              ml=cp.ModuleList();ml.add(mod);ml.process(c)
                                       after=state(c);children=[]
                                       for x in c.secondaries:
                                           k=int(x.getSerialNumber())
@@ -122,58 +128,5 @@ jobs:
           path: |
             output/
             leaves.py
-            environment.txt
-          retention-days: 14
-  galaxy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: conda-incubator/setup-miniconda@v3
-        with:
-          activate-environment: crcheck
-          python-version: '3.11'
-          channels: conda-forge,crpropa
-          channel-priority: strict
-          auto-activate-base: false
-      - name: Public regular-field rigidity map
-        shell: bash -el {0}
-        env:
-          OMP_NUM_THREADS: '1'
-        run: |
-          conda install -y -c conda-forge crpropa::crpropa=3.3.1
-          conda list --explicit > environment.txt
-          mkdir -p output
-          cat > galaxy.py <<'PY'
-          import crpropa as cp
-          import math,csv
-          N=192
-          golden=math.pi*(3-math.sqrt(5))
-          dirs=[]
-          for i in range(N):
-              z=1-2*(i+.5)/N;p=i*golden;s=math.sqrt(1-z*z)
-              dirs.append(cp.Vector3d(s*math.cos(p),s*math.sin(p),z))
-          def xyz(v):return [float(v.x),float(v.y),float(v.z)]
-          with open("output/map.csv","w",newline="") as f:
-              w=csv.writer(f);w.writerow(["field","level","R_EeV","i","nx","ny","nz","bx","by","bz","px_kpc","py_kpc","pz_kpc","length_kpc","hit","energy_ratio"])
-              for model in ("JF12","JF12sol"):
-                  field=cp.JF12Field() if model=="JF12" else cp.JF12FieldSolenoidal()
-                  for level,tol,h in [(0,1e-4,100.),(1,1e-5,50.)]:
-                      sim=cp.ModuleList();sim.add(cp.PropagationCK(field,tol,.1*cp.parsec,h*cp.parsec))
-                      obs=cp.Observer();obs.add(cp.ObserverSurface(cp.Sphere(cp.Vector3d(0),20*cp.kpc)));obs.setDeactivateOnDetection(True);obs.setFlag("hit","1")
-                      sim.add(obs);sim.add(cp.MaximumTrajectoryLength(200*cp.kpc))
-                      for R in (2.5,5.,10.,20.,40.,80.):
-                          for i,n in enumerate(dirs):
-                              c=cp.Candidate(cp.ParticleState(-cp.nucleusId(1,1),R*cp.EeV,cp.Vector3d(-8.5,0,0)*cp.kpc,n));sim.run(c)
-                              w.writerow([model,level,R,i,*xyz(n),*xyz(c.current.getDirection()),*xyz(c.current.getPosition()/cp.kpc),c.getTrajectoryLength()/cp.kpc,int(c.hasProperty("hit")),c.current.getEnergy()/(R*cp.EeV)])
-                          f.flush();print("MAP",model,level,R,N,flush=True)
-          PY
-          python -u galaxy.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: public-galactic-map
-          path: |
-            output/
-            galaxy.py
             environment.txt
           retention-days: 14
