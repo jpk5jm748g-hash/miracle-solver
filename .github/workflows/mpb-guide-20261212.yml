@@ -1,0 +1,47 @@
+name: Vector dielectric guide mode benchmark
+on:
+  push:
+    branches: ["solver/mpb-guide-20261212"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mpb
+          dpkg-query -W mpb mpb-scm
+      - name: Symmetric oxide-clad silicon strip and pair
+        run: |
+          cat > guide.ctl <<'EOF'
+          (define-param res 32)
+          (define-param span 3)
+          (define-param pair #f)
+          (set! geometry-lattice (make lattice (size no-size span span)))
+          (set! resolution res)
+          (set! num-bands 1)
+          (set! tolerance 1e-9)
+          (set! default-material (make dielectric (index 1.444)))
+          (define si (make dielectric (index 3.476)))
+          (define (rail y) (make block (center 0 y 0) (size infinity 0.45 0.22) (material si)))
+          (set! geometry (if pair (list (rail -0.325) (rail 0.325)) (list (rail 0))))
+          (define f (/ 1.0 1.55))
+          (define (report p label)
+            (let* ((ks (find-k p f 1 1 (vector3 1 0 0) 1e-8 1.5 0.93 2.25))
+                   (k (car ks)))
+              (print "MODE," res "," span "," label "," k "," (/ k f) "\n")))
+          (if pair
+              (begin (report (+ EVEN-Z EVEN-Y) "pair_even_y") (report (+ EVEN-Z ODD-Y) "pair_odd_y"))
+              (report (+ EVEN-Z ODD-Y) "single"))
+          EOF
+          for r in 32 48 64; do
+            for span in 3 4; do
+              for pair in '#f' '#t'; do
+                mpb res=$r span=$span "pair=$pair" guide.ctl > "mode-$r-$span-$pair.log"
+                grep '^MODE,' "mode-$r-$span-$pair.log"
+              done
+            done
+          done
