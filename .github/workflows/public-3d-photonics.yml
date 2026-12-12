@@ -1,0 +1,143 @@
+name: Public 3D silicon photonics benchmarks
+on:
+  push:
+    branches: [solver-photonics-3d-20261212]
+    paths: ['.github/workflows/public-3d-photonics.yml']
+permissions:
+  contents: read
+jobs:
+  strip-dispersion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install MPB
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mpb
+          mkdir -p out
+          dpkg-query -W mpb > out/versions.txt
+      - name: Mode and group index sweep
+        run: |
+          set -euo pipefail
+          for r in 32 64; do
+            for width in 0.48 0.50 0.52; do
+              for height in 0.21 0.22 0.23; do
+                tag="r${r}-w${width}-h${height}"
+                cat > "out/$tag.ctl" <<EOF
+          (set! geometry-lattice (make lattice (size 3 3 no-size)))
+          (set! default-material (make dielectric (index 1.444)))
+          (set! geometry (list (make block (center 0 0 0) (size $width $height infinity) (material (make dielectric (index 3.473))))))
+          (set! resolution $r)
+          (set! num-bands 1)
+          (set! tolerance 1e-8)
+          (define ks (find-k NO-PARITY (/ 1 1.55) 1 1 (vector3 0 0 1) 1e-6 1.5 0.94 2.25))
+          (set! k-points (list (vector3 0 0 (car ks))))
+          (run)
+          (print "RESULT $tag neff=" (* 1.55 (car ks)) " vg=" (vector3-z (compute-one-group-velocity 1)) "\n")
+          EOF
+                mpb "out/$tag.ctl" > "out/$tag.log" 2>&1
+                grep '^RESULT ' "out/$tag.log"
+              done
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strip-dispersion
+          path: out/
+          retention-days: 90
+  fdtd-3d:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install Meep
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep
+          mkdir -p out
+          dpkg-query -W python3-meep > out/versions.txt
+      - name: Finite-width step scattering with PML
+        run: |
+          cat > out/step.py <<'PY'
+          import meep as mp
+          import json
+          import numpy as np
+          import sys
+          r=int(sys.argv[1])
+          f=1/1.55
+          df=0.12
+          cell=mp.Vector3(7,3,3)
+          si=mp.Medium(index=3.473)
+          ox=mp.Medium(index=1.444)
+          def calc(step, ref=None):
+              g=[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,.5,.22),material=si)]
+              if step:
+                  g.append(mp.Block(center=mp.Vector3(1.75,0,0),size=mp.Vector3(3.5,.7,.22),material=si))
+              src=mp.EigenModeSource(mp.GaussianSource(f,fwidth=df),center=mp.Vector3(-2,0,0),size=mp.Vector3(0,1.6,1.6),direction=mp.X,eig_band=1,eig_match_freq=True)
+              sim=mp.Simulation(cell_size=cell,resolution=r,boundary_layers=[mp.PML(.7)],geometry=g,default_material=ox,sources=[src])
+              refl=sim.add_flux(f,.06,5,mp.FluxRegion(center=mp.Vector3(-1.3,0,0),size=mp.Vector3(0,1.5,1.5)))
+              tran=sim.add_flux(f,.06,5,mp.FluxRegion(center=mp.Vector3(1.7,0,0),size=mp.Vector3(0,1.5,1.5)))
+              if ref is not None: sim.load_minus_flux_data(refl,ref)
+              sim.run(until_after_sources=80)
+              a=np.array(mp.get_fluxes(refl)); b=np.array(mp.get_fluxes(tran))
+              data=sim.get_flux_data(refl) if ref is None else None
+              sim.reset_meep()
+              return a,b,data
+          a,b,data=calc(False)
+          c,d,_=calc(True,data)
+          assert np.all(b>0)
+          rec=dict(resolution=r, frequencies=np.linspace(f-.03,f+.03,5).tolist(),incident_flux=b.tolist(),reference_input_flux=a.tolist(),reflected_flux=c.tolist(),transmitted_flux=d.tolist(),T=(d/b).tolist(),R=(-c/b).tolist())
+          print("RESULT "+json.dumps(rec))
+          with open(f"out/fdtd-{r}.json","w") as fp:json.dump(rec,fp,indent=2)
+          PY
+          set -euo pipefail
+          for r in 16 24; do
+            /usr/bin/python3 out/step.py "$r" > "out/fdtd-$r.log" 2>&1
+            grep '^RESULT ' "out/fdtd-$r.log"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fdtd-3d-step
+          path: out/
+          retention-days: 90
+  receiver-rc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          mkdir -p out
+          dpkg-query -W ngspice > out/versions.txt
+      - name: RC receiver surrogate including reset and integrated charge
+        run: |
+          cat > out/receiver.cir <<'EOF'
+          Ideal switched integrator, generic electrical benchmark
+          Iphoto 0 n PULSE(0 20u 20p 0.1p 0.1p 18p 40p)
+          Cint n 0 10f
+          Rleak n 0 1G
+          Vreset ctl 0 PULSE(1 0 19p 0.1p 0.1p 20p 40p)
+          Sreset n 0 ctl 0 sw
+          .model sw SW(Ron=20 Roff=1e12 Vt=0.5 Vh=0.05)
+          .tran 0.05p 160p
+          .meas tran v1 FIND v(n) AT=38.5p
+          .meas tran reset1 FIND v(n) AT=55p
+          .meas tran v2 FIND v(n) AT=78.5p
+          .control
+          run
+          wrdata out/receiver-wave.dat time v(n) v(ctl)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b out/receiver.cir > out/receiver.log 2>&1
+          cat out/receiver.log
+          grep 'v1 *=' out/receiver.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: receiver-rc
+          path: out/
+          retention-days: 90
