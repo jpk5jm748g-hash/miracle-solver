@@ -9,19 +9,26 @@ permissions:
 jobs:
   slab:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
-      - name: Install packaged Meep
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: maxwell-reference
+          create-args: >-
+            python=3.11
+            pymeep
+            -c conda-forge
+      - name: Record installed Meep
+        shell: bash -el {0}
         run: |
           mkdir -p evidence
-          sudo apt-get update
-          sudo apt-get install -y python3-meep
-          dpkg-query -W python3-meep 'libmeep*' > evidence/versions.txt
+          micromamba list --explicit > evidence/versions.txt
           echo "$GITHUB_SHA $GITHUB_RUN_ID" > evidence/run.txt
       - name: Independent analytical slab benchmark
+        shell: bash -el {0}
         run: |
           cat > evidence/slab.py <<'PY'
           import json, math, meep as mp
@@ -55,10 +62,11 @@ jobs:
           assert rows[-1]["energy_error"]<.02 and rows[-1]["R_error"]<.03
           PY
           set -o pipefail
-          /usr/bin/python3 evidence/slab.py 2>&1 | tee evidence/solver.log
+          python evidence/slab.py 2>&1 | tee evidence/solver.log
       - name: Save checksums
         if: always()
         run: |
+          mkdir -p evidence
           cd evidence
           find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
       - uses: actions/upload-artifact@v4
