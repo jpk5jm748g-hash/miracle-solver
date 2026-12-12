@@ -1,0 +1,79 @@
+name: Public archive consensus recovery audit
+on:
+  push:
+    branches: [public-archive-consensus-audit-20261212]
+    paths: ['.github/workflows/public-archive-consensus-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        variant: [sample0, full]
+    steps:
+      - name: Install and compile public solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libboost-dev libboost-program-options-dev libboost-random-dev cd-hit kalign python3-biopython
+          mkdir -p evidence
+          dpkg-query -W libboost-dev libboost-program-options-dev libboost-random-dev cd-hit kalign python3-biopython | tee evidence/versions.txt
+          git clone https://github.com/reinhardh/dna_rs_coding.git rs
+          git -C rs checkout --detach 455e1a5182bf64281f54d434a4ed5ca456c2373e
+          sed -i '1s/^/#include <bitset>\n/' rs/include/GF2M.hpp
+          make -C rs/simulate texttodna
+          g++ --version | head -1
+      - name: Reproduce public consensus stage and test bytes
+        env:
+          VARIANT: ${{ matrix.variant }}
+        shell: bash
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import hashlib,pathlib,subprocess,json,random,sys,runpy,os,shutil
+          root=pathlib.Path.cwd()
+          bench='https://raw.githubusercontent.com/fml-ethz/dt4dds-benchmark/0928fd7f26709ce63fd4d0765c50db1be8af0f7d/'
+          data='https://raw.githubusercontent.com/fml-ethz/dt4dds-benchmark_notebooks/c45b36098bb3ded2d0c75d6b0e7468056841b7cb/'
+          def fetch(url,path,sha=None):
+              subprocess.run(['curl','-fsSL','--retry','2','--max-time','90',url,'-o',str(path)],check=True)
+              x=path.read_bytes()
+              if sha: assert hashlib.sha1(b'blob '+str(len(x)).encode()+b'\0'+x).hexdigest()==sha
+              return hashlib.sha256(x).hexdigest()
+          variant=os.environ['VARIANT']
+          suffix='.downsampled.0' if variant=='sample0' else ''
+          sha='c778dac1bae5eaf508bc223eda99f26bcc795bfe' if suffix else 'da4e1a48a7015170bc4dfbd68b1d1d4741993337'
+          readhash=fetch(data+'07_PoolExperiments/exp_data/bestcase/Cov1000/demultiplexed/rs_max.txt'+suffix,root/'reads.txt',sha)
+          pad=root/'padtrim.py'; parse=root/'parse_clusters.py'; consensus=root/'cluster2consensus.py'
+          for p,u in [(pad,'dt4dds_benchmark/codecs/bin/tool_padtrim/padtrim.py'),(parse,'dt4dds_benchmark/clustering/bin/clustering_cdhit/parse_clusters.py'),(consensus,'dt4dds_benchmark/clustering/bin/tool_kalign/cluster2consensus.py')]:
+              print('SCRIPT_SHA256',p.name,fetch(bench+u,p),flush=True)
+          # Match the public wrapper's executable layout, use distribution Kalign.
+          k=root/'code/build/src/kalign'; k.parent.mkdir(parents=True,exist_ok=True)
+          k.symlink_to(shutil.which('kalign'))
+          rows=(root/'reads.txt').read_text().splitlines()
+          with open('reads.fa','w') as f:
+              for i,s in enumerate(rows,1): f.write(f'>{i}\n{s}\n')
+          subprocess.run(['cd-hit-est','-i','reads.fa','-o','cluster.fa','-sf','1','-bak','1','-c','0.85','-n','6','-T','1'],check=True,stdout=open('evidence/cdhit.log','w'),stderr=subprocess.STDOUT,timeout=180)
+          subprocess.run([sys.executable,str(parse),'reads.fa','cluster.fa.bak.clstr','clusters.txt'],check=True,timeout=45)
+          subprocess.run([sys.executable,str(consensus),'clusters.txt','consensus.txt'],check=True,stdout=open('evidence/consensus.log','w'),stderr=subprocess.STDOUT,timeout=180)
+          random.seed(20261212)
+          sys.argv=[str(pad),'consensus.txt','padded.txt','102'];runpy.run_path(str(pad),run_name='__main__')
+          out=root/'evidence/recovered.bin'
+          r=subprocess.run([str(root/'rs/simulate/texttodna'),'--decode','--n','928','--k','927','--nuss','12','--K','32','--N','34','--numblocks','1','--input='+str(root/'padded.txt'),'--output='+str(out)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60)
+          (root/'evidence/decoder.log').write_bytes(r.stdout)
+          original=root/'original.bin'
+          oh=fetch(bench+'input_files/pool/19kB.tar.gz',original,'bf1f8afe33af93f962e703f01683e81797bc58d7')
+          b=out.read_bytes() if out.exists() else None
+          rec=dict(variant=variant,reads=len(rows),clusters=len((root/'consensus.txt').read_text().splitlines()),input_sha256=readhash,original_sha256=oh,original_bytes=original.stat().st_size,output_sha256=hashlib.sha256(b).hexdigest() if b is not None else None,output_bytes=len(b) if b is not None else None,returncode=r.returncode,identical=b==original.read_bytes(),byte_mismatches=(sum(a!=c for a,c in zip(b,original.read_bytes()))+abs(len(b)-original.stat().st_size)) if b is not None else None)
+          (root/'evidence/result.json').write_text(json.dumps(rec,indent=2,sort_keys=True))
+          print('CONSENSUS_RECOVERY',json.dumps(rec,sort_keys=True),flush=True)
+          PY
+      - name: Preserve bounded public audit outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-consensus-audit-${{ matrix.variant }}
+          path: evidence/
+          retention-days: 90
