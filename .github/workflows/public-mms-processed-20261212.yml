@@ -1,0 +1,31 @@
+name: Public MMS processed data download
+on:
+  push:
+    paths:
+      - '.github/workflows/public-mms-processed-20261212.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Retrieve and verify published archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p public-mms
+          cd public-mms
+          curl --fail --location --retry 1 --connect-timeout 20 --max-time 90 'https://zenodo.org/api/records/18437216/files/MMS_magnetic_null_detection_processed_dataset.zip/content' -o source.zip
+          echo '054e91e51277c24fedeaaaa07f1eda57  source.zip' | md5sum -c
+          sha256sum source.zip | tee SHA256SUMS.txt
+          unzip -t source.zip > archive-test.txt
+          unzip -l source.zip > archive-index.txt
+          test "$(stat -c %s source.zip)" = 22909158
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-mms-processed-dataset
+          path: public-mms/
+          retention-days: 90
