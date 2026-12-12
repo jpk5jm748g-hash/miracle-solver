@@ -1,0 +1,31 @@
+name: Generic Lorentz TEM interval benchmark
+on:
+  push:
+    branches: ['benchmark/lorentz-tem-20261212']
+permissions:
+  contents: read
+jobs:
+  interval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install python-flint==0.8.0
+      - name: Exact transfer interval evaluation
+        run: |
+          set -o pipefail
+          mkdir -p certificate
+          python benchmarks/lorentz_tem_20261212.py 2>&1 | tee certificate/run.log
+      - name: Preserve raw interval results and inputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lorentz-tem-certificate
+          path: |
+            certificate/
+            benchmarks/lorentz_tem_20261212.py
+            .github/workflows/lorentz-tem-20261212.yml
+          retention-days: 90
