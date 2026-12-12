@@ -1,0 +1,82 @@
+name: Public multi-region Argos and IGRF benchmark
+on:
+  push:
+    branches: [public-navigation-data-audit-20261130]
+    paths: ['.github/workflows/public-marine-argos-igrf.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: python3 -m pip install --user --break-system-packages numpy==2.2.6 pandas==2.2.3 ppigrf==2.0.0
+      - name: Verify public historical Argos tracks and reference magnetic fields
+        run: |
+          python3 - <<'PY'
+          import urllib.request as ur,hashlib,io,json,datetime as dt,sys,platform,importlib.metadata as md
+          import numpy as np,pandas as pd,ppigrf
+          print("ENV",sys.version,platform.platform(),[(s,md.version(s)) for s in ["numpy","pandas","ppigrf"]],flush=True)
+          pinned="fbcd4e910868a980af43ca83d868d60b70f8cd6d"
+          files=[("Qatar","Qatar_Marshall_Cm_2014_2015.csv","f27be07eaa5e5558f6708ad9526641036af32b8d"),("Brazil","Brazil_Domit_Cm_2016_2020.csv","862c0ae66876139e7e804412c5c2a982d4a14c88"),("GoM_L","GoM_Lamont_Cm_2011_2020.csv","df0949e9dadfca5d52657bb8026e0d64eb8d8678"),("GoM_F","GoM_Fuentes_Cm_2016_2017.csv","e4a2714fdb75a819c2f4c2f7c1d3515d2717fdf6")]
+          ds=[]
+          for region,name,blob in files:
+            url=f"https://raw.githubusercontent.com/joshcullen/transferableSDM/{pinned}/Raw_data/{name}"
+            with ur.urlopen(url,timeout=25) as f:raw=f.read(3000001)
+            assert hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()==blob
+            q=pd.read_csv(io.BytesIO(raw),low_memory=False)
+            assert {"Ptt","Date","Latitude","Longitude","Quality"}<=set(q.columns)
+            print("SOURCE",json.dumps(dict(region=region,url=url,sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw),rows=len(q),quality={str(k):int(v) for k,v in q.Quality.value_counts(dropna=False).items()})),flush=True)
+            # Select only reported Argos location classes 2 and 3; no interpolated SSM input.
+            q=q[pd.to_numeric(q.Quality,errors="coerce").isin([2,3])].copy()
+            ident=q["Ptt"].astype(str)
+            if "DeployID" in q:ident=ident+"|"+q.DeployID.fillna("missing").astype(str)
+            q=pd.DataFrame(dict(id=region+"|"+ident,t=pd.to_datetime(q.Date,format="%Y-%m-%d %H:%M:%S",utc=True,errors="coerce"),lat=pd.to_numeric(q.Latitude,errors="coerce"),lon=pd.to_numeric(q.Longitude,errors="coerce")))
+            ds.append(q)
+          d=pd.concat(ds,ignore_index=True).dropna()
+          d=d[d.lat.between(-90,90)&d.lon.between(-180,180)]
+          dayfirst=False
+          dup=int(d.duplicated(["id","t"],keep=False).sum());d=d[~d.duplicated(["id","t"],keep=False)].sort_values(["id","t"]).reset_index(drop=True)
+          print("COHORT",json.dumps(dict(rows=len(d),ids=int(d.id.nunique()),duplicate_rows=dup,start=str(d.t.min()),end=str(d.t.max()),dayfirst=dayfirst)),flush=True)
+          R=6371.0088
+          def dis(x,y,z,w):
+            hh=np.sin((z-x)/2)**2+np.cos(x)*np.cos(z)*np.sin((w-y)/2)**2
+            return 2*np.arcsin(np.sqrt(np.clip(hh,0,1)))
+          def bearing(x,y,z,w):return np.arctan2(np.sin(w-y)*np.cos(z),np.cos(x)*np.sin(z)-np.sin(x)*np.cos(z)*np.cos(w-y))
+          def step(x,y,b,l):
+            z=np.arcsin(np.clip(np.sin(x)*np.cos(l)+np.cos(x)*np.sin(l)*np.cos(b),-1,1));w=y+np.arctan2(np.sin(b)*np.sin(l)*np.cos(x),np.cos(l)-np.sin(x)*np.sin(z));return z,w
+          lat=np.deg2rad(d.lat.to_numpy());lon=np.deg2rad(d.lon.to_numpy());year=d.t.dt.year.to_numpy()
+          decl=np.empty(len(d))
+          for yr in np.unique(year):
+            ii=np.flatnonzero(year==yr)
+            for j in range(0,len(ii),2048):
+              ix=ii[j:j+2048];e,n,u=ppigrf.igrf(d.lon.to_numpy()[ix],d.lat.to_numpy()[ix],0,dt.datetime(int(yr),1,1))
+              decl[ix]=np.arctan2(np.asarray(e).reshape(-1),np.asarray(n).reshape(-1))
+          assert np.isfinite(decl).all()
+          print("FIELD_POSITIONS",len(decl),flush=True)
+          for H in (12,24):
+            rr=[];interpolated=0;exact=0
+            for g,df in d.groupby("id",sort=False):
+              ix=df.index.to_numpy();t=df.t.astype("int64").to_numpy()/1e9
+              for j in range(1,len(ix)):
+                a,b=ix[j-1:j+1];gap=t[j]-t[j-1];target=t[j]+H*3600
+                if not 3600<=gap<=48*3600:continue
+                length=dis(lat[a],lon[a],lat[b],lon[b]);speed=R*1000*length/gap
+                if speed>3:continue
+                k=np.searchsorted(t,target)
+                if k>=len(t):continue
+                if t[k]==target: x,y=lat[ix[k]],lon[ix[k]];exact+=1
+                else:
+                  if k<=j or target-t[k-1]>3*3600 or t[k]-target>3*3600:continue
+                  u,v=ix[k-1:k+1];f=(target-t[k-1])/(t[k]-t[k-1]);x,y=step(lat[u],lon[u],bearing(lat[u],lon[u],lat[v],lon[v]),f*dis(lat[u],lon[u],lat[v],lon[v]));interpolated+=1
+                h0=bearing(lat[a],lon[a],lat[b],lon[b]);h=bearing(lat[b],lon[b],lat[a],lon[a])+np.pi
+                length=length*H*3600/gap
+                def err(ang):
+                  z,w=step(lat[b],lon[b],ang,length);return float(R*dis(z,w,x,y))**2
+                rr.append([g,float(R*dis(lat[b],lon[b],x,y))**2,err(h),err(h0),err(h0+decl[b]-decl[a])])
+            if not rr:
+              print("MARINE_EMPTY",H,flush=True);continue
+            z=pd.DataFrame(rr,columns=["id","persist","transport","geo","mag"]);means=z.groupby("id").mean();gain=means.geo-means.mag
+            print("MARINE",json.dumps(dict(hours=H,origins=len(z),ids=len(means),exact=exact,interpolated=interpolated,pooled_rmse={k:float(np.sqrt(z[k].mean())) for k in means},balanced_rmse={k:float(np.sqrt(means[k].mean())) for k in means},positive=int((gain>0).sum()),negative=int((gain<0).sum()),region_counts={str(k):int(v) for k,v in z.id.str.split("|",regex=False).str[0].value_counts().items()},mean_gain=float(gain.mean()),min_gain=float(gain.min()),max_gain=float(gain.max()))),flush=True)
+          PY
