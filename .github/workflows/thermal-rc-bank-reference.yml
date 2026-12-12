@@ -1,0 +1,77 @@
+name: Multi-channel passive thermal RC reference
+on:
+  push:
+    branches: [thermal-rc-bank-reference-20261212]
+    paths: ['.github/workflows/thermal-rc-bank-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CPU circuit solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice python3-numpy
+      - name: Generate and test a synthetic 312-node thermal RC chain
+        run: |
+          mkdir -p reference-results
+          cd reference-results
+          dpkg-query -W ngspice python3-numpy > environment.txt
+          echo "$GITHUB_SHA" >> environment.txt
+          cat > verify.py <<'PY'
+          import numpy as np, subprocess, json, csv
+          N=312; R=5000.; C=2e-9; Rlink=50000.; Rdrv=5.; Rh=500.; t0=1e-6; rise=1e-8
+          v=0.8+2.5*((np.arange(N)*73)%311)/310
+          L=np.zeros((N,N)); lines=['Synthetic thermal RC chain, no device-specific data']
+          for j,x in enumerate(v):
+              lines += [f'V{j} d{j} 0 PULSE(0 {x:.15g} 1u 10n 10n 100u 200u)',f'Rs{j} d{j} h{j} {Rdrv}',f'Rh{j} h{j} 0 {Rh}',f'B{j} 0 t{j} I=V(h{j})*V(h{j})/{Rh}',f'Rt{j} t{j} 0 {R}',f'Ct{j} t{j} 0 {C}']
+              if j:
+                  lines.append(f'Rl{j} t{j-1} t{j} {Rlink}')
+                  L[j,j]+=1; L[j-1,j-1]+=1; L[j,j-1]-=1; L[j-1,j]-=1
+          lines+=['.options reltol=1e-7 abstol=1e-12 vntol=1e-8','.control','tran 0.2u 80u 0 0.1u','set wr_singlescale','set wr_vecnames','set numdgt=15','wrdata transient.dat '+' '.join(f'v(t{i})' for i in range(N)), 'quit','.endc','.end']
+          open('bank.cir','w').write('\n'.join(lines)+'\n')
+          with open('ngspice.log','w') as f: subprocess.run(['ngspice','-b','bank.cir'],stdout=f,stderr=subprocess.STDOUT,check=True)
+          a=np.loadtxt('transient.dat',skiprows=1)
+          assert a.shape[1]==N+1 and a.shape[0]>700
+          K=np.eye(N)+R/Rlink*L
+          lam,U=np.linalg.eigh(K)
+          p=v*v*Rh/(Rh+Rdrv)**2
+          ss=np.linalg.solve(K,R*p)
+          coeff=U.T@ss
+          def step(t): return ((1-np.exp(-np.maximum(t,0)[:,None]*lam[None,:]/(R*C)))*coeff[None,:])@U.T
+          t=a[:,0]; y=a[:,1:]
+          lo=step(t-t0-rise); hi=step(t-t0)
+          dev=float(max(np.max(lo-y),np.max(y-hi),0))
+          conservation=float(np.max(abs(np.sum(y,axis=1)-np.sum(p)*R*(1-np.exp(-np.maximum(t-t0,0)/(R*C)))))) # includes finite rise
+          assert dev<0.02,(dev,a.shape)
+          assert np.min(y)>-0.0001 and np.max(y)<R*np.max(p)+0.02
+          summary=dict(channels=N,samples=int(len(a)),scalar_samples=int(y.size),max_interval_violation_K=dev,peak_K=float(y.max()),full_source_power_W=float(np.sum(v*v/(Rh+Rdrv))),max_steady_K=float(max(ss)),finite_rise_sum_difference_K=conservation,scope='synthetic chain; no PDK or production circuit')
+          open('summary.json','w').write(json.dumps(summary,indent=2)+'\n')
+          print('RESULT',json.dumps(summary))
+          print('PASS: all thermal nodes, all transient samples compared to analytic finite-rise bracket')
+          PY
+          /usr/bin/python3 verify.py
+          gzip -n transient.dat
+          sha256sum bank.cir verify.py ngspice.log transient.dat.gz summary.json environment.txt > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Permanent public reference backup
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reference-results
+          git diff --cached --quiet || git commit -m "Preserve synthetic thermal benchmark run ${GITHUB_RUN_ID}"
+          git push origin HEAD:thermal-rc-bank-reference-20261212
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thermal-rc-reference
+          path: reference-results/
+          retention-days: 90
