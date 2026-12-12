@@ -1,0 +1,86 @@
+name: Generic two-input dielectric polarization benchmark
+on:
+  push:
+    branches: ['solver-check/polarization-two-input-20261212']
+    paths: ['.github/workflows/meep-two-input-polarization.yml']
+permissions:
+  contents: read
+jobs:
+  polar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {res: 16, pml: 0.75, transverse: 3, axial: 8, segments: 32}
+          - {res: 20, pml: 0.75, transverse: 3, axial: 8, segments: 32}
+          - {res: 16, pml: 1.0, transverse: 4, axial: 9, segments: 64}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      RES: ${{ matrix.res }}
+      PML: ${{ matrix.pml }}
+      TRANSVERSE: ${{ matrix.transverse }}
+      AXIAL: ${{ matrix.axial }}
+      SEGMENTS: ${{ matrix.segments }}
+    steps:
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: polarization
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+          init-shell: bash
+      - name: Both input parities and complex port coefficients
+        shell: micromamba-shell {0}
+        run: |
+          python - <<'PY'
+          import os, math, json
+          import numpy as np
+          import meep as mp
+          res=int(os.environ["RES"]); pml=float(os.environ["PML"])
+          trans=float(os.environ["TRANSVERSE"]); axial=float(os.environ["AXIAL"])
+          N=int(os.environ["SEGMENTS"])
+          print("VERSIONS",mp.__version__,np.__version__,flush=True)
+          w,h=0.60,0.32
+          mat=mp.Medium(index=2.5)
+          cell=mp.Vector3(axial,trans,trans)
+          ap=mp.Vector3(0,1.5,1.5)
+          fc=1.0
+          parity=[mp.EVEN_Z+mp.ODD_Y,mp.ODD_Z+mp.EVEN_Y]
+          # Generic open 90 degree twist, not a closed Moebius loop.
+          for twist in (0,1):
+              cols=[]
+              geom=[mp.Block(mp.Vector3(axial/2-2,w,h),center=mp.Vector3(-(axial/2+2)/2),material=mat)]
+              for j in range(N):
+                  theta=twist*math.pi/2*(j+0.5)/N
+                  c,s=math.cos(theta),math.sin(theta)
+                  geom.append(mp.Block(mp.Vector3(4/N,w,h),center=mp.Vector3(-2+4*(j+0.5)/N),
+                         e2=mp.Vector3(0,c,s),e3=mp.Vector3(0,-s,c),material=mat))
+              geom.append(mp.Block(mp.Vector3(axial/2-2,w,h),center=mp.Vector3((axial/2+2)/2),
+                         e2=mp.Vector3(0,1-twist,twist),e3=mp.Vector3(0,-twist,1-twist),material=mat))
+              for inp in (0,1):
+                  src=mp.EigenModeSource(src=mp.GaussianSource(fc,fwidth=.2),center=mp.Vector3(-3),
+                      size=ap,direction=mp.X,eig_band=1,eig_parity=parity[inp],eig_match_freq=True)
+                  sim=mp.Simulation(cell_size=cell,dimensions=3,resolution=res,
+                      boundary_layers=[mp.PML(pml)],geometry=geom,sources=[src])
+                  ms=[sim.add_mode_monitor(fc,0,1,mp.ModeRegion(center=mp.Vector3(x),size=ap,direction=mp.X)) for x in (-2.5,2.5)]
+                  sim.run(until_after_sources=80)
+                  a=np.array([[sim.get_eigenmode_coefficients(m,[1],eig_parity=p,direction=mp.X).alpha[0,0,:] for p in parity] for m in ms])
+                  assert abs(a[0,inp,0])>0 and np.all(np.isfinite(a))
+                  cols.append(a)
+                  d=dict(res=res,pml=pml,trans=trans,axial=axial,segments=N,twist=twist,input=inp,
+                         re=a.real.tolist(),im=a.imag.tolist())
+                  print("PORTJSON "+json.dumps(d,separators=(",",":")),flush=True)
+                  sim.reset_meep()
+              a=np.stack(cols,axis=-1)
+              P=a[0,:,0,:]; R=a[0,:,1,:]; B=a[1,:,0,:]
+              assert np.linalg.cond(P)<100
+              T=B@np.linalg.inv(P); R=R@np.linalg.inv(P)
+              d=dict(res=res,pml=pml,trans=trans,axial=axial,segments=N,twist=twist,
+                     condition=float(np.linalg.cond(P)),T_re=T.real.tolist(),T_im=T.imag.tolist(),
+                     R_re=R.real.tolist(),R_im=R.imag.tolist(),
+                     T_power=(abs(T)**2).tolist(),R_power=(abs(R)**2).tolist(),
+                     transmission_singular_values=np.linalg.svd(T,compute_uv=False).tolist(),
+                     selected_sum_eigenvalues=np.linalg.eigvalsh(T.conj().T@T+R.conj().T@R).tolist())
+              print("MATRIXJSON "+json.dumps(d,separators=(",",":")),flush=True)
+          PY
