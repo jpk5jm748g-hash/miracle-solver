@@ -34,9 +34,9 @@ jobs:
           export OMP_NUM_THREADS=1
           mkdir -p bench/pseudo
           cd bench
-          micromamba list > version.txt
-          command -v pw.x
-          command -v ph.x
+          micromamba list -n qe76 > version.txt
+          micromamba run -n qe76 which pw.x
+          micromamba run -n qe76 which ph.x
           for el in Ga As; do
             curl -fL --retry 2 "https://raw.githubusercontent.com/PseudoDojo/ONCVPSP-PBE-SR/823b18f7701b6303e0e69114eaa645173f706600/$el/${el}_std.upf" -o "pseudo/$el.upf"
           done
@@ -65,7 +65,7 @@ jobs:
           K_POINTS automatic
           $K $K $K 0 0 0
           EOF
-            mpiexec -n 1 pw.x -in "$label.in" > "$label.out" 2>&1
+            micromamba run -n qe76 mpiexec -n 1 pw.x -in "$label.in" > "$label.out" 2>&1
             grep -q 'JOB DONE' "$label.out"
           }
           run_scf base 0.0 1.413325
@@ -83,7 +83,7 @@ jobs:
           /
           0.0 0.0 0.0
           EOF
-            mpiexec -n 1 ph.x -in gamma.in > gamma.out 2>&1
+            micromamba run -n qe76 mpiexec -n 1 ph.x -in gamma.in > gamma.out 2>&1
             grep -q 'JOB DONE' gamma.out
           fi
       - uses: actions/upload-artifact@v4
