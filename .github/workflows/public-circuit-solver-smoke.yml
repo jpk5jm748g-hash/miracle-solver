@@ -1,0 +1,65 @@
+name: Public circuit solver smoke
+on:
+  push:
+    branches: [public-circuit-solver-smoke-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install free specialist solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice iverilog yosys
+          ngspice --version
+          iverilog -V
+          yosys -V
+      - name: Public textbook RC and logic fixtures only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > rc.cir <<'EOF'
+          * textbook 1 V RC step, no research data
+          V1 in 0 PWL(0 0 1n 1 5m 1)
+          R1 in out 1k
+          C1 out 0 1u IC=0
+          .tran 1u 5m uic
+          .meas tran at_tau FIND v(out) AT=1m
+          .print tran v(out)
+          .end
+          EOF
+          ngspice -b rc.cir > rc.log
+          grep -i at_tau rc.log
+          python3 - <<'PY'
+          import re,math
+          s=open('rc.log').read()
+          m=re.search(r'at_tau\s*=\s*([0-9.eE+-]+)',s)
+          assert m
+          x=float(m.group(1)); expected=1-math.exp(-1)
+          assert abs(x-expected)<0.002,(x,expected)
+          print('RC PASS',x,expected)
+          PY
+          cat > cmp.v <<'EOF'
+          module cmp(input [1:0] a,b, output y);
+            assign y = b>a;
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+          reg [1:0] a,b; wire y; integer i,j;
+          cmp dut(a,b,y);
+          initial begin
+            for(i=0;i<4;i=i+1) for(j=0;j<4;j=j+1) begin
+              a=i;b=j;#1;if(y!==(j>i)) $fatal(1,"FAIL");
+            end
+            $display("logic PASS: 16");$finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -o sim cmp.v tb.v
+          vvp sim
+          yosys -Q -p 'read_verilog cmp.v; synth -top cmp; stat' | tee synth.log
+          grep -E 'cells|cell' synth.log | tail -10
