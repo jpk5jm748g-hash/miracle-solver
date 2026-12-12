@@ -1,0 +1,69 @@
+name: Public methane OH torsional diagnostic
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pyscf-methane-oh-torsion-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - name: Rigid OH azimuth scan about C to O axis, public prior geometry
+        run: |
+          python -u - <<'PY'
+          import numpy as np, scipy, scipy.linalg as la, pyscf, json, os, math, platform
+          from pyscf import gto,dft
+          from scipy.constants import atomic_mass,c,physical_constants
+          x=np.array([[.00475271954,.007141365,-.01187399936],[-.1502147867,.0909788442,2.3865102039],[1.9995034444,.1736699842,-.5004345812],[-1.1099431581,1.6290115069,-.6237826958],[-.8175265444,-1.8030843412,-.5515249837],[.0602550332,.1060078271,4.7174510604],[1.7927408966,-.5083542381,4.8980033173]])
+          sy=['C','H','H','H','H','O','H']
+          out=dict(pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,python=platform.python_version(),platform=platform.platform(),sha=os.environ['GITHUB_SHA'],run_id=os.environ['GITHUB_RUN_ID'],method='UKS B3LYP/6-31G*, fixed geometry except terminal OH azimuth',scan=[])
+          def save():
+              with open('torsion-diagnostic.json','w') as f:json.dump(out,f,indent=2)
+          def mf(x,lev):
+              m=gto.M(atom=list(zip(sy,x)),unit='Bohr',basis='6-31g*',spin=1,verbose=0)
+              f=dft.UKS(m); f.xc='b3lyp';f.grids.level=lev;f.conv_tol=1e-10;f.max_cycle=100;f.kernel()
+              if not f.converged:
+                  n=f.newton();n.max_cycle=60;n.kernel(f.mo_coeff,f.mo_occ);f.kernel(dm0=n.make_rdm1())
+              if not f.converged:raise RuntimeError('SCF not converged')
+              return f
+          f=mf(x,5);m=f.mol;mass=m.atom_mass_list(isotope_avg=True);root=np.repeat(np.sqrt(mass),3)
+          xc=x-(mass[:,None]*x).sum(axis=0)/mass.sum()
+          B=np.column_stack([np.tile(e,(len(x),1)).ravel() for e in np.eye(3)]+[np.cross(np.tile(e,(len(x),1)),xc).ravel() for e in np.eye(3)])
+          Q=la.null_space((root[:,None]*B).T)
+          H=f.Hessian().kernel().transpose(0,2,1,3).reshape(21,21)
+          M=Q.T@(H/root[:,None]/root[None,:])@Q;lam,U=la.eigh((M+M.T)/2)
+          axis=x[5]-x[0];axis=axis/la.norm(axis);v=x[6]-x[5]
+          tangent=np.zeros_like(x);tangent[6]=np.cross(axis,v)
+          a=Q.T@(root*tangent.ravel());I=float(a@a)
+          conv=math.sqrt(physical_constants['Hartree energy'][0]/(atomic_mass*physical_constants['Bohr radius'][0]**2))/(2*math.pi*c*100)
+          out.update(reference_E_Ha=float(f.e_tot),reference_gradient_max=float(abs(f.nuc_grad_method().kernel()).max()),frequencies_cm1=(np.sign(lam)*np.sqrt(abs(lam))*conv).tolist(),projected_inertia_amu_bohr2=I,soft_mode_squared_overlap=float((U[:,1]@a)**2/I),negative_mode_squared_overlap=float((U[:,0]@a)**2/I),geometry_bohr=x.tolist())
+          save()
+          for lev,n in [(3,24),(5,6)]:
+              for j in range(n):
+                  t=2*math.pi*j/n;y=x.copy()
+                  y[6]=x[5]+v*math.cos(t)+np.cross(axis,v)*math.sin(t)+axis*(axis@v)*(1-math.cos(t))
+                  row=dict(grid_level=lev,angle_deg=j*360/n)
+                  try:
+                      g=mf(y,lev);row.update(energy_Ha=float(g.e_tot),spin_squared=float(g.spin_square()[0]),converged=True)
+                  except Exception as e:row.update(error=str(e),converged=False)
+                  out['scan'].append(row);save();print(json.dumps(row),flush=True)
+          assert all(r['converged'] for r in out['scan'])
+          print(json.dumps(out),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: torsion-diagnostic
+          path: torsion-diagnostic.json
+          retention-days: 90
