@@ -1,0 +1,35 @@
+name: Archive public scientific audit logs
+on:
+  push:
+    branches: ['solver/public-log-archive-r07-20261212']
+    paths: ['.github/workflows/public-log-archive-r07.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Preserve original public job logs and pinned workflow files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p archive
+          for job in 150569954411 150570959844; do
+            gh api "repos/jpk5jm748g-hash/miracle-solver/actions/jobs/$job/logs" > "archive/job-$job.log"
+          done
+          for run in 48954734496 48955037786; do
+            gh api "repos/jpk5jm748g-hash/miracle-solver/actions/runs/$run" > "archive/run-$run.json"
+          done
+          for sha in 50c48eda72e6294930d5888316e2beb97567cbd8 146b9cb4b5b401789a062367638a99fbfd6d69c8; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/jpk5jm748g-hash/miracle-solver/contents/.github/workflows/public-lagged-omics-audit.yml?ref=$sha" > "archive/workflow-$sha.yml"
+          done
+          (cd archive && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-audit-original-logs
+          path: archive/
+          retention-days: 90
+          if-no-files-found: error
