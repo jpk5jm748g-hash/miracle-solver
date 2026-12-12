@@ -1,0 +1,115 @@
+name: Generic value-map simulation of a FIFO store buffer
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/coq-generic-store-buffer-map.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install Coq and verify standard homomorphism lemma
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends coq
+          coqc --version
+          cat > GenericStoreBufferMap.v <<'COQ'
+          From Coq Require Import List Arith.
+          Import ListNotations.
+          Fixpoint upd {A:Type} (n:nat) (v:A) (xs:list A) : list A :=
+           match n,xs with
+           | O,_::t => v::t
+           | S k,h::t => h::upd k v t
+           | _,[] => []
+           end.
+          Lemma map_upd {A B:Type} (f:A->B) :
+           forall n v xs, map f (upd n v xs) = upd n (f v) (map f xs).
+          Proof. induction n; intros v [|h t]; simpl; auto. rewrite IHn. reflexivity. Qed.
+          Lemma map_nth_default {A B:Type} (f:A->B) :
+           forall n xs d, f (nth n xs d) = nth n (map f xs) (f d).
+          Proof. induction n; intros [|h t] d; simpl; auto. Qed.
+          Definition bufmap {A B:Type} (f:A->B) (q:list(nat*A)) :=
+           map (fun p => (fst p,f (snd p))) q.
+          Fixpoint forwarded {A:Type} (x:nat) (q:list(nat*A)) (d:A) : A :=
+           match q with
+           | [] => d
+           | (y,v)::t => forwarded x t (if Nat.eqb x y then v else d)
+           end.
+          Lemma map_forwarded {A B:Type} (f:A->B) :
+           forall q x d, f (forwarded x q d) = forwarded x (bufmap f q) (f d).
+          Proof.
+           induction q as [|[y v] t IH]; intros x d; simpl; auto.
+           rewrite IH. destruct (Nat.eqb x y); reflexivity.
+          Qed.
+          Inductive action :=
+           | Copy (d r:nat) | Literal (d c:nat) | Calc (d r s:nat)
+           | Read (d x:nat) | BufferedWrite (x r:nat)
+           | ImmediateWrite (x r:nat) | Drain | Flush.
+          Definition local (A:Type) := (list A * list(nat*A))%type.
+          Definition state (A:Type) := (list A * local A)%type.
+          Definition smap {A B:Type} (f:A->B) (s:state A) : state B :=
+           let '(m,(r,q)) := s in (map f m,(map f r,bufmap f q)).
+          Definition step {A:Type} (z:A) (cs:list A) (op:A->A->A)
+           (a:action) (s:state A) : option(state A) :=
+           let '(m,(r,q)) := s in
+           match a with
+           | Copy d k => Some (m,(upd d (nth k r z) r,q))
+           | Literal d k => Some (m,(upd d (nth k cs z) r,q))
+           | Calc d k l => Some (m,(upd d (op (nth k r z) (nth l r z)) r,q))
+           | Read d x => Some (m,(upd d (forwarded x q (nth x m z)) r,q))
+           | BufferedWrite x k => Some (m,(r,q++[(x,nth k r z)]))
+           | ImmediateWrite x k => Some (upd x (nth k r z) m,(r,q))
+           | Drain => match q with []=>Some (m,(r,q)) | _=>None end
+           | Flush => match q with []=>None | (x,v)::t=>Some(upd x v m,(r,t)) end
+           end.
+          Section Mapping.
+          Context {A B:Type}.
+          Variable f:A->B.
+          Variable za:A.
+          Variable ca:list A.
+          Variable oa:A->A->A.
+          Variable ob:B->B->B.
+          Hypothesis hom: forall x y, f (oa x y) = ob (f x) (f y).
+          Theorem step_natural : forall a s,
+           option_map (smap f) (step za ca oa a s) =
+           step (f za) (map f ca) ob a (smap f s).
+          Proof.
+           intros a [m [r q]]. destruct a; simpl.
+           - rewrite map_upd, map_nth_default. reflexivity.
+           - rewrite map_upd, map_nth_default. reflexivity.
+           - rewrite map_upd, hom, !map_nth_default. reflexivity.
+           - rewrite map_upd, map_forwarded, map_nth_default. reflexivity.
+           - unfold bufmap. rewrite map_app. simpl. rewrite map_nth_default. reflexivity.
+           - rewrite map_upd, map_nth_default. reflexivity.
+           - destruct q; reflexivity.
+           - destruct q as [|[x v] t]; simpl; [reflexivity|].
+             rewrite map_upd. reflexivity.
+          Qed.
+          Fixpoint run {X:Type} (st:action->X->option X) (p:list action) (s:X) :=
+           match p with
+           | []=>Some s
+           | a::t=> match st a s with Some u=>run st t u | None=>None end
+           end.
+          Theorem schedule_natural : forall p s,
+           option_map (smap f) (run (step za ca oa) p s) =
+           run (step (f za) (map f ca) ob) p (smap f s).
+          Proof.
+           induction p as [|a p IH]; intros s; simpl; [reflexivity|].
+           pose proof (step_natural a s) as H.
+           destruct (step za ca oa a s) as [u|] eqn:E; simpl in H;
+           rewrite <- H; simpl; [apply IH|reflexivity].
+          Qed.
+          End Mapping.
+          Print Assumptions map_forwarded.
+          Print Assumptions step_natural.
+          Print Assumptions schedule_natural.
+          COQ
+          sha256sum GenericStoreBufferMap.v
+          coqc GenericStoreBufferMap.v
+          coqchk GenericStoreBufferMap > coqchk.log 2>&1
+          tail -n 8 coqchk.log
+          echo "KERNEL_REPLAY_PASS"
