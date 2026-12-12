@@ -1,0 +1,72 @@
+name: Generic thermal elastic flow FEM benchmarks
+on:
+  push:
+    branches: [benchmark/thermal-elastic-flow-20261212]
+    paths: ['.github/workflows/generic-thermal-elastic-flow-20261212.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install FEM
+        run: pip install scikit-fem==12.0.2 numpy scipy
+      - name: Run standard manufactured tests
+        run: |
+          mkdir -p result
+          cat > result/benchmark.py <<'PY'
+          import numpy as np, scipy, skfem, json, sys
+          from skfem import *
+          from skfem.models.poisson import laplace, unit_load
+          from skfem.models.elasticity import linear_elasticity
+          from skfem.helpers import dot
+          from skfem import Functional
+          out=[]
+          for n in [5,9,17]:
+              mesh=MeshTet.init_tensor(*[np.linspace(0,1,n)]*3)
+              b=Basis(mesh,ElementTetP1(),intorder=5)
+              @LinearForm
+              def load(v,w):
+                  x,y,z=w.x
+                  return 3*np.pi**2*np.sin(np.pi*x)*np.sin(np.pi*y)*np.sin(np.pi*z)*v
+              @Functional
+              def err(w):
+                  x,y,z=w.x
+                  return (w.uh-np.sin(np.pi*x)*np.sin(np.pi*y)*np.sin(np.pi*z))**2
+              u=solve(*condense(asm(laplace,b),asm(load,b),D=b.get_dofs().all()))
+              herror=float(np.sqrt(err.assemble(b,uh=b.interpolate(u))))
+              e=Basis(mesh,ElementVector(ElementTetP1()))
+              # Affine displacement patch test, exact homogeneous linear elasticity.
+              d=e.get_dofs().all()
+              x=np.zeros(e.N)
+              for i,ids in enumerate(e.split_indices()):
+                  x[ids]=.001*(i+1)*e.doflocs[i,ids]
+              exact=x.copy()
+              v=solve(*condense(asm(linear_elasticity(2.,1.),e),np.zeros(e.N),D=d,x=x))
+              ee=float(np.max(np.abs(v-exact)))
+              out.append(dict(n=n,heat_L2=herror,elastic_patch_Linf=ee))
+          # Fully developed straight circular duct: -Delta u=1 with no slip.
+          flow=[]
+          for n in [2,3,4,5]:
+              mesh=MeshTri.init_circle(n)
+              b=Basis(mesh,ElementTriP1(),intorder=4)
+              u=solve(*condense(asm(laplace,b),asm(unit_load,b),D=b.get_dofs().all()))
+              Q=float(asm(unit_load,b)@u)
+              flow.append(dict(refinement=n,flux=Q,relative_error=abs(Q-np.pi/8)/(np.pi/8)))
+          assert out[-1]['heat_L2']<out[0]['heat_L2'] and max(x['elastic_patch_Linf'] for x in out)<1e-10
+          assert flow[-1]['relative_error']<0.02 and flow[-1]['relative_error']<flow[0]['relative_error']
+          print(json.dumps(dict(scope='generic manufactured benchmarks only',python=sys.version,numpy=np.__version__,scipy=scipy.__version__,skfem=skfem.__version__,thermal_elastic=out,duct=flow),indent=2))
+          PY
+          python result/benchmark.py | tee result/results.json
+          pip freeze > result/environment.txt
+          sha256sum result/benchmark.py result/results.json result/environment.txt > result/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-fem-results
+          path: result/
+          retention-days: 90
