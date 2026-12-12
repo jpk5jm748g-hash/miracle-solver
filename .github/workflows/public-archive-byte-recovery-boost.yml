@@ -1,0 +1,69 @@
+name: Public archival codec byte recovery with Boost
+on:
+  push:
+    branches: [public-archive-byte-recovery-20261212]
+    paths: ['.github/workflows/public-archive-byte-recovery-boost.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Compile pinned public RS decoder
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libboost-dev libboost-program-options-dev libboost-random-dev
+          dpkg-query -W libboost-dev libboost-program-options-dev libboost-random-dev
+          git clone https://github.com/reinhardh/dna_rs_coding.git rs
+          git -C rs checkout --detach 455e1a5182bf64281f54d434a4ed5ca456c2373e
+          sed -i '1s/^/#include <bitset>\n/' rs/include/GF2M.hpp
+          make -C rs/simulate texttodna
+          g++ --version | head -1
+      - name: Download public archival benchmark inputs and decode
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib, subprocess, urllib.request, json, random, sys, runpy
+          root=pathlib.Path.cwd()
+          bench='https://raw.githubusercontent.com/fml-ethz/dt4dds-benchmark/0928fd7f26709ce63fd4d0765c50db1be8af0f7d/'
+          data='https://raw.githubusercontent.com/fml-ethz/dt4dds-benchmark_notebooks/c45b36098bb3ded2d0c75d6b0e7468056841b7cb/'
+          def fetch(url,path,sha=None):
+              subprocess.run(['curl','-fsSL','--retry','2','--max-time','75',url,'-o',str(path)],check=True)
+              x=path.read_bytes()
+              if sha: assert hashlib.sha1(b'blob '+str(len(x)).encode()+b'\0'+x).hexdigest()==sha
+              return hashlib.sha256(x).hexdigest()
+          pad=root/'padtrim.py'
+          fetch(bench+'dt4dds_benchmark/codecs/bin/tool_padtrim/padtrim.py',pad)
+          originals={}
+          for size,sha in [(19,'bf1f8afe33af93f962e703f01683e81797bc58d7'),(17,'6c21605f5878160977323778f6cfd2cb3228a346')]:
+              p=root/f'original{size}.bin'
+              originals[size]=(p,fetch(bench+f'input_files/pool/{size}kB.tar.gz',p,sha))
+          jobs=[('rs_high',19,126,3,823,'05dadbb61e8fde83b6447e3b9699d512e2f8e253','2b009995265489629ecfbe208a8d20e1d6ddf4d6'),('rs_medium',17,126,3,1110,'9b0fb3c4c2f4c2bd0bf49c948ef1688d1c50d93b','7a1d4dc101ecad46813e6861597ad1f0bbf183dd'),('rs_max',19,102,2,928,'c778dac1bae5eaf508bc223eda99f26bcc795bfe','da4e1a48a7015170bc4dfbd68b1d1d4741993337')]
+          for name,size,L,red,n,sha0,sha1 in jobs:
+              for suffix,sha in [('.downsampled.0',sha0),('',sha1)]:
+                  label=name+('sample0' if suffix else 'full')
+                  try:
+                      p=root/(label+'.txt'); c=root/(label+'.cluster'); q=root/(label+'.pad'); out=root/(label+'.out')
+                      rh=fetch(data+'07_PoolExperiments/exp_data/bestcase/Cov1000/demultiplexed/'+name+'.txt'+suffix,p,sha)
+                      # Public benchmark BasicSet deduplication, descending count.
+                      import collections
+                      rows=p.read_text().splitlines()
+                      counts=collections.Counter(rows)
+                      # GNU sort -r -n -k1 uses reverse lexical tie break.
+                      ordered=sorted((s for s in counts if 'N' not in s),key=lambda s:(counts[s],s),reverse=True)
+                      c.write_text('\n'.join(ordered)+'\n')
+                      # Seed public benchmark pad/trim script for reproducibility.
+                      random.seed(20261212)
+                      sys.argv=[str(pad),str(c),str(q),str(L)]
+                      runpy.run_path(str(pad),run_name='__main__')
+                      original,oh=originals[size]
+                      N=L*2//6; K=N-red; nuss=(K*6-24)//14; k=8*original.stat().st_size//(nuss*14)+1
+                      args=[str(root/'rs/simulate/texttodna'),'--decode','--n',str(n),'--k',str(k),'--nuss',str(nuss),'--K',str(K),'--N',str(N),'--numblocks','1','--input='+str(q),'--output='+str(out)]
+                      r=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=45)
+                      recovered=out.read_bytes() if out.exists() else None
+                      print('BYTE_RECOVERY',json.dumps(dict(label=label,source='public preprocessed experimental reads',rows=len(rows),distinct=len(ordered),n=n,k=k,N=N,K=K,nuss=nuss,read_sha256=rh,original_sha256=oh,original_bytes=original.stat().st_size,returncode=r.returncode,output_bytes=len(recovered) if recovered is not None else None,output_sha256=hashlib.sha256(recovered).hexdigest() if recovered is not None else None,identical=recovered==original.read_bytes()),sort_keys=True),flush=True)
+                      print('DECODER_TAIL',r.stdout.decode(errors='replace')[-400:],flush=True)
+                  except Exception as e: print('RECOVERY_ERROR',label,type(e).__name__,str(e),flush=True)
+          PY
