@@ -1,0 +1,33 @@
+name: Public dual-rail CZ channel benchmark
+on:
+  push:
+    branches: [public-dualrail-cz-channel-benchmark-20261212]
+    paths: ['.github/workflows/public_dualrail_cz_channel.yml']
+permissions:
+  contents: read
+jobs:
+  lindblad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned solver
+        run: |
+          python -m pip install 'qutip==5.2.2' 'numpy==2.2.6' 'scipy==1.15.3'
+          python -m pip freeze > versions.log
+      - name: Run dual-rail channel
+        run: |
+          set -euo pipefail
+          OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python benchmarks/public_dualrail_cz_channel.py 2>&1 | tee solver.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-dualrail-cz-results
+          path: |
+            dualrail_results.json
+            versions.log
+            solver.log
+          retention-days: 90
