@@ -1,0 +1,67 @@
+name: Generic ngspice passive reflection regression
+on:
+  push:
+    branches: [solver/ngspice-passive-regression-20261212]
+    paths: ['.github/workflows/generic-ngspice-reflection-20261212.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install free solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          mkdir -p output
+          ngspice --version | tee output/version.txt
+      - name: Public generic RLC regression
+        shell: bash
+        run: |
+          cat > output/benchmark.cir <<'EOF'
+          * Generic public-safe benchmark, not a research device.
+          V1 in 0 AC 1
+          Rs in feed 50
+          Cc feed tank 1p
+          L1 tank 0 100n
+          C1 tank 0 10p
+          Rloss tank 0 100k
+          .control
+          set wr_vecnames
+          set wr_singlescale
+          ac lin 201 100Meg 200Meg
+          let s11 = 2*v(feed)-1
+          wrdata output/ac.dat s11
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b output/benchmark.cir | tee output/run.log
+          python - <<'PY'
+          import math, cmath, json
+          rows=[]
+          for line in open('output/ac.dat'):
+              try: v=[float(x) for x in line.split()]
+              except ValueError: continue
+              if len(v)==3: rows.append(v)
+          assert len(rows)==201, len(rows)
+          error=0.
+          for f,re,im in rows:
+              w=2*math.pi*f
+              Z=1/(1j*w*1e-12)+1/(1/1e5+1j*(w*1e-11-1/(w*1e-7)))
+              error=max(error,abs(complex(re,im)-(Z-50)/(Z+50)))
+          result={'samples':len(rows),'max_complex_error':error,'scope':'generic public benchmark only'}
+          print(result)
+          open('output/result.json','w').write(json.dumps(result,indent=2))
+          assert error<2e-6
+          PY
+          (cd output && sha256sum * > ../SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ngspice-passive-regression
+          path: |
+            output/
+            SHA256SUMS.txt
+          retention-days: 90
