@@ -1,0 +1,85 @@
+name: Generic annular torsion and Robin wave FEM
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/annular-torsion-robin-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Generic numerical benchmarks
+        shell: bash
+        run: |
+          mkdir -p results
+          python - <<'PY' | tee results/benchmark.log
+          import numpy as np, scipy, skfem, sys, json, platform
+          from skfem import MeshTet, MeshLine, Basis, ElementTetP1, ElementLineP1, ElementVector, BilinearForm, asm
+          from skfem.models.elasticity import linear_elasticity
+          from skfem.helpers import dot, grad
+          from scipy.sparse.linalg import spsolve
+          from scipy.sparse import csr_matrix
+          print(sys.version,platform.platform(),np.__version__,scipy.__version__,skfem.__version__)
+          @BilinearForm
+          def mass(u,v,w): return dot(u,v)
+          @BilinearForm
+          def smass(u,v,w): return u*v
+          @BilinearForm
+          def stiff(u,v,w): return dot(grad(u),grad(v))
+          # Dimensionless homogeneous circular annulus: exact isotropic torsion has u=(-y,x,0) cos(pi*z).
+          # Straight-sided polygonal approximations; residuals are discrete diagnostics, not continuum enclosures.
+          out=[]
+          for N,nr,nz in [(12,2,4),(24,4,8),(48,6,12)]:
+              n=(nr+1)*N
+              pts=np.array([(r*np.cos(2*np.pi*i/N),r*np.sin(2*np.pi*i/N),z) for z in np.linspace(0,1,nz+1) for r in np.linspace(1,2,nr+1) for i in range(N)]).T
+              tris=[]
+              for j in range(nr):
+                  for i in range(N):
+                      a=j*N+i;b=j*N+(i+1)%N;c=(j+1)*N+i;d=(j+1)*N+(i+1)%N
+                      tris += [sorted((a,b,d)),sorted((a,c,d))]
+              ts=[]
+              for k in range(nz):
+                  for a,b,c in tris:
+                      a,b,c=a+k*n,b+k*n,c+k*n
+                      ts += [(a,b,c,c+n),(a,b,b+n,c+n),(a,a+n,b+n,c+n)]
+              m=MeshTet(pts,np.array(ts).T)
+              basis=Basis(m,ElementVector(ElementTetP1()))
+              K=asm(linear_elasticity(Lambda=2.,Mu=1.),basis); M=asm(mass,basis)
+              u=np.zeros(basis.N)
+              u[basis.nodal_dofs[0]]=-m.p[1]*np.cos(np.pi*m.p[2])
+              u[basis.nodal_dofs[1]]=m.p[0]*np.cos(np.pi*m.p[2])
+              lam=np.pi**2; rq=float(u@(K@u)/(u@(M@u)))
+              R=K@u-lam*(M@u);H=K+M
+              rel=float(np.sqrt(max(0,R@spsolve(H,R))/(u@(H@u))))
+              out.append(dict(N=N,nr=nr,nz=nz,ndof=int(basis.N),rayleigh=rq,relative_frequency_error=abs(np.sqrt(rq)/np.pi-1),relative_discrete_dual_residual=rel))
+          assert out[-1]['relative_frequency_error']<0.03 and out[-1]['relative_discrete_dual_residual']<out[0]['relative_discrete_dual_residual']
+          # Generic scalar Robin Helmholtz wave with driven left face and dissipative right face.
+          w=2.; kappa=.2; Z=.7; k=np.sqrt(w*w+1j*kappa*w)
+          T=np.array([[np.cos(k),np.sin(k)/k],[-k*np.sin(k),np.cos(k)]])
+          row=np.array([-1j*w*Z,1]); A=-(row@T[:,1])/(row@T[:,0]); exact=A*np.cos(k)+np.sin(k)/k
+          robin=[]
+          for N in [32,64,128,256]:
+              basis=Basis(MeshLine(np.linspace(0,1,N+1)),ElementLineP1())
+              K=asm(stiff,basis).astype(complex);M=asm(smass,basis);i=int(np.argmax(basis.doflocs[0]));j=int(np.argmin(basis.doflocs[0]))
+              H=K-(w*w+1j*kappa*w)*M+csr_matrix(([-1j*w*Z],([i],[i])),shape=K.shape)
+              rhs=np.zeros(basis.N,complex);rhs[j]=-1.
+              u=spsolve(H,rhs);err=float(abs(u[i]-exact)/abs(exact))
+              robin.append(dict(N=N,relative_output_error=err))
+          assert robin[-1]['relative_output_error']<1e-4 and robin[-1]['relative_output_error']<robin[0]['relative_output_error']/30
+          data={'scope':'Generic dimensionless FEM verification only; no research-device geometry or material data','annulus':out,'robin':robin}
+          print(json.dumps(data,indent=2));open('results/benchmark.json','w').write(json.dumps(data,indent=2)+'\n')
+          print('PASS')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-annular-robin-benchmark
+          path: results/
+          retention-days: 90
