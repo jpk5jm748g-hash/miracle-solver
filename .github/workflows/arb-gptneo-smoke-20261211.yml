@@ -1,4 +1,4 @@
-name: Arb GPT-Neo public checkpoint smoke
+name: Arb GPT-Neo whole vocabulary smoke
 on:
   push:
     branches: ['solver/arb-gptneo-smoke-20261211']
@@ -16,13 +16,14 @@ jobs:
       - name: Install CPU solver
         run: |
           python -m pip install --disable-pip-version-check torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install --disable-pip-version-check python-flint==0.6.0
+          python -m pip install --disable-pip-version-check python-flint==0.6.0 numpy==1.26.4
       - name: Public model ball-arithmetic smoke
         shell: bash
         run: |
           cat > /tmp/arb_public.py <<'PY'
           import hashlib,json,urllib.request,pathlib,platform
-          import torch,flint
+          import torch,flint,numpy as np, math
+          from fractions import Fraction
           from flint import arb,arb_mat,ctx
           ctx.prec=1024
           torch.set_num_threads(1)
@@ -32,7 +33,8 @@ jobs:
           urllib.request.urlretrieve(url+"pytorch_model.bin",p)
           h=hashlib.sha256(p.read_bytes()).hexdigest()
           assert h=="07f9609ea882b8163ff3b23d40e2b82cb715d409631beb15c84b164f3877dae7"
-          with urllib.request.urlopen(url+"config.json") as f: c=json.load(f)
+          with urllib.request.urlopen(url+"config.json") as f: config=f.read()
+          c=json.loads(config);pathlib.Path("config.json").write_bytes(config)
           w=torch.load(p,map_location="cpu",weights_only=True)
           assert c["model_type"]=="gpt_neo" and c["activation_function"]=="gelu_new"
           assert not any(n.endswith((".q_proj.bias",".k_proj.bias",".v_proj.bias")) for n in w)
@@ -90,16 +92,54 @@ jobs:
               z=norm(x,"transformer.ln_f")
               out=w.get("lm_head.weight",w["transformer.wte.weight"])
               contrast=sum((z[T-1,j]*(a(out[100,j])-a(out[101,j])) for j in range(d)),arb(0))
-              return contrast,cache
-          clean,ca=forward([1,2,3,4,5,6]);donor,cb=forward([1,2,3,7,5,6])
+              return contrast,cache,[z[T-1,j] for j in range(d)]
+          
+          # Exact, outward-rounded dyadic final readout. No tolerance-based argmax.
+          G=1<<24
+          out=w.get("lm_head.weight",w["transformer.wte.weight"]).detach().cpu().numpy()
+          # Float32 weights and multiplication by 2^24 are represented exactly in float64.
+          assert out.dtype==np.float32 and np.isfinite(out).all()
+          scaled=out.astype(np.float64)*G
+          assert np.max(np.abs(scaled))<2**52
+          wl=np.floor(scaled).astype(np.int64); wh=np.ceil(scaled).astype(np.int64)
+          wc=(wl+wh)//2;wr=np.maximum(wc-wl,wh-wc)
+          def dyadic_bounds(z):
+              assert z.is_finite()
+              # Exact integer endpoints of an Arb enclosure, rounded outwards.
+              lo=(z*G).lower().floor().unique_fmpz()
+              hi=(z*G).upper().ceil().unique_fmpz()
+              assert lo is not None and hi is not None
+              return int(lo),int(hi)
+          def readout(row):
+              bounds=[dyadic_bounds(z) for z in row]
+              zl=np.array([p[0] for p in bounds],dtype=np.int64);zh=np.array([p[1] for p in bounds],dtype=np.int64)
+              zc=(zl+zh)//2;zr=np.maximum(zc-zl,zh-zc)
+              # Prove no int64 multiplication, partial sum or final +/- overflows.
+              A=max(abs(int(zc.min())),abs(int(zc.max())))+int(zr.max())
+              C=max(abs(int(wc.min())),abs(int(wc.max())))+int(wr.max())
+              assert d*A*C<2**62
+              mid=wc@zc;rad=np.abs(wc)@zr+wr@np.abs(zc)+wr@zr
+              lo=mid-rad;hi=mid+rad
+              winner=int(lo.argmax());upper=max(int(hi[:winner].max()) if winner else -2**63,int(hi[winner+1:].max()) if winner+1<len(hi) else -2**63)
+              margin=int(lo[winner])-upper
+              return {"winner":winner,"lo":int(lo[winner]),"other_hi":upper,"margin":margin,"certified":margin>0,"scale":G*G,"logit_bounds_sha256":hashlib.sha256(lo.astype("<i8").tobytes()+hi.astype("<i8").tobytes()).hexdigest()}
+          clean,ca,cz=forward([1,2,3,4,5,6]);donor,cb,dz=forward([1,2,3,7,5,6])
           rows=[]
           for l in range(L):
               for t in range(6):
-                  z,_=forward([1,2,3,4,5,6],(l,t,cb[l]))
-                  rows.append({"layer":l,"position":t,"ball":str(z),"sign":1 if z>0 else -1 if z<0 else 0})
-          assert all(x["sign"] != 0 for x in rows), "at least one contrast interval includes zero or is nonfinite"
-          print("ARB_RESULT "+json.dumps({"sha256":h,"revision":rev,"torch":torch.__version__,"flint":flint.__version__,"precision":ctx.prec,"python":platform.python_version(),"clean":str(clean),"donor":str(donor),"rows":rows}))
+                  z,_,last=forward([1,2,3,4,5,6],(l,t,cb[l]))
+                  rows.append(dict(layer=l,position=t,contrast=str(z),**readout(last)))
+          res={"sha256":h,"revision":rev,"torch":torch.__version__,"flint":flint.__version__,"numpy":np.__version__,"precision":ctx.prec,"python":platform.python_version(),"vocab":len(out),"clean":readout(cz),"donor":readout(dz),"rows":rows}
+          pathlib.Path("arb_readout.json").write_text(json.dumps(res,indent=2))
+          print("ARB_READOUT "+json.dumps({**res,"rows":[{k:v for k,v in a.items() if k!="contrast"} for a in rows]}))
+          assert all(a["certified"] for a in rows+[res["clean"],res["donor"]])
           PY
           test -s /tmp/arb_public.py
           python /tmp/arb_public.py | tee /tmp/arb-result.log
-          grep -q '^ARB_RESULT {' /tmp/arb-result.log
+          grep -q '^ARB_READOUT {' /tmp/arb-result.log
+      - name: Preserve public solver results
+        uses: actions/upload-artifact@v4
+        with:
+          name: arb-readout-public
+          path: arb_readout.json
+          retention-days: 14
