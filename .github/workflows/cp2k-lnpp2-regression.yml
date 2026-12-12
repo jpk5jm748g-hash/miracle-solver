@@ -33,7 +33,9 @@ jobs:
           test "$(git hash-object LnPP2_POTENTIALS)" = e4fc175a441fd40abac4b6b54e7e850c58d408ca
           test "$(git hash-object BASIS_MOLOPT)" = 5040fde3ee3af9f6d2ee135f6769473abde6f832
           test "$(git hash-object GTH_POTENTIALS)" = f35d3702fb9a3d202bd859c38c0d83dd310339cd
-          sha256sum BASIS* *POTENTIALS | tee libraries.sha256
+          cat GTH_POTENTIALS LnPP2_POTENTIALS > COMBINED_POTENTIALS
+          cat BASIS_MOLOPT BASIS_MOLOPT_LnPP2 > COMBINED_BASIS
+          sha256sum BASIS* *POTENTIALS COMBINED_BASIS | tee libraries.sha256
       - name: Generate generic isolated aquo benchmarks
         run: |
           python3 - <<'PY'
@@ -53,7 +55,7 @@ jobs:
                   for elem,b,p in [(el,'DZVP-MOLOPT-GTH-q11','GTH-PBE-q11'),('O','DZVP-MOLOPT-GTH-q6','GTH-PBE-q6'),('H','DZVP-MOLOPT-GTH-q1','GTH-PBE-q1')]:
                       if (elem==el and not metal) or (elem!=el and not water):continue
                       kinds.extend([f'&KIND {elem}',f' BASIS_SET {b}',f' POTENTIAL {p}','&END KIND'])
-                  lines=['&GLOBAL',f' PROJECT {tag}',' RUN_TYPE ENERGY',' PRINT_LEVEL MEDIUM','&END GLOBAL','&FORCE_EVAL',' METHOD QS',' &DFT','  BASIS_SET_FILE_NAME BASIS_MOLOPT','  BASIS_SET_FILE_NAME BASIS_MOLOPT_LnPP2','  POTENTIAL_FILE_NAME GTH_POTENTIALS','  POTENTIAL_FILE_NAME LnPP2_POTENTIALS',f'  CHARGE {3 if metal else 0}','  MULTIPLICITY 1','  &MGRID',f'   CUTOFF {cutoff}','   REL_CUTOFF 50','  &END MGRID','  &QS','   EPS_DEFAULT 1.0E-12','  &END QS','  &SCF','   EPS_SCF 1.0E-7','   MAX_SCF 150','   SCF_GUESS ATOMIC','   &OT','    MINIMIZER DIIS','    PRECONDITIONER FULL_SINGLE_INVERSE','   &END OT','  &END SCF','  &XC','   &XC_FUNCTIONAL PBE','   &END XC_FUNCTIONAL','  &END XC','  &POISSON','   PERIODIC NONE','   PSOLVER WAVELET','  &END POISSON',' &END DFT',' &SUBSYS','  &CELL','   ABC 20 20 20','   PERIODIC NONE','  &END CELL','  &COORD',*coords,'  &END COORD',*kinds,' &END SUBSYS','&END FORCE_EVAL']
+                  lines=['&GLOBAL',f' PROJECT {tag}',' RUN_TYPE ENERGY',' PRINT_LEVEL MEDIUM','&END GLOBAL','&FORCE_EVAL',' METHOD QS',' &DFT','  BASIS_SET_FILE_NAME COMBINED_BASIS','  POTENTIAL_FILE_NAME COMBINED_POTENTIALS',f'  CHARGE {3 if metal else 0}','  MULTIPLICITY 1','  &MGRID',f'   CUTOFF {cutoff}','   REL_CUTOFF 50','  &END MGRID','  &QS','   EPS_DEFAULT 1.0E-12','  &END QS','  &SCF','   EPS_SCF 1.0E-7','   MAX_SCF 150','   SCF_GUESS ATOMIC','   &OT','    MINIMIZER DIIS','    PRECONDITIONER FULL_SINGLE_INVERSE','   &END OT','  &END SCF','  &XC','   &XC_FUNCTIONAL PBE','   &END XC_FUNCTIONAL','  &END XC','  &POISSON','   PERIODIC NONE','   PSOLVER WAVELET','  &END POISSON',' &END DFT',' &SUBSYS','  &CELL','   ABC 20 20 20','   PERIODIC NONE','  &END CELL','  &COORD',*coords,'  &END COORD',*kinds,' &END SUBSYS','&END FORCE_EVAL']
                   Path(tag+'.inp').write_text('\n'.join(lines)+'\n')
           PY
       - name: Run public energy regressions
@@ -83,6 +85,7 @@ jobs:
             cp2k-version.txt
             libraries.sha256
             BASIS*
+            COMBINED_BASIS
             *POTENTIALS
             *.inp
             *.out
