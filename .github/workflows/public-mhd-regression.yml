@@ -1,4 +1,4 @@
-name: Public MAG relaxation and GGFMB provenance
+name: Public MAG Case 1 restart regression
 on:
   pull_request:
     branches: [main]
@@ -6,13 +6,26 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   mag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 17
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, halfdt, refined]
     steps:
-      - name: Public Case 1 relaxation at fixed revision
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-mag-case1
+          path: /tmp/previous
+          github-token: ${{ github.token }}
+          run-id: 48783354851
+      - name: Independent public restart and resolution test
         shell: bash
+        env:
+          VARIANT: ${{ matrix.variant }}
         run: |
           set -euxo pipefail
           gfortran --version
@@ -21,41 +34,37 @@ jobs:
           git checkout 30047d1c1b92ed2d2c089ee65a7cadba39ba1777
           git rev-parse HEAD
           cd src
-          ln -sf param32s4.f param.f
+          cp param32s4.f param.f
+          if [ "$VARIANT" = refined ]; then
+            sed -i 's/nn=25,ni=48,nj=096,nnaf=23/nn=33,ni=64,nj=128,nnaf=31/' param.f
+          fi
+          head -1 param.f
           make F77="gfortran -std=legacy -fallow-argument-mismatch"
-          mkdir -p /tmp/case1
-          cp magx par.bnch1 /tmp/case1/
-          cd /tmp/case1
-          sed -i -e "s/init=0,/init=0404,/" -e "s/treset=.false.,/treset=.true.,/" -e "s/nstep=1000,/nstep=2000,/" par.bnch1
+          mkdir -p /tmp/output
+          cp magx par.bnch1 /tmp/output/
+          cd /tmp/output
+          cp /tmp/previous/d3.bench1rrrr restart.original
+          echo 'e4816a03ec57e50487d4fe2db8ed6d56f9df99e8a7cc4f979273926579b5a500  restart.original' | sha256sum -c -
+          sed -i -e 's/infile="d3.bench1rrr"/infile="restart.original"/' -e 's/nstep=1000,/nstep=300,/' -e 's/outfile="bench1rrrr"/outfile="restart"/' par.bnch1
+          if [ "$VARIANT" = halfdt ]; then
+            sed -i 's/dtmax=1.5E-4,/dtmax=7.5E-5, dtstart=7.5E-5,/' par.bnch1
+          fi
           cat par.bnch1
-          timeout 850 ./magx < par.bnch1 > stdout.txt
-          tail -40 stdout.txt
-          tail -35 l.bench1rrrr
-          sha256sum par.bnch1 l.bench1rrrr d3.bench1rrrr
+          set +e
+          timeout 330 ./magx < par.bnch1 > stdout.txt 2> stderr.txt
+          rc=$?
+          set -e
+          cat stderr.txt
+          tail -25 stdout.txt
+          if [ -f l.restart ]; then tail -30 l.restart; fi
+          echo "MAG_EXIT=$rc"
+          sha256sum par.bnch1
+          if [ -f l.restart ]; then sha256sum l.restart; fi
+          rm -f magx restart.original
+          exit "$rc"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: public-mag-case1
-          path: /tmp/case1/
-          retention-days: 14
-  public-data:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Retrieve licensed public coefficients
-        shell: bash
-        run: |
-          set -euxo pipefail
-          git clone https://git.gfz-potsdam.de/sec23/korte/pymagglobal.git /tmp/pm
-          cd /tmp/pm
-          git checkout e9b87bb3bf62e688579cd3c6b1663c50f179e12d
-          mkdir -p /tmp/ggfmb-public
-          cp pymagglobal/dat/GGFMB pymagglobal/dat/GGFMB.license /tmp/ggfmb-public/
-          git rev-parse HEAD > /tmp/ggfmb-public/source_commit.txt
-          cd /tmp/ggfmb-public
-          echo 'ca5ef234af9c57e882192099131ddb913a9b12c47cd5985266a5d1d65314a941  GGFMB' | sha256sum -c -
-          sha256sum GGFMB GGFMB.license > SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ggfmb-public-source
-          path: /tmp/ggfmb-public/
+          name: public-mag-restart-${{ matrix.variant }}
+          path: /tmp/output/
           retention-days: 14
