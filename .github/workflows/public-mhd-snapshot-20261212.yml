@@ -1,0 +1,68 @@
+name: Public MHD snapshot preservation
+on:
+  push:
+    branches: [public-mhd-snapshot-20261212]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify selected published snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p archive
+          curl -fsSL --max-time 20 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/jobs/150506171582/logs" -o archive/job_150506171582.log || true
+          curl -fsSL --max-time 20 https://raw.githubusercontent.com/jpk5jm748g-hash/miracle-solver/857c1c2e4f36ce0b06fab97f949747a388b34773/.github/workflows/public-lab-mhd-fetch-20261212.yml -o archive/probe_workflow.yml || true
+          python -m pip install requests==2.32.5
+          cat > archive/fetch_snapshot.py <<'PY'
+          import requests,io,pathlib,zipfile,json,hashlib
+          d=pathlib.Path(__file__).parent
+          class Remote(io.RawIOBase):
+              def __init__(self,url):
+                  self.url=url;self.pos=0;self.total=0
+                  self.s=requests.Session()
+                  with self.s.get(url,headers={'Range':'bytes=0-0','Accept-Encoding':'identity'},stream=True,timeout=30) as r:
+                      assert r.status_code==206
+                      self.n=int(r.headers['Content-Range'].split('/')[-1])
+              def seekable(self):return True
+              def readable(self):return True
+              def tell(self):return self.pos
+              def seek(self,x,w=0):
+                  self.pos=x if w==0 else self.pos+x if w==1 else self.n+x
+                  assert self.pos>=0;return self.pos
+              def read(self,n=-1):
+                  if n<0:n=self.n-self.pos
+                  n=min(n,self.n-self.pos)
+                  if n<=0:return b''
+                  assert self.total+n<=200000000
+                  with self.s.get(self.url,headers={'Range':f'bytes={self.pos}-{self.pos+n-1}','Accept-Encoding':'identity'},stream=True,timeout=90) as r:
+                      assert r.status_code==206
+                      b=r.content
+                  assert len(b)==n
+                  self.pos+=n;self.total+=n;return b
+          url='https://zenodo.org/api/records/15113801/files/E14MHD.zip/content'
+          pref='E14MHD/radial_symmetry_bf/RadSymm_NO2=1e18m^-2/'
+          out=[]
+          with zipfile.ZipFile(Remote(url)) as z:
+              for name in ['data.0020.flt','definitions.h','grid.out','flt.out','pluto.ini','init.c']:
+                  info=z.getinfo(pref+name);b=z.read(info)
+                  (d/name).write_bytes(b)
+                  out.append({'member':info.filename,'size':len(b),'CRC32':info.CRC,'sha256':hashlib.sha256(b).hexdigest()})
+                  print(out[-1],flush=True)
+          (d/'snapshot_provenance.json').write_text(json.dumps({'source':url,'members':out},indent=2))
+          PY
+          python archive/fetch_snapshot.py 2>&1 | tee archive/snapshot.log
+          python -m pip freeze > archive/requirements.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-e14-snapshot
+          path: archive/
+          retention-days: 90
