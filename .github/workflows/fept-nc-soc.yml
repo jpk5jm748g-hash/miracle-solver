@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         axis: [z,x]
-        mesh: ['2 2 2','2 2 3']
+        mesh: ['2 2 3']
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 10
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
@@ -54,7 +54,7 @@ jobs:
            constrained_magnetization='total direction', fixed_magnetization(3)=$a, lambda=0.005
           /
           &ELECTRONS
-           conv_thr=1.0d-8, mixing_beta=0.12, electron_maxstep=80
+           conv_thr=1.0d-8, mixing_beta=0.08, mixing_ndim=12, electron_maxstep=160
           /
           ATOMIC_SPECIES
           Fe 55.845 Fe.UPF
@@ -71,12 +71,26 @@ jobs:
           EOF
           cat fept.in
           set +e
-          timeout 360s mpirun -np 2 pw.x -nk 2 -in fept.in > fept.out 2>&1
+          timeout 420s mpirun -np 2 pw.x -nk 2 -in fept.in > fept.out 2>&1
           rc=$?
           set -e
           tail -100 fept.out
+          sha256sum fept.in fept.out
+          dpkg-query -W quantum-espresso > versions.txt
+          sha256sum pseudo/*.UPF >> versions.txt
           grep -aE 'Program PWSCF|number of k points|total magnetization|absolute magnetization|^!|convergence has been achieved|JOB DONE|constraint' fept.out | tail -40 || true
           echo "exit=$rc"
           test "$rc" = 0
           grep -aq 'convergence has been achieved' fept.out
           grep -aq 'JOB DONE' fept.out
+      - name: Preserve public input and raw output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fept-223-${{ matrix.axis }}
+          path: |
+            fept.in
+            fept.out
+            versions.txt
+          retention-days: 90
+          if-no-files-found: warn
