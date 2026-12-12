@@ -1,0 +1,54 @@
+name: Generic switched-capacitor hold regression
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-hold-cell-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install simulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Textbook switched-capacitor transient
+        run: |
+          cat > hold.cir <<'EOF'
+          Generic switched capacitor, dimensioned textbook example
+          Vin in 0 1
+          Rsrc in n 999
+          Vclk clk 0 PULSE(0 1 1n 1n 1n 10u 1m)
+          S1 n h clk 0 SWM
+          .model SWM SW(Ron=1 Roff=1e15 Vt=0.5 Vh=0)
+          Ch h 0 1n IC=0
+          Cx a h 1p
+          I0 h 0 1n
+          Va a 0 PULSE(0 1 20u 1n 1n 100u 1m)
+          .options reltol=1e-8 abstol=1e-15
+          .tran 1n 60u UIC
+          .meas tran vh0 FIND v(h) AT=10.01u
+          .meas tran vh1 FIND v(h) AT=19u
+          .meas tran vh2 FIND v(h) AT=21u
+          .meas tran vh3 FIND v(h) AT=60u
+          .end
+          EOF
+          ngspice -b hold.cir | tee hold.log
+          python3 - <<'PY'
+          import math,re
+          s=open('hold.log').read()
+          C=1.001e-9; R=1000.; I=1e-9; t0=1.5e-9; t1=10.0025e-6
+          v0=-I*t0/C
+          v1=(1-R*I)+(v0-(1-R*I))*math.exp(-(t1-t0)/(R*C))
+          for label,t in [('vh0',10.01e-6),('vh1',19e-6),('vh2',21e-6),('vh3',60e-6)]:
+              target=v1-I*(t-t1)/C+(1e-12/C if t>20.001e-6 else 0)
+              m=re.search(r'^'+label+r'\s*=\s*([+\-\d.eE]+)',s,re.M)
+              assert m,s
+              value=float(m.group(1)); err=abs(value-target)
+              print(label,'ngspice',value,'analytic',target,'absolute_error',err)
+              assert err<3e-6
+          PY
