@@ -1,0 +1,103 @@
+name: Public archival full-run reference audit
+on:
+  push:
+    branches: [public-archival-final-run-20261212]
+    paths: ['.github/workflows/public-archival-final-run.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full:
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        suffix: [41]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install BWA
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bwa
+          bwa 2>&1 | head -10 || true
+      - name: Verify public archive bytes and align complete bounded run
+        env:
+          SUFFIX: ${{ matrix.suffix }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, urllib.request, csv, io, hashlib, json, pathlib, gzip, collections, re, subprocess, platform
+          from urllib.parse import urlencode
+          run='ERR151277'+os.environ['SUFFIX']
+          def fetch(url,dest,maxbytes):
+              h=hashlib.md5(); sha=hashlib.sha256(); n=0
+              with urllib.request.urlopen(url,timeout=45) as r, open(dest,'wb') as f:
+                  while True:
+                      b=r.read(1048576)
+                      if not b: break
+                      n+=len(b)
+                      if n>maxbytes: raise ValueError('download cap exceeded')
+                      h.update(b); sha.update(b); f.write(b)
+              return n,h.hexdigest(),sha.hexdigest()
+          meta='https://www.ebi.ac.uk/ena/portal/api/filereport?'+urlencode(dict(accession=run,result='read_run',fields='run_accession,fastq_ftp,fastq_bytes,fastq_md5',format='tsv'))
+          with urllib.request.urlopen(meta,timeout=30) as r: raw=r.read(2000000)
+          rows=list(csv.DictReader(io.StringIO(raw.decode()),delimiter='\t'))
+          row=next(x for x in rows if x['run_accession']==run)
+          sizes=list(map(int,row['fastq_bytes'].split(';')))
+          paths=row['fastq_ftp'].split(';'); md5=row['fastq_md5'].split(';')
+          print('METADATA',json.dumps(dict(run=run,bytes=sizes,md5=md5)),flush=True)
+          if len(sizes)!=2 or sum(sizes)>300*1024*1024:
+              print('FULL_AUDIT',json.dumps(dict(run=run,status='skipped_size_or_layout',bytes=sizes)),flush=True); raise SystemExit(0)
+          ref='https://raw.githubusercontent.com/fml-ethz/dt4dds-benchmark_notebooks/c45b36098bb3ded2d0c75d6b0e7468056841b7cb/07_PoolExperiments/exp_data/bestcase/design_files.fasta'
+          n,_,rh=fetch(ref,'ref.fa',5000000)
+          assert rh=='1aac7d47e1f13ecd01a42107b24be4c06a62e69893e50795d9098cae4646f5cc'
+          hashes=[]; totals=[]
+          for i,path in enumerate(paths):
+              assert path.startswith('ftp.sra.ebi.ac.uk/')
+              fname=f'r{i+1}.fq.gz'
+              for attempt in range(3):
+                  try:
+                      subprocess.run(['curl','-fL','--retry','2','--retry-all-errors','--connect-timeout','30','--max-time','150','https://'+path,'-o',fname],check=True)
+                      b=pathlib.Path(fname).read_bytes()
+                      nb,m,h=len(b),hashlib.md5(b).hexdigest(),hashlib.sha256(b).hexdigest()
+                      print('BYTE_CHECK',json.dumps(dict(run=run,mate=i+1,attempt=attempt+1,actual_bytes=nb,expected_bytes=sizes[i],actual_md5=m,expected_md5=md5[i])),flush=True)
+                      if nb==sizes[i] and m==md5[i]: break
+                  except Exception as e: print('RETRY',repr(e),flush=True)
+              else: raise RuntimeError('No verified byte-identical download')
+              hashes.append(h)
+              with gzip.open(fname,'rb') as f:
+                  lines=sum(1 for _ in f)
+              assert lines%4==0
+              totals.append(lines//4)
+          assert totals[0]==totals[1]
+          print('INPUTS',json.dumps(dict(run=run,ref_sha=rh,fastq_sha256=hashes,reads_per_file=totals,python=platform.python_version())),flush=True)
+          subprocess.run(['bwa','index','ref.fa'],check=True)
+          refs={x[1:].strip().split()[0] for x in open('ref.fa') if x.startswith('>')}
+          c=collections.Counter(); stats=collections.Counter(); hits=collections.Counter()
+          p=subprocess.Popen(['bwa','mem','-t','4','ref.fa','r1.fq.gz','r2.fq.gz'],stdout=subprocess.PIPE,text=True)
+          for line in p.stdout:
+              if line.startswith('@'): continue
+              a=line.rstrip('\n').split('\t'); flag=int(a[1])
+              if flag&0x900: continue
+              c['primary']+=1
+              if flag&64: c['first']+=1
+              if flag&128: c['second']+=1
+              if flag&4: c['unmapped']+=1; continue
+              c['mapped']+=1
+              if int(a[4])<20: continue
+              ops=collections.Counter()
+              for length,op in re.findall(r'(\d+)([MIDNSHP=X])',a[5]): ops[op]+=int(length)
+              nm=int(next(x[5:] for x in a[11:] if x.startswith('NM:i:')))
+              assert nm>=ops['I']+ops['D'] and a[2] in refs
+              stats['reads']+=1; hits[a[2]]+=1
+              stats['reference_columns']+=ops['M']+ops['=']+ops['X']+ops['D']
+              stats['query_columns']+=ops['M']+ops['=']+ops['X']+ops['I']
+              stats['softclipped']+=ops['S']
+              stats['substitutions']+=nm-ops['I']-ops['D']
+              stats['insertions']+=ops['I']; stats['deletions']+=ops['D']; stats['nm']+=nm
+          assert p.wait()==0 and c['primary']==sum(totals) and c['first']==c['second']==totals[0]
+          hist=collections.Counter(hits.values()); hist[0]=len(refs)-len(hits)
+          print('FULL_AUDIT',json.dumps(dict(run=run,status='complete',counts=c,mapq20=stats,reference_names=len(refs),reference_seen=len(hits),reference_coverage_hist=dict(sorted(hist.items())),fastq_sha256=hashes),sort_keys=True),flush=True)
+          PY
