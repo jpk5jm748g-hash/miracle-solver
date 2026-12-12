@@ -1,0 +1,37 @@
+name: Public planetary archive fetch
+on:
+  push:
+    branches: [public-archive-fetch-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Retrieve public calibrated tables
+        shell: bash
+        run: |
+          mkdir -p archive
+          base=https://pds-ppi.igpp.ucla.edu/data/galileo-mag-jup-calibrated/data-highres-europa
+          for orbit in 04 14 26; do
+            for ext in TAB xml; do
+              name=ORB${orbit}_EUR_EPHIO.${ext}
+              if curl --fail --location --retry 1 --connect-timeout 10 --max-time 30 "$base/$name" -o "archive/$name"; then
+                sha256sum "archive/$name"
+                if [ "$ext" = xml ]; then cat "archive/$name"; else
+                  python -c 'import sys,pathlib; a=pathlib.Path(sys.argv[1]).read_text().splitlines(); print("RECORDS",len(a)); print("\\n".join(a[i] for i in range(0,len(a),max(1,len(a)//36))))' "archive/$name"
+                fi
+              else
+                printf 'Failed: %s\n' "$name"
+              fi
+            done
+          done
+          ls -l archive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-calibrated-tables
+          path: archive/
+          retention-days: 90
+          if-no-files-found: error
