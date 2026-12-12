@@ -1,0 +1,61 @@
+name: Generic passive coil clamp verification
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-coil-clamp-20261212.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install open-source circuit solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          mkdir -p results
+          ngspice --version > results/version.txt
+      - name: Passive RL current decay and energy conservation benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > results/clamp.cir <<'EOF'
+          Generic RL decay benchmark (no research-specific parameters)
+          L1 n 0 10m ic=1
+          R1 n 0 10
+          .tran 2u 12m uic
+          .control
+          set filetype=ascii
+          run
+          wrdata results/trace.dat time i(L1) v(n)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b results/clamp.cir > results/ngspice.log 2>&1
+          python3 - <<'PY' | tee results/check.txt
+          import math
+          rows=[list(map(float,l.split())) for l in open('results/trace.dat') if l.strip()]
+          assert len(rows)>100
+          t=[r[0] for r in rows]
+          i=[r[3] for r in rows]
+          v=[r[5] for r in rows]
+          err=max(abs(a-math.exp(-1000*b)) for a,b in zip(i,t))
+          energy=sum((t[j]-t[j-1])*5*(i[j]**2+i[j-1]**2) for j in range(1,len(t)))
+          assert err < 0.001, err
+          assert abs(energy-0.005)<0.000025, energy
+          print('rows',len(rows),'max_current_error_A',err,'dissipated_J',energy)
+          print('PASS generic passive RL decay; not a production driver test')
+          PY
+          sha256sum results/* > SHA256SUMS.txt
+          cat results/version.txt results/ngspice.log results/check.txt SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-coil-clamp
+          path: |
+            results/
+            SHA256SUMS.txt
+          retention-days: 90
