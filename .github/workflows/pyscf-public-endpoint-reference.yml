@@ -1,0 +1,47 @@
+name: Public molecular endpoint energy reference
+on:
+  push:
+    branches: ['solver/pyscf-public-smoke-20261129']
+    paths: ['.github/workflows/pyscf-public-endpoint-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public quantum chemistry package
+        run: |
+          python -m pip install --only-binary=:all: 'pyscf==2.8.0' 'numpy==2.4.6' 'scipy==1.17.1'
+      - name: Fixed geometry gas phase reference species
+        run: |
+          python -u - <<'PY'
+          import json,platform,numpy as np,scipy,pyscf
+          from pyscf import gto,scf,mp,lib
+          lib.num_threads(2)
+          print("ENV",json.dumps(dict(python=platform.python_version(),pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,platform=platform.platform())))
+          tfa=list(zip(['O','C','O','C','F','F','F','H'],[[1.6482098213232668,-2.5292828252636608,-1.3816446177107484],[0.9811343700270255,-0.6009240336918601,-0.428336818121011],[2.4572875152719234,1.3577986361970067,0.17429144464398907],[-1.7080150922627373,0.017861589542692034,0.29779660935675284],[-3.228721979128992,-1.9149530874835077,-0.2859259520855959],[-1.8712667801483016,0.470130154585444,2.7898769535678887],[-2.503075293254896,2.091121438269359,-0.9314875054206916],[4.224447438147866,1.1082481278074834,-0.23457011421877588]]))
+          # Standard illustrative gas phase geometries; TFA coordinates from earlier public run.
+          # All coordinates below are bohr. Energies are fixed-geometry electronic diagnostics.
+          species={'TFA':(tfa,0),'H2O':([('O',(0,0,0)),('H',(1.43,0,1.11)),('H',(-1.43,0,1.11))],0),'O2':([('O',(0,0,-1.14)),('O',(0,0,1.14))],2),'CO2':([('C',(0,0,0)),('O',(0,0,-2.20)),('O',(0,0,2.20))],0),'HF':([('H',(0,0,0)),('F',(0,0,1.771506078454457))],0)}
+          print("INPUT",json.dumps(species))
+          for basis in ['cc-pvdz','cc-pvtz','aug-cc-pvdz','aug-cc-pvtz']:
+              vals={}
+              for label,(atoms,spin) in species.items():
+                  m=gto.M(atom=atoms,unit='Bohr',basis=basis,spin=spin,verbose=0,max_memory=2000)
+                  a=(scf.UHF(m) if spin else scf.RHF(m)).density_fit()
+                  a.conv_tol=1e-10;a.max_cycle=100;a.kernel();assert a.converged
+                  ec=mp.MP2(a).kernel(with_t2=False)[0]
+                  vals[label]=dict(HF=float(a.e_tot),MP2=float(a.e_tot+ec),nao=m.nao_nr(),S2=float(a.spin_square()[0]) if spin else 0.)
+                  print("ENERGY",json.dumps(dict(basis=basis,label=label,**vals[label])))
+              print("REFERENCE BASIS FINISHED",basis)
+          print("REFERENCE END")
+          PY
