@@ -16,9 +16,9 @@ jobs:
       - name: Install public atomic software and data
         run: |
           python -m pip install 'ChiantiPy==0.16.1' numpy scipy matplotlib
-          curl --fail --location --max-time 180 https://download.chiantidatabase.org/CHIANTI_11.0_database.tar.gz -o "$RUNNER_TEMP/chianti.tar.gz"
+          curl --fail --location --max-time 240 https://zenodo.org/records/25105774/files/CHIANTI_11.0.2_database.tar.gz?download=1 -o "$RUNNER_TEMP/chianti.tar.gz"
           sha256sum "$RUNNER_TEMP/chianti.tar.gz"
-          echo 'Database archive: CHIANTI 11.0 (fallback; not 11.0.2)'
+          echo "d7c16c6dc0d50f9b5c091150675ccb40  $RUNNER_TEMP/chianti.tar.gz" | md5sum -c -
           mkdir -p "$RUNNER_TEMP/chianti"
           tar -xzf "$RUNNER_TEMP/chianti.tar.gz" -C "$RUNNER_TEMP/chianti"
           ROOT=$(find "$RUNNER_TEMP/chianti" -type d -name ioneq | head -1)
@@ -43,5 +43,11 @@ jobs:
                   assert np.isfinite(ff).all() and np.isfinite(fb).all() and np.min(ff)>=0 and np.min(fb)>=0
                   vals.append({"n":n,"free_free_band":np.trapezoid(ff,w,axis=1).tolist(),"free_bound_band":np.trapezoid(fb,w,axis=1).tolist()})
               out["ions"][name]={"quadratures":vals,"flux_default":str(ion.Defaults.get("flux"))}
+          with open("continuum-results.json","w") as f: json.dump(out,f,indent=2)
           print("CONTINUUM_JSON_START");print(json.dumps(out));print("CONTINUUM_JSON_END")
           PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-continuum-results
+          path: continuum-results.json
+          retention-days: 90
