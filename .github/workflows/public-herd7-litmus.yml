@@ -1,0 +1,67 @@
+name: Public herd7 architecture litmus regression
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/public-herd7-litmus.yml']
+permissions:
+  contents: read
+jobs:
+  herd:
+    runs-on: ubuntu-24.04
+    container: debian:forky
+    timeout-minutes: 7
+    steps:
+      - name: Install packaged herdtools7 and replay standard SB MP tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends herdtools7=7.58-2 python3
+          dpkg-query -W herdtools7
+          herd7 -version
+          herd7 -libdir
+          find "$(herd7 -libdir)" -maxdepth 1 -name '*.cat' -type f -print | sort | while read -r p; do sha256sum "$p"; done
+          cat > public_litmus.py <<'PY'
+          import pathlib, re, subprocess, hashlib, json
+          # Standard public store buffering and message passing litmus tests.
+          root=pathlib.Path("litmus"); root.mkdir(exist_ok=True)
+          for arch in ("X86","AArch64","RISCV"):
+            for pattern in ("SB","MP"):
+              for mask in range(4):
+                name=f"{pattern}_{arch}_{mask}"
+                def fence(t):
+                  return ({"X86":"MFENCE","AArch64":"DMB SY","RISCV":"fence rw,rw"}[arch] if mask & (1<<t) else "")
+                if arch=="X86":
+                  init="x=0; y=0;"
+                  a=["MOV [x],$1",fence(0),"MOV EAX,[y]" if pattern=="SB" else "MOV [y],$1"]
+                  b=["MOV [y],$1",fence(1),"MOV EAX,[x]"] if pattern=="SB" else ["MOV EAX,[y]",fence(1),"MOV EBX,[x]"]
+                  query="0:EAX=0 /\\ 1:EAX=0" if pattern=="SB" else "1:EAX=1 /\\ 1:EBX=0"
+                elif arch=="AArch64":
+                  init="x=0; y=0; 0:X0=x; 0:X1=y; 1:X0=x; 1:X1=y;"
+                  a=["MOV W2,#1","STR W2,[X0]",fence(0),"LDR W3,[X1]" if pattern=="SB" else "STR W2,[X1]"]
+                  b=["MOV W2,#1","STR W2,[X1]",fence(1),"LDR W3,[X0]"] if pattern=="SB" else ["","LDR W3,[X1]",fence(1),"LDR W4,[X0]"]
+                  query="0:X3=0 /\\ 1:X3=0" if pattern=="SB" else "1:X3=1 /\\ 1:X4=0"
+                else:
+                  init="x=0; y=0; 0:a0=x; 0:a1=y; 1:a0=x; 1:a1=y;"
+                  a=["li t0,1","sw t0,0(a0)",fence(0),"lw t1,0(a1)" if pattern=="SB" else "sw t0,0(a1)"]
+                  b=["li t0,1","sw t0,0(a1)",fence(1),"lw t1,0(a0)"] if pattern=="SB" else ["","lw t1,0(a1)",fence(1),"lw t2,0(a0)"]
+                  query="0:t1=0 /\\ 1:t1=0" if pattern=="SB" else "1:t1=1 /\\ 1:t2=0"
+                content=f"{arch} {name}\n{{ {init} }}\n P0 | P1 ;\n"+"".join(f" {u} | {v} ;\n" for u,v in zip(a,b) if u or v)+f"exists ({query})\n"
+                (root/(name+".litmus")).write_text(content)
+          rows=[]
+          for f in sorted(root.glob("*.litmus")):
+            r=subprocess.run(["herd7",str(f)],capture_output=True,text=True,timeout=30)
+            print("FILE",f.name,hashlib.sha256(f.read_bytes()).hexdigest(),flush=True)
+            print(r.stdout, r.stderr,flush=True)
+            if r.returncode: raise RuntimeError(f.name)
+            m=re.search(r"Observation\s+\S+\s+(Never|Sometimes|Always)\s+(\d+)\s+(\d+)",r.stdout)
+            if not m: raise RuntimeError("No observation: "+f.name)
+            pattern,arch,mask=f.stem.split("_"); mask=int(mask)
+            expected = (mask!=3 and (pattern=="SB" or arch!="X86"))
+            observed=m.group(1)!="Never"
+            if expected!=observed: raise AssertionError((f.name,expected,observed))
+            rows.append((f.name,m.group(1),int(m.group(2)),int(m.group(3))))
+          print("HERD_PUBLIC_PASS",len(rows),json.dumps(rows),flush=True)
+          PY
+          sha256sum public_litmus.py
+          python3 public_litmus.py
