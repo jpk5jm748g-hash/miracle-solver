@@ -1,0 +1,103 @@
+name: Public number field exact data
+on:
+  push:
+    paths:
+      - '.github/workflows/public-number-field-exact-data.yml'
+  workflow_dispatch:
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends pari-gp
+      - run: python -m venv /tmp/ball && /tmp/ball/bin/pip install python-flint
+      - name: Exact algebraic and residue data
+        shell: bash
+        run: |
+          set -euo pipefail
+          gp --version 2>&1 | tee version.txt
+          cat > field.gp <<'GP'
+          default(parisizemax,1000000000);
+          default(realprecision,100);
+          f=x^8-4*x^7+7*x^6-7*x^5-1421*x^4+2849*x^3+26938*x^2-28363*x-162128;
+          g=x^4-x^3-1425*x^2-28363*x-162128;
+          B=bnfinit(f,1); C=bnfinit(g,1);
+          U=vector(#B.fu,i,lift(B.fu[i]));V=vector(#C.fu,i,lift(C.fu[i]));
+          print("K_MAXIMAL=",nfcertify(B.nf));print("F_MAXIMAL=",nfcertify(C.nf));
+          print("K_DISC=",B.disc);print("F_DISC=",C.disc);print("K_INDEX=",B.nf.index);print("F_INDEX=",C.nf.index);
+          print("F_CERT=",bnfcertify(C));
+          print("KPOL=",vector(9,i,polcoef(f,i-1)));print("FPOL=",vector(5,i,polcoef(g,i-1)));
+          print("KUNITS=",vector(#U,j,vector(8,i,Str(polcoef(U[j],i-1)))));print("FUNITS=",vector(#V,j,vector(4,i,Str(polcoef(V[j],i-1)))));
+          for(i=1,#U,if(denominator(nfalgtobasis(B,U[i]))!=1 || abs(nfeltnorm(B,U[i]))!=1,print("FAIL_UNIT");quit(1)));
+          print("INTEGRAL_UNITS=1");
+          dd=prod(i=1,#U,prod(j=0,7,denominator(polcoef(U[i],j))));
+          W=List();
+          forprime(q=7,10000,if(q%3==1 && gcd(q,dd*B.nf.index*B.disc)==1,R=polrootsmod(f,q);z=znprimroot(q)^((q-1)/3);for(j=1,#R,v=vector(#U,i,w=subst(U[i],x,R[j])^((q-1)/3);if(w==1,0,if(w==z,1,if(w==z^2,2,-999))));if(vecmin(v)<0,quit(1));N=matrix(#W+1,4,i,k,if(i<=#W,W[i][k],v[k]));if(matrank(Mod(N,3))>#W,listput(W,v);print("WITNESS=",[q,lift(R[j]),lift(z),v]));if(#W==4,break));if(#W==4,break)));
+          M=matrix(#W,4,i,j,W[i][j]);print("MATRIX=",M);print("RANK=",matrank(Mod(M,3)));
+          if(matrank(Mod(M,3))!=4,quit(1));
+          for(i=1,3,q=[2,3,117223][i];P=idealprimedec(B,q);Q=idealprimedec(C,q);print("LOCAL=",[q,vector(#P,j,P[j].f),vector(#Q,j,Q[j].f)]));
+          forprime(q=5,100,if(gcd(q,C.disc*C.nf.index)==1,L=lift(factormod(g,q)[,1]);ds=vector(#L,i,poldegree(L[i]));if(#ds==2 && vecmax(ds)==3,print("F_CYCLE=",[q,ds]);break)));
+          print("SATURATION_CERTIFIED=1");
+          print("COMPLETE");
+          quit
+          GP
+          gp -q -f field.gp 2>&1 | tee field-results.txt
+          grep -q '^RANK=4$' field-results.txt
+          grep -q '^K_MAXIMAL=\[\]$' field-results.txt
+          grep -q '^F_MAXIMAL=\[\]$' field-results.txt
+          grep -q '^F_CERT=1$' field-results.txt
+          grep -q '^COMPLETE$' field-results.txt
+          if grep -q 'user error\|at top-level\|syntax error' field-results.txt; then exit 1; fi
+      - name: Rigorous regulator enclosures
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > regulator.py <<'PY'
+          import ast
+          from fractions import Fraction
+          import flint
+          from flint import arb,acb,acb_poly,arb_mat,ctx
+          ctx.prec=2048
+          D=dict(l.strip().split("=",1) for l in open("field-results.txt") if "=" in l and not l.lstrip().startswith("***"))
+          print("FLINT_VERSION",flint.__version__)
+          def reg(label):
+              pol=ast.literal_eval(D[label+"POL"])
+              units=ast.literal_eval(D[label+"UNITS"])
+              roots=acb_poly(pol).roots(tol=arb("1e-500"),maxprec=4096)
+              real=[z for z in roots if z.imag.contains(0)]
+              cmpl=[z for z in roots if z.imag>0]
+              assert len(real)==2 and len(cmpl)==(len(pol)-3)//2
+              places=[(z,1) for z in real]+[(z,2) for z in cmpl]
+              def ball(s):
+                  x=Fraction(s);return arb(x.numerator)/x.denominator
+              A=[]
+              for z,m in places[:-1]:
+                  row=[]
+                  for u in units:
+                      v=acb(0)
+                      for c in reversed(u):v=v*z+ball(c)
+                      assert abs(v)>0
+                      row.append(m*abs(v).log())
+                  A.append(row)
+              R=abs(arb_mat(A).det())
+              print(label+"_REG=",R.str(40,radius=True))
+              assert R>0
+              return R
+          K=reg("K");F=reg("F")
+          assert K>1158634336 and K<1158634337
+          assert F>185661 and F<185662
+          print("CERTIFIED_REGULATORS=1")
+          PY
+          /tmp/ball/bin/python regulator.py 2>&1 | tee regulator-results.txt
+          grep -q '^CERTIFIED_REGULATORS=1$' regulator-results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-field-data
+          path: |
+            field.gp
+            field-results.txt
+            regulator.py
+            regulator-results.txt
+            version.txt
+          retention-days: 90
