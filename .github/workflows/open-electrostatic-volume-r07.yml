@@ -1,0 +1,95 @@
+name: Open electrostatic volume-force and gap derivative benchmark
+on:
+  push:
+    branches: [solver/electrostatic-volume-r07-20261212]
+    paths: ['.github/workflows/open-electrostatic-volume-r07.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install pinned specialist FEM solver
+        run: |
+          python3 -m venv /tmp/fem
+          /tmp/fem/bin/pip install --disable-pip-version-check numpy==2.2.6 scipy==1.15.3 scikit-fem==12.0.2
+          mkdir -p results
+          /tmp/fem/bin/pip freeze > results/environment.txt
+      - name: Compare volume virtual work with reoptimized energy derivative
+        shell: bash
+        run: |
+          set -o pipefail
+          cat > results/benchmark.py <<'PY'
+          import numpy as np, json, importlib.metadata as md
+          from skfem import MeshTet, Basis, FacetBasis, ElementTetP2, asm, condense, solve
+          from skfem.models.poisson import laplace
+          eps0=8.8541878128e-12
+          def grid(breaks,n):
+              return np.concatenate([np.linspace(p,q,n+1)[:-1] for p,q in zip(breaks[:-1],breaks[1:])]+[np.array([breaks[-1]])])
+          def electro(n,g,manufactured=False):
+              # Generic public benchmark, coordinates in micrometres.
+              if manufactured:
+                  X=np.linspace(0,40,4*n+1); Y=np.linspace(0,20,2*n+1)
+              else:
+                  X=grid([-120,-60,-50,50,60,120],n)
+                  Y=grid([-70,-30,-20,20,30,70],n)
+              Z=np.linspace(0,g,2*n+1)
+              m=MeshTet.init_tensor(X,Y,Z)
+              b=Basis(m,ElementTetP2(),intorder=4)
+              K=asm(laplace,b); p=b.zeros()
+              if manufactured:
+                  hot=b.get_dofs(lambda q:np.isclose(q[2],0)).all()
+                  cold=b.get_dofs(lambda q:np.isclose(q[2],g)).all()
+                  p[hot]=np.cos(np.pi*b.doflocs[0,hot]/40)
+              else:
+                  hot=b.get_dofs(lambda q:np.isclose(q[2],0)&(abs(q[0])<=50+1e-8)&(abs(q[1])<=20+1e-8)).all()
+                  cold=b.get_dofs(lambda q:np.isclose(q[2],g)|(np.isclose(q[2],0)&((abs(q[0])>=60-1e-8)|(abs(q[1])>=30-1e-8)))).all()
+                  p[hot]=1.
+              assert not np.intersect1d(hot,cold).size
+              A,f,p,I=condense(K,x=p,D=np.union1d(hot,cold))
+              p=solve(A,f,x=p,I=I)
+              gr=b.interpolate(p).grad
+              B=float(np.sum(gr[2]**2*b.dx))
+              P=float(np.sum((gr[0]**2+gr[1]**2)*b.dx))
+              C=float(p@K@p)*eps0*1e-6
+              Fv=eps0/(2*g)*(B-P)
+              top=m.facets_satisfying(lambda q:np.isclose(q[2],g),boundaries_only=True)
+              fb=FacetBasis(m,b.elem,facets=top,intorder=4)
+              Fs=eps0/2*float(np.sum(fb.interpolate(p).grad[2]**2*fb.dx))
+              residual=float(np.linalg.norm(A@p[I]-f)/max(np.linalg.norm(f),1e-30))
+              assert abs((B+P)*eps0*1e-6/C-1)<1e-8
+              return dict(mesh=n,gap_um=g,tetrahedra=int(m.nelements),dofs=int(b.N),capacitance_F=C,volume_force_N_per_V2=Fv,surface_force_N_per_V2=Fs,linear_relative_residual=residual,energy_normal=B,energy_tangent=P)
+          rows=[]
+          for n in (2,3,4):
+              r=electro(n,20.)
+              cm=electro(n,19.9)['capacitance_F']; cp=electro(n,20.1)['capacitance_F']
+              fd=(cm-cp)/(2*.2e-6)
+              # Correct formula: -C'(g)/2, centered difference over 0.2 um.
+              r.update(energy_force_N_per_V2=fd,volume_to_energy_relative=abs(r['volume_force_N_per_V2']/fd-1),surface_to_energy_relative=abs(r['surface_force_N_per_V2']/fd-1),Cminus_F=cm,Cplus_F=cp)
+              assert r['volume_to_energy_relative']<.002
+              rows.append(r); print('GUARD',json.dumps(r),flush=True)
+          exact=eps0*(40*20)*(np.pi/40)**2/(4*np.sinh(np.pi*20/40)**2)
+          manufactured=[]
+          for n in (1,2,3,4):
+              r=electro(n,20.,True)
+              r.update(exact_force_N_per_V2=float(exact),volume_exact_relative=float(abs(r['volume_force_N_per_V2']/exact-1)),surface_exact_relative=float(abs(r['surface_force_N_per_V2']/exact-1)))
+              manufactured.append(r); print('EXACT_MODE',json.dumps(r),flush=True)
+          assert manufactured[-1]['volume_exact_relative']<.02
+          out=dict(versions={k:md.version(k) for k in ['numpy','scipy','scikit-fem']},guard=rows,manufactured=manufactured,guard_last_mesh_change=abs(rows[-1]['volume_force_N_per_V2']/rows[-2]['volume_force_N_per_V2']-1),scope='generic guarded geometry and smooth manufactured solution; discrete identity and reference accuracy, not continuum certification of guarded geometry')
+          print('FINAL_RESULT',json.dumps(out),flush=True)
+          with open('results/result.json','w') as f: json.dump(out,f,indent=2)
+          PY
+          /tmp/fem/bin/python -u results/benchmark.py | tee results/solver.log
+          sha256sum results/benchmark.py results/environment.txt results/result.json results/solver.log > results/SHA256SUMS.txt
+      - name: Preserve raw results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-electrostatic-r07
+          path: results/
+          retention-days: 90
