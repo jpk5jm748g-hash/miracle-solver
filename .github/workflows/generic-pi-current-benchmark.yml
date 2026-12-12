@@ -1,0 +1,62 @@
+name: Generic bidirectional PI current-control benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-pi-current-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          mkdir -p output
+          ngspice --version | tee output/version.txt
+      - name: Generate and verify generic averaged PI circuit
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('output/pi.cir')
+          s=['Generic independent bidirectional PI current controllers',
+             'Vref ref 0 PWL(0 0 1m 0 1.001m 1 100m 1 100.001m -1 200m -1)']
+          for k in range(64):
+              R=1+k/64
+              L=.001+.009*k/63
+              s.extend([f'Bdrv{k} a{k} 0 V={{{R}*V(ref)+4*(V(ref)-I(L{k}))+V(z{k})}}',
+                        f'R{k} a{k} b{k} {R}',f'L{k} b{k} 0 {L} IC=0',
+                        f'Bi{k} 0 z{k} I={{1000*(V(ref)-I(L{k}))}}',
+                        f'C{k} z{k} 0 1 IC=0',
+                        f'.meas tran pos{k} FIND I(L{k}) AT=90m',
+                        f'.meas tran neg{k} FIND I(L{k}) AT=190m'])
+          s.extend(['.tran 20u 200m UIC','.end'])
+          p.write_text('\n'.join(s)+'\n')
+          PY
+          ngspice -b output/pi.cir | tee output/pi.log
+          python3 - <<'PY'
+          import re,json,hashlib,pathlib
+          s=pathlib.Path('output/pi.log').read_text()
+          e=[]
+          for sign,target in [('pos',1),('neg',-1)]:
+              for k in range(64):
+                  m=re.search(r'^'+sign+str(k)+r'\s*=\s*([+\-\d.eE]+)',s,re.M)
+                  assert m,(sign,k)
+                  e.append(abs(float(m.group(1))-target))
+          result={'channels':64,'measurements':len(e),'max_reported_error_A':max(e),'acceptance_A':1e-4}
+          assert max(e)<1e-4
+          pathlib.Path('output/result.json').write_text(json.dumps(result,indent=2))
+          print(json.dumps(result))
+          files=sorted(pathlib.Path('output').iterdir())
+          pathlib.Path('output/SHA256SUMS.txt').write_text(''.join(hashlib.sha256(x.read_bytes()).hexdigest()+'  '+x.name+'\n' for x in files))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-pi-current-benchmark
+          path: output/
+          retention-days: 90
