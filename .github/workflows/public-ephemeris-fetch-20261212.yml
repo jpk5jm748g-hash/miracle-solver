@@ -1,0 +1,71 @@
+name: Public ephemeris and catalogue retrieval
+on:
+  push:
+    branches: [public-ephemeris-fetch-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve public reference kernel and catalogues
+        shell: bash
+        run: |
+          mkdir -p archive
+          base=https://naif.jpl.nasa.gov/pub/naif/EUROPACLIPPER/kernels
+          for path in spk/ref_trj_241014_340903_21F31_MEGA_L241014_A300411_LP05_V7_scpse.bsp spk/ref_trj_241014_340903_21F31_MEGA_L241014_A300411_LP05_V7_scpse.bsp.lbl lsk/naif0012.tls pck/pck00010.tpc; do
+            curl --fail --location --retry 1 --connect-timeout 10 --max-time 100 "$base/$path" -o "archive/${path##*/}" || true
+          done
+          curl --fail --location --max-time 30 https://zenodo.org/api/records/15113801 -o archive/mhd_catalogue.json || true
+          curl --fail --location --max-time 30 https://data.mendeley.com/public-api/datasets/g43xkvm3gx/files?version=6 -o archive/brine_catalogue.json || true
+          sha256sum archive/* | tee archive/source_sha256.txt
+          python -m pip install spiceypy==6.0.3 numpy==1.26.4
+      - name: Sample reference trajectories in Europa body coordinates
+        shell: bash
+        run: |
+          cat > archive/sample.py <<'PY'
+          import spiceypy as s,numpy as np,glob,csv,json
+          from pathlib import Path
+          d=Path(__file__).parent
+          k=next(d.glob('*.bsp'))
+          s.furnsh(str(d/'naif0012.tls'));s.furnsh(str(d/'pck00010.tpc'));s.furnsh(str(k))
+          ids=list(s.spkobj(str(k)));print('SPK object IDs',ids,flush=True)
+          print('Toolkit',s.tkvrsn('TOOLKIT'),'SpiceyPy',s.__version__,flush=True)
+          if -159 not in ids or 502 not in ids:
+              raise ValueError('Required spacecraft/Europa object missing')
+          t0=s.str2et('2030-04-15T00:00:00');t1=s.str2et('2034-09-02T00:00:00')
+          def state(t,frame='J2000'):
+              return np.array(s.spkezr('-159',float(t),frame,'NONE','502')[0])
+          t=np.arange(t0,t1,3600);r=np.array([np.linalg.norm(state(x)[:3]) for x in t])
+          cand=np.where((r[1:-1]<r[:-2])&(r[1:-1]<r[2:])&(r[1:-1]<25000))[0]+1
+          out=[]
+          for i in cand:
+              a,b=t[i-1],t[i+1]
+              for _ in range(55):
+                  l=(2*a+b)/3;m=(a+2*b)/3
+                  if np.linalg.norm(state(l)[:3])<np.linalg.norm(state(m)[:3]):b=m
+                  else:a=l
+              z=(a+b)/2
+              if np.linalg.norm(state(z)[:3])>10000:continue
+              out.append(z)
+          print('Candidate encounters',len(out),flush=True)
+          with (d/'reference_tracks.csv').open('w') as f:
+              w=csv.writer(f);w.writerow(['encounter','ca_utc','ca_et','offset_s','x_km','y_km','z_km','vx_km_s','vy_km_s','vz_km_s'])
+              for i,z in enumerate(out):
+                  for dt in range(-1800,1801,120):
+                      w.writerow([i+1,s.et2utc(z,'ISOC',3),z,dt,*state(z+dt,'IAU_EUROPA')])
+          with (d/'sample_info.json').open('w') as f:json.dump({'objects':ids,'toolkit':s.tkvrsn('TOOLKIT'),'spiceypy':s.__version__,'candidate_count':len(out),'frame':'IAU_EUROPA','abcorr':'NONE','scan_step_s':3600,'cutoff_km':10000},f,indent=2)
+          PY
+          python archive/sample.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-reference-ephemeris
+          path: archive/
+          retention-days: 90
+          if-no-files-found: error
