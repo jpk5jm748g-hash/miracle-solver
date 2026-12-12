@@ -1,4 +1,4 @@
-name: Generic public LN ring and circuit benchmark
+name: Public waveguide and thermal RC benchmarks
 on:
   pull_request:
     branches: ["main"]
@@ -6,34 +6,40 @@ on:
 permissions:
   contents: read
 jobs:
-  meep:
+  mpb:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 5
     steps:
-      - name: Install Maxwell solver
+      - name: Install public eigenmode solver
         run: |
           sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update -qq
-          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 install -y --no-install-recommends python3-meep python3-scipy
-          dpkg-query -W python3-meep python3-scipy
-      - name: Public generic uniaxial isolated ring in silica
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 install -y --no-install-recommends python3-meep python3-scipy mpb
+          dpkg-query -W python3-meep mpb python3-scipy | tee versions.txt
+      - name: Vector eigenmodes of generic rectangular guides (public material indices)
         run: |
-          /usr/bin/python3 - <<'PY'
-          import meep as mp, platform, math
-          print("ENV",platform.platform(),mp.__version__,flush=True)
+          /usr/bin/python3 - <<'PY' | tee vector_modes.txt
+          import meep as mp
+          from meep import mpb
+          import json
           mp.verbosity(0)
-          material=mp.Medium(epsilon_diag=mp.Vector3(2.2111**2,2.2111**2,2.1376**2))
-          # Conventional ring benchmark, no device-specific electrodes, trim or bus.
-          for R,m,res,pml in [(3.,21,18,1.5),(10.,73,18,1.5),(10.,73,24,2.)]:
-              ring=mp.Block(center=mp.Vector3(R,0,0),size=mp.Vector3(1,mp.inf,.6),material=material)
-              src=mp.Source(mp.GaussianSource(1/1.55,fwidth=.24),component=mp.Ez,center=mp.Vector3(R,0,0))
-              sim=mp.Simulation(cell_size=mp.Vector3(R+3+pml,0,3+2*pml),geometry=[ring],sources=[src],default_material=mp.Medium(index=1.44),dimensions=mp.CYLINDRICAL,m=m,resolution=res,boundary_layers=[mp.PML(pml)],force_complex_fields=True)
-              probe=mp.Harminv(mp.Ez,mp.Vector3(R,0,0),1/1.55,.24)
-              sim.run(mp.after_sources(probe),until_after_sources=110)
-              print("COUNT",R,m,res,pml,len(probe.modes),flush=True)
-              for mode in probe.modes:
-                  print("RING",R,m,res,pml,mode.freq,mode.decay,mode.Q,abs(mode.amp),abs(mode.err),flush=True)
-              sim.reset_meep()
+          medium=mp.Medium(epsilon_diag=mp.Vector3(2.2111**2,2.1376**2,2.2111**2))
+          # Generic infinite straight guides. Coordinates x,y transverse; z propagation.
+          # Public widths 1.2 and 3.5 um from roughness-limit cavity literature.
+          for width in [1.2,3.5]:
+              for res in [12,20]:
+                  ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(8,5,0)),geometry=[mp.Block(size=mp.Vector3(width,.6,mp.inf),material=medium)],default_material=mp.Medium(index=1.44),resolution=res,num_bands=4,tolerance=1e-8)
+                  f=1/1.55
+                  ks=ms.find_k(mp.NO_PARITY,f,1,4,mp.Vector3(0,0,1),1e-6,1.9*f,1.4*f,2.22*f)
+                  print("VECTOR",json.dumps({"width_um":width,"resolution":res,"n_eff":[float(x/f) for x in ks]}),flush=True)
           PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-vector-modes
+          path: |
+            versions.txt
+            vector_modes.txt
+          retention-days: 90
   spice:
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -41,22 +47,41 @@ jobs:
       - run: |
           sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update -qq
           sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 install -y --no-install-recommends ngspice
-          ngspice --version
-      - name: Textbook series RLC resonance benchmark
+          ngspice --version | tee versions.txt
+      - name: Standard periodic thermal RC analogue
         run: |
-          cat > /tmp/test.cir <<'EOF'
-          Standard series RLC, 1 pF at 5 GHz
-          V1 in 0 AC 1
-          R1 in a 1
-          L1 a b 1.01321183642338n
-          C1 b 0 1p
+          cat > benchmark.cir <<'EOF'
+          Generic first-order thermal RC analogue, normalized units
+          Iheat 0 u PULSE(0 2 0 1n 1n 0.2 1)
+          Rth u 0 1
+          Cth u 0 0.3
           .control
-          ac lin 1001 4.95G 5.05G
-          let magi=mag(i(v1))
-          meas ac peak MAX magi
-          meas ac center FIND magi AT=5G
+          tran 0.00005 10
+          meas tran peak MAX v(u) FROM=9 TO=10
+          meas tran trough MIN v(u) FROM=9 TO=10
+          wrdata rc_waveform.txt v(u)
           quit
           .endc
           .end
           EOF
-          ngspice -b /tmp/test.cir
+          ngspice -b benchmark.cir | tee spice.log
+          python - <<'PY'
+          import math,re
+          s=open("spice.log").read()
+          p=float(re.search(r"peak\s*=\s*([0-9.eE+-]+)",s).group(1))
+          t=float(re.search(r"trough\s*=\s*([0-9.eE+-]+)",s).group(1))
+          e=2*(-math.expm1(-.2/.3))/(-math.expm1(-1/.3))
+          q=e*math.exp(-.8/.3)
+          print("RC_RESULT",p,t,e,q,abs(p-e),abs(t-q))
+          assert abs(p-e)<1e-3 and abs(t-q)<1e-3
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-rc-benchmark
+          path: |
+            versions.txt
+            benchmark.cir
+            rc_waveform.txt
+            spice.log
+          retention-days: 90
