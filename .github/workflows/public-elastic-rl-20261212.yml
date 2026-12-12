@@ -1,0 +1,97 @@
+name: Public guided-solid and current-loop regression
+on:
+  push:
+    branches: ['public-elastic-rl-20261212-r1']
+    paths: ['.github/workflows/public-elastic-rl-20261212.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public open source solvers
+        run: |
+          mkdir -p evidence
+          python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+          python -m pip freeze > evidence/python_environment.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version > evidence/ngspice_version.txt
+      - name: Independent elasticity regression
+        run: |
+          cat > evidence/solid.py <<'PY'
+          import numpy as np, json, os, platform
+          import skfem
+          from skfem import MeshTet, Basis, ElementVector, ElementTetP2, asm, condense, solve
+          from skfem.models.elasticity import linear_elasticity, lame_parameters
+          E,nu,delta=1.,.3,1e-4
+          lam,mu=lame_parameters(E,nu)
+          rows=[]
+          for L in [5.,10.]:
+              for nt in [2,3]:
+                  nx=int(L*nt*2)
+                  mesh=MeshTet.init_tensor(np.linspace(0,L,nx+1),np.linspace(-.5,.5,nt+1),np.linspace(-.5,.5,nt+1))
+                  b=Basis(mesh,ElementVector(ElementTetP2()))
+                  K=asm(linear_elasticity(lam,mu),b)
+                  left=b.get_dofs(lambda x:np.isclose(x[0],0))
+                  right=b.get_dofs(lambda x:np.isclose(x[0],L))
+                  D=np.union1d(left.all(),right.all())
+                  ub=np.zeros(b.N);ub[right.all(['u^3'])]=delta
+                  u=solve(*condense(K,np.zeros(b.N),x=ub,D=D))
+                  r=K@u;k=float(u@r/delta**2)
+                  I=1/12
+                  lower=1/(L**3/(12*E*I)+1.2*L/mu)
+                  upper=12*(lam+2*mu)*I/L**3
+                  res=float(np.linalg.norm(r[np.setdiff1d(np.arange(b.N),D)],np.inf))
+                  assert lower*(1-1e-7)<=k<=upper*(1+1e-7) and res<1e-9
+                  row=dict(length=L,nx=nx,nt=nt,dofs=int(b.N),k=k,lower=lower,upper=upper,residual=res)
+                  rows.append(row);print(row,flush=True)
+          out=dict(commit=os.environ['GITHUB_SHA'],python=platform.python_version(),skfem=skfem.__version__,rows=rows)
+          print('ELASTIC_FINAL '+json.dumps(out),flush=True)
+          with open('evidence/solid.json','w') as f:json.dump(out,f,indent=2)
+          PY
+          python evidence/solid.py | tee evidence/solid.log
+      - name: Independent RL feedback circuit
+        run: |
+          cat > evidence/current.cir <<'EOF'
+          Generic proportional current loop step response
+          Vref ref 0 PWL(0 0 1m 0 1.000001m 1 12m 1)
+          Bdrv a 0 V={10*V(ref)-7*I(Vsense)}
+          Vsense a b 0
+          Rcoil b c 3
+          Lcoil c 0 20m IC=0
+          .tran 2u 12m UIC
+          .meas tran i3 FIND I(Vsense) AT=3m
+          .meas tran i11 FIND I(Vsense) AT=11m
+          .end
+          EOF
+          ngspice -b evidence/current.cir | tee evidence/current.log
+          python - <<'PY'
+          import math,re,json,pathlib
+          s=pathlib.Path('evidence/current.log').read_text()
+          rows=[]
+          for label,t in [('i3',.002),('i11',.010)]:
+              a=float(re.search(r'^'+label+r'\s*=\s*([+\-\d.eE]+)',s,re.M).group(1))
+              ref=1-math.exp(-500*t)
+              assert abs(a-ref)<2e-4
+              rows.append(dict(label=label,spice=a,exact=ref,abs_error=abs(a-ref)))
+          print('CIRCUIT_FINAL '+json.dumps(rows))
+          pathlib.Path('evidence/current.json').write_text(json.dumps(rows,indent=2))
+          PY
+          cd evidence
+          sha256sum * > SHA256SUMS.tmp
+          mv SHA256SUMS.tmp SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-elastic-current-evidence
+          path: evidence/
+          retention-days: 90
