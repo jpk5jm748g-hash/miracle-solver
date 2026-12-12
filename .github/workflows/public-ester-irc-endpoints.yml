@@ -1,0 +1,98 @@
+name: Public ester IRC endpoint audit
+on:
+  push:
+    branches: ['solver/public-ester-irc-endpoints-20261212']
+    paths: ['.github/workflows/public-ester-irc-endpoints.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install cclib==1.8.1 pyscf==2.15.1 rdkit==2026.9.3
+          mkdir -p results/raw
+          python -m pip freeze > results/versions.txt
+      - name: Endpoint geometry and independent electronic checks
+        run: |
+          python - <<'PY' | tee results/audit.log
+          import hashlib, urllib.request, zipfile, io, json, pathlib, platform
+          import numpy as np, cclib, pyscf
+          from rdkit import Chem
+          from rdkit.Chem import rdDetermineBonds
+          from pyscf import gto,dft,lib
+          lib.num_threads(2)
+          root=pathlib.Path('results'); raw=root/'raw'
+          url='https://zenodo.org/records/18458225/files/validation_dataset.zip?download=1'
+          with urllib.request.urlopen(url,timeout=90) as r: data=r.read(100*1024*1024)
+          assert hashlib.md5(data).hexdigest()=='300c8fb0552611a83881cecdc507cb8c'
+          z=zipfile.ZipFile(io.BytesIO(data))
+          def read(case,fn):
+              name='validation_dataset/carbonyl_based_jobs/'+case+'/'+fn
+              if name not in z.namelist():return None
+              p=raw/case/fn;p.parent.mkdir(exist_ok=True);p.write_bytes(z.read(name))
+              return p
+          def edges(nums,xyz,factor):
+              pt=Chem.GetPeriodicTable(); r=np.array([pt.GetRcovalent(int(i)) for i in nums])
+              dist=np.linalg.norm(xyz[:,None,:]-xyz[None,:,:],axis=2)
+              return {(i,j) for i in range(len(nums)) for j in range(i+1,len(nums)) if dist[i,j]<factor*(r[i]+r[j])}
+          def graph(nums,xyz):
+              xyzblock=str(len(nums))+'\ngeometry\n'+'\n'.join(Chem.GetPeriodicTable().GetElementSymbol(int(n))+' '+' '.join(map(str,x)) for n,x in zip(nums,xyz))
+              m=Chem.MolFromXYZBlock(xyzblock)
+              try:
+                  rdDetermineBonds.DetermineBonds(m,charge=0,allowChargedFragments=True)
+                  return Chem.MolToSmiles(Chem.RemoveHs(m))
+              except Exception as e:return 'unassigned: '+str(e)[:200]
+          def parse(p):
+              d=cclib.io.ccread(str(p));assert d is not None
+              nums=np.asarray(d.atomnos);coords=np.asarray(d.atomcoords)
+              return d,nums,coords
+          out={'archive_sha256':hashlib.sha256(data).hexdigest(),'pyscf':pyscf.__version__,'cclib':cclib.__version__,'python':platform.python_version(),'cases':{}}
+          for case in ['H164','H165','H168','H169']:
+              freq=read(case,'freq.log');read(case,'input.yml');read(case,'opt.log')
+              f,nums,tc=parse(freq)
+              item={'frequency_negative_cm':[float(v) for v in f.vibfreqs if v<0],'TS_coords_A':tc[-1].tolist(),'atomic_numbers':nums.tolist(),'paths':{}}
+              ends={}
+              for direction in ['forward','reverse']:
+                  p=read(case,'irc_'+direction+'.log')
+                  if p is None:continue
+                  a,n,c=parse(p);assert np.array_equal(n,nums)
+                  ds=np.sqrt(np.mean(np.sum((c-tc[-1])**2,axis=2),axis=1))
+                  # Archive order, retain first and final frames; no assumption of optimized products.
+                  rec={'frames':len(c),'normal_termination':'Normal termination of Gaussian' in p.read_text(errors='replace'),'first_smiles':graph(n,c[0]),'last_smiles':graph(n,c[-1]),'last_coords_A':c[-1].tolist(),'first_TS_rmsd_A':float(ds[0]),'last_TS_rmsd_A':float(ds[-1]),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}
+                  if hasattr(a,'scfenergies'):rec['scfenergies_eV']=np.asarray(a.scfenergies).tolist()
+                  item['paths'][direction]=rec;ends[direction]=c[-1]
+              if len(ends)==2:
+                  item['edge_sensitivity']=[{'factor':s,'forward_only':sorted(edges(nums,ends['forward'],s)-edges(nums,ends['reverse'],s)),'reverse_only':sorted(edges(nums,ends['reverse'],s)-edges(nums,ends['forward'],s))} for s in [1.15,1.20,1.25]]
+              if case=='H164':
+                  q={}
+                  for name,coords in {'TS':tc[-1],**ends}.items():
+                      mol=gto.M(atom=[(int(n),tuple(x)) for n,x in zip(nums,coords)],unit='Angstrom',basis='def2-svp',charge=int(f.charge),spin=int(f.mult)-1,verbose=0)
+                      mf=dft.RKS(mol) if mol.spin==0 else dft.UKS(mol)
+                      mf.xc='B3LYP';mf.grids.level=2;mf.conv_tol=1e-9;mf.max_cycle=100
+                      e=float(mf.kernel());assert mf.converged
+                      grad=float(np.max(abs(mf.nuc_grad_method().kernel())))
+                      q[name]={'energy_Ha':e,'max_gradient_Ha_bohr':grad,'converged':bool(mf.converged)}
+                  item['gas_phase_fixed_geometry']=q
+              out['cases'][case]=item
+              # compact complete geometry record, separate full raw files in artifact
+              print('CASE_JSON',case,json.dumps(item),flush=True)
+          (root/'result.json').write_text(json.dumps(out,indent=2))
+          print('ENDPOINT_AUDIT_COMPLETE',len(out['cases']),out['archive_sha256'],flush=True)
+          PY
+        shell: bash -eo pipefail {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-ester-irc-endpoints
+          path: results
+          retention-days: 90
