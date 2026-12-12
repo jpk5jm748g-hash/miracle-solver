@@ -1,0 +1,40 @@
+name: Public CMOS interface benchmark
+on:
+  push:
+    branches: ['solver/public-mos-switch-driver-20261212']
+    paths: ['.github/workflows/public-cmos-interface.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [dac, translate, ota]
+        corner: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install public solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Fetch pinned public model
+        run: |
+          curl --fail --location --silent --show-error --max-time 60 -o model.zip https://codeload.github.com/chrisklaus83188/sky130-ngspice-models/zip/84a539fb024ab87ad9b46c9008c0deb298e250c0
+          echo 'd498bc1491d43d502cf2d6738b3de140c143f42664ce530c0c5ee6b6d2fb29e0  model.zip' | sha256sum -c -
+          unzip -q model.zip
+      - name: Execute public circuit benchmarks
+        run: |
+          mkdir -p audit
+          cp benchmarks/public_cmos_interface.py audit/
+          python3 benchmarks/public_cmos_interface.py ${{ matrix.kind }} ${{ matrix.corner }} | tee audit/console.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cmos-${{ matrix.kind }}-${{ matrix.corner }}
+          path: audit/
+          retention-days: 90
