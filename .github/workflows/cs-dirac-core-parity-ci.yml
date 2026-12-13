@@ -1,0 +1,51 @@
+name: Public Cs parity-purified core CI
+on:
+  push:
+    branches: [public-benchmark/cs-dirac-active-ci-20261212]
+    paths:
+      - 'benchmarks/cs_dirac_core_parity_ci.py'
+      - '.github/workflows/cs-dirac-core-parity-ci.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - basis: 'ano-rcc@6s5p3d1f'
+            p_groups: 2
+            core: quartet
+          - basis: 'ano-rcc@6s5p3d1f'
+            p_groups: 1
+            core: shell
+    env:
+      OMP_NUM_THREADS: '4'
+      OPENBLAS_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - run: |
+          set -o pipefail
+          python benchmarks/cs_dirac_core_parity_ci.py '${{ matrix.basis }}' '${{ matrix.p_groups }}' '${{ matrix.core }}' 2>&1 | tee cs-dirac-ci.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs-core-parity-ci-${{ matrix.core }}
+          retention-days: 90
+          path: |
+            cs-dirac-ci.json
+            cs-dirac-ci.log
+            active_integrals.npz
+            active_operators.npz
+            ci_matrices.npz
+            ci_eigenpairs.npz
+            spinor_coefficients.npz
+            molecule.json
