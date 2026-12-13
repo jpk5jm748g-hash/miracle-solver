@@ -1,0 +1,82 @@
+name: Public fluorinated fragment Hessian benchmark
+on:
+  pull_request:
+    paths: ['.github/workflows/pyscf-public-hessian.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        state: [parent, radical]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      STATE: ${{ matrix.state }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public quantum solver
+        run: |
+          python -m pip install 'pyscf==2.10.0' 'numpy==1.26.4' 'scipy==1.15.3'
+          python -m pip freeze > versions.txt
+      - name: Public gas-phase vibrational curvature check
+        shell: bash
+        run: |
+          set -o pipefail
+          python -u - <<'PY' | tee hessian.log
+          import os,json,platform,numpy as np
+          from pyscf import gto,dft,lib
+          from pyscf.hessian import thermo
+          lib.num_threads(2)
+          # Public geometries from earlier public benchmark run 46854390246.
+          xyzs={
+              'parent':('O .8572100315554617 1.3979746082437858 -.5097163283525206; C .6167472700127131 .2463195078356839 -.12452822601289808; O 1.349152673803887 -.7032115274062921 .1864808481467615; C -.9167495415542086 -.08150740256883748 .04362359440932628; F -1.2806088174023758 -.041909779957318594 1.3487441817458796; F -1.7382027730934446 .7712831506703656 -.5954543764929631; F -1.246286799391663 -1.3126499743376432 -.3977000206239053',0),
+              'radical':('O .9023216185118558 1.4259780550166308 -.34422446018323666; C .6313038425890304 .23524055406562508 -.10944051552165053; O 1.3558316178990069 -.7571500354371052 .08156896299201094; C -.8685812029770655 -.05591739610615358 -.0059115955754916885; F -1.7407449419894183 .777449922043041 -.5860594787031536; F -1.309234452836344 -1.3059944018169765 -.1937767819242206',1)
+          }
+          state=os.environ['STATE']; geom,spin=xyzs[state]
+          out=dict(state=state,sha=os.getenv('GITHUB_SHA'),python=platform.python_version(),geometry_angstrom=geom,charge=-1,spin=spin,basis='def2-svpd',method='density-fitted PBE0',grid_level=2)
+          def save():
+              with open('hessian.json','w') as f: json.dump(out,f,indent=2)
+          save()
+          mol=gto.M(atom=geom,charge=-1,spin=spin,basis=out['basis'],unit='Angstrom',verbose=4)
+          mf=(dft.UKS(mol) if spin else dft.RKS(mol)).density_fit()
+          mf.xc='pbe0';mf.grids.level=2;mf.conv_tol=1e-10;mf.max_cycle=100
+          e=mf.kernel()
+          if not mf.converged: raise RuntimeError('SCF not converged')
+          g=mf.nuc_grad_method().kernel()
+          out.update(energy_hartree=float(e),gradient_max=float(np.max(np.abs(g))),s2=float(mf.spin_square()[0]) if spin else 0.)
+          save()
+          h=mf.Hessian()
+          if hasattr(h,'auxbasis_response'): h.auxbasis_response=2
+          raw=h.kernel()
+          H=raw.transpose(0,2,1,3).reshape(3*mol.natm,3*mol.natm)
+          out['hessian_asymmetry_max']=float(np.max(np.abs(H-H.T)))
+          out['raw_hessian_hartree_bohr2']=raw.tolist()
+          # Project out translations and rotations with the library and
+          # preserve signed imaginary frequencies, never clip to zero.
+          a=thermo.harmonic_analysis(mol,raw,exclude_trans=True,exclude_rot=True,imaginary_freq=True)
+          f=np.asarray(a['freq_wavenumber'])
+          out['frequencies_cm_inverse_signed']=[float(x.real) if abs(x.imag)<1e-8 else -float(abs(x.imag)) for x in f]
+          out['expected_internal_modes']=3*mol.natm-6
+          out['imaginary_modes']=int(sum(x<0 for x in out['frequencies_cm_inverse_signed']))
+          save()
+          print('RESULT',json.dumps({k:v for k,v in out.items() if k!='raw_hessian_hartree_bohr2'}))
+          assert len(f)==3*mol.natm-6 and np.isfinite(H).all()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hessian-${{ matrix.state }}
+          path: |
+            hessian.json
+            hessian.log
+            versions.txt
+          if-no-files-found: warn
+          retention-days: 90
