@@ -1,0 +1,101 @@
+name: Public optical paired prediction export
+on:
+  push:
+    branches: [public-optical-ml-smoke-20261130]
+    paths: ['.github/workflows/public-optical-prediction-export.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install standard nonlinear ML packages
+        run: python -m pip install numpy==2.2.6 scipy==1.15.3 pandas==2.2.3 scikit-learn==1.6.1 pillow==11.2.1
+      - name: Acquire verified public dataset
+        run: |
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 650 -o optical.zip https://causalchamber.s3.eu-central-1.amazonaws.com/downloadables/lt_crl_benchmark_v1.zip
+          echo '8ec492afffd0142abd70b1fa7082b104  optical.zip' | md5sum --check
+          sha256sum optical.zip
+      - name: Standard nonlinear regression prediction export
+        run: |
+          python - <<'PY'
+          # Public data CC BY 4.0: Gamella, Peters & Buehlmann (2025), doi:10.1038/s42256-024-00964-x.
+          # Gamella, Bing & Runge (2025), https://proceedings.mlr.press/v267/gamella25a.html.
+          # Standard public benchmark baselines only; no private manuscript.
+          import io,zipfile,json,pathlib,platform
+          import numpy as np,pandas as pd,scipy,sklearn,PIL
+          from PIL import Image
+          from sklearn.ensemble import HistGradientBoostingRegressor
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.decomposition import PCA
+          from sklearn.linear_model import Ridge
+          from sklearn.model_selection import train_test_split
+          from scipy.stats import spearmanr
+          from scipy.optimize import linear_sum_assignment
+          factors=["red","green","blue","pol_1","pol_2"]
+          sensors=["current","angle_1","angle_2","ir_1","vis_1","ir_2","vis_2","ir_3","vis_3"]
+          tags=["obs","red","green","blue","pol_1","pol_2"]
+          print("VERSIONS",platform.python_version(),np.__version__,pd.__version__,scipy.__version__,sklearn.__version__,PIL.__version__,flush=True)
+          Xs=[];Ss=[];Ys=[];Es=[]
+          with zipfile.ZipFile("optical.zip") as z:
+              names=set(z.namelist())
+              for e,tag in enumerate(tags):
+                  name="buchholz_1_"+tag;pre="lt_crl_benchmark_v1/"+name+"/"
+                  d=pd.read_csv(io.BytesIO(z.read(pre+name+".csv")))
+                  assert len(d)==10000 and d.image_file.is_unique
+                  F=[]
+                  for v in d.image_file:
+                      key=pre+"images_64/"+pathlib.PurePosixPath(str(v)).stem+".jpg"
+                      assert key in names
+                      with Image.open(io.BytesIO(z.read(key))) as im:
+                          a=np.asarray(im.convert("RGB"),dtype=np.float32)/255
+                      assert a.shape==(64,64,3)
+                      F.append(a.reshape(8,8,8,8,3).mean(axis=(1,3)).ravel())
+                  Xs.append(np.asarray(F));Ss.append(d[sensors].to_numpy(float));Ys.append(d[factors].to_numpy(float));Es.append(np.full(len(d),e))
+                  print("READ",name,len(d),flush=True)
+          X=np.concatenate(Xs);S=np.concatenate(Ss);Y=np.concatenate(Ys);E=np.concatenate(Es)
+          assert all(np.isfinite(v).all() for v in [X,S,Y])
+          # Export only public data and ordinary supervised reference predictions.
+          # Reused public evaluation environments; no claim of new physical validation.
+          obs=np.flatnonzero(E==0)
+          lo=np.array([0.,0.,0.,-90.,-90.]); hi=np.array([255.,255.,255.,90.,90.])
+          assert np.all(Y>=lo) and np.all(Y<=hi)
+          B=X.reshape(-1,64,3); V=np.column_stack([X,B.mean(axis=1),B.std(axis=1),S])
+          out={}
+          for e in range(1,6):
+              rng=np.random.default_rng(800+e)
+              a=rng.choice(obs,7500,replace=False)
+              src=[i for i in range(6) if i!=e]
+              b=np.concatenate([rng.choice(np.flatnonzero(E==i),1500,replace=False) for i in src])
+              t=np.flatnonzero(E==e);scale=Y[a].std(0);assert np.all(scale>0)
+              preds=[]
+              for ids in [a,b]:
+                  assert e not in E[ids]
+                  tmp=[]
+                  for j in range(5):
+                      m=HistGradientBoostingRegressor(max_iter=150,max_leaf_nodes=31,learning_rate=.08,l2_regularization=1.,early_stopping=False,random_state=800+e)
+                      v=V if j<3 else S[:,[j-2]]
+                      m.fit(v[ids],Y[ids,j]/scale[j]);tmp.append(m.predict(v[t])*scale[j])
+                  preds.append(np.clip(np.column_stack(tmp),lo,hi))
+              tag=tags[e]
+              for name,val in [("y",Y[t]),("baseline",preds[0]),("multi",preds[1]),("scale",scale),("train_baseline",a),("train_multi",b),("test_ids",t)]:
+                  out[tag+"_"+name]=val
+              print("EXPORT",tag,len(t),flush=True)
+          np.savez_compressed("public_predictions.npz",**out)
+          import hashlib
+          print("SHA256",hashlib.sha256(pathlib.Path("public_predictions.npz").read_bytes()).hexdigest(),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-optical-predictions
+          path: public_predictions.npz
+          retention-days: 90
