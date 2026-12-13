@@ -1,0 +1,90 @@
+name: Public circadian paired endpoint data audit
+on:
+  push:
+    branches: [verification/public-circadian-data-20261213]
+    paths: ['.github/workflows/public-circadian-paired.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify public source and compute deidentified aggregate sufficient statistics
+        shell: bash
+        run: |
+          python - <<'PY'
+          import csv,io,json,zipfile,hashlib,urllib.request,collections,sys,math
+          from fractions import Fraction as F
+          from itertools import combinations
+          def get(url):
+              with urllib.request.urlopen(url,timeout=45) as r: return r.read(1000001)
+          meta=json.loads(get('https://api.figshare.com/v2/articles/23578698/versions/2'))
+          file=next(f for f in meta['files'] if f['name']=='Data.zip')
+          raw=get(file['download_url'])
+          assert len(raw)==42415==file['size']
+          assert hashlib.md5(raw).hexdigest()==file['computed_md5']=='b7307f5d3a7f01774a62884f9f888687'
+          assert hashlib.sha256(raw).hexdigest()=='1a89e9ff338e7e0e36f9d01970a7b898a608bdf0f2e6d1fdd8ae2e96731a78da'
+          z=zipfile.ZipFile(io.BytesIO(raw)); hashes={}
+          def read(name):
+              data=z.read('Data/'+name);hashes[name]=hashlib.sha256(data).hexdigest()
+              t=data.decode('utf-8-sig')
+              return list(csv.DictReader(io.StringIO(t),dialect=csv.Sniffer().sniff(t[:4096],delimiters=',;\t')))
+          def condition(s):
+              s=s.strip().lower()
+              return {'bkg':'BKG','background':'BKG','b':'B','blue':'B','blue-dim':'B','y':'Y','yellow':'Y','yellow-bright':'Y'}[s]
+          def number(s):
+              if s is None or s.strip().lower() in ('','na','nan','n/a','null'): return None
+              return F(s.strip().replace(',','.'))
+          def participant(r):return r['PB_No'].strip()
+          def uniq(rows,cond,val,visit):
+              out={}
+              for r in rows:
+                  k=(participant(r),condition(r[cond]));assert k not in out
+                  out[k]=(number(r[val]),r[visit].strip())
+              return out
+          p=uniq(read('dlmo_data.csv'),'Condition','shift','Visit')
+          l=uniq(read('SLatency_data.csv'),'condition','LATcont10','visit')
+          swa=collections.defaultdict(list)
+          for r in read('SWA_data.csv'):
+              k=(participant(r),condition(r['variable']))
+              swa[k].append((r['per'].strip(),number(r['value'])))
+          assert len(p)==46 and len(l)==48 and len(swa)==48
+          assert all(len(v)==10 and len({i for i,x in v})==10 for v in swa.values())
+          assert all(p[k][1]==l[k][1] for k in p.keys()&l.keys()),'visit mismatch'
+          x={k:v[0] for k,v in p.items() if v[0] is not None}
+          y={k:v[0] for k,v in l.items() if v[0] is not None}
+          w={k:sum(v for _,v in vals)/len(vals) for k,vals in swa.items() if all(v is not None for _,v in vals)}
+          def audit(a,b):
+              keys=sorted(a.keys()&b.keys()); groups=collections.defaultdict(list)
+              for k in keys:groups[k[0]].append((a[k],b[k]))
+              # Exact centered cross-products checked independently via pairwise differences.
+              ss=[F(0)]*3; pair=[F(0)]*3
+              for g in groups.values():
+                  n=len(g); sx=sum(u for u,v in g);sy=sum(v for u,v in g)
+                  ss[0]+=sum(u*u for u,v in g)-sx*sx/n
+                  ss[1]+=sum(u*v for u,v in g)-sx*sy/n
+                  ss[2]+=sum(v*v for u,v in g)-sy*sy/n
+                  for (u,v),(q,r) in combinations(g,2):
+                      pair[0]+=(u-q)**2/n;pair[1]+=(u-q)*(v-r)/n;pair[2]+=(v-r)**2/n
+              assert pair==ss and ss[0]>0 and ss[2]>0
+              # Pooled cross-products, no inferential p-values.
+              n=len(keys); sx=sum(a[k] for k in keys);sy=sum(b[k] for k in keys)
+              pool=[sum(a[k]**2 for k in keys)-sx*sx/n,sum(a[k]*b[k] for k in keys)-sx*sy/n,sum(b[k]**2 for k in keys)-sy*sy/n]
+              return dict(n=n,people=len(groups),group_size_hist=dict(collections.Counter(map(len,groups.values()))),within_ss=[str(v) for v in ss],pooled_ss=[str(v) for v in pool],pairwise_crosscheck=True)
+          by={}
+          for c in ('BKG','B','Y'):
+              a=[v for k,v in x.items() if k[1]==c]
+              by[c]=dict(n=len(a),negative=sum(v<0 for v in a),zero=sum(v==0 for v in a),positive=sum(v>0 for v in a),min=str(min(a)),max=str(max(a)),mean=str(sum(a)/len(a)))
+          result=dict(source_doi=meta['doi'],source_sha256=hashlib.sha256(raw).hexdigest(),csv_hashes=hashes,python=sys.version,source_rows={'dlmo':len(p),'latency':len(l),'swa':sum(map(len,swa.values()))},valid={'dlmo':len(x),'latency':len(y),'swa_mean':len(w)},three_way_overlap=len(x.keys()&y.keys()&w.keys()),dlmo_shift_by_condition=by,dlmo_latency=audit(x,y),dlmo_swa=audit(x,w),note='Repeated-measures descriptive associations, no causal or clinical claims; no raw subject rows redistributed.')
+          print('RESULT',json.dumps(result),flush=True)
+          open('public-circadian-aggregate.json','w').write(json.dumps(result,indent=2)+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-circadian-aggregate
+          path: public-circadian-aggregate.json
+          retention-days: 90
