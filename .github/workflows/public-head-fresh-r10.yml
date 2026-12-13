@@ -1,0 +1,82 @@
+name: Public post-2022 groundwater holdout
+on:
+  push:
+    branches: [solver-bootstrap-hydrology-20261201]
+    paths: ['.github/workflows/public-head-fresh-r10.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3
+      - name: Prespecified proxy-forcing holdout and archive
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          python -u - <<'PY' | tee evidence/benchmark.log
+          import pandas as pd,numpy as np,scipy,sys,json,urllib.request as u,hashlib,io,re,urllib.parse as p
+          from scipy.optimize import lsq_linear
+          from pathlib import Path
+          root="https://catalogue.ceh.ac.uk/datastore/eidchub/9a46d428-958f-4ac1-86eb-94eee70c0955/"
+          def get(url,name):
+              with u.urlopen(url,timeout=90) as f:b=f.read()
+              Path("evidence",name).write_bytes(b);print("SOURCE",url,len(b),hashlib.sha256(b).hexdigest());return b
+          def csv(path):return pd.read_csv(io.BytesIO(get(root+path,path.rsplit("/",1)[-1])))
+          print("ENV",sys.version,np.__version__,pd.__version__,scipy.__version__)
+          Path("evidence/ATTRIBUTION.txt").write_text("Contains data supplied by UK Centre for Ecology & Hydrology, British Geological Survey, Environment Agency, Natural Resources Wales and Scottish Environmental Protection Agency. CAMELS-GB v2 doi:10.5285/9a46d428-958f-4ac1-86eb-94eee70c0955. Data from the UK National River Flow Archive (NRFA).\n")
+          a=csv("Catchment_Timeseries/hydro-meteorological/daily/camels_gb_v2_hydromet_daily_timeseries_39001_19701001-20220930.csv")
+          a.index=pd.to_datetime(a.date);m=a[["precipitation_haduk","pet_hydrope"]].resample("MS").sum(min_count=1)
+          # PET climatology only from 1980-2013. This is a new proxy-input diagnostic, NOT same forcing as R9.
+          base=m.loc["1980":"2013"].groupby(m.loc["1980":"2013"].index.month).pet_hydrope.mean()
+          url="https://nrfaapps.ceh.ac.uk/nrfa/ws/time-series?"+p.urlencode({"station":39001,"data-type":"cmr","format":"nrfa-csv","start-date":"2022-10","end-date":"2025-02"})
+          raw=get(url,"nrfa_cmr_202210_202502.csv")
+          rows={}
+          for ln in raw.decode("utf-8-sig").splitlines():
+              match=re.match(r'^\s*(\d{4}-\d{2})(?:-\d{2})?\s*,\s*([+-]?\d+(?:\.\d+)?)(?:\s*,|\s*$)',ln)
+              if match and float(match[2])>=0:rows[match[1]]=float(match[2])
+          assert rows,"No NRFA data"
+          ext=pd.Series(rows,dtype=float);ext.index=pd.to_datetime(ext.index);ext=ext.sort_index()
+          assert ext.index[0]==pd.Timestamp("2022-10-01")
+          assert ext.index.equals(pd.date_range(ext.index[0],ext.index[-1],freq="MS"))
+          P=pd.concat([m.precipitation_haduk,ext]);dates=P.index
+          R=np.maximum(P.to_numpy()-np.array([base.loc[i] for i in dates.month]),0)/100
+          years=dates.year.to_numpy()
+          # Fixed candidate family and selection dates. Select only on 2004-2013; no head beyond 2013 for fitting.
+          choices=[]
+          for rho in [.5,.75,.9,.95,.98,.99]:
+              for lag in [1,2]:
+                  x=np.zeros(len(R))
+                  for i in range(lag,len(R)):x[i]=rho*x[i-1]+R[i-lag]
+                  choices.append((rho,lag,np.column_stack([np.ones(len(R)),x])))
+          def fit(X,y,ix):return lsq_linear(X[ix],y[ix],bounds=([-np.inf,0],[np.inf,np.inf])).x
+          def metric(y,z):
+              return {"n":int(len(y)),"rmse":float(np.sqrt(np.mean((z-y)**2))),"nse":float(1-np.sum((z-y)**2)/np.sum((y-y.mean())**2)) if np.std(y)>0 else None,"bias":float(np.mean(z-y))}
+          for well,suffix in [("su76_46","19750101-20250201"),("su57_159","19740501-20250201")]:
+              h=csv("Catchment_Timeseries/groundwater/monthly/camels_gb_v2_groundwater_monthly_timeseries_"+well+"_"+suffix+".csv")
+              h.index=pd.to_datetime(h.date);y=h.groundwater_level.reindex(dates).to_numpy()
+              valid=np.isfinite(y);tr=valid&(years>=1980)&(years<2004);va=valid&(years>=2004)&(years<2014);train=tr|va
+              init0=np.flatnonzero(valid&(years<2004))[-1];scores=[]
+              for rho,lag,X in choices:
+                  z=X@fit(X,y,tr);z=z+y[init0]-z[init0];scores.append((float(np.mean((z[va]-y[va])**2)),rho,lag,X))
+              score,rho,lag,X=min(scores,key=lambda a:a[0]);coef=fit(X,y,train);z=X@coef
+              cut=pd.Timestamp("2022-10-01");init=np.flatnonzero(valid&(dates<cut))[-1]
+              z=z+y[init]-z[init];te=valid&(dates>=cut);assert te.sum()>=12
+              out={"well":well,"rho":rho,"lag":lag,"coef":coef.tolist(),"selection_rmse":score**.5,"anchor":str(dates[init]),"test_start":str(dates[te][0]),"test_end":str(dates[te][-1]),"test":metric(y[te],z[te]),"constant_anchor":metric(y[te],np.repeat(y[init],te.sum())),"forcing":"NRFA catchment rainfall; pre-2014 monthly climatological PET; observed rainfall conditional hindcast"}
+              print("HOLDOUT",json.dumps(out));Path("evidence",well+"_result.json").write_text(json.dumps(out,indent=2))
+              pd.DataFrame({"date":dates,"P_mm":P.to_numpy(),"PET_proxy_mm":[base.loc[i] for i in dates.month],"head":y,"pred":z,"new_test":te}).to_csv("evidence/"+well+"_predictions.csv",index=False)
+          PY
+          python -m pip freeze > evidence/pip-freeze.txt
+          (cd evidence && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-head-fresh-r10-evidence
+          path: evidence/
+          retention-days: 90
