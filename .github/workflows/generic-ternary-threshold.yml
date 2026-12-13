@@ -1,0 +1,92 @@
+name: Generic registered three-outcome threshold
+on:
+  push:
+    branches: ['solver/ternary-threshold-20261213']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install public solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yosys
+      - name: Prove and synthesize generic threshold
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          yosys -V | tee out/version.txt
+          cat > out/ternary.sv <<'RTL'
+          module ternary #(parameter K=16)(
+            input clk, rst, commit,
+            input [K-1:0] u,
+            input [K:0] lo, hi,
+            output reg spin, fresh, error
+          );
+            localparam [K:0] M={1'b1,{K{1'b0}}};
+            always @(posedge clk) begin
+              if (rst) begin spin<=0; fresh<=0; error<=0; end
+              else begin
+                fresh<=0; error<=0;
+                if (commit) begin
+                  if (lo>hi || hi>M) error<=1;
+                  else if ({1'b0,u}<lo) begin spin<=1; fresh<=1; end
+                  else if ({1'b0,u}<hi) begin spin<=0; fresh<=1; end
+                end
+              end
+            end
+          endmodule
+          RTL
+          cat > out/spec.sv <<'SPEC'
+          module spec(input clk,rst,commit,input [15:0] u,input [16:0] lo,hi,output eq_state);
+            wire spin,fresh,error;
+            ternary dut(.*);
+            wire valid=(hi<=17'd65536 && lo<=hi);
+            wire take=commit && valid && ({1'b0,u}<hi);
+            wire one=({1'b0,u}<lo);
+            reg s,f,e;
+            always @(posedge clk) begin
+              s<=!rst && ((take && one) || (!take && spin));
+              f<=!rst && take;
+              e<=!rst && commit && !valid;
+            end
+            assign eq_state=({s,f,e}=={spin,fresh,error});
+          endmodule
+          SPEC
+          cat > out/spec.ys <<'YS'
+          read_verilog -sv out/ternary.sv out/spec.sv
+          prep -top spec -flatten
+          check -assert
+          sat -seq 2 -prove eq_state 1 -prove-skip 1 -verify
+          YS
+          yosys -Q -s out/spec.ys | tee out/spec.log
+          yosys -Q -p 'read_verilog -sv out/ternary.sv; synth -top ternary; check -assert; stat; write_verilog -noattr out/netlist.v' > out/synth.log
+          tail -45 out/synth.log
+          sed 's/module ternary(/module gate(/' out/netlist.v > out/gate.v
+          cat > out/miter.v <<'MITER'
+          module miter(input clk,rst,commit,input [15:0] u,input [16:0] lo,hi,output eq_state);
+            wire a,b,c,d,e,f;
+            ternary g(.clk(clk),.rst(rst),.commit(commit),.u(u),.lo(lo),.hi(hi),.spin(a),.fresh(b),.error(c));
+            gate h(.clk(clk),.rst(rst),.commit(commit),.u(u),.lo(lo),.hi(hi),.spin(d),.fresh(e),.error(f));
+            assign eq_state=({a,b,c}=={d,e,f});
+          endmodule
+          MITER
+          cat > out/equiv.ys <<'YS'
+          read_verilog -sv out/ternary.sv out/gate.v out/miter.v
+          prep -top miter -flatten
+          check -assert
+          sat -seq 2 -set-at 1 rst 1 -prove eq_state 1 -prove-skip 1 -verify
+          sat -seq 2 -set-at 1 eq_state 1 -prove eq_state 1 -prove-skip 1 -verify
+          YS
+          yosys -Q -s out/equiv.ys | tee out/equiv.log
+          find out -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > out/SHA256SUMS.txt
+      - name: Preserve originals
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registered-ternary-threshold-proof
+          path: out/
+          retention-days: 90
