@@ -1,0 +1,102 @@
+name: Public chromatin loop overlap audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-chromatin-loop-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install interval solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bedtools
+          bedtools --version
+          python3 --version
+      - name: Download public GRCh38 loop calls and perturbation benchmark
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 1 --max-time 75 https://ftp.ncbi.nlm.nih.gov/geo/series/GSE237nnn/GSE237898/suppl/GSE237898_ENCFF256ZMD_loops_GRCh38.bedpe.gz -o K562.bedpe.gz
+          curl -fL --retry 1 --max-time 75 https://ftp.ncbi.nlm.nih.gov/geo/series/GSE238nnn/GSE238021/suppl/GSE238021_ENCFF661SAZ_loops_GRCh38.bedpe.gz -o GM12878.bedpe.gz
+          for pair in training_K562 heldout_5_cell_types; do
+            curl -fL --retry 1 --max-time 60 "https://raw.githubusercontent.com/EngreitzLab/CRISPR_comparison/v1.0.0/resources/crispr_data/EPCrisprBenchmark_combined_data.${pair}.GRCh38.tsv.gz" -o "${pair}.tsv.gz"
+          done
+          sha256sum *.gz > inputs.sha256
+          cat inputs.sha256
+          md5sum *.bedpe.gz
+      - name: Same-loop paired anchor audit
+        run: |
+          python3 - <<'PY'
+          import csv,gzip,collections,json,subprocess,os
+          from pathlib import Path
+          chroms={'chr'+str(i) for i in range(1,23)}|{'chrX','chrY'}
+          rows=[]
+          for ds in ['training_K562','heldout_5_cell_types']:
+              with gzip.open(ds+'.tsv.gz','rt') as f:
+                  for i,r in enumerate(csv.DictReader(f,delimiter='\t')):
+                      if r['CellType'] not in ['K562','GM12878']:continue
+                      a,b=int(r['chromStart']),int(r['chromEnd'])
+                      if a==b:continue
+                      c,d=int(r['startTSS']),int(r['endTSS'])
+                      if c==d:d+=1
+                      assert 0<=a<b and 0<=c<d and r['Regulated'] in ['TRUE','FALSE']
+                      rows.append(dict(dataset=ds,row=i,cell=r['CellType'],chrom=r['chrom'],start=a,end=b,tchrom=r['chrTSS'],tstart=c,tend=d,label=int(r['Regulated']=='TRUE')))
+          stats={}
+          for cell in ['K562','GM12878']:
+              loops=[]
+              skipped=collections.Counter()
+              with gzip.open(cell+'.bedpe.gz','rt') as f:
+                  for line in f:
+                      if line.startswith(('#','track','browser')) or not line.strip():continue
+                      p=line.split()
+                      if p[0].lower() in ['chrom1','chr1'] and not p[1].lstrip('-').isdigit():
+                          skipped['header']+=1;continue
+                      c,a,b,d,e,g=p[:6]
+                      a,b,e,g=map(int,(a,b,e,g))
+                      if c not in chroms or d not in chroms:skipped['noncanonical']+=1;continue
+                      assert 0<=a<b and 0<=e<g
+                      loops.append((c,a,b,d,e,g))
+              assert loops
+              loops=sorted(set(loops))
+              group=[r for r in rows if r['cell']==cell]
+              with open('anchors.bed','w') as f:
+                  for i,(c,a,b,d,e,g) in enumerate(loops):
+                      f.write(f'{c}\t{a}\t{b}\t{i}\t0\n{d}\t{e}\t{g}\t{i}\t1\n')
+              with open('query.bed','w') as f:
+                  for i,r in enumerate(group):
+                      f.write(f"{r['chrom']}\t{r['start']}\t{r['end']}\t{i}\t0\n{r['tchrom']}\t{r['tstart']}\t{r['tend']}\t{i}\t1\n")
+              h=collections.defaultdict(set)
+              p=subprocess.Popen(['bedtools','intersect','-a','query.bed','-b','anchors.bed','-wa','-wb'],stdout=subprocess.PIPE,text=True)
+              for line in p.stdout:
+                  q=line.split();assert len(q)==10
+                  h[int(q[3]),int(q[4])].add((int(q[8]),int(q[9])))
+              assert p.wait()==0
+              for i,r in enumerate(group):
+                  e=h[i,0];t=h[i,1];r['element_anchor']=int(bool(e));r['target_anchor']=int(bool(t))
+                  r['paired_loops']=len({j for j,k in e if (j,1-k) in t})
+              stats[cell]=dict(unique_ordered_loops=len(loops),skipped=dict(skipped),rows=len(group))
+          with open('loop_matches.tsv','w') as f:
+              w=csv.DictWriter(f,fieldnames=list(rows[0]),delimiter='\t');w.writeheader();w.writerows(rows)
+          for ds in ['training_K562','heldout_5_cell_types']:
+              for cell in ['K562','GM12878']:
+                  g=[r for r in rows if r['dataset']==ds and r['cell']==cell]
+                  if not g:continue
+                  stats[ds+'_'+cell]=dict(n=len(g),positive=sum(r['label'] for r in g),tp=sum(r['label'] and r['paired_loops']>0 for r in g),fp=sum(not r['label'] and r['paired_loops']>0 for r in g))
+          Path('result.json').write_text(json.dumps(stats,indent=2))
+          print('LOOP_RESULT='+json.dumps(stats,separators=(',',':')))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-chromatin-loop-audit
+          retention-days: 90
+          path: |
+            *.bedpe.gz
+            *.tsv.gz
+            inputs.sha256
+            loop_matches.tsv
+            result.json
