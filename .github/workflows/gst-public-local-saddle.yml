@@ -1,0 +1,162 @@
+name: Public GST local saddle and anchored basin spectra
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-local-saddle.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  saddle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        species: [1, 2]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: gst-anchored-vacancy-${{ matrix.species }}
+          run-id: 48926070687
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: parent
+      - name: Fetch public potential and solver
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==2.2.6
+          mkdir -p evidence /tmp/lmpdist
+          curl -fsSL --retry 2 --max-time 120 https://github.com/lammps/lammps/releases/download/stable_30Sep2026/lammps-linux-x86_64-30Sep2026.tar.gz -o /tmp/lmp.tar.gz
+          sha256sum /tmp/lmp.tar.gz > evidence/solver.sha256
+          tar -xf /tmp/lmp.tar.gz -C /tmp/lmpdist
+          exe=/tmp/lmpdist/lammps-static/bin/lmp
+          "$exe" -h > evidence/help.log
+          grep -qw dynamical_matrix evidence/help.log
+          echo "LMP_EXE=$exe" >> "$GITHUB_ENV"
+          cd evidence
+          curl -fsSL --retry 2 'https://zenodo.org/records/12173540/files/ACE-Indir2.yace?download=1' -o ACE-Indir2.yace
+          echo '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' | md5sum -c -
+          sha256sum ACE-Indir2.yace ../parent/*-out.data ../parent/result.json > inputs.sha256
+      - name: Full active-coordinate Hessian and saddle root search
+        run: |
+          set -euo pipefail
+          cd evidence
+          cat > saddle.py <<'PY'
+          import numpy as np, json, subprocess, os, re
+          from pathlib import Path
+          P=Path('../parent'); R=json.loads((P/'result.json').read_text())
+          text=(P/'base-out.data').read_text(); head=text.split('Atoms # atomic',1)[0]
+          L=np.array([float(l.split()[1])-float(l.split()[0]) for l in head.splitlines() if len(l.split())==4 and l.split()[2] in ('xlo','ylo','zlo')])
+          def read(p):
+              a=p.read_text().split('Atoms # atomic',1)[1].split('Velocities',1)[0]
+              return np.array(sorted([list(map(float,l.split()[:5])) for l in a.splitlines() if len(l.split()) in (5,8) and l.split()[0].isdigit()]))
+          a=read(P/'base-out.data'); base=a[:,2:5]; end=read(P/'endpoint-out.data')[:,2:5]
+          anc=np.array(R['anchor_ids'])-1; active=np.setdiff1d(np.arange(len(a)),anc)
+          M=np.repeat(np.sqrt(np.array([72.63,121.76,127.60])[a[active,1].astype(int)-1]),3)
+          n=len(M); mi=lambda x:x-L*np.rint(x/L)
+          ids=' '.join(str(i+1) for i in active); frozen=' '.join(str(i+1) for i in anc)
+          def write(p,x):
+              with open(p,'w') as f:
+                  f.write(head+'Atoms # atomic\n\n')
+                  for row,r in zip(a,x):
+                      f.write(f'{int(row[0])} {int(row[1])} '+' '.join(f'{v:.16g}' for v in r)+'\n')
+          counter=0; trace=[]
+          def calc(x,h=None,relax=False):
+              global counter
+              name=f'eval-{counter:03d}';counter+=1
+              write(name+'.data',x)
+              deck=f"""units metal
+          boundary p p p
+          atom_style atomic
+          atom_modify map array sort 0 0.0
+          read_data {name}.data
+          pair_style pace
+          pair_coeff * * ACE-Indir2.yace Ge Sb Te
+          group active id {ids}
+          group anchored id {frozen}
+          thermo 100
+          thermo_style custom step pe fmax
+          thermo_modify format float %.16g flush yes
+          """
+              if relax:
+                  deck+='fix pin anchored setforce 0 0 0\nmin_style cg\nmin_modify dmax 0.05 norm max\nminimize 0.0 1e-5 1600 8000\nunfix pin\n'
+              deck+=f'run 0\nprint "ENERGY_EV $(pe:%.16g)"\nwrite_dump all custom {name}.dump id x y z fx fy fz modify sort id format float %.16g\n'
+              if h is not None: deck+=f'dynamical_matrix active regular {h} file {name}.dyn\n'
+              Path(name+'.in').write_text(deck)
+              with open(name+'.log','w') as f:
+                  subprocess.run([os.environ['LMP_EXE'],'-in',name+'.in','-log','none'],stdout=f,stderr=subprocess.STDOUT,check=True)
+              e=float(re.findall(r'ENERGY_EV\s+([-+0-9.eE]+)',Path(name+'.log').read_text())[-1])
+              q=np.loadtxt(name+'.dump',skiprows=9);assert np.array_equal(q[:,0],np.arange(1,505))
+              f=q[active,4:7].ravel(); coords=q[:,1:4]
+              assert np.max(np.abs(mi(coords[anc]-base[anc])))<1e-7
+              H=None
+              if h is not None:
+                  D=np.loadtxt(name+'.dyn').reshape(n,n)
+                  H=D*M[:,None]*M[None,:]
+              trace.append({'evaluation':name,'energy_eV':e,'force_norm':float(np.linalg.norm(f)),'force_max_atom':float(np.max(np.linalg.norm(f.reshape(-1,3),axis=1))),'h_A':h,'relax':relax})
+              return e,f,H,coords,name
+          def inspect(name,x):
+              out=[];mat=[]
+              for h in (0.0001,0.0002):
+                  e,f,H,q,tag=calc(x,h)
+                  S=(H+H.T)/2; vals,V=np.linalg.eigh(S);mat.append(S)
+                  out.append({'h_A':h,'energy_eV':e,'force_norm_eV_A':float(np.linalg.norm(f)),'force_max_atom_eV_A':float(np.max(np.linalg.norm(f.reshape(-1,3),axis=1))),'negative_count':int((vals<0).sum()),'min_eigenvalue':float(vals[0]),'second_eigenvalue':float(vals[1]),'eigenvalues_eV_A2':vals.tolist(),'antisym_norm':float(np.linalg.norm(H-H.T,2)),'evaluation':tag})
+              return {'name':name,'samples':out,'hessian_difference_norm':float(np.linalg.norm(mat[0]-mat[1],2))},mat[0]
+          B,HB=inspect('base',base);E,HE=inspect('endpoint',end)
+          i=int(np.argmax([r['relaxed_eV'] for r in R['rows']]))
+          x=read(P/f'point-{i:02d}-out.data')[:,2:5]
+          steps=[]
+          for it in range(12):
+              en,f,H,q,tag=calc(x,.0001)
+              H=(H+H.T)/2; ev,V=np.linalg.eigh(H)
+              norm=float(np.linalg.norm(f));mx=float(np.max(np.linalg.norm(f.reshape(-1,3),axis=1)))
+              steps.append({'iteration':it,'energy_eV':en,'force_norm':norm,'force_max':mx,'negative_count':int((ev<0).sum()),'eigen_min':float(ev[0]),'evaluation':tag})
+              print('ROOT',steps[-1],flush=True)
+              if mx<1e-5:break
+              den=np.where(ev<0,-1,1)*np.maximum(np.abs(ev),0.03)
+              delta=(V@((V.T@f)/den)).reshape(-1,3)
+              delta*=min(1,0.15/np.max(np.linalg.norm(delta,axis=1)))
+              accepted=False
+              for z in (1,.5,.25,.125,.0625,.03125):
+                  cand=x.copy();cand[active]+=z*delta
+                  ee,ff,_,qq,_=calc(cand)
+                  if np.linalg.norm(ff)<norm:
+                      x=cand;accepted=True;break
+              if not accepted:break
+          S,HS=inspect('root_candidate',x)
+          ev,V=np.linalg.eigh(HS)
+          branches=[]
+          if S['samples'][0]['force_max_atom_eV_A']<1e-5 and int((ev<0).sum())==1:
+              dr=V[:,0].reshape(-1,3);dr*=0.1/np.max(np.linalg.norm(dr,axis=1))
+              for sign in (-1,1):
+                  q=x.copy();q[active]+=sign*dr
+                  e,f,_,q,tag=calc(q,relax=True)
+                  branches.append({'sign':sign,'energy_eV':e,'force_max_atom':float(np.max(np.linalg.norm(f.reshape(-1,3),axis=1))),'rmsd_to_base_A':float(np.sqrt(np.mean(np.sum(mi(q[active]-base[active])**2,axis=1)))),'rmsd_to_endpoint_A':float(np.sqrt(np.mean(np.sum(mi(q[active]-end[active])**2,axis=1)))),'evaluation':tag})
+          out={'species':R['species'],'active_atoms':len(active),'active_ids':(active+1).tolist(),'basins':[B,E],'root_candidate':S,'newton_steps':steps,'downhill_branches':branches,'trace':trace}
+          Path('result.json').write_text(json.dumps(out,indent=2))
+          print('Completed',len(trace),'force evaluations and',len(steps),'Newton root steps')
+          PY
+          python saddle.py | tee summary.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-local-saddle-${{ matrix.species }}
+          path: |
+            evidence/*.py
+            evidence/*.data
+            evidence/*.in
+            evidence/*.log
+            evidence/*.dump
+            evidence/*.dyn
+            evidence/*.sha256
+            evidence/result.json
+          retention-days: 90
+          if-no-files-found: warn
