@@ -1,0 +1,34 @@
+name: Archive generic HDL run provenance
+on:
+  push:
+    branches: [generic-hdl-serial-arithmetic-20261213]
+    paths: ['.github/workflows/archive-generic-hdl-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve original run logs and workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p provenance
+          gh api repos/jpk5jm748g-hash/miracle-solver/actions/jobs/150960631329/logs > provenance/runner-job.log
+          gh api 'repos/jpk5jm748g-hash/miracle-solver/contents/.github/workflows/generic-hdl-serial-arithmetic.yml?ref=47d734b16861185e507e37bfe37b05a2eee62d85' --jq .content | base64 -d > provenance/workflow.yml
+          gh api repos/jpk5jm748g-hash/miracle-solver/actions/runs/49076180113 > provenance/run.json
+          gh api repos/jpk5jm748g-hash/miracle-solver/actions/jobs/150960631329 > provenance/job.json
+          gh api repos/jpk5jm748g-hash/miracle-solver/actions/artifacts/16660366789 > provenance/artifact.json
+          gh api 'repos/jpk5jm748g-hash/miracle-solver/contents/.github/workflows/archive-generic-hdl-provenance.yml?ref='${GITHUB_SHA} --jq .content | base64 -d > provenance/archive-workflow.yml
+          test -s provenance/runner-job.log
+          grep -q 'PASS vectors=1092' provenance/runner-job.log
+          (cd provenance; sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-hdl-provenance
+          path: provenance/
+          retention-days: 90
