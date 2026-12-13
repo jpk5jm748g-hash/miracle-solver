@@ -1,0 +1,40 @@
+name: Public loaded CDAC and converter replay repair
+on:
+  push:
+    branches: ['solver/generic-converter-repair-20261214']
+    paths: ['.github/workflows/public-converter-repair.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [dac, adc]
+        corner: [0,1,2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install standard solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+      - name: Fetch pinned public model
+        run: |
+          curl --fail --location --silent --show-error --max-time 60 -o model.zip https://codeload.github.com/chrisklaus83188/sky130-ngspice-models/zip/84a539fb024ab87ad9b46c9008c0deb298e250c0
+          echo 'd498bc1491d43d502cf2d6738b3de140c143f42664ce530c0c5ee6b6d2fb29e0  model.zip' | sha256sum -c -
+          unzip -q model.zip
+      - name: Execute and preserve complete results
+        run: |
+          mkdir -p audit
+          cp benchmarks/{public_converter_repair,public_integrated_v11,public_cmos_interface,complete_generic_sar}.py audit/
+          python3 benchmarks/public_converter_repair.py ${{ matrix.kind }} ${{ matrix.corner }} | tee audit/console.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repair-${{ matrix.kind }}-${{ matrix.corner }}
+          path: audit/
+          retention-days: 90
