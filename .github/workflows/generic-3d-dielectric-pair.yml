@@ -1,0 +1,52 @@
+name: Generic dielectric pair 3D Maxwell benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-3d-dielectric-pair.yml'
+permissions:
+  contents: read
+jobs:
+  maxwell:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Install Meep
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-meep
+          dpkg-query -W python3-meep
+      - name: Three-dimensional finite beam dielectric pair benchmark
+        run: |
+          cat > pair.py <<'PY'
+          import meep as mp, numpy as np, json, platform
+          mp.verbosity(0)
+          # Standard dimensionless dielectric rods in air; point excitation.
+          # Fluxes are half-plane probes, NOT normalized guided-mode S parameters.
+          def run(res,paired):
+              g=[mp.Cylinder(radius=.30,height=mp.inf,axis=mp.Vector3(0,0,1),center=mp.Vector3(-.45,0,0),material=mp.Medium(index=1.46))]
+              if paired:
+                  g.append(mp.Cylinder(radius=.30,height=mp.inf,axis=mp.Vector3(0,0,1),center=mp.Vector3(.45,0,0),material=mp.Medium(index=1.46)))
+              sim=mp.Simulation(cell_size=mp.Vector3(3.2,3.2,6),geometry=g,boundary_layers=[mp.PML(.6)],resolution=res,sources=[mp.Source(mp.GaussianSource(1,fwidth=.35),component=mp.Ey,center=mp.Vector3(-.45,0,-1.5))])
+              fl=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(-.5,0,1.5),size=mp.Vector3(1,2,0),direction=mp.Z))
+              fr=sim.add_flux(1,0,1,mp.FluxRegion(center=mp.Vector3(.5,0,1.5),size=mp.Vector3(1,2,0),direction=mp.Z))
+              sim.run(until_after_sources=35)
+              L,R=float(mp.get_fluxes(fl)[0]),float(mp.get_fluxes(fr)[0])
+              sim.reset_meep()
+              assert np.isfinite([L,R]).all()
+              return dict(resolution=res,paired=paired,left_flux=L,right_flux=R,right_fraction=R/(L+R))
+          rows=[run(r,p) for r in [10,14,18] for p in [False,True]]
+          result=dict(scope='3D current-excited dielectric rods, half-plane power proxies, no modal de-embedding or continuum error certificate',python=platform.python_version(),numpy=np.__version__,meep=mp.__version__,rows=rows)
+          with open('pair.json','w') as f: json.dump(result,f,indent=2)
+          print('PAIR_JSON='+json.dumps(result))
+          PY
+          /usr/bin/python3 pair.py | tee pair.log
+      - name: Preserve benchmark
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dielectric-pair
+          path: |
+            pair.py
+            pair.json
+            pair.log
+          retention-days: 90
