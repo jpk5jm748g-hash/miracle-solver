@@ -1,0 +1,84 @@
+name: Public NACA0024 pressure benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-naca-pressure.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pressure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Build pinned XFOIL
+        run: |
+          set -o pipefail
+          mkdir -p pressure-results
+          sudo apt-get update -qq
+          sudo apt-get install -y gfortran libx11-dev cmake xvfb xauth
+          git clone https://github.com/RobotLocomotion/xfoil.git /tmp/xfoil-src
+          git -C /tmp/xfoil-src checkout d11a1544b53623c01bb3b0cceb5862311be0e1f8
+          git -C /tmp/xfoil-src rev-parse HEAD | tee pressure-results/source-sha.txt
+          gfortran --version > pressure-results/compiler.txt
+          cmake -S /tmp/xfoil-src -B /tmp/xfoil-build -DCMAKE_INSTALL_PREFIX=/tmp/xfoil-install -DCMAKE_Fortran_FLAGS="-fallow-argument-mismatch" | tee pressure-results/config.log
+          cmake --build /tmp/xfoil-build --parallel 2 2>&1 | tee pressure-results/build.log
+          cmake --install /tmp/xfoil-build | tee pressure-results/install.log
+      - name: Standard section pressure maps
+        run: |
+          export XFOIL_BIN=/tmp/xfoil-install/bin/xfoil-6.97
+          test -x "$XFOIL_BIN"
+          xvfb-run -a python3 - <<'PY'
+          import pathlib,itertools,subprocess,os,json,math,concurrent.futures
+          root=pathlib.Path('pressure-results').resolve()
+          def run(case):
+              re,trip=case
+              p=root/f'NACA0024_Re{re}_{trip}';p.mkdir(exist_ok=True)
+              tr='VPAR\nXTR\n0.05\n0.05\n\n' if trip=='trip' else ''
+              cmd=f'NACA 0024\nPANE\nSAVE\ngeometry.dat\nPLOP\nG\n\nOPER\nVISC {re}\nITER 200\n'+tr+'PACC\npolar.txt\n\n'
+              for a in range(13):
+                  cmd+=f'ALFA {a}\nCPWR cp_{a:02d}.txt\n'
+              cmd+='PACC\n\nQUIT\n'
+              (p/'input.txt').write_text(cmd)
+              try:
+                  q=subprocess.run([os.environ['XFOIL_BIN']],input=cmd,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=50,cwd=p)
+                  log=q.stdout;rc=q.returncode
+              except subprocess.TimeoutExpired as e:
+                  log=(e.stdout or b'').decode(errors='replace') if isinstance(e.stdout,bytes) else (e.stdout or '');rc=None
+              (p/'stdout.txt').write_text(log)
+              rows=[]
+              if (p/'polar.txt').exists():
+                  for line in (p/'polar.txt').read_text(errors='replace').splitlines():
+                      try:
+                          v=list(map(float,line.split()[:7]))
+                          if len(v)==7 and all(math.isfinite(x) for x in v) and 0<=v[0]<=12 and v[2]>=0:rows.append(v)
+                      except ValueError:pass
+              cp=[]
+              for row in rows:
+                  a=int(round(row[0]));f=p/f'cp_{a:02d}.txt';vals=[]
+                  if f.exists():
+                      for line in f.read_text(errors='replace').splitlines():
+                          try:
+                              v=list(map(float,line.split()))
+                              if len(v)==2 and all(math.isfinite(x) for x in v) and -0.05<=v[0]<=1.05:vals.append(v)
+                          except ValueError:pass
+                  if len(vals)>30:cp.append(dict(alpha=a,n=len(vals),cp_min=min(v[1] for v in vals),cp_max=max(v[1] for v in vals)))
+              return dict(Re=re,transition=trip,returncode=rc,rows=rows,pressure=cp)
+          cases=list(itertools.product([1000000,3000000,5000000,10000000,20000000],['clean','trip']))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:out=list(ex.map(run,cases))
+          (root/'results.json').write_text(json.dumps(out,indent=2))
+          print(json.dumps([{k:v for k,v in x.items() if k!='rows'} for x in out]))
+          print('Stored pressure maps',sum(len(x['pressure']) for x in out),'of 130')
+          PY
+      - name: Archive original files
+        if: always()
+        run: |
+          mkdir -p pressure-results
+          tar -czf public-naca-pressure.tar.gz pressure-results
+          sha256sum public-naca-pressure.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-naca-pressure
+          path: public-naca-pressure.tar.gz
+          retention-days: 90
