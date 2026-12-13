@@ -1,0 +1,107 @@
+name: Public ISC ray kernel benchmark
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-isc-ray-kernels.yml']
+permissions:
+  contents: read
+jobs:
+  rays:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'obspy==1.4.2' 'numpy==1.26.4' 'scipy==1.13.1'
+      - name: Retrieve reviewed ISC arrivals and evaluate reference ray quadratures
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          python - <<'PY' | tee evidence/run.log
+          import csv, json, hashlib, urllib.request, urllib.parse, concurrent.futures, importlib.metadata as md
+          from pathlib import Path
+          import numpy as np
+          from obspy.taup import TauPyModel
+          from obspy.geodetics import locations2degrees
+          out=Path("evidence")
+          params=dict(out_format="CSV",request="STNARRIVALS",stnsearch="GLOBAL",iscreview="on",ttime="on",ttres="on",phaselist="P,S",searchshape="GLOBAL",start_year=2015,start_month=1,start_day=1,start_time="00:00:00",end_year=2015,end_month=12,end_day=31,end_time="23:59:59",min_dep=100,min_mag=6.5,req_mag_type="MW",req_mag_agcy="GCMT")
+          query=urllib.parse.urlencode(params)
+          raw=None
+          for host in ["https://www.isc.ac.uk","https://isc-mirror.iris.washington.edu","https://isc.ac.uk"]:
+              url=host+"/cgi-bin/web-db-run?"+query
+              try:
+                  with urllib.request.urlopen(url,timeout=100) as response: b=response.read(30000000)
+                  if not any(len(row)>=26 and row[0].strip().isdigit() for row in csv.reader(b.decode("utf-8",errors="replace").splitlines())): raise ValueError(b[:240])
+                  raw=b;break
+              except Exception as e:print("FETCH_ERROR",url,repr(e))
+          if raw is None:raise RuntimeError("No reviewed arrival CSV")
+          (out/"isc_arrivals_raw.csv").write_bytes(raw)
+          print("RAW",len(raw),hashlib.sha256(raw).hexdigest(),url)
+          by={}
+          for row in csv.reader(raw.decode("utf-8",errors="replace").splitlines()):
+              row=[s.strip() for s in row]
+              try:
+                  if len(row)<28 or not row[0].isdigit() or row[11] not in ("P","S"):continue
+                  ev,sta,ph=row[0],row[3],row[11]
+                  lat,lon,dist,res,elat,elon,dep=map(float,[row[5],row[6],row[9],row[15],row[22],row[23],row[24]])
+                  if not (30<=dist<=90 and abs(res)<=15 and 100<=dep<=700):continue
+                  d=locations2degrees(elat,elon,lat,lon)
+                  if abs(d-dist)>1.:continue
+                  rec=dict(event=ev,station=sta,phase=ph,lat=lat,lon=lon,dist=d,residual=res,elat=elat,elon=elon,depth=dep,reporter=row[2])
+                  by.setdefault((ev,ph),{}).setdefault(sta,rec)
+              except (ValueError,IndexError):continue
+          # Stable selection independent of residual magnitude after the stated quality cut.
+          rng=np.random.default_rng(20261213)
+          selected=[]
+          for k,v in sorted(by.items()):
+              a=[v[s] for s in sorted(v)]
+              selected.extend(a[i] for i in sorted(rng.choice(len(a),size=min(18,len(a)),replace=False)))
+          print("SELECTED",len(selected),"EVENTS",len({r["event"] for r in selected}))
+          assert len(selected)>=40 and len({r["event"] for r in selected})>=4
+          model=TauPyModel("ak135")
+          def unit(lat,lon):
+              p,l=np.deg2rad([lat,lon])
+              return np.array([np.cos(p)*np.cos(l),np.cos(p)*np.sin(l),np.sin(p)])
+          def harmonics(q):
+              x,y,z=q.T
+              # Real degree-2 Cartesian basis, not ICGEM normalization.
+              return np.stack([(3*z*z-1)/2,x*z,y*z,x*x-y*y,2*x*y],axis=1)
+          records=[];paths=[]
+          for rec in selected:
+              try:
+                  a=model.get_ray_paths(rec["depth"],rec["dist"],phase_list=[rec["phase"]])[0]
+                  p=a.path
+                  # Piecewise time quadrature at path segment midpoints, great-circle spherical embedding.
+                  ang=(p["dist"][1:]+p["dist"][:-1])/2
+                  depth=(p["depth"][1:]+p["depth"][:-1])/2
+                  dt=np.diff(p["time"])
+                  s=unit(rec["elat"],rec["elon"]);r=unit(rec["lat"],rec["lon"])
+                  d=np.arccos(np.clip(s@r,-1,1));v=(r-np.cos(d)*s)/np.sin(d)
+                  q=np.cos(ang)[:,None]*s+np.sin(ang)[:,None]*v
+                  H=harmonics(q)
+                  kernels=np.concatenate([(dt[:,None]*H*((depth>=lo)&(depth<hi))[:,None]).sum(axis=0) for lo,hi in [(35,660),(660,2891)]])
+                  records.append(dict(**rec,reference_time=float(a.time),kernels=kernels.tolist(),path_count=len(dt)))
+                  paths.append(np.c_[depth,dt,q])
+              except Exception as e:print("RAY_ERROR",rec["event"],rec["station"],rec["phase"],repr(e))
+          assert len(records)>=40
+          (out/"rays.json").write_text(json.dumps(records))
+          np.savez_compressed(out/"ray_paths.npz",**{f"ray_{i}":p for i,p in enumerate(paths)})
+          summary=dict(url=url,sha256=hashlib.sha256(raw).hexdigest(),raw_bytes=len(raw),records=len(records),events=len({r["event"] for r in records}),stations=len({r["station"] for r in records}),phase_counts={p:sum(r["phase"]==p for r in records) for p in ["P","S"]},versions={n:md.version(n) for n in ["obspy","numpy","scipy"]})
+          (out/"summary.json").write_text(json.dumps(summary,indent=2))
+          print("RAY_SUMMARY",json.dumps(summary))
+          PY
+      - name: Record environment and hashes
+        if: always()
+        run: |
+          mkdir -p evidence
+          python -m pip freeze > evidence/environment.txt
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > evidence/run_metadata.txt
+          (cd evidence && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-isc-ray-evidence
+          path: evidence/
+          retention-days: 90
