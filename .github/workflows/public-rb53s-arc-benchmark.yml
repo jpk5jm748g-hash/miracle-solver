@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install public solver
-        run: pip install 'ARC-Alkali-Rydberg-Calculator==3.8.0'
+        run: pip install 'numpy==2.2.6' 'scipy==1.15.3' 'ARC-Alkali-Rydberg-Calculator==3.8.0'
       - name: Public atomic benchmark
         shell: bash
         run: |
@@ -60,8 +60,12 @@ jobs:
           PY
           cp "${GITHUB_EVENT_PATH}" output/event.json
           printf '%s\n' "$GITHUB_SHA" > output/commit.txt
+          set +e
           python output/benchmark.py 2>&1 | tee output/benchmark.log
+          code=${PIPESTATUS[0]}
+          set -e
           (cd output; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+          exit "$code"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
