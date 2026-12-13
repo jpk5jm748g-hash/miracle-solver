@@ -1,0 +1,108 @@
+name: Public gas-column and water-response transport
+on:
+  push:
+    branches: [public-coupled-column-response-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Geant4 coupled gas column and downstream water
+        run: |
+          set -o pipefail
+          mkdir evidence
+          python -m pip install geant4-pybind==0.1.3
+          python -m pip freeze > evidence/environment.txt
+          cat > evidence/column.py <<'PY'
+          from geant4_pybind import *
+          import csv, sys, math, statistics, pathlib, hashlib
+          # Constructed CO2 columns: not a planet, no magnetic field.
+          # A central normal pencil beam; finite 2 km x 2 km water scorer.
+          label,particle=sys.argv[1:3]
+          energy,column,density=map(float,sys.argv[3:6])
+          N=int(sys.argv[6])
+          H=column/density*cm
+          halfwidth=1*km
+          samples=[]
+          class Detector(G4VUserDetectorConstruction):
+              def Construct(self):
+                  nist=G4NistManager.Instance()
+                  world=G4LogicalVolume(G4Box("World",halfwidth+10*m,halfwidth+10*m,H+10*m),nist.FindOrBuildMaterial("G4_Galactic"),"World")
+                  root=G4PVPlacement(None,G4ThreeVector(),world,"World",None,False,0,True)
+                  if column>0:
+                      co2=G4Material("CO2test",density*g/cm3,2)
+                      co2.AddElement(nist.FindOrBuildElement("C"),1)
+                      co2.AddElement(nist.FindOrBuildElement("O"),2)
+                      gas=G4LogicalVolume(G4Box("Column",halfwidth,halfwidth,H/2),co2,"Column")
+                      G4PVPlacement(None,G4ThreeVector(0,0,-H/2-5*cm),gas,"Column",world,False,0,True)
+                  self.water=G4LogicalVolume(G4Box("Water",halfwidth,halfwidth,5*cm),nist.FindOrBuildMaterial("G4_WATER"),"Water")
+                  G4PVPlacement(None,G4ThreeVector(),self.water,"Water",world,False,0,True)
+                  return root
+          class Primary(G4VUserPrimaryGeneratorAction):
+              def __init__(self):
+                  super().__init__()
+                  self.gun=G4ParticleGun(1)
+                  self.gun.SetParticleDefinition(G4ParticleTable.GetParticleTable().FindParticle(particle))
+                  self.gun.SetParticleEnergy(energy*MeV)
+                  self.gun.SetParticlePosition(G4ThreeVector(0,0,-H-6*cm))
+                  self.gun.SetParticleMomentumDirection(G4ThreeVector(0,0,1))
+              def GeneratePrimaries(self,event):
+                  self.gun.GeneratePrimaryVertex(event)
+          class Event(G4UserEventAction):
+              def BeginOfEventAction(self,event):
+                  self.gas=self.water=0.
+              def EndOfEventAction(self,event):
+                  samples.append((event.GetEventID(),self.gas/MeV,self.water/MeV))
+          class Step(G4UserSteppingAction):
+              def __init__(self,event):
+                  super().__init__()
+                  self.ev=event
+              def UserSteppingAction(self,step):
+                  name=step.GetPreStepPoint().GetTouchable().GetVolume().GetLogicalVolume().GetName()
+                  e=step.GetTotalEnergyDeposit()
+                  if name=="Column": self.ev.gas+=e
+                  elif name=="Water": self.ev.water+=e
+          class Actions(G4VUserActionInitialization):
+              def Build(self):
+                  self.SetUserAction(Primary())
+                  ev=Event()
+                  self.SetUserAction(ev)
+                  self.SetUserAction(Step(ev))
+          G4Random.setTheSeed(20261213)
+          rm=G4RunManagerFactory.CreateRunManager(G4RunManagerType.Serial)
+          detector=Detector()
+          rm.SetUserInitialization(detector)
+          physics=FTFP_BERT()
+          physics.SetVerboseLevel(0)
+          rm.SetUserInitialization(physics)
+          rm.SetUserInitialization(Actions())
+          rm.Initialize()
+          rm.BeamOn(N)
+          assert len(samples)==N and all(math.isfinite(x) and x>=0 for row in samples for x in row)
+          path=pathlib.Path("evidence")/(label+".csv")
+          with path.open("w",newline="") as f:
+              w=csv.writer(f)
+              w.writerow(["event","gas_deposit_MeV","water_deposit_MeV"])
+              w.writerows(samples)
+          a=[r[1] for r in samples]; b=[r[2] for r in samples]
+          print("COLUMN_RESULT",label,particle,energy,column,density,N,detector.water.GetMass()/kg,statistics.mean(a),statistics.mean(b),statistics.stdev(b)/math.sqrt(N),sum(x>0 for x in b),hashlib.sha256(path.read_bytes()).hexdigest(),flush=True)
+          # Record all raw values in the artifact. Log an exact decimal summary.
+          PY
+          for spec in "p0 proton 1000 0 0.00002" "p20 proton 1000 20 0.00002" "p100 proton 1000 100 0.00002" "mu20 mu- 10000 20 0.00002"; do
+            read -r label p E X rho <<< "$spec"
+            printf 'y\n' | python -u evidence/column.py "$label" "$p" "$E" "$X" "$rho" 512 2>&1 | tee "evidence/$label.log"
+          done
+          (cd evidence && sha256sum * > SHA256SUMS)
+      - name: Archive public raw event outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coupled-column-evidence
+          path: evidence/
+          retention-days: 90
