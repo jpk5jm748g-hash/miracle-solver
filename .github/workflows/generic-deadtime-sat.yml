@@ -1,0 +1,73 @@
+name: Generic dead-time guard exhaustive transition proof
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-deadtime-sat.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install formal circuit tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yosys iverilog
+          yosys -V
+          iverilog -V 2>/dev/null | head -n 2
+      - name: Prove generic transition invariants
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > guard.v <<'EOF'
+          module deadtime_step #(parameter integer N=4, W=8)
+          (input wire permit,input wire [1:0] req,s,input wire [W-1:0] cnt,input wire fault,
+           output reg [1:0] sn,output reg [W-1:0] cn,output reg fn);
+           always @* begin
+            sn=s;cn=cnt;fn=fault;
+            if(!permit) begin sn=0;cn=0;fn=0;end
+            else if(fault || req==3 || s==3) begin sn=0;cn=0;fn=1;end
+            else if(s!=0) begin
+             cn=0;
+             if(req!=s) sn=0;
+            end else if(cnt<N-1) begin sn=0;cn=cnt+1'b1;end
+            else begin
+             if(req!=0) begin sn=req;cn=0;end
+             else begin sn=0;cn=N-1;end
+            end
+           end
+          endmodule
+          
+          module guard_proof #(parameter integer N=4,W=8)
+          (input wire permit,input wire [1:0] req,s,input wire [W-1:0] cnt,input wire fault,
+           output wire ok);
+           wire [1:0] sn;wire [W-1:0] cn;wire fn;
+           deadtime_step #(.N(N),.W(W)) d(permit,req,s,cnt,fault,sn,cn,fn);
+           wire valid=(s!=3)&&(cnt<=N-1)&&((s==0)||(cnt==0))&&(!fault||((s==0)&&(cnt==0)));
+           wire inv=(sn!=3)&&(cn<=N-1)&&((sn==0)||(cn==0))&&(!fn||((sn==0)&&(cn==0)));
+           wire no_reverse=(s==0)||(sn==0)||(s==sn);
+           wire wait_ok=(s!=0)||(cnt>=N-1)||(sn==0);
+           wire reset_ok=permit||((sn==0)&&(cn==0)&&!fn);
+           wire invalid_ok=(!permit)||(req!=3)||((sn==0)&&fn);
+           wire latch_ok=(!permit)||(!fault)||((sn==0)&&fn);
+           wire count_ok=(!permit)||fault||(req==3)||(s!=0)||(cnt>=N-1)||((sn==0)&&(cn==cnt+1'b1));
+           wire off_entry=(!permit)||(s==0)||(sn!=0)||(cn==0);
+           assign ok=!valid||(inv&&no_reverse&&wait_ok&&reset_ok&&invalid_ok&&latch_ok&&count_ok&&off_entry);
+          endmodule
+          EOF
+          for n in 1 4 25; do
+            yosys -Q -p "read_verilog guard.v; hierarchy -top guard_proof -chparam N $n; prep -top guard_proof -flatten; sat -verify -prove ok 1 -show-inputs" | tee "guard-$n.log"
+          done
+          sha256sum guard.v guard-*.log > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-deadtime-proof
+          retention-days: 90
+          path: |
+            guard.v
+            guard-*.log
+            SHA256SUMS
