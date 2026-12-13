@@ -1,0 +1,75 @@
+name: Generic bounded uniform sampler HDL
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/generic-uniform-step-v1.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Exhaustive generic uniform recycling arithmetic
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+          iverilog -V > out/version.txt 2>&1
+          cat > out/uniform_step.sv <<'SV'
+          // Generic public Fast Dice Roller transition, independent of application.
+          module uniform_step(input logic [4:0] n,v,c,input logic b,
+            output logic accepted,output logic [4:0] nv,nc,ticket);
+            logic [5:0] vv,cc,nn;
+            always_comb begin
+              vv={1'b0,v}<<1; cc=({1'b0,c}<<1)|{5'b0,b}; nn={1'b0,n};
+              accepted=0; nv=v; nc=c; ticket=0;
+              if(vv>=nn) begin
+                if(cc<nn) begin accepted=1; ticket=cc[4:0]; end
+                else begin nv=5'(vv-nn); nc=5'(cc-nn); end
+              end else begin nv=vv[4:0]; nc=cc[4:0]; end
+            end
+          endmodule
+          SV
+          cat > out/tb.sv <<'SV'
+          module tb;
+            logic [4:0] n,v,c,nv,nc,ticket;
+            logic b,accepted;
+            uniform_step dut(n,v,c,b,accepted,nv,nc,ticket);
+            integer tests=0, vv,cc,expect_accept;
+            initial begin
+              for(integer N=2;N<=31;N=N+1)
+                for(integer V=1;V<N;V=V+1)
+                  for(integer C=0;C<V;C=C+1)
+                    for(integer B=0;B<2;B=B+1) begin
+                      n=N;v=V;c=C;b=B;#1;
+                      vv=2*V;cc=2*C+B;
+                      expect_accept=(vv>=N && cc<N);
+                      if(accepted!==1'(expect_accept)) $fatal(1,"accept");
+                      if(expect_accept) begin
+                        if(ticket!==5'(cc)) $fatal(1,"ticket");
+                      end else begin
+                        if(vv>=N) begin vv=vv-N;cc=cc-N;end
+                        if(nv!==5'(vv) || nc!==5'(cc)) $fatal(1,"transition");
+                        if(!(0<=cc && cc<vv && vv<N)) $fatal(1,"range");
+                      end
+                      tests=tests+1;
+                    end
+              if(tests!=9920) $fatal(1,"count");
+              $display("generic uniform transition %0d cases PASS",tests);$finish;
+            end
+          endmodule
+          SV
+          iverilog -g2012 -s tb -o /tmp/uniform_step out/uniform_step.sv out/tb.sv 2>&1 | tee out/compile.txt
+          vvp /tmp/uniform_step 2>&1 | tee out/run.txt
+          printf '%s\n' "$GITHUB_SHA" > out/commit.txt
+          (cd out && sha256sum uniform_step.sv tb.sv version.txt compile.txt run.txt commit.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-uniform-step
+          path: out/
+          retention-days: 90
