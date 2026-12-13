@@ -1,0 +1,72 @@
+name: Generic TIA corner verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-tia-corners.yml'
+permissions:
+  contents: read
+jobs:
+  spice:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice
+          ngspice --version | tee version.txt
+      - name: Simulate 32 generic amplifier corners
+        run: |
+          cat > check.py <<'PY'
+          import itertools,math,subprocess,re,json,pathlib
+          rows=[]
+          for i,(R,Cf,Cin,G,A) in enumerate(itertools.product([99000,101000],[.9e-12,1.1e-12],[3e-12,8e-12],[5e7,9e7],[1e4,1e5])):
+              wp=2*math.pi*G/A
+              net=f"""Generic single pole transimpedance
+          I1 0 in AC 1 PULSE(0 1u 1u 10n 10n 2u 5u)
+          Cin in 0 {Cin}
+          Eamp n 0 0 in {A}
+          Rp n x 1k
+          Cp x 0 {1/(1000*wp)}
+          Ebuf out 0 x 0 1
+          Rf out in {R}
+          Cf out in {Cf}
+          .control
+          ac dec 100 1k 50meg
+          meas ac g100k FIND vm(out) AT=100k
+          meas ac g1m FIND vm(out) AT=1meg
+          meas ac gp MAX vm(out) FROM=1k TO=50meg
+          tran 2n 8u
+          meas tran vmin MIN v(out) FROM=1u TO=3u
+          quit
+          .endc
+          .end
+          """
+              p=pathlib.Path(f'corner_{i:02}.cir')
+              p.write_text(net)
+              r=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,check=True)
+              log=r.stdout+r.stderr
+              p.with_suffix('.log').write_text(log)
+              values={k:float(re.search(r'^'+k+r'\s*=\s*([-+0-9.eE]+)',log,re.M).group(1)) for k in ['g100k','g1m','gp','vmin']}
+              assert values['gp']/R<=1.00001
+              def mag(f):
+                  s=2j*math.pi*f;aa=A/(1+s/wp)
+                  return abs(R*aa/(s*R*Cin+(1+aa)*(1+s*R*Cf)))
+              rows.append(dict(R=R,Cf=Cf,Cin=Cin,GBW=G,A0=A,**values,relative_error=max(abs(values['g100k']/mag(1e5)-1),abs(values['g1m']/mag(1e6)-1))))
+          result=dict(scope='generic ideal single-pole amplifier with output buffer; not vendor macromodel',cases=rows,max_relative_error=max(r['relative_error'] for r in rows),max_normalized_peak=max(r['gp']/r['R'] for r in rows))
+          pathlib.Path('results.json').write_text(json.dumps(result,indent=2))
+          print(json.dumps({k:v for k,v in result.items() if k!='cases'}))
+          PY
+          python3 check.py | tee summary.log
+      - name: Save all raw circuit inputs and outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-tia-corners
+          path: |
+            *.cir
+            *.log
+            *.json
+            check.py
+            version.txt
+          retention-days: 90
