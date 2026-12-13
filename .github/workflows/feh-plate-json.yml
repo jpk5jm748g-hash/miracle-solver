@@ -1,0 +1,64 @@
+name: Public repaired cracked plate diagnostic
+on:
+  push:
+    branches: ['benchmark-feh-v11-20261204']
+    paths: ['.github/workflows/feh-plate-json.yml']
+permissions:
+  contents: read
+jobs:
+  cracked-plate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install pinned finite element library
+        run: |
+          python3 -m venv /tmp/plate
+          /tmp/plate/bin/pip install 'numpy==1.26.4' 'scipy==1.14.1' 'scikit-fem==11.0.0'
+      - name: Dimensionless plane stress edge-crack benchmark
+        run: |
+          set -o pipefail
+          /tmp/plate/bin/python -u - <<'PY' | tee plate.log
+          import numpy as np, json, skfem
+          from skfem import MeshTri, Basis, ElementVector, ElementTriP1, asm, condense, solve
+          from skfem.models.elasticity import linear_elasticity
+          E=1.; nu=.3
+          def compute(n,a):
+              base=MeshTri.init_tensor(np.linspace(0,1,n+1),np.linspace(-.5,.5,n+1))
+              p=base.p.copy(); t=base.t.copy()
+              # Split nodes behind the tip, retaining a shared tip node.
+              seam=np.flatnonzero((np.abs(p[1])<1e-12)&(p[0]<a-1e-12))
+              low=p[1,t].mean(axis=0)<0
+              for old in seam:
+                  new=p.shape[1];p=np.column_stack([p,p[:,old]])
+                  t[(t==old)&low[None,:]]=new
+              m=MeshTri(p,t)
+              b=Basis(m,ElementVector(ElementTriP1()))
+              K=asm(linear_elasticity(Lambda=E*nu/(1-nu**2),Mu=E/(2*(1+nu))),b)
+              top=np.flatnonzero(np.isclose(m.p[1],.5));bottom=np.flatnonzero(np.isclose(m.p[1],-.5))
+              fixed_x=bottom[np.argmax(m.p[0,bottom])]
+              D=np.r_[b.nodal_dofs[1,top],b.nodal_dofs[1,bottom],b.nodal_dofs[0,fixed_x]]
+              x=np.zeros(b.N);x[b.nodal_dofs[1,top]]=.5;x[b.nodal_dofs[1,bottom]]=-.5
+              u=solve(*condense(K,np.zeros(b.N),x=x,D=D))
+              r=K@u;free=np.setdiff1d(np.arange(b.N),D)
+              energy=float(.5*u@r)
+              assert np.max(np.abs(r[free]))<1e-9
+              assert abs(r[b.nodal_dofs[1,top]].sum()+r[b.nodal_dofs[1,bottom]].sum())<1e-9
+              return dict(n=n,a=a,dofs=int(b.N),energy=energy,residual=float(np.max(np.abs(r[free]))),split_nodes=int(len(seam)))
+          for n in (16,32,64):
+              rows=[compute(n,a) for a in (0.,.25,.3125,.375,.5)]
+              assert abs(rows[0]["energy"]-.5)<1e-9
+              assert all(x["energy"]>=y["energy"] for x,y in zip(rows,rows[1:]))
+              G=(rows[1]["energy"]-rows[3]["energy"])/.125
+              print("PLATE_JSON",json.dumps(dict(version=skfem.__version__,n=n,rows=rows,mean_release_a_025_0375=G,scope="dimensionless linear elastic plane stress plate; no hydrogen-specific toughness, no pressure rating; finite element numerical estimate")),flush=True)
+          PY
+      - name: Preserve public benchmark outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plate-public
+          retention-days: 90
+          path: |
+            plate.log
