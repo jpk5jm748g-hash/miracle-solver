@@ -1,0 +1,45 @@
+name: Public legacy workbook normalization
+on:
+  push:
+    paths:
+      - '.github/workflows/public-morphometry-xls-normalize.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check xlrd==2.0.2
+      - name: Preserve original and losslessly export table values
+        run: |
+          python - <<'PY'
+          import urllib.request, pathlib, hashlib, json, csv, xlrd, platform
+          root=pathlib.Path('normalized');root.mkdir()
+          url='https://cdn.elifesciences.org/articles/68135/elife-68135-fig7-data1-v2.xls'
+          with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'scientific-reproducibility/1.0'}),timeout=45) as r:
+              b=r.read(2_000_001)
+          assert hashlib.sha256(b).hexdigest()=='b3ed275e43bc4555728cd5b63f79de7c373c9d153f234d405e551409635b288d'
+          (root/'elife-68135-fig7-data1-v2.xls').write_bytes(b)
+          w=xlrd.open_workbook(file_contents=b)
+          meta={'url':url,'python':platform.python_version(),'xlrd':xlrd.__version__,'source_sha256':hashlib.sha256(b).hexdigest(),'sheets':[]}
+          for i,s in enumerate(w.sheets()):
+              path=root/('sheet%02d.csv'%i)
+              with path.open('w',encoding='utf-8',newline='') as f:
+                  writer=csv.writer(f)
+                  for row in range(s.nrows):writer.writerow(s.row_values(row))
+              meta['sheets'].append(dict(name=s.name,rows=s.nrows,columns=s.ncols,file=path.name,sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+              print('SHEET',s.name,s.nrows,s.ncols)
+              for row in range(min(6,s.nrows)): print('ROW',repr(s.row_values(row)[:16]))
+          (root/'metadata.json').write_text(json.dumps(meta,indent=2))
+          print('SOURCE_TABLE_EXPORT_PASS')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-morphometry-normalized
+          path: normalized/
+          retention-days: 90
