@@ -1,0 +1,77 @@
+name: Public fixed-field and integrator cross-check
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-field-fingerprint.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: crcheck
+          python-version: '3.11'
+          channels: conda-forge,crpropa
+          channel-priority: strict
+          auto-activate-base: false
+      - name: Repeated field construction and solver comparison
+        shell: bash -el {0}
+        env:
+          OMP_NUM_THREADS: '1'
+        run: |
+          conda install -y -c conda-forge crpropa::crpropa=3.3.1
+          conda list --explicit > environment.txt
+          mkdir -p output
+          cat > check.py <<'PY'
+          import crpropa as cp
+          import math,csv,json,hashlib,struct,gc
+          def field(seed):
+              b=cp.JF12Field();b.randomStriated(seed);b.randomTurbulent(seed)
+              return b
+          def xyz(v):return [float(v.x),float(v.y),float(v.z)]
+          def fingerprint(b):
+              a=[]
+              for j in range(512):
+                  x=cp.Vector3d(-8.5+17*((j*31%509)/509),-8+16*((j*67%503)/503),-4+8*((j*97%499)/499))*cp.kpc
+                  a.extend(xyz(b.getField(x)/cp.microgauss))
+              return hashlib.sha256(struct.pack('<%dd'%len(a),*a)).hexdigest(),a
+          def direction(i):
+              z=1-2*(i+.5)/48;p=i*math.pi*(3-math.sqrt(5));s=math.sqrt(1-z*z)
+              return cp.Vector3d(s*math.cos(p),s*math.sin(p),z)
+          probes=[]
+          with open('output/paths.csv','w',newline='') as f:
+              wr=csv.writer(f);wr.writerow(['seed','component','R_EeV','i','method','h_pc','bx','by','bz','px_kpc','py_kpc','pz_kpc','length_kpc','hit','energy_ratio'])
+              for seed,cases in [(9127,[(5,24),(10,26)]),(14309,[(5,21),(10,21)]),(24611,[(5,18),(10,23)])]:
+                  b=field(seed);h,a=fingerprint(b)
+                  copy=field(seed);h2,a2=fingerprint(copy)
+                  probes.append(dict(seed=seed,hash=h,recreated_hash=h2,max_field_difference=max(abs(x-y) for x,y in zip(a,a2)),samples=a,recreated_samples=a2))
+                  del copy;gc.collect()
+                  print('FIELD',seed,h,h2,probes[-1]['max_field_difference'],flush=True)
+                  for component in ('full','no_striated'):
+                      b.setUseStriatedField(component=='full')
+                      for R,i in cases:
+                          for method,hpc in [('CK',.25),('CK',.0625),('BP',.25),('BP',.0625)]:
+                              prop=cp.PropagationCK(b,1e-9,.0001*cp.parsec,hpc*cp.parsec) if method=='CK' else cp.PropagationBP(b,1e-9,.0001*cp.parsec,hpc*cp.parsec)
+                              sim=cp.ModuleList();sim.add(prop)
+                              obs=cp.Observer();obs.add(cp.ObserverSurface(cp.Sphere(cp.Vector3d(0),20*cp.kpc)));obs.setDeactivateOnDetection(True);obs.setFlag('hit','1');sim.add(obs);sim.add(cp.MaximumTrajectoryLength(200*cp.kpc))
+                              s=cp.Source();s.add(cp.SourcePosition(cp.Vector3d(-8.5,0,0)*cp.kpc));s.add(cp.SourceDirection(direction(i)));s.add(cp.SourceParticleType(-cp.nucleusId(1,1)));s.add(cp.SourceEnergy(R*cp.EeV));c=s.getCandidate();c.setWeight(1.);sim.run(c)
+                              row=[seed,component,R,i,method,hpc,*xyz(c.current.getDirection()),*xyz(c.current.getPosition()/cp.kpc),c.getTrajectoryLength()/cp.kpc,int(c.hasProperty('hit')),c.current.getEnergy()/(R*cp.EeV)]
+                              wr.writerow(row);f.flush();print('PATH',row[:6],row[-3:],flush=True)
+                          del sim,obs,prop
+                  del b;gc.collect()
+          with open('output/fingerprint.json','w') as f:json.dump(probes,f)
+          PY
+          python -u check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-field-fingerprint
+          path: |
+            output/
+            check.py
+            environment.txt
+          retention-days: 14
