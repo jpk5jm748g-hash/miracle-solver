@@ -1,8 +1,8 @@
-name: Public Fe-H finite-cell, cohesive and cracked plate benchmark
+name: Public Fe-H V12 repaired diagnostics
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/feh-v11.yml'
+  push:
+    branches: ['benchmark-feh-v11-20261204']
+    paths: ['.github/workflows/feh-v11.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +29,8 @@ jobs:
           CASE: ${{ matrix.case }}
           NCELL: ${{ matrix.cell }}
         run: |
-          /tmp/feh/bin/python -u - <<'PY'
+          set -o pipefail
+          /tmp/feh/bin/python -u - <<'PY' | tee pbe.log
           import os,itertools,json,hashlib
           import numpy as np
           import pyscf
@@ -53,6 +54,14 @@ jobs:
           print("PBE_SIZE",json.dumps(dict(n=n,case=case,version=pyscf.__version__,numpy_version=np.__version__,converged=bool(mf.converged),energy_Ha=float(energy),free_energy_Ha=float(mf.e_free),spin=cell.spin,mesh=list(cell.mesh),nelec=list(cell.nelec),basis_hash=hashlib.sha256(repr(cell._basis).encode()).hexdigest(),pseudo_hash=hashlib.sha256(repr(cell._pseudo).encode()).hexdigest())),flush=True)
           assert mf.converged
           PY
+      - name: Preserve public benchmark outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pbe-${{ matrix.cell }}-${{ matrix.case }}
+          retention-days: 90
+          path: |
+            pbe.log
   cohesion:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -68,7 +77,8 @@ jobs:
           echo 'bafd5981d3d811431a9a8bef4ed65c2394bd73443c40da5bbd3e9d921379b1a3  FeH_Wen.eam.fs' | sha256sum -c -
       - name: Rigid opening of a finite slab
         run: |
-          python3 - <<'PY'
+          set -o pipefail
+          python3 - <<'PY' | tee cohesion.log
           import pathlib,subprocess,re,json
           a=2.8553
           gaps=[0,.1,.2,.3,.4,.5,.6,.8,1.,1.25,1.5,2.,2.5,3.,4.,5.,6.,8.]
@@ -82,15 +92,28 @@ jobs:
                   samples=sorted(set(gaps+[g+d for g in gaps[1:-1] for d in (-.001,.001)]))
                   prev=0
                   for gap in samples:
-                      cmds += [f"displace_atoms upper move 0 0 {gap-prev:.12f} units box","run 0",f'print "SAMPLE {gap:.6f} ${{e}} ${{f}}"']
+                      cmds += [f"displace_atoms upper move 0 0 {gap-prev:.12f} units box","run 0",f'print "SAMPLE {gap:.6f} ' + chr(36) + '{e} ' + chr(36) + '{f}"']
                       prev=gap
                   pathlib.Path("in.coh").write_text("\n".join(cmds)+"\n")
                   r=subprocess.run(["lmp","-in","in.coh","-log","none"],text=True,capture_output=True,timeout=120)
+                  pathlib.Path(f"coh_{n}_{int(hyd)}.in").write_text("\n".join(cmds)+"\n")
+                  pathlib.Path(f"coh_{n}_{int(hyd)}.log").write_text(r.stdout+"\n"+r.stderr)
                   if r.returncode: raise RuntimeError(r.stderr+r.stdout[-5000:])
                   rows=[[float(x) for x in t] for t in re.findall(r"^SAMPLE\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s*$",r.stdout,re.M)]
                   assert len(rows)==len(samples)
                   print("COHESIVE",json.dumps(dict(n=n,hyd=hyd,area_A2=(n*a)**2,rows=rows,scope="rigid ions, pre-existing outer slab surfaces, fixed H on lower half; not relaxed cohesive law or physical fracture toughness")),flush=True)
           PY
+      - name: Preserve public benchmark outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cohesion-public
+          retention-days: 90
+          path: |
+            cohesion.log
+            coh_*.in
+            coh_*.log
+            FeH_Wen.eam.fs
   cracked-plate:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -104,7 +127,8 @@ jobs:
           /tmp/plate/bin/pip install 'numpy==1.26.4' 'scipy==1.14.1' 'scikit-fem==11.0.0'
       - name: Dimensionless plane stress edge-crack benchmark
         run: |
-          /tmp/plate/bin/python -u - <<'PY'
+          set -o pipefail
+          /tmp/plate/bin/python -u - <<'PY' | tee plate.log
           import numpy as np, json, skfem
           from skfem import MeshTri, Basis, ElementVector, ElementTriP1, asm, condense, solve
           from skfem.models.elasticity import linear_elasticity
@@ -138,3 +162,11 @@ jobs:
               G=(rows[1]["energy"]-rows[3]["energy"])/.125
               print("PLATE_JSON",json.dumps(dict(version=skfem.__version__,n=n,rows=rows,mean_release_a_025_0375=G,scope="dimensionless linear elastic plane stress plate; no hydrogen-specific toughness, no pressure rating; finite element numerical estimate")),flush=True)
           PY
+      - name: Preserve public benchmark outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plate-public
+          retention-days: 90
+          path: |
+            plate.log
