@@ -1,0 +1,55 @@
+name: Generic ngspice RC pulse verification
+on:
+  push:
+    branches: [solver-ngspice-rc-benchmark-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install distribution ngspice
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          mkdir -p out
+          ngspice --version > out/version.txt
+      - name: Generic step-response benchmark
+        shell: bash
+        run: |
+          cat > out/rc.cir <<'EOF'
+          Generic passive RC benchmark
+          V1 in 0 DC 1
+          R1 in out 1000
+          C1 out 0 1p IC=0
+          .tran 1p 5n uic
+          .measure tran v1 FIND v(out) AT=1n
+          .measure tran v5 FIND v(out) AT=5n
+          .end
+          EOF
+          ngspice -b out/rc.cir > out/ngspice.log 2>&1
+          cat out/ngspice.log
+          python3 - <<'PY'
+          import math,re,json
+          from pathlib import Path
+          s=Path("out/ngspice.log").read_text()
+          values={}
+          for name,t in [("v1",1),("v5",5)]:
+              m=re.search(r"(?im)^"+name+r"\s*=\s*([0-9.eE+-]+)",s)
+              assert m,name
+              v=float(m.group(1)); e=1-math.exp(-t)
+              values[name]={"value":v,"reference":e,"abs_error":abs(v-e)}
+              assert abs(v-e)<2e-4
+          Path("out/verification.json").write_text(json.dumps(values,indent=2))
+          print(json.dumps(values,indent=2))
+          PY
+          (cd out && sha256sum rc.cir ngspice.log version.txt verification.json > SHA256SUMS)
+      - name: Preserve benchmark outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-ngspice-rc
+          path: out/
+          retention-days: 90
