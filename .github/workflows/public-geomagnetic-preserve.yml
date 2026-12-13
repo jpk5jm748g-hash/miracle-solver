@@ -1,0 +1,50 @@
+name: Preserve public geomagnetic observations
+on:
+  push:
+    branches: ['archive/public-geomagnetic-20261214']
+    paths: ['.github/workflows/public-geomagnetic-preserve.yml']
+permissions:
+  contents: read
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Download licensed public observations, verify previous checksums
+        run: |
+          set -euo pipefail
+          mkdir -p records
+          python3 - <<'PY'
+          import pathlib, urllib.request, hashlib, json, sys
+          root=pathlib.Path("records")
+          sources=[
+            ("Italy_File_1.txt","https://data.mendeley.com/public-files/datasets/w5bt3dzhy2/files/7af5a8c8-f3ca-4818-b5b6-c4f9a9d4e42f/file_downloaded","90621d38097b891f9cdb85f660ab02295ef9acd09ba78ff7f44c5984fe8f2c54",25000000),
+            ("Italy_File_2.txt","https://data.mendeley.com/public-files/datasets/w5bt3dzhy2/files/aeb3e5de-7398-446d-b1af-23791a0a1161/file_downloaded","87d93b74f03f9befe84c00aea1e409d7cfeab71aabd92c4503d9bc83717bd18b",25000000),
+            ("BOU_quasi_definitive.iaga","https://geomag.usgs.gov/ws/data/?id=BOU&starttime=2024-05-09T00:00:00Z&endtime=2024-05-13T00:00:00Z&elements=X,Y&sampling_period=60&type=quasi-definitive&format=iaga2002","46aa653681de5d6f8cf8dfa8a4148ddc3948e25a19269fdf0c8c79eab5889cdb",3000000),
+            ("BOU_definitive.iaga","https://geomag.usgs.gov/ws/data/?id=BOU&starttime=2024-05-09T00:00:00Z&endtime=2024-05-13T00:00:00Z&elements=X,Y&sampling_period=60&type=definitive&format=iaga2002","92cfe5985bac79fa732b4a4bccbbc229b5bde545cbd386a8b283d692b06bd189",3000000)]
+          report=[]
+          for name,url,expected,cap in sources:
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0","Accept":"*/*"}),timeout=45) as response:
+                      raw=response.read(cap+1)
+                  assert len(raw)<=cap
+                  h=hashlib.sha256(raw).hexdigest()
+                  (root/name).write_bytes(raw)
+                  row=dict(name=name,url=url,bytes=len(raw),expected_sha256=expected,download_sha256=h,identical_to_previous=(h==expected))
+              except Exception as e:
+                  row=dict(name=name,url=url,error=repr(e),identical_to_previous=False)
+              report.append(row); print("ARCHIVE",json.dumps(row),flush=True)
+          (root/"archive_report.json").write_text(json.dumps(report,indent=2)+"\n")
+          (root/"ATTRIBUTION.txt").write_text("Italy records: Giulia Pignatiello (2025), Leveraging Legacy Broadband Magnetotelluric Data for Geoelectric Field Hazard Assessment in Southern Italy, Mendeley Data V1, DOI 10.17632/w5bt3dzhy2.1, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Data bytes unmodified; local names changed. BOU records: U.S. Geological Survey Geomagnetism Program, USGS data web service. Re-downloads, not original execution files. Compare SHA-256 in archive_report.json.\n")
+          (root/"environment.txt").write_text(sys.version+"\n")
+          PY
+          (cd records && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-geomagnetic-recovery
+          path: records/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Confirm completeness
+        run: |
+          python3 -c 'import json; r=json.load(open("records/archive_report.json")); assert len(r)==4 and all("download_sha256" in x for x in r),r; assert all(x["identical_to_previous"] for x in r),r'
