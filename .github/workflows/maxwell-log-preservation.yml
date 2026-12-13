@@ -1,0 +1,27 @@
+name: Preserve generic Maxwell runner logs
+on:
+  push:
+    branches:
+      - validation/maxwell-log-preservation-20261214
+    paths:
+      - '.github/workflows/maxwell-log-preservation.yml'
+permissions:
+  contents: read
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hash original public validation logs
+        run: |
+          mkdir -p evidence
+          cp -r validation-logs/maxwell evidence/logs
+          cp .github/workflows/maxwell-log-preservation.yml evidence/workflow.yml
+          git rev-parse HEAD > evidence/commit.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generic-maxwell-all-runner-logs
+          path: evidence/
+          retention-days: 90
