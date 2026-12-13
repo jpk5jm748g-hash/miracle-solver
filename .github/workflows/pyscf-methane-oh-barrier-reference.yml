@@ -1,0 +1,76 @@
+name: Public methane OH fixed-geometry correlated barrier
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pyscf-methane-oh-barrier-reference.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned solver and save environment
+        run: |
+          mkdir -p evidence
+          python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1 2>&1 | tee evidence/install.log
+          python -m pip freeze > evidence/pip-freeze.txt
+      - name: Public frozen-core electronic comparison
+        shell: bash
+        run: |
+          set -o pipefail
+          cat > evidence/reference.py <<'PY'
+          import numpy as np, scipy, pyscf, platform, os, json, math, traceback
+          from pyscf import gto,scf,cc,dft
+          # Previously public reference geometry; fixed nuclei, not a correlated saddle optimization.
+          a=1.192898499577
+          geoms={
+              'TS':(['C','H','H','H','H','O','H'],[[.00475271954,.007141365,-.01187399936],[-.1502147867,.0909788442,2.3865102039],[1.9995034444,.1736699842,-.5004345812],[-1.1099431581,1.6290115069,-.6237826958],[-.8175265444,-1.8030843412,-.5515249837],[.0602550332,.1060078271,4.7174510604],[1.7927408966,-.5083542381,4.8980033173]],1),
+              'CH4':(['C']+['H']*4,[(0,0,0),(a,a,a),(a,-a,-a),(-a,a,-a),(-a,-a,a)],0),
+              'OH':(['O','H'],[(0,0,0),(0,0,1.858142643)],1)}
+          out=dict(scope='Public fixed-geometry endpoint and TS energies, frozen-core CCSD(T); no correlated geometry or kinetic validation',pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,python=platform.python_version(),platform=platform.platform(),sha=os.environ['GITHUB_SHA'],run_id=os.environ['GITHUB_RUN_ID'],geometry_bohr=geoms,rows=[],errors=[])
+          def save():
+              with open('evidence/barriers.json','w') as h:json.dump(out,h,indent=2)
+          save()
+          for basis in ('6-31g*','cc-pvdz','cc-pvtz'):
+              rows={}
+              for name,(sy,xyz,spin) in geoms.items():
+                  try:
+                      m=gto.M(atom=list(zip(sy,xyz)),unit='Bohr',basis=basis,spin=spin,symmetry='C2v' if name=='OH' else False,verbose=0,max_memory=3000)
+                      f=scf.UHF(m) if spin else scf.RHF(m)
+                      if name=='OH':f.irrep_nelec={'A1':(3,3),'B1':(1,1),'B2':(1,0),'A2':(0,0)}
+                      f.conv_tol=1e-10;f.max_cycle=150;f.kernel()
+                      if not f.converged:
+                          z=f.newton();z.max_cycle=100;z.kernel(f.mo_coeff,f.mo_occ)
+                          f.kernel(dm0=z.make_rdm1())
+                      assert f.converged, 'SCF unconverged'
+                      calc=cc.CCSD(f,frozen=2 if name=='TS' else 1);calc.conv_tol=1e-9;calc.conv_tol_normt=1e-7;calc.max_cycle=100
+                      calc.kernel();assert calc.converged,'CCSD unconverged'
+                      et=float(calc.ccsd_t())
+                      rows[name]=dict(HF_Ha=float(f.e_tot),CCSD_Ha=float(calc.e_tot),CCSD_T_Ha=float(calc.e_tot+et),triples_Ha=et,spin_squared=float(f.spin_square()[0]),nao=m.nao_nr(),frozen=2 if name=='TS' else 1)
+                      print(json.dumps(dict(basis=basis,name=name,**rows[name])),flush=True)
+                  except Exception as e:
+                      out['errors'].append(dict(basis=basis,name=name,error=str(e),traceback=traceback.format_exc()));print(traceback.format_exc(),flush=True)
+                  save()
+              row=dict(basis=basis,molecules=rows)
+              if len(rows)==3:
+                  row['barriers_kJmol']={k:2625.499639*(rows['TS'][k]-rows['CH4'][k]-rows['OH'][k]) for k in ('HF_Ha','CCSD_Ha','CCSD_T_Ha')}
+              out['rows'].append(row);save()
+          print(json.dumps(out),flush=True)
+          assert not out['errors'],out['errors']
+          PY
+          python -u evidence/reference.py 2>&1 | tee evidence/solver.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: correlated-barrier
+          path: evidence/
+          retention-days: 90
