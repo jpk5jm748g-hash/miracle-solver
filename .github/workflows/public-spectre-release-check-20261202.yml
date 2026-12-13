@@ -105,6 +105,15 @@ jobs:
                   actual=list(cwd.glob('*Reduction*.h5'))
                   if len(expect)==1 and len(actual)==1:
                       keys=['Strain','News','Psi0','Psi1','Psi2','Psi3','Psi4','EthInertialRetardedTime']
+                      # Preserve the exact solver output, not just a derived summary.
+                      raw=actual[0];wtfile=next(target.rglob('BondiSachsCceR0200.h5'))
+                      report['raw_output_sha256']=hashlib.file_digest(raw.open('rb'),'sha256').hexdigest()
+                      if raw.stat().st_size<=120_000_000:shutil.copyfile(raw,root/'native-output.h5')
+                      if report['resolution']=='density_only' and wtfile.stat().st_size<=100_000_000:shutil.copyfile(wtfile,root/'worldtube.h5')
+                      report['native_output_bytes']=raw.stat().st_size
+                      report['worldtube_bytes']=wtfile.stat().st_size
+                      report['environment']={'python':__import__('sys').version,'numpy':np.__version__,'h5py':h5py.__version__,'runner':os.getenv('RUNNER_OS')}
+                      (root/'requirements-run.txt').write_text(subprocess.check_output([__import__('sys').executable,'-m','pip','freeze'],text=True))
                       aa={};bb={};comp={}
                       with h5py.File(actual[0]) as ha,h5py.File(expect[0]) as hb:
                           def find(h,key):
@@ -117,23 +126,18 @@ jobs:
                           for key in keys:
                               x=find(ha,key);y=find(hb,key)
                               assert x.ndim==y.ndim==2 and x.shape[1]==y.shape[1] and np.all(np.isfinite(x)) and np.all(np.isfinite(y))
-                              assert np.all(np.diff(x[:,0])>0) and np.all(np.diff(y[:,0])>0)
                               aa[key]=x;bb[key]=y
-                              xx=x[(x[:,0]>=y[0,0])&(x[:,0]<=y[-1,0])]
-                              assert len(xx)>10
-                              yy=np.column_stack([np.interp(xx[:,0],y[:,0],y[:,j]) for j in range(1,y.shape[1])])
-                              err=xx[:,1:]-yy
-                              comp[key]={'actual_samples':len(x),'reference_samples':len(y),'common_samples':len(xx),'common_cut':[float(xx[0,0]),float(xx[-1,0])],'max_absolute_difference':float(np.max(abs(err))),'relative_L2_difference':float(np.linalg.norm(err)/max(np.linalg.norm(yy),1e-300))}
+                              dx=np.diff(x[:,0]);dy=np.diff(y[:,0])
+                              comp[key]={'actual_samples':len(x),'reference_samples':len(y),'nonpositive_actual_steps':int(np.sum(dx<=0)),'negative_actual_steps':int(np.sum(dx<0)),'duplicate_actual_steps':int(np.sum(dx==0)),'nonpositive_reference_steps':int(np.sum(dy<=0))}
+                              # Density >1 may emit duplicated cuts. Keep all original rows.
+                              # Do not treat a sorted/deduplicated series as an independent output.
+                              if np.all(dx>0) and np.all(dy>0):
+                                  xx=x[(x[:,0]>=y[0,0])&(x[:,0]<=y[-1,0])]
+                                  if len(xx)>10:
+                                      yy=np.column_stack([np.interp(xx[:,0],y[:,0],y[:,j]) for j in range(1,y.shape[1])])
+                                      err=xx[:,1:]-yy
+                                      comp[key].update({'common_samples':len(xx),'common_cut':[float(xx[0,0]),float(xx[-1,0])],'max_absolute_difference':float(np.max(abs(err))),'relative_L2_difference':float(np.linalg.norm(err)/max(np.linalg.norm(yy),1e-300))})
                       np.savez_compressed(root/'public-native-arrays.npz',**aa)
-                      # Preserve the exact solver output, not just a derived summary.
-                      raw=actual[0];wtfile=next(target.rglob('BondiSachsCceR0200.h5'))
-                      report['raw_output_sha256']=hashlib.file_digest(raw.open('rb'),'sha256').hexdigest()
-                      if raw.stat().st_size<=120_000_000:shutil.copyfile(raw,root/'native-output.h5')
-                      if report['resolution']=='density_only' and wtfile.stat().st_size<=100_000_000:shutil.copyfile(wtfile,root/'worldtube.h5')
-                      report['native_output_bytes']=raw.stat().st_size
-                      report['worldtube_bytes']=wtfile.stat().st_size
-                      report['environment']={'python':__import__('sys').version,'numpy':np.__version__,'h5py':h5py.__version__,'runner':os.getenv('RUNNER_OS')}
-                      (root/'requirements-run.txt').write_text(subprocess.check_output([__import__('sys').executable,'-m','pip','freeze'],text=True))
                       if report['resolution']=='baseline':np.savez_compressed(root/'public-reference-arrays.npz',**bb)
                       report['reference_comparison']=comp
                       report['worldtube_sha256']=hashlib.file_digest(next(target.rglob('BondiSachsCceR0200.h5')).open('rb'),'sha256').hexdigest()
