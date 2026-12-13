@@ -1,0 +1,96 @@
+name: Generic cubic bilayer vector Robin regression
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cubic-bilayer-vector-robin-regression.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Dimensionless anisotropic vector BVP
+        shell: bash
+        run: |
+          mkdir -p results
+          python - <<'PY' | tee results/benchmark.log
+          import numpy as np, scipy, skfem, sys, json, platform
+          from skfem import MeshTet, Basis, FacetBasis, ElementTetP1, ElementVector, BilinearForm, LinearForm, asm
+          from skfem.helpers import dot, grad, sym_grad
+          from scipy.sparse.linalg import spsolve
+          print(sys.version,platform.platform(),np.__version__,scipy.__version__,skfem.__version__)
+          # Generic synthetic constants, not material or device parameters.
+          c=[(7.,2.,1.4,1.1),(5.,1.3,.9,1.7)]
+          omega=2.1; damp=.24; Z=.8; force=.3; d=.5
+          def T(mu,rho):
+              k=np.sqrt(rho*(omega**2+1j*damp*omega)/mu)
+              return np.array([[np.cos(k*d),np.sin(k*d)/(mu*k)],[-mu*k*np.sin(k*d),np.cos(k*d)]])
+          T1,T2=[T(mu,rho) for _,_,mu,rho in c]
+          col=T2@T1[:,0]; aff=T2@(T1@np.array([0.,-force])+np.array([0.,force]))
+          row=np.array([-1j*omega*Z,1.]); u0=-(row@aff)/(row@col); uend=(col*u0+aff)[0]
+          print('Exact scalar boundary amplitude',uend)
+          out=[]
+          elem=ElementVector(ElementTetP1())
+          @BilinearForm
+          def mass(u,v,w): return dot(u,v)
+          @LinearForm
+          def load(v,w):
+              g=grad(v); x,y=w.x[0],w.x[1]
+              return -force*(-y*(g[0,2]+g[2,0])+x*(g[1,2]+g[2,1]))
+          for N,nr,nz in [(12,2,4),(24,3,8),(48,4,12)]:
+              n=(nr+1)*N
+              pts=np.array([(r*np.cos(2*np.pi*i/N),r*np.sin(2*np.pi*i/N),z) for z in np.linspace(0,1,nz+1) for r in np.linspace(1,2,nr+1) for i in range(N)]).T
+              tris=[]
+              for j in range(nr):
+                  for i in range(N):
+                      a=j*N+i;b=j*N+(i+1)%N;c0=(j+1)*N+i;d0=(j+1)*N+(i+1)%N
+                      tris += [sorted((a,b,d0)),sorted((a,c0,d0))]
+              ts=[]
+              for k0 in range(nz):
+                  for a,b,c0 in tris:
+                      a,b,c0=a+k0*n,b+k0*n,c0+k0*n
+                      ts += [(a,b,c0,c0+n),(a,b,b+n,c0+n),(a,a+n,b+n,c0+n)]
+              mesh=MeshTet(pts,np.array(ts).T)
+              basis=Basis(mesh,elem)
+              zz=mesh.p[2,mesh.t].mean(axis=0)
+              bs=[basis.with_elements(np.flatnonzero(zz<.5)),basis.with_elements(np.flatnonzero(zz>=.5))]
+              K=0; M=0
+              for sub,(c11,c12,mu,rho) in zip(bs,c):
+                  @BilinearForm
+                  def cubic(u,v,w):
+                      e=sym_grad(u); f=sym_grad(v)
+                      return c11*sum(e[i,i]*f[i,i] for i in range(3))+c12*sum(e[i,i]*f[j,j] for i in range(3) for j in range(3) if i!=j)+4*mu*sum(e[i,j]*f[i,j] for i in range(3) for j in range(i+1,3))
+                  K=K+asm(cubic,sub); M=M+rho*asm(mass,sub)
+              fb=FacetBasis(mesh,elem,facets=mesh.facets_satisfying(lambda x: np.isclose(x[2],1.)))
+              B=asm(mass,fb)
+              rhs=asm(load,bs[0])
+              A=K-(omega**2+1j*damp*omega)*M-1j*omega*Z*B
+              u=spsolve(A.tocsc(),rhs)
+              shape=np.zeros(basis.N); shape[basis.nodal_dofs[0]]=-mesh.p[1];shape[basis.nodal_dofs[1]]=mesh.p[0]
+              err=u-uend*shape
+              rel=float(np.sqrt(max(0,np.vdot(err,B@err).real)/np.vdot(uend*shape,B@(uend*shape)).real))
+              resid=float(np.linalg.norm(A@u-rhs)/np.linalg.norm(rhs))
+              Pin=float(-omega/2*np.imag(np.vdot(u,rhs))) # diagnostic only; sign checked below using direct identity
+              loss=float(omega**2/2*(damp*np.vdot(u,M@u).real+Z*np.vdot(u,B@u).real))
+              balance=float(abs(omega/2*np.imag(np.vdot(rhs,u))-loss)/loss)
+              out.append(dict(N=N,ndof=int(basis.N),relative_face_L2_error=rel,relative_discrete_residual=resid,power_balance_relative_error=balance))
+              print(out[-1],flush=True)
+              np.savez_compressed('results/mesh_%d.npz'%N,points=mesh.p,tets=mesh.t,u=u,rhs=rhs)
+          assert out[-1]['relative_face_L2_error']<0.15 and out[-1]['relative_face_L2_error']<out[0]['relative_face_L2_error']
+          assert max(x['relative_discrete_residual'] for x in out)<1e-8 and max(x['power_balance_relative_error'] for x in out)<1e-8
+          data={'scope':'Synthetic dimensionless 3D cubic bilayer; numerical regression, not a device or continuum enclosure','constants':c,'omega':omega,'damp':damp,'load_Z':Z,'source':force,'exact_output':[float(uend.real),float(uend.imag)],'mesh_results':out}
+          print(json.dumps(data,indent=2));open('results/benchmark.json','w').write(json.dumps(data,indent=2)+'\n')
+          print('PASS')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-cubic-bilayer-regression
+          path: results/
+          retention-days: 90
