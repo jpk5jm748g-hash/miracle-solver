@@ -1,0 +1,43 @@
+name: Public workflow provenance export
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-jgst-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Export public immutable workflow source and execution logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/workflows evidence/logs
+          while read -r name blob; do
+            gh api "repos/$GITHUB_REPOSITORY/git/blobs/$blob" --jq .content | base64 -d > "evidence/workflows/$name"
+            test "$(git hash-object "evidence/workflows/$name")" = "$blob"
+          done <<'EOF'
+          isc_initial.yml 7cf18e69346f551b375825189eaedba7cb38340c
+          isc_fixed.yml 2f6b50d1d00c969c7ee96f300bae0cb39bec051a
+          mantle_eos.yml 84ce2511a3116ec925a4fc4a21d4f0114b5618b7
+          waveform.yml 8317b85b9d0f0798b129b37e9ec623bf10a2ed26
+          EOF
+          for run in 49104343875 49104510849 49104393384 49104757965; do
+            gh run view "$run" --repo "$GITHUB_REPOSITORY" --log > "evidence/logs/$run.log"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "evidence/logs/$run.json"
+          done
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/public-jgst-provenance.yml?ref=$HEAD_SHA" --jq .content | base64 -d > evidence/workflows/provenance.yml
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$HEAD_SHA" > evidence/run_metadata.txt
+          (cd evidence && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-jgst-provenance-evidence
+          path: evidence/
+          retention-days: 90
