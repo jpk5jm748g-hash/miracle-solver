@@ -1,0 +1,91 @@
+name: Public E04 and dynamic plasma data
+on:
+  push:
+    branches: [public-e04-dynamic-20261213]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preserve public sources and prior runner log
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          mkdir -p archive
+          curl -fsSL --max-time 30 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/jobs/150506950137/logs" -o archive/job_150506950137.log || true
+          python -m pip install requests==2.32.5
+          cat > archive/retrieve.py <<'PY'
+          import requests,io,pathlib,zipfile,json,hashlib
+          d=pathlib.Path(__file__).parent
+          s=requests.Session()
+          class Remote(io.RawIOBase):
+              def __init__(self,url):
+                  self.url=url;self.pos=0;self.total=0
+                  with s.get(url,headers={'Range':'bytes=0-0','Accept-Encoding':'identity'},stream=True,timeout=30) as r:
+                      assert r.status_code==206
+                      self.n=int(r.headers['Content-Range'].split('/')[-1])
+              def seekable(self):return True
+              def readable(self):return True
+              def tell(self):return self.pos
+              def seek(self,x,w=0):
+                  self.pos=x if w==0 else self.pos+x if w==1 else self.n+x
+                  assert self.pos>=0;return self.pos
+              def read(self,n=-1):
+                  if n<0:n=self.n-self.pos
+                  n=min(n,self.n-self.pos)
+                  if n<=0:return b''
+                  assert self.total+n<=180000000
+                  with s.get(self.url,headers={'Range':f'bytes={self.pos}-{self.pos+n-1}','Accept-Encoding':'identity'},stream=True,timeout=90) as r:
+                      assert r.status_code==206
+                      b=r.content
+                  assert len(b)==n
+                  self.pos+=n;self.total+=n;return b
+          url='https://zenodo.org/api/records/15113801/files/E04MHD.zip/content'
+          pref='E04MHD/radial_symmetry_bf/RadSymm_NO2=1e18m^-2/'
+          out=[]
+          try:
+              p=d/'E04';p.mkdir(exist_ok=True)
+              with zipfile.ZipFile(Remote(url)) as z:
+                  for name in ['data.0020.flt','definitions.h','grid.out','flt.out','pluto.ini','init.c']:
+                      info=z.getinfo(pref+name);b=z.read(info);(p/name).write_bytes(b)
+                      out.append({'member':info.filename,'size':len(b),'CRC32':info.CRC,'sha256':hashlib.sha256(b).hexdigest()})
+                      print(out[-1],flush=True)
+              (p/'snapshot_provenance.json').write_text(json.dumps({'source':url,'members':out},indent=2))
+          except Exception as e:print('E04 ERROR',repr(e),flush=True)
+          try:
+              r=s.get('https://zenodo.org/api/records/20736919',timeout=30);r.raise_for_status()
+              (d/'dynamic_catalogue.json').write_bytes(r.content)
+              j=r.json(); budget=12000000
+              for f in j.get('files',[]):
+                  print('DYNAMIC FILE',f.get('key'),f.get('size'),flush=True)
+                  size=int(f.get('size',0));name=pathlib.Path(f['key']).name
+                  if not (0<size<=budget):continue
+                  u=f.get('links',{}).get('self') or f.get('links',{}).get('content')
+                  if not u:continue
+                  with s.get(u,timeout=40,stream=True) as resp:
+                      resp.raise_for_status()
+                      b=bytearray()
+                      for chunk in resp.iter_content(65536):
+                          b.extend(chunk)
+                          if len(b)>size:raise ValueError('unexpected size')
+                  assert len(b)==size
+                  (d/('dynamic_'+name)).write_bytes(b);budget-=size
+          except Exception as e:print('DYNAMIC ERROR',repr(e),flush=True)
+          PY
+          python archive/retrieve.py 2>&1 | tee archive/retrieve.log
+          python -m pip freeze > archive/requirements.txt
+          find archive -type f ! -name source_sha256.txt -print0 | sort -z | xargs -0 sha256sum > archive/source_sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-e04-dynamic
+          path: archive/
+          retention-days: 90
+          if-no-files-found: error
