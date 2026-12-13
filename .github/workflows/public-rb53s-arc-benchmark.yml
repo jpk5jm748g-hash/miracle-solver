@@ -1,0 +1,70 @@
+name: Public Rb 53S ARC pair benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-rb53s-arc-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public solver
+        run: pip install 'ARC-Alkali-Rydberg-Calculator==3.8.0'
+      - name: Public atomic benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p output
+          python -m pip freeze > output/environment.txt
+          cat > output/benchmark.py <<'PY'
+          import json, math, traceback
+          import numpy as np
+          from arc import Rubidium87, PairStateInteractions
+          from pathlib import Path
+          out=Path('output')
+          rows=[]
+          for theta in (0., math.pi/2):
+              for nr,ed in ((3,25e9),(5,50e9),(7,100e9)):
+                  r=dict(theta=theta,nRange=nr,energyDelta_Hz=ed)
+                  try:
+                      p=PairStateInteractions(Rubidium87(),53,0,.5,53,0,.5,.5,.5)
+                      c,v=p.getC6perturbatively(theta,0,nr,ed,degeneratePerturbation=True)
+                      c=np.asarray(c)
+                      r.update(C6_GHz_um6=c.tolist(),shift_at_2um_MHz=(-1000*c/64).tolist(),eigenvectors_real=np.real(v).tolist(),eigenvectors_imag=np.imag(v).tolist())
+                  except Exception as e:
+                      r['error']=repr(e)
+                      traceback.print_exc()
+                  rows.append(r)
+                  print(json.dumps(r),flush=True)
+                  (out/'c6.json').write_text(json.dumps(rows,indent=2))
+          # Finite near-resonant basis at zero magnetic field; not a calibrated device.
+          for nr in (2,3,4):
+              p=PairStateInteractions(Rubidium87(),53,0,.5,53,0,.5,.5,.5)
+              try:
+                  p.defineBasis(math.pi/2,0,nr,2,25e9,Bz=0)
+                  p.diagonalise([2.,3.,5.,8.],min(16,len(p.basisStates)-2),progressOutput=False)
+                  p.exportData(str(out/f'pair_n{nr}'),exportFormat='csv')
+                  print('basis',nr,len(p.basisStates),flush=True)
+              except Exception:
+                  traceback.print_exc()
+          PY
+          cp "${GITHUB_EVENT_PATH}" output/event.json
+          printf '%s\n' "$GITHUB_SHA" > output/commit.txt
+          python output/benchmark.py 2>&1 | tee output/benchmark.log
+          (cd output; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-rb53s-arc-benchmark
+          path: output/
+          retention-days: 90
