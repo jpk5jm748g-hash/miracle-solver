@@ -1,0 +1,91 @@
+name: Generic closed ring and half-twist bus scattering
+on:
+  push:
+    branches: ['solver-check/solid-state-dft-20261213']
+    paths: ['.github/workflows/meep-closed-twist-ports.yml']
+permissions:
+  contents: read
+jobs:
+  closed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {res: 12, twist: 0}
+          - {res: 12, twist: 1}
+          - {res: 16, twist: 0}
+          - {res: 16, twist: 1}
+    env:
+      RES: ${{ matrix.res }}
+      TWIST: ${{ matrix.twist }}
+    steps:
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: closed-ring
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+          init-shell: bash
+      - name: Full vector generic single-bus scattering reference
+        shell: micromamba-shell {0}
+        run: |
+          set -o pipefail
+          mkdir -p results
+          python -u - <<'PY' | tee results/calculation.log
+          import os,math,json
+          import numpy as np
+          import meep as mp
+          res=int(os.environ["RES"]); twist=int(os.environ["TWIST"])
+          # Generic nondispersive index-3 material, dimensionless units.
+          # A closed rectangular half-twist annulus with a straight bus.
+          # Independent finite-grid benchmark, not a private chip geometry.
+          cell=mp.Vector3(7,6,3)
+          R=1.35; a=.25; b=.17; ybus=-1.96
+          ap=mp.Vector3(0,1.2,1.2)
+          fc=.80; df=.12; nf=5
+          parity=[mp.EVEN_Z+mp.ODD_Y,mp.ODD_Z+mp.EVEN_Y]
+          def eps(p):
+              if abs(p.y-ybus)<=.22 and abs(p.z)<=.17: return 9.
+              phi=math.atan2(p.y,p.x); d=math.hypot(p.x,p.y)-R
+              c=math.cos(twist*phi/2); s=math.sin(twist*phi/2)
+              return 9. if abs(d*c+p.z*s)<=a and abs(-d*s+p.z*c)<=b else 1.
+          cols=[]
+          print("CLOSED_VERSION",mp.__version__,np.__version__,flush=True)
+          for inp in (0,1):
+              src=mp.EigenModeSource(src=mp.GaussianSource(fc,fwidth=.25),
+                  center=mp.Vector3(-2.45,ybus),size=ap,direction=mp.X,
+                  eig_band=1,eig_parity=parity[inp],eig_match_freq=True)
+              sim=mp.Simulation(cell_size=cell,dimensions=3,resolution=res,
+                  boundary_layers=[mp.PML(.75)],epsilon_func=eps,eps_averaging=False,sources=[src])
+              ms=[sim.add_mode_monitor(fc,df,nf,mp.ModeRegion(center=mp.Vector3(x,ybus),size=ap,direction=mp.X)) for x in (-2.,2.)]
+              sim.run(until_after_sources=100)
+              fr=mp.get_flux_freqs(ms[0])
+              v=np.array([[sim.get_eigenmode_coefficients(m,[1],eig_parity=p,direction=mp.X).alpha[0] for p in parity] for m in ms])
+              cols.append(v)
+              sim.reset_meep()
+          x=np.stack(cols,axis=-1)
+          rows=[]
+          for j,f in enumerate(fr):
+              P=x[0,:,j,0,:]; B=x[1,:,j,0,:]; Q=x[0,:,j,1,:]
+              T=B@np.linalg.inv(P); refl=Q@np.linalg.inv(P)
+              row=dict(res=res,twist=twist,freq=f,cond=float(np.linalg.cond(P)),T_re=T.real.tolist(),T_im=T.imag.tolist(),
+                  R_re=refl.real.tolist(),R_im=refl.imag.tolist(),T_power=(abs(T)**2).tolist(),
+                  balance=np.linalg.eigvalsh(T.conj().T@T+refl.conj().T@refl).tolist())
+              rows.append(row)
+              print("CLOSEDJSON "+json.dumps(row,separators=(",",":")),flush=True)
+          with open("results/port-data.json","w") as f: json.dump(rows,f,indent=2)
+          PY
+      - name: Environment
+        if: always()
+        shell: micromamba-shell {0}
+        run: |
+          mkdir -p results
+          micromamba list > results/environment.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: closed-${{ matrix.res }}-${{ matrix.twist }}
+          path: results/
+          retention-days: 90
