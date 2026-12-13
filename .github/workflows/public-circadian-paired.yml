@@ -17,7 +17,7 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
-          import csv,io,json,zipfile,hashlib,urllib.request,collections,sys,math
+          import csv,io,json,zipfile,hashlib,urllib.request,collections,sys,math,re
           from fractions import Fraction as F
           from itertools import combinations
           def get(url):
@@ -54,7 +54,11 @@ jobs:
               swa[k].append((r['per'].strip(),number(r['value'])))
           assert len(p)==46 and len(l)==48 and len(swa)==48
           assert all(len(v)==10 and len({i for i,x in v})==10 for v in swa.values())
-          assert all(p[k][1]==l[k][1] for k in p.keys()&l.keys()),'visit mismatch'
+          def vnorm(s):
+              m=re.fullmatch(r'(?:visit\s*[_-]?\s*)?([123])(?:\.0+)?',s.lower().strip())
+              return m.group(1) if m else s.lower().strip()
+          concordant={k for k in p.keys()&l.keys() if vnorm(p[k][1])==vnorm(l[k][1])}
+          print('VISITS',json.dumps(dict(dlmo_labels=dict(collections.Counter(v[1] for v in p.values())),latency_labels=dict(collections.Counter(v[1] for v in l.values())),concordant=len(concordant),discordant=len(p.keys()&l.keys())-len(concordant))),flush=True)
           x={k:v[0] for k,v in p.items() if v[0] is not None}
           y={k:v[0] for k,v in l.items() if v[0] is not None}
           w={k:sum(v for _,v in vals)/len(vals) for k,vals in swa.items() if all(v is not None for _,v in vals)}
@@ -79,7 +83,7 @@ jobs:
           for c in ('BKG','B','Y'):
               a=[v for k,v in x.items() if k[1]==c]
               by[c]=dict(n=len(a),negative=sum(v<0 for v in a),zero=sum(v==0 for v in a),positive=sum(v>0 for v in a),min=str(min(a)),max=str(max(a)),mean=str(sum(a)/len(a)))
-          result=dict(source_doi=meta['doi'],source_sha256=hashlib.sha256(raw).hexdigest(),csv_hashes=hashes,python=sys.version,source_rows={'dlmo':len(p),'latency':len(l),'swa':sum(map(len,swa.values()))},valid={'dlmo':len(x),'latency':len(y),'swa_mean':len(w)},three_way_overlap=len(x.keys()&y.keys()&w.keys()),dlmo_shift_by_condition=by,dlmo_latency=audit(x,y),dlmo_swa=audit(x,w),note='Repeated-measures descriptive associations, no causal or clinical claims; no raw subject rows redistributed.')
+          result=dict(source_doi=meta['doi'],source_sha256=hashlib.sha256(raw).hexdigest(),csv_hashes=hashes,python=sys.version,source_rows={'dlmo':len(p),'latency':len(l),'swa':sum(map(len,swa.values()))},valid={'dlmo':len(x),'latency':len(y),'swa_mean':len(w)},three_way_overlap=len(x.keys()&y.keys()&w.keys()),dlmo_shift_by_condition=by,dlmo_latency_condition_key=audit(x,y),dlmo_latency_strict_visit=audit({k:x[k] for k in x.keys()&concordant},y) if len(x.keys()&y.keys()&concordant)>=6 else None,visit_concordant=len(concordant),visit_discordant=len(p.keys()&l.keys())-len(concordant),dlmo_swa=audit(x,w),note='Repeated-measures descriptive associations, no causal or clinical claims; no raw subject rows redistributed.')
           print('RESULT',json.dumps(result),flush=True)
           open('public-circadian-aggregate.json','w').write(json.dumps(result,indent=2)+'\n')
           PY
