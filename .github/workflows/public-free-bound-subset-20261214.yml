@@ -1,0 +1,71 @@
+name: Public CHIANTI free-bound subset
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-free-bound-subset-20261214.yml']
+permissions:
+  contents: read
+jobs:
+  free-bound:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install public atomic software and fetch only required tables
+        run: |
+          python -m pip install 'ChiantiPy==0.16.1' 'numpy<2.5' scipy matplotlib
+          mkdir -p atomic
+          python - <<'PY'
+          import pathlib,urllib.request,hashlib,json,concurrent.futures
+          roots=['https://hesperia.gsfc.nasa.gov/ssw/packages/chianti/dbase/','https://sohoftp.nascom.nasa.gov/solarsoft/packages/chianti/dbase/']
+          files=['VERSION','ip/chianti.ip','masterlist/masterlist.ions','ioneq/chianti.ioneq','ioneq/grndLevels.dat','abundance/sun_photospheric_2021_asplund.abund','continuum/verner_short.txt','continuum/gffgu.dat','continuum/gffint.dat','continuum/itoh.dat']+['continuum/klgfb_%d.dat'%i for i in range(1,7)]
+          ions=['h_1','he_1','he_2','o_6','o_7','o_8']
+          files+=['%s/%s/%s.fblvl'%(i.split('_')[0],i,i) for i in ions]
+          def download(p):
+              last=None
+              for root in roots:
+                  try:
+                      raw=urllib.request.urlopen(root+p,timeout=25).read()
+                      dest=pathlib.Path('atomic')/p;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(raw)
+                      return p,dict(url=root+p,sha256=hashlib.sha256(raw).hexdigest(),size=len(raw))
+                  except Exception as e: last=str(e)
+              raise RuntimeError((p,last))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as e: data=dict(e.map(download,files))
+          pathlib.Path('atomic_manifest.json').write_text(json.dumps(data,indent=2))
+          print('VERSION',pathlib.Path('atomic/VERSION').read_text())
+          PY
+          echo "XUVTOP=$PWD/atomic" >> "$GITHUB_ENV"
+      - name: Public per-parent ion free-bound spectra
+        run: |
+          python - <<'PY'
+          import json,platform,importlib.metadata as md,numpy as np
+          import ChiantiPy.core as ch
+          T=np.array([1e6,2.4e6,1e7])
+          out=dict(python=platform.python_version(),packages={x:md.version(x) for x in ['ChiantiPy','numpy','scipy']},T_K=T.tolist(),band_A=[10,32],parent_ions={})
+          for name in ['h_2','he_2','he_3','o_7','o_8','o_9']:
+              ion=ch.continuum(name,temperature=T,em=np.ones(3))
+              vals=[]
+              for n in [513,1025,2049]:
+                  w=np.linspace(10.,32.,n)
+                  ion.freeBound(w,includeAbund=False,includeIoneq=False)
+                  data=ion.FreeBound
+                  fb=np.asarray(data['intensity']).reshape(3,n)
+                  assert np.isfinite(fb).all() and np.all(fb>=0)
+                  vals.append(dict(n=n,band=np.trapezoid(fb,w,axis=1).tolist()))
+              out['parent_ions'][name]=dict(integrals=vals,keys=list(data.keys()),ylabel=str(data.get('ylabel','not supplied')),flux_default=str(ion.Defaults.get('flux')))
+              np.savez_compressed(name+'_spectrum.npz',wavelength_A=w,intensity=fb)
+          print('FB_JSON_START');print(json.dumps(out));print('FB_JSON_END')
+          open('free_bound.json','w').write(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-free-bound-raw
+          path: |
+            atomic/
+            atomic_manifest.json
+            free_bound.json
+            *_spectrum.npz
+          retention-days: 90
