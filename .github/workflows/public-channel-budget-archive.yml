@@ -1,0 +1,54 @@
+name: Public channel statistical budget archive
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-channel-budget-archive.yml'
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Archive four published smooth-channel statistics
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 --version | tee evidence/environment.txt
+          printf '%s\n%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" >> evidence/environment.txt
+          python3 - <<'PY' | tee evidence/run.log
+          import concurrent.futures, urllib.request, pathlib, json, hashlib
+          root=pathlib.Path('evidence')
+          kinds=['mean_stdev','vel_fluc_stdev','RSTE_k_prof','RSTE_k_stdev']
+          def get(kind):
+            sources=[
+              f'https://lee.me.uh.edu/wp-content/uploads/2023/06/LM_Channel_5200_{kind}.txt',
+              f'https://turbulence.oden.utexas.edu/channel2015/data/LM_Channel_5200_{kind}.dat']
+            errors=[]
+            for url in sources:
+              try:
+                with urllib.request.urlopen(url,timeout=20) as res:
+                  b=res.read(2000000)
+                lines=b.decode('utf-8').splitlines()
+                rows=[list(map(float,x.split())) for x in lines if x.strip() and not x.lstrip().startswith(('%','#'))]
+                assert len(rows)==768 and len(set(map(len,rows)))==1
+                assert all(x[0]<y[0] for x,y in zip(rows,rows[1:]))
+                (root/(kind+'.dat')).write_bytes(b)
+                return kind,dict(url=url,rows=len(rows),columns=len(rows[0]),sha256=hashlib.sha256(b).hexdigest(),previous_errors=errors)
+              except Exception as e:
+                errors.append([url,repr(e)])
+            return kind,dict(errors=errors)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            out=dict(pool.map(get,kinds))
+          (root/'archive.json').write_text(json.dumps(out,indent=2)+'\n')
+          print(json.dumps(out,indent=2))
+          assert all('sha256' in x for x in out.values())
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-channel-budget-archive
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
