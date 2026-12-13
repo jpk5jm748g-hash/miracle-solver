@@ -13,6 +13,7 @@ jobs:
       OPENBLAS_NUM_THREADS: '1'
       OMP_NUM_THREADS: '1'
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -119,7 +120,7 @@ jobs:
                   u=x[:U.N]; p=x[U.N:]
                   wk=float(f@u); ed=float(u@(K@u)); weak=float(np.linalg.norm(B@u))
                   dn=float(np.sqrt(divnorm.assemble(U,uh=U.interpolate(u))))
-                  res=dict(kind='creeping_flow',twist=twist,ref=ref,nphi=nphi,tets=int(mesh.nelements),volume=vol,velocity_dofs=U.N,pressure_dofs=P.N,work=wk,dissipation=ed,weak_divergence=weak,divergence_L2=dn,conductance=wk/(2*np.pi)**2,energy_error=abs(wk-ed))
+                  res=dict(kind='creeping_flow',twist=twist,ref=ref,nphi=nphi,tets=int(mesh.nelements),volume=vol,velocity_dofs=int(U.N),pressure_dofs=int(P.N),work=wk,dissipation=ed,weak_divergence=weak,divergence_L2=dn,conductance=wk/(2*np.pi)**2,energy_error=abs(wk-ed))
                   results.append(res)
                   np.savez_compressed(f'result/flow_{int(twist)}_{ref}.npz',p=mesh.p,t=mesh.t,velocity=u,pressure=p)
                   assert wk>0 and weak<1e-8 and abs(wk-ed)<1e-8
@@ -129,7 +130,10 @@ jobs:
           PY
           python result/curved_fem.py | tee result/results.json
           pip freeze > result/environment.txt
-          (cd result && sha256sum curved_fem.py results.json environment.txt *.npz > SHA256SUMS)
+          cp .github/workflows/curved-domain-fem-20261213.yml result/workflow.yml
+          cp benchmarks/curved-fem-20261213/failed-run.log result/failed-run.log
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > result/run_identity.txt
+          (cd result && sha256sum curved_fem.py results.json environment.txt workflow.yml failed-run.log run_identity.txt *.npz > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
