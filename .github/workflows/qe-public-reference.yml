@@ -1,0 +1,230 @@
+name: Quantum ESPRESSO public reference benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-public-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ag-bulk-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install pinned modern QE and distribution SSSP data
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          "$CONDA/bin/conda" create -y -p "$RUNNER_TEMP/qe-env" --override-channels -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          "$CONDA/bin/conda" list -p "$RUNNER_TEMP/qe-env" --explicit
+          echo "$RUNNER_TEMP/qe-env/bin" >> "$GITHUB_PATH"
+          dpkg-query -W quantum-espresso-data-sssp
+          test -x "$RUNNER_TEMP/qe-env/bin/pw.x"
+      - name: Run public fcc Ag SCF smoke and cutoff comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qe-benchmark
+          cd qe-benchmark
+          pp=Ag_ONCV_PBE-1.0.oncvpsp.upf
+          test -s /usr/share/espresso/pseudo/"$pp"
+          sha256sum /usr/share/espresso/pseudo/"$pp"
+          for cutoff in 35 45; do
+            mkdir -p scratch-$cutoff
+            cat > ag-$cutoff.in <<EOF
+          &CONTROL
+            calculation='scf', prefix='ag', pseudo_dir='/usr/share/espresso/pseudo',
+            outdir='./scratch-$cutoff',
+          /
+          &SYSTEM
+            ibrav=2, A=4.09, nat=1, ntyp=1, ecutwfc=$cutoff, ecutrho=$((4*cutoff)),
+            occupations='smearing', smearing='mv', degauss=0.02,
+          /
+          &ELECTRONS
+            conv_thr=1.0d-9, mixing_beta=0.3, electron_maxstep=150,
+          /
+          ATOMIC_SPECIES
+          Ag 107.8682 $pp
+          ATOMIC_POSITIONS crystal
+          Ag 0.0 0.0 0.0
+          K_POINTS automatic
+          4 4 4 1 1 1
+          EOF
+            timeout 180 pw.x -in ag-$cutoff.in | tee ag-$cutoff.out
+            grep -q 'convergence has been achieved' ag-$cutoff.out
+            grep -q 'JOB DONE' ag-$cutoff.out
+          done
+          grep -E '^!.*total energy' ag-*.out
+          python3 - <<'PY'
+          import re, pathlib
+          vals=[]
+          for cut in (35,45):
+              s=pathlib.Path(f'ag-{cut}.out').read_text()
+              vals.append(float(re.findall(r'!\s+total energy\s+=\s+([-0-9.]+)\s+Ry',s)[-1]))
+          print('cutoff_difference_Ry_per_atom=',abs(vals[1]-vals[0]))
+          print('SCF smoke only; no surface/solvent/barrier or rigorous cutoff error certification.')
+          PY
+      - name: Public fixed-geometry Ag111 and CO reference (two ranks)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p surface-reference
+          cd surface-reference
+          python3 - <<'PY'
+          import math, pathlib
+          ppdir=pathlib.Path('/usr/share/espresso/pseudo')
+          def pp(symbol):
+              import re
+              p=sorted(p for p in ppdir.glob('*') if re.match(r'^'+symbol+r'[._-]',p.name,re.I) and p.suffix.lower()=='.upf')
+              if len(p)!=1: raise RuntimeError((symbol,[x.name for x in p]))
+              return p[0].name
+          ps={s:pp(s) for s in ('Ag','C','O')}
+          import hashlib
+          for s,p in ps.items(): print(s,p,hashlib.sha256((ppdir/p).read_bytes()).hexdigest())
+          mass={'Ag':107.8682,'C':12.011,'O':15.999}
+          a=4.09/math.sqrt(2); d=4.09/math.sqrt(3); L=20.
+          slab=[('Ag',0,0,6.),('Ag',a/2,a*math.sqrt(3)/6,6+d),('Ag',a,a*math.sqrt(3)/3,6+2*d)]
+          # One atop CO per primitive surface cell; frozen coordinates; vacuum, no potential.
+          top=slab[-1]; ads=slab+[('C',top[1],top[2],top[3]+2.05),('O',top[1],top[2],top[3]+3.20)]
+          gas=[('C',6.,6.,5.425),('O',6.,6.,6.575)]
+          cell=[(a,0,0),(a/2,a*math.sqrt(3)/2,0),(0,0,L)]
+          for cut in (60,80):
+              for name,positions,vecs,grid in [('slab',slab,cell,'4 4 1 1 1 0'),('ads',ads,cell,'4 4 1 1 1 0'),('co',gas,[(12,0,0),(0,12,0),(0,0,12)],'1 1 1 0 0 0')]:
+                  ident=f'{name}-{cut}'; pathlib.Path('scratch-'+ident).mkdir(exist_ok=True)
+                  elems=list(dict.fromkeys(s for s,*_ in positions))
+                  occ="occupations='fixed'" if name=='co' else "occupations='smearing', smearing='mv', degauss=0.02"
+                  text=f"""&CONTROL
+          calculation='scf', prefix='{ident}', pseudo_dir='{ppdir}', outdir='./scratch-{ident}',
+          /
+          &SYSTEM
+          ibrav=0, nat={len(positions)}, ntyp={len(elems)}, ecutwfc={cut}, ecutrho={8*cut}, {occ},
+          /
+          &ELECTRONS
+          conv_thr=1.0d-7, mixing_beta=0.3, electron_maxstep=150,
+          /
+          ATOMIC_SPECIES
+          """
+                  text+=''.join(f'{s} {mass[s]} {ps[s]}\n' for s in elems)
+                  text+='CELL_PARAMETERS angstrom\n'+''.join(' '.join(f'{v:.12f}' for v in row)+'\n' for row in vecs)
+                  text+='ATOMIC_POSITIONS angstrom\n'+''.join(s+' '+' '.join(f'{v:.12f}' for v in xyz)+'\n' for s,*xyz in positions)
+                  text+='K_POINTS automatic\n'+grid+'\n'
+                  pathlib.Path(ident+'.in').write_text(text)
+          PY
+          for cut in 60 80; do
+            for kind in co slab ads; do
+              id=$kind-$cut
+              timeout 300 mpirun -np 2 pw.x -in "$id.in" > "$id.out" 2>&1 || { tail -80 "$id.out"; exit 1; }
+              grep -E 'Program PWSCF|^!.*total energy|convergence has been achieved|JOB DONE' "$id.out"
+              grep -q 'convergence has been achieved' "$id.out"
+              grep -q 'JOB DONE' "$id.out"
+            done
+          done
+          python3 - <<'PY'
+          import re,pathlib
+          for cut in (60,80):
+              e={n:float(re.findall(r'!\s+total energy\s+=\s+([-0-9.]+)\s+Ry',pathlib.Path(f'{n}-{cut}.out').read_text())[-1]) for n in ('slab','ads','co')}
+              print('cutoff_Ry',cut,'energies_Ry',e,'frozen_CO_interaction_eV',(e['ads']-e['slab']-e['co'])*13.605693122994)
+          print('Fixed geometry, periodic high coverage, no dipole correction, vacuum, no relaxation or barrier; not a converged adsorption free energy.')
+          print('All six surface/molecule runs use conv_thr=1e-7 Ry, mixing_beta=0.3, two MPI ranks.')
+          PY
+      - name: Preserve public input and output records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qe-public-reference-logs
+          path: |
+            qe-benchmark/*.in
+            qe-benchmark/*.out
+            surface-reference/*.in
+            surface-reference/*.out
+          retention-days: 90
+          if-no-files-found: warn
+  ag-esm-gcscf-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install public benchmark dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p gc-reference
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          "$CONDA/bin/conda" create -y -p "$RUNNER_TEMP/qe-env" --override-channels -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          "$CONDA/bin/conda" list -p "$RUNNER_TEMP/qe-env" --explicit > gc-reference/conda-explicit.txt
+          dpkg-query -W quantum-espresso-data-sssp > gc-reference/sssp-version.txt
+          echo "$RUNNER_TEMP/qe-env/bin" >> "$GITHUB_PATH"
+      - name: Fixed-electron-chemical-potential vacuum benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd gc-reference
+          sha256sum /usr/share/espresso/pseudo/Ag_ONCV_PBE-1.0.oncvpsp.upf /usr/share/espresso/pseudo/C.pbe-n-kjpaw_psl.1.0.0.UPF /usr/share/espresso/pseudo/O.pbe-n-kjpaw_psl.0.1.UPF > pseudopotentials.sha256
+          python3 - <<'PY'
+          import pathlib, math
+          a=4.09/math.sqrt(2); d=4.09/math.sqrt(3)
+          slab=[('Ag',0,0,-d),('Ag',a/2,a*math.sqrt(3)/6,0),('Ag',a,a*math.sqrt(3)/3,d)]
+          ads=slab+[('C',a,a*math.sqrt(3)/3,d+2.05),('O',a,a*math.sqrt(3)/3,d+3.2)]
+          spec={'Ag':'Ag 107.8682 Ag_ONCV_PBE-1.0.oncvpsp.upf','C':'C 12.011 C.pbe-n-kjpaw_psl.1.0.0.UPF','O':'O 15.999 O.pbe-n-kjpaw_psl.0.1.UPF'}
+          for mu in (-4.4,-4.6):
+              for name,atoms in [('slab',slab),('ads',ads)]:
+                  tag=f'{name}-{abs(mu):.1f}'
+                  pathlib.Path('scratch-'+tag).mkdir(exist_ok=True)
+                  types=list(dict.fromkeys(s for s,*_ in atoms))
+                  text=f"""&CONTROL
+          calculation='scf',prefix='{tag}',pseudo_dir='/usr/share/espresso/pseudo',outdir='./scratch-{tag}',
+          tprnfor=.true.,
+          /
+          &SYSTEM
+          ibrav=0,nat={len(atoms)},ntyp={len(types)},ecutwfc=60,ecutrho=480,
+          occupations='smearing',smearing='mv',degauss=0.02,
+          assume_isolated='esm',esm_bc='bc3',
+          lgcscf=.true.,gcscf_mu={mu},gcscf_conv_thr=0.01,gcscf_beta=0.05,
+          /
+          &ELECTRONS
+          conv_thr=1.0d-7,mixing_mode='local-TF',mixing_beta=0.15,electron_maxstep=250,
+          /
+          ATOMIC_SPECIES
+          """
+                  text+='\n'.join(spec[s] for s in types)+'\n'
+                  text+=f'CELL_PARAMETERS angstrom\n{a:.12f} 0 0\n{a/2:.12f} {a*math.sqrt(3)/2:.12f} 0\n0 0 24\n'
+                  text+='ATOMIC_POSITIONS angstrom\n'+''.join(s+' '+' '.join(f'{v:.12f}' for v in xyz)+'\n' for s,*xyz in atoms)
+                  text+='K_POINTS automatic\n4 4 1 1 1 0\n'
+                  pathlib.Path(tag+'.in').write_text(text)
+          PY
+          failed=0
+          for id in slab-4.4 ads-4.4 slab-4.6 ads-4.6; do
+            set +e
+            timeout 150 mpirun -np 2 pw.x -in "$id.in" > "$id.out" 2>&1
+            rc=$?
+            set -e
+            printf '%s exit=%s\n' "$id" "$rc" | tee -a exit-codes.txt
+            if [ "$rc" -ne 0 ] || ! grep -q 'JOB DONE' "$id.out" || ! grep -q 'convergence has been achieved' "$id.out"; then
+              tail -40 "$id.out"
+              failed=1
+            else
+              grep -iE 'Program PWSCF|^!.*total energy|Fermi energy|total charge|convergence has been achieved|JOB DONE' "$id.out" | tail -25
+            fi
+          done
+          sha256sum *.in *.out > input-output.sha256
+          exit "$failed"
+      - name: Retain original inputs outputs and environment
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qe-esm-gcscf-reference-raw
+          path: |
+            gc-reference/*.in
+            gc-reference/*.out
+            gc-reference/*.txt
+            gc-reference/*.sha256
+          retention-days: 90
+          if-no-files-found: warn
