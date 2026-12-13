@@ -49,12 +49,13 @@ jobs:
                   ("ggQ",PolAggQ::mellin_moment),
               ];
               println!("name,N,a_s,LM,nf,eps_abs,eps_rel,status,value,estimated_abs_error");
-              for (n,a,l) in [(3,0.1,10.),(5,0.1,10.),(7,0.1,10.),
-                                (1,0.1,10.),(1,0.,0.),(1,0.05,0.),(1,0.1,0.),(1,0.15,0.),
-                                (1,0.05,-1.),(1,0.1,-1.),(1,0.15,-1.),
-                                (1,0.05,1.),(1,0.1,1.),(1,0.15,1.)] {
+              // Formal polynomial arguments only; negative values are not physical couplings.
+              for (n,a,l) in [(1,-0.15,-1.),(1,-0.075,-1.),(1,0.075,-1.),(1,0.15,-1.),
+                                (1,-0.15,0.),(1,-0.075,0.),(1,0.075,0.),(1,0.15,0.),
+                                (1,-0.15,1.),(1,-0.075,1.),(1,0.075,1.),(1,0.15,1.),
+                                (1,0.,0.),(1,0.05,0.),(1,0.1,0.)] {
                   for (name,f) in fs.iter() {
-                      for tol in [1e-8,1e-10] {
+                      for tol in [1e-9,1e-11] {
                           let r=f(n,a,l,3.,tol,tol);
                           println!("{},{},{:.17e},{:.17e},3,{:.1e},{:.1e},{:?},{:.17e},{:.17e}",name,n,a,l,tol,tol,r.status,r.value,r.abs_error);
                       }
@@ -72,7 +73,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: public-libome-moments
+          name: public-libome-polynomial-check
           retention-days: 90
           path: |
             public_ome/Cargo.toml
