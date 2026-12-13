@@ -1,0 +1,65 @@
+name: Generic nonisothermal chamber and finite PEC screen
+on:
+  pull_request:
+    paths: ['.github/workflows/generic-buoyancy-finite-screen.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  buoyancy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenFOAM
+        run: |
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          dpkg-query -W openfoam > evidence/version.txt
+      - name: Run generic four buoyant cases
+        shell: bash
+        run: |
+          set -eo pipefail
+          export WM_PROJECT_DIR=/usr/share/openfoam
+          export FOAM_ETC=/usr/share/openfoam/etc
+          cp benchmarks/generic-buoyant-room.py evidence/
+          python3 benchmarks/generic-buoyant-room.py
+          for c in evidence/room_*; do
+            cd "$c"
+            blockMesh > log.blockMesh 2>&1
+            checkMesh > log.checkMesh 2>&1
+            buoyantBoussinesqSimpleFoam -noFunctionObjects > log.buoyant 2>&1
+            grep 'Mesh OK' log.checkMesh
+            grep '^End' log.buoyant
+            tail -25 log.buoyant
+            cd ../..
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-buoyant-room
+          path: evidence
+          retention-days: 90
+  finite-screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Meep
+        run: |
+          mkdir -p evidence
+          conda create -y -n solver_meep --override-channels -c conda-forge python=3.12 pymeep=1.35.1
+          conda list -n solver_meep --explicit > evidence/version.txt
+      - name: Finite panel open-boundary diffraction
+        shell: bash
+        run: |
+          set -eo pipefail
+          cp benchmarks/generic-finite-screen.py evidence/
+          conda run --no-capture-output -n solver_meep python benchmarks/generic-finite-screen.py | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-finite-screen
+          path: evidence
+          retention-days: 90
