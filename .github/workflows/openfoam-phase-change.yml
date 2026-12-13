@@ -16,7 +16,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
           dpkg-query -W openfoam openfoam-examples
-      - name: Audit public condensation mesh and time refinement
+      - name: Separate fixed-time-step mesh and fixed-mesh time refinement
         shell: bash
         run: |
           export WM_PROJECT_DIR=/usr/share/openfoam
@@ -25,12 +25,13 @@ jobs:
           # Debian-packaged binaries work without upstream shell initialization.
           base=/usr/share/doc/openfoam-examples/examples/multiphase/interCondensatingEvaporatingFoam/condensatingVessel
           mkdir -p "$RUNNER_TEMP/refinement-evidence"
-          for factor in 1 2; do
-            dt=0.0000125
-            if [ "$factor" = 2 ]; then dt=0.00000625; fi
+          for case in 1x625 2x625 2x3125 4x625; do
+            factor=${case%%x*}
+            dt=0.00000625
+            if [ "$case" = 2x3125 ]; then dt=0.000003125; fi
             method=DIC
             maxiter=1200
-            dest="$RUNNER_TEMP/condensation-$factor"
+            dest="$RUNNER_TEMP/condensation-$case"
             cp -r "$base" "$dest"
             chmod -R u+w "$dest"
             cd "$dest"
@@ -64,9 +65,10 @@ jobs:
             foamDictionary system/controlDict -entry deltaT -set "$dt"
             foamDictionary system/controlDict -entry adjustTimeStep -set false
             foamDictionary system/controlDict -entry writeControl -set timeStep
-            foamDictionary system/controlDict -entry writeInterval -set 1000
-            timeout 150 interCondensatingEvaporatingFoam > log.phaseChange 2>&1 || { tail -100 log.phaseChange; exit 1; }
-            python3 - "$dt" "$maxiter" "$method" "$factor" <<'PY'
+            foamDictionary system/controlDict -entry writeInterval -set "$(python3 -c "print(round(0.001/float('$dt')))")"
+            foamDictionary system/controlDict -entry writeFormat -set ascii
+            timeout 210 interCondensatingEvaporatingFoam > log.phaseChange 2>&1 || { tail -100 log.phaseChange; exit 1; }
+            python3 - "$dt" "$maxiter" "$method" "$factor" "$case" <<'PY'
           import sys,re,json,math
           s=open("log.phaseChange").read()
           ts=re.findall(r"^Time\s*=\s*([0-9.eE+-]+)",s,re.M)
@@ -77,20 +79,22 @@ jobs:
           final=float(ts[-1]); alpha=list(map(float,al[-1])); T=list(map(float,temp[-1]))
           mesh=open("log.blockMesh").read()
           cells=re.findall(r"nCells:\s*(\d+)",mesh)
-          data=dict(factor=int(sys.argv[4]),cells=int(cells[-1]) if cells else None,method=sys.argv[3],iteration_cap=int(sys.argv[2]),dt=float(sys.argv[1]),final_time=final,n_steps=len(ts),alpha=alpha,T=T,pressure_last=float(p[-1][0]),pressure_final_solve_max=max(float(v) for v,n in p[1::2]),pressure_final_solve_exceeds_1e9=sum(float(v)>1e-9 for v,n in p[1::2]),pressure_solve_count=len(p),pressure_max_iterations=max(int(n) for _,n in p),pressure_300_or_more=sum(int(n)>=300 for _,n in p),pressure_cap_hits=sum(int(n)>=int(sys.argv[2]) for _,n in p),pressure_cap_residuals=[float(v) for v,n in p if int(n)>=int(sys.argv[2])],max_final_pressure_residual=max(float(v) for v,n in p),all_pressure_pass=sum(float(v)<=1e-9 for v,n in p),all_pressure_fail=sum(float(v)>1e-9 for v,n in p))
+          data=dict(case=sys.argv[5],factor=int(sys.argv[4]),cells=int(cells[-1]) if cells else None,method=sys.argv[3],iteration_cap=int(sys.argv[2]),dt=float(sys.argv[1]),final_time=final,n_steps=len(ts),alpha=alpha,T=T,pressure_last=float(p[-1][0]),pressure_final_solve_max=max(float(v) for v,n in p[1::2]),pressure_final_solve_exceeds_1e9=sum(float(v)>1e-9 for v,n in p[1::2]),pressure_solve_count=len(p),pressure_max_iterations=max(int(n) for _,n in p),pressure_300_or_more=sum(int(n)>=300 for _,n in p),pressure_cap_hits=sum(int(n)>=int(sys.argv[2]) for _,n in p),pressure_cap_residuals=[float(v) for v,n in p if int(n)>=int(sys.argv[2])],max_final_pressure_residual=max(float(v) for v,n in p),all_pressure_pass=sum(float(v)<=1e-9 for v,n in p),all_pressure_fail=sum(float(v)>1e-9 for v,n in p))
           print("REFINEMENT_JSON "+json.dumps(data,sort_keys=True),flush=True)
           assert abs(final-.001)<1e-8 and all(math.isfinite(x) for x in alpha+T)
           assert -1e-6<=alpha[1]<=alpha[2]<=1+1e-6
           assert len(p)==2*len(ts)
           print("PRESSURE_TARGET", all(float(v)<=1e-9 for v,n in p))
           PY
-            cp log.blockMesh log.phaseChange system/blockMeshDict system/fvSolution system/controlDict "$RUNNER_TEMP/refinement-evidence/"
-            for n in log.blockMesh log.phaseChange blockMeshDict fvSolution controlDict; do mv "$RUNNER_TEMP/refinement-evidence/$n" "$RUNNER_TEMP/refinement-evidence/$factor-$n"; done
+            mkdir -p "$RUNNER_TEMP/refinement-evidence/$case"
+            cp log.blockMesh log.phaseChange "$RUNNER_TEMP/refinement-evidence/$case/"
+            cp -r system constant 0 "$RUNNER_TEMP/refinement-evidence/$case/"
+            if [ -d 0.001 ]; then cp -r 0.001 "$RUNNER_TEMP/refinement-evidence/$case/"; fi
           done
       - name: Preserve public refinement evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: public-condensation-refinement
+          name: public-condensation-separated-refinement
           path: ${{ runner.temp }}/refinement-evidence/
           retention-days: 90
