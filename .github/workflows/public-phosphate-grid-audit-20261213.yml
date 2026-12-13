@@ -1,0 +1,126 @@
+name: Public inorganic DFT numerical convergence audit
+on:
+  push:
+    branches: [public-phosphate-benchmark-20261130]
+    paths: ['.github/workflows/public-phosphate-grid-audit-20261213.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Recover previous public job logs and checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p evidence
+          gh api repos/${{ github.repository }}/actions/jobs/144301518613/logs > evidence/recovered-donor.log
+          python - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('evidence')
+          lines=(p/'recovered-donor.log').read_text().splitlines()
+          rows=[json.loads(x.split(' FINAL ',1)[1]) for x in lines if 'Z FINAL {' in x]
+          assert len(rows)==1 and rows[0]['optimizer_converged']
+          (p/'recovered-donor-final.json').write_text(json.dumps(rows[0],indent=2))
+          print('RECOVERY_OK',len(rows[0]['checkpoints']),rows[0]['final_energy_Eh'])
+          PY
+      - name: Install pinned quantum solvers
+        run: |
+          python -m pip install --disable-pip-version-check pyscf==2.9.0 geometric==1.1 numpy==1.26.4 scipy==1.14.1
+          python -m pip freeze > evidence/pip-freeze.txt
+      - name: Test inorganic endpoint numerical convergence
+        run: |
+          python -u - <<'PY' | tee evidence/solver.log
+          import json, pathlib, time, platform, traceback
+          import numpy as np, pyscf
+          from pyscf import gto,dft,lib
+          from pyscf.geomopt.geometric_solver import kernel
+          lib.num_threads(2)
+          root=pathlib.Path('evidence')
+          old=json.loads((root/'recovered-donor-final.json').read_text())
+          phosphate=[['O',[0.18219786101245816,-0.8823707144593377,1.7929558412817885]],['P',[0.05804068579181653,-0.5803513297158033,0.3021552126445107]],['O',[0.07263102067813842,-1.675504607960731,-0.7596539535291884]],['O',[1.2629591777363556,0.5414587898833629,-0.009161527723513252]],['O',[-1.3444094552669525,0.28259389084113967,-0.0009698699833267028]],['H',[1.3046594400069478,0.7358502663381531,-0.9715119490294084]],['H',[-1.483112050620346,0.9673173186174083,0.6897319301174826]]]
+          water=[['O',[0.005471927458646025,0.39529651559941004,0.]],['H',[-0.7736905355969702,-0.1983951612680901,0.]],['H',[0.7675931715568668,-0.2201162184961715,0.]]]
+          systems=[('water',0,water),('dihydrogen_phosphate',-1,phosphate),('trimetaphosphate',-3,old['optimized_atoms'])]
+          report={'scope':'public inorganic endpoint numerical audit, not solution Gibbs energy or TS/IRC','versions':{'pyscf':pyscf.__version__,'python':platform.python_version()},'rows':[],'checks':{}}
+          def save():
+              (root/'report.json').write_text(json.dumps(report,indent=2))
+          def calc(mol,level):
+              mf=dft.RKS(mol).density_fit().PCM()
+              mf.xc='PBE'; mf.grids.level=level; mf.conv_tol=1e-10;mf.max_cycle=100
+              mf.with_solvent.method='C-PCM';mf.with_solvent.eps=78.3553
+              return mf
+          def evaluate(mol,level,grad=True):
+              mf=calc(mol,level); e=float(mf.kernel()); assert mf.converged
+              g=mf.nuc_grad_method().kernel() if grad else None
+              return e,g,mf
+          def make(q,atoms):
+              return gto.M(atom=atoms,unit='Angstrom',basis='6-31+g*',charge=q,spin=0,verbose=0)
+          # Complete cheap diagnostic first, store every result before costly optimization.
+          for name,q,atoms in systems:
+              mol=make(q,atoms)
+              for level in [1,2]:
+                  row={'species':name,'charge':q,'grid_level':level}
+                  try:
+                      e,g,mf=evaluate(mol,level)
+                      row.update(energy_Eh=e,gradient_Eh_bohr=g.tolist(),max_gradient_Eh_bohr=float(np.linalg.norm(g,axis=1).max()),converged=True)
+                  except Exception as exc:row.update(converged=False,error=repr(exc))
+                  report['rows'].append(row); save(); print('ROW',json.dumps(row),flush=True)
+          for level in [1,2]:
+              es={r['species']:r['energy_Eh'] for r in report['rows'] if r.get('grid_level')==level and r.get('converged')}
+              if len(es)==3:
+                  report['checks'][f'fixed_geometry_delta_E_grid_{level}_kJ_mol']=(3*es['dihydrogen_phosphate']-es['trimetaphosphate']-3*es['water'])*2625.499639
+          save()
+          # Higher-grid phosphate endpoint: finite-difference diagnostic along internal force.
+          mol=make(-1,phosphate)
+          try:
+              e,g,mf=evaluate(mol,3)
+              pos=mol.atom_coords(); r=pos-pos.mean(axis=0)
+              rigid=np.stack([np.tile(v,(len(r),1)).ravel() for v in np.eye(3)]+[np.cross(np.tile(v,(len(r),1)),r).ravel() for v in np.eye(3)],axis=1)
+              U,s,V=np.linalg.svd(rigid,full_matrices=True);rank=int(sum(s>1e-8));Q=U[:,rank:]
+              v=Q@(Q.T@g.ravel()); norm=np.linalg.norm(v)
+              assert norm>0
+              v=(v/norm).reshape(-1,3)
+              tests=[]
+              for h in [1e-3,5e-4]:
+                  ep=evaluate(mol.copy().set_geom_(pos+h*v,unit='Bohr'),3,False)[0]
+                  em=evaluate(mol.copy().set_geom_(pos-h*v,unit='Bohr'),3,False)[0]
+                  fd=(ep-em)/(2*h)
+                  tests.append({'step_bohr':h,'finite_difference':fd,'analytic':float(np.sum(g*v)),'abs_difference':abs(fd-np.sum(g*v))})
+              report['checks']['phosphate_grid3']={'energy_Eh':e,'max_gradient_Eh_bohr':float(np.linalg.norm(g,axis=1).max()),'directional_gradient':tests};save()
+              print('GRID3',json.dumps(report['checks']['phosphate_grid3']),flush=True)
+              def checkpoint(envs):
+                  m=envs['g_scanner'].mol
+                  report.setdefault('phosphate_restart_checkpoints',[]).append([(m.atom_symbol(i),m.atom_coord(i,unit='Angstrom').tolist()) for i in range(m.natm)])
+                  save()
+              conv,optmol=kernel(mf,maxsteps=20,callback=checkpoint)
+              e2,g2,mf2=evaluate(optmol,3)
+              result={'optimizer_converged':bool(conv),'energy_Eh':e2,'max_gradient_Eh_bohr':float(np.linalg.norm(g2,axis=1).max()),'atoms':[(optmol.atom_symbol(i),optmol.atom_coord(i,unit='Angstrom').tolist()) for i in range(optmol.natm)]}
+              report['phosphate_grid3_restart']=result;save();print('RESTART',json.dumps(result),flush=True)
+              if conv:
+                  H=mf2.Hessian().kernel().transpose(0,2,1,3).reshape(3*optmol.natm,-1)
+                  p=optmol.atom_coords();p=p-p.mean(axis=0)
+                  rigid=np.stack([np.tile(a,(len(p),1)).ravel() for a in np.eye(3)]+[np.cross(np.tile(a,(len(p),1)),p).ravel() for a in np.eye(3)],axis=1)
+                  U,s,V=np.linalg.svd(rigid,full_matrices=True);Q=U[:,int(sum(s>1e-8)):]
+                  ev=np.linalg.eigvalsh(Q.T@((H+H.T)/2)@Q)
+                  result['projected_curvatures_Eh_bohr2']=ev.tolist();result['Hessian_asymmetry']=float(np.max(abs(H-H.T)));save()
+          except Exception as exc:report['error']=repr(exc);report['traceback']=traceback.format_exc();save()
+          print('SUMMARY',json.dumps({'checks':report['checks'],'restart':report.get('phosphate_grid3_restart'),'error':report.get('error')}),flush=True)
+          assert len([r for r in report['rows'] if r.get('converged')])==6
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inorganic-grid-audit-and-recovery
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
