@@ -1,0 +1,79 @@
+name: Public conductive skin-depth and finite-slab Maxwell reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-conductive-skin-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-skin-reference
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+            numpy
+            -c conda-forge
+          cache-environment: false
+      - name: Independent planar conductor skin-depth reference
+        run: |
+          python - <<'PY'
+          import json, math, cmath, platform
+          import numpy as np
+          import meep as mp
+          # Generic textbook plane slab only; no private geometry or parameters.
+          mp.verbosity(0)
+          f=0.5
+          thickness=0.5
+          eps=1.
+          print("SOLVER",mp.__version__,platform.python_version(),np.__version__,flush=True)
+          def solve(res,sigma=0.,incident=None):
+              material=mp.Medium(epsilon=eps,E_susceptibilities=[
+                  mp.LorentzianSusceptibility(frequency=f,gamma=f,sigma=sigma/(2*math.pi*f))])
+              geometry=[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,mp.inf,thickness),
+                  material=material)] if sigma else []
+              sim=mp.Simulation(cell_size=mp.Vector3(0,0,8),dimensions=1,resolution=res,
+                   boundary_layers=[mp.PML(1.0)],geometry=geometry,eps_averaging=False,
+                   sources=[mp.Source(mp.GaussianSource(f,fwidth=.25),component=mp.Ex,center=mp.Vector3(0,0,-2.0))])
+              L=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(0,0,-1.0)))
+              R=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(0,0,1.0)))
+              # Same narrowband frequency and geometry for both reference and slab.
+              if incident is not None: sim.load_minus_flux_data(L,incident)
+              sim.run(until_after_sources=80)
+              left,right=map(float,(mp.get_fluxes(L)[0],mp.get_fluxes(R)[0]))
+              data=sim.get_flux_data(L) if sigma==0 else None
+              sim.reset_meep()
+              return left,right,data
+          records=[]
+          for res in (20,80,320):
+              inc,trans,data=solve(res)
+              assert inc>0 and trans>0
+              for sigma in (100.,1000.):
+                  k=2*math.pi*f*cmath.sqrt(eps+1j*sigma/(2*math.pi*f))
+                  n=k/(2*math.pi*f); r0=(1-n)/(1+n)
+                  u=cmath.exp(1j*k*thickness)
+                  r=r0*(1-u*u)/(1-r0*r0*u*u); t=(1-r0*r0)*u/(1-r0*r0*u*u)
+                  exact_R,exact_T=abs(r)**2,abs(t)**2
+                  exact_A=1-exact_R-exact_T
+                  refl,through,_=solve(res,sigma,data)
+                  R,T=-refl/inc,through/trans
+                  A=1-R-T
+                  row=dict(resolution=res,sigma=sigma,frequency=f,thickness=thickness,
+                       skin_depth=1/k.imag,skin_cells=res/k.imag,R=R,T=T,A=A,
+                       exact_R=exact_R,exact_T=exact_T,exact_A=exact_A,
+                       absorption_relative_error=abs(A-exact_A)/exact_A,
+                       max_absolute_error=max(abs(R-exact_R),abs(T-exact_T),abs(A-exact_A)),
+                       status="diagnostic_not_certified")
+                  assert all(math.isfinite(v) for v in row.values() if isinstance(v,(int,float)))
+                  records.append(row)
+                  print("SKIN_REFERENCE",json.dumps(row),flush=True)
+          print("PASS_FINITE_SKIN_REFERENCE",len(records),flush=True)
+          PY
