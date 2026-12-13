@@ -1,0 +1,64 @@
+name: Generic passive RC solver verification
+on:
+  push:
+    branches: [solver-check-ngspice-20261213]
+    paths: ['.github/workflows/generic-passive-rc-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install free solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+      - name: Execute standard RC validation
+        shell: bash
+        run: |
+          mkdir -p rc-validation
+          ngspice --version > rc-validation/version.txt
+          git rev-parse HEAD > rc-validation/commit.txt
+          python3 - <<'PY'
+          import math, re, subprocess, pathlib, json
+          p=pathlib.Path('rc-validation')
+          checks=[]
+          for rs in (10,100,1000):
+              for rl in (1000,10000):
+                  tag=f'R{rs}_L{rl}'
+                  f=p/(tag+'.cir')
+                  f.write_text(f"""Generic passive RC validation
+          V1 in 0 DC 1
+          R1 in out {rs}
+          R2 out 0 {rl}
+          C1 out 0 10n
+          .control
+          op
+          print v(out)
+          print i(v1)
+          quit
+          .endc
+          .end
+          """)
+                  r=subprocess.run(['ngspice','-b',str(f)],capture_output=True,text=True,check=True)
+                  log=r.stdout+r.stderr
+                  (p/(tag+'.log')).write_text(log)
+                  v=float(re.search(r'v\(out\)\s*=\s*([-+0-9.eE]+)',log).group(1))
+                  i=float(re.search(r'i\(v1\)\s*=\s*([-+0-9.eE]+)',log).group(1))
+                  ev=abs(v-rl/(rs+rl)); ei=abs(i+1/(rs+rl))
+                  checks.append(dict(rs=rs,rl=rl,voltage=v,current=i,error_V=ev,error_A=ei))
+                  assert ev<1e-6 and ei<1e-8
+          (p/'results.json').write_text(json.dumps(checks,indent=2))
+          print(json.dumps(checks,indent=2))
+          PY
+          cp .github/workflows/generic-passive-rc-check.yml rc-validation/workflow.yml
+          (cd rc-validation && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-passive-rc-check
+          path: rc-validation/
+          retention-days: 90
