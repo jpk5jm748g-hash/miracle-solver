@@ -1,0 +1,32 @@
+name: Preserve public HST and Planck benchmark provenance
+on:
+  push:
+    branches: [camb-transfer-smoke-20261213]
+    paths: [.github/workflows/public-hst-planck-provenance-20261214.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip download --no-deps cobaya==3.6.2 -d output
+      - run: |
+          mkdir -p output
+          curl -fLsS --max-time 40 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/jpk5jm748g-hash/miracle-solver/actions/jobs/151259906442/logs" -o output/job-151259906442.log
+          for f in public-hst-planck-20261214.yml public-hst-planck-provenance-20261214.yml; do
+            curl -fLsS --max-time 40 "https://raw.githubusercontent.com/jpk5jm748g-hash/miracle-solver/camb-transfer-smoke-20261213/.github/workflows/$f" -o "output/$f"
+          done
+          (cd output; sha256sum * > ../SHA256SUMS)
+          cp SHA256SUMS output/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hst-planck-provenance
+          path: output/
+          retention-days: 90
