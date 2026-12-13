@@ -1,0 +1,71 @@
+name: Public cosmology inputs and convergence benchmark
+on:
+  push:
+    branches: [camb-transfer-smoke-20261213]
+    paths: [.github/workflows/camb-public-inputs-20261213.yml]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install camb==1.6.5 numpy scipy astropy
+      - name: Fetch public observational inputs and compute physical transfer tables
+        run: |
+          mkdir -p output
+          set +e
+          curl -fL --retry 1 --max-time 50 'https://www.epfl.ch/labs/lastro/wp-content/uploads/2019/08/HE0435_Bonvin2016.rdb_.txt' -o output/HE0435_Bonvin2016.rdb.txt
+          echo "EPFL exit=$?" | tee output/download.log
+          curl -fL --retry 1 --max-time 50 'https://raw.githubusercontent.com/handley-lab/des_y3_data/master/likelihood/des-y3/2pt_NG_final_2ptunblind_02_24_21_wnz_covupdate.v2.fits' -o output/DES_Y3.fits
+          echo "DES exit=$?" | tee -a output/download.log
+          set -e
+          python - <<'PY' | tee output/compute.log
+          import camb,numpy as np,scipy,json,hashlib
+          from astropy.io import fits
+          from pathlib import Path
+          from scipy.integrate import trapezoid
+          p=camb.CAMBparams()
+          p.set_cosmology(H0=67.4,ombh2=.0224,omch2=.120)
+          p.InitPower.set_params(As=2.1e-9,ns=.965)
+          p.set_for_lmax(50,lens_potential_accuracy=0)
+          p.set_accuracy(AccuracyBoost=2,lAccuracyBoost=2,lSampleBoost=2)
+          r=camb.get_results(p)
+          t=r.get_cmb_transfer_data()
+          np.savez_compressed('output/transfer_high.npz',q=t.q,L=t.L,delta=t.delta_p_l_k)
+          cls=r.get_unlensed_scalar_cls(CMB_unit='muK')
+          np.savetxt('output/cls_high.txt',cls)
+          z=np.linspace(0,3,121); k=np.geomspace(1e-4,15,501)
+          pp=camb.CAMBparams()
+          pp.set_cosmology(H0=67.4,ombh2=.0224,omch2=.120)
+          pp.InitPower.set_params(As=2.1e-9,ns=.965)
+          pk=camb.get_matter_power_interpolator(pp,zmax=3,nz_step=32,kmax=15,nonlinear=True,hubble_units=False,k_hunit=False)
+          bg=camb.get_background(pp)
+          np.savez_compressed('output/matter_nonlinear.npz',z=z,k=k,P=pk.P(z,k),chi=bg.comoving_radial_distance(z),H=bg.hubble_parameter(z),omegam=pp.omegam)
+          pth=Path('output/DES_Y3.fits')
+          des={'available':pth.exists()}
+          if pth.exists():
+              digest=hashlib.sha256(pth.read_bytes()).hexdigest()
+              des.update(sha256=digest,expected_match=digest=='a72a8ee02fa72474ad859edab27d946991901e3d9a5bdc95cc9a961b244a32a6')
+              try:
+                  with fits.open(pth) as hd:
+                      des['hdus']=[dict(name=h.name,shape=list(h.data.shape) if h.data is not None else None,columns=h.columns.names if isinstance(h,fits.BinTableHDU) else None) for h in hd]
+              except Exception as e: des['parse_error']=str(e)
+          phot=Path('output/HE0435_Bonvin2016.rdb.txt')
+          res=dict(camb=camb.__version__,q_count=len(t.q),shape=list(t.delta_p_l_k.shape),TT=cls[2:7,0].tolist(),des=des,photometry_bytes=phot.stat().st_size if phot.exists() else 0,photometry_lines=len(phot.read_text().splitlines()) if phot.exists() else 0,matter_shape=[len(z),len(k)])
+          print(json.dumps(res))
+          Path('output/result.json').write_text(json.dumps(res,indent=2))
+          PY
+          python -m pip freeze > output/environment.txt
+          sha256sum output/* > SHA256SUMS
+          cp SHA256SUMS output/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-cosmology-inputs
+          path: output/
+          retention-days: 90
