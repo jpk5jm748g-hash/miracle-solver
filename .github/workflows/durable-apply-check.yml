@@ -1,0 +1,82 @@
+name: Generic durable apply verification
+on:
+  push:
+    branches: [solver/durable-apply-generic-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tlc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify generic certified-append transaction model
+        run: |
+          mkdir -p evidence
+          curl -fLsS https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o tla2tools.jar
+          echo '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar' | sha256sum -c -
+          cat > evidence/DurableApply.tla <<'TLA'
+          ---- MODULE DurableApply ----
+          EXTENDS Naturals, Integers, Sequences, FiniteSets
+          CONSTANT Limit
+          Requests == 1..3
+          VARIABLES online, invoked, log, seen, value, results, sent
+          vars == <<online,invoked,log,seen,value,results,sent>>
+          Total(S) == Cardinality(S)+Cardinality(S \cap {2,3})+Cardinality(S \cap {3})
+          SeenAt(k) == {log[i]: i \in 1..k} \ {0}
+          First(r) == CHOOSE i \in 1..Len(log): log[i]=r /\ \A j \in 1..(i-1): log[j]#r
+          Init == /\ online = TRUE /\ invoked = {}
+                  /\ log = SubSeq(<<0>>,1,0)
+                  /\ seen = {} /\ value = 0
+                  /\ results = [r \in Requests |-> -1] /\ sent = {}
+          Invoke(r) == /\ r \notin invoked /\ invoked' = invoked \cup {r}
+                       /\ UNCHANGED <<online,log,seen,value,results,sent>>
+          Commit(r) == /\ online /\ Len(log)<Limit /\ r \in invoked \cup {0}
+                       /\ log' = Append(log,r)
+                       /\ IF r=0 \/ r \in seen
+                             THEN UNCHANGED <<seen,value,results>>
+                             ELSE /\ seen' = seen \cup {r}
+                                  /\ value' = value+r
+                                  /\ results' = [results EXCEPT ![r]=value+r]
+                       /\ UNCHANGED <<online,invoked,sent>>
+          Send(r) == /\ online /\ r \in seen /\ r \notin sent
+                     /\ sent' = sent \cup {r}
+                     /\ UNCHANGED <<online,invoked,log,seen,value,results>>
+          Crash == /\ online' = FALSE /\ online
+                   /\ UNCHANGED <<invoked,log,seen,value,results,sent>>
+          Recover == /\ online' = TRUE /\ ~online
+                     /\ UNCHANGED <<invoked,log,seen,value,results,sent>>
+          Next == Crash \/ Recover \/ (\E r \in Requests: Invoke(r) \/ Send(r))
+                  \/ (\E r \in 0..3: Commit(r))
+          Spec == Init /\ [][Next]_vars
+          TypeOK == /\ online \in BOOLEAN /\ invoked \subseteq Requests
+                    /\ Len(log)<=Limit /\ \A k \in 1..Len(log): log[k] \in 0..3
+                    /\ seen \subseteq invoked /\ sent \subseteq seen
+                    /\ value \in 0..6 /\ results \in [Requests -> -1..6]
+          Refinement == /\ seen = SeenAt(Len(log)) /\ value=Total(seen)
+                        /\ \A r \in Requests:
+                              IF r \in seen THEN results[r]=Total(SeenAt(First(r)))
+                              ELSE results[r]=-1
+          ====
+          TLA
+          cat > evidence/DurableApply.cfg <<'CFG'
+          CONSTANT Limit = 4
+          SPECIFICATION Spec
+          INVARIANTS TypeOK Refinement
+          CHECK_DEADLOCK FALSE
+          CFG
+          java -version 2>&1 | tee evidence/java-version.txt
+          sha256sum tla2tools.jar evidence/DurableApply.* | tee evidence/SHA256SUMS
+          set -o pipefail
+          cd evidence
+          java -XX:+UseParallelGC -Xmx512m -cp ../tla2tools.jar tlc2.TLC -workers 1 -config DurableApply.cfg DurableApply.tla | tee tlc.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: durable-apply-evidence
+          path: evidence/
+          retention-days: 90
