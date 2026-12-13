@@ -1,0 +1,85 @@
+name: Public DFF layout compatible Magic retry
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/dff-layout-compatible.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Install public physical verification tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends netgen-lvs python3-venv build-essential m4 tcl-dev tk-dev libx11-dev libxext-dev libxrender-dev libxpm-dev libxt-dev libcairo2-dev libncurses-dev libreadline-dev zlib1g-dev
+          dpkg-query -W netgen-lvs tcl-dev tk-dev | tee "$RUNNER_TEMP/evidence/versions.txt"
+          git clone --depth 1 --branch 8.3.682 https://github.com/RTimothyEdwards/magic.git "$RUNNER_TEMP/magic-src"
+          (cd "$RUNNER_TEMP/magic-src"; git rev-parse HEAD; ./configure --prefix="$RUNNER_TEMP/magic-install" --with-tcl; make -j2; make install) > "$RUNNER_TEMP/evidence/magic_build.log" 2>&1
+          git -C "$RUNNER_TEMP/magic-src" rev-parse HEAD >> "$RUNNER_TEMP/evidence/versions.txt"
+          echo "$RUNNER_TEMP/magic-install/bin" >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/volare-env"
+          "$RUNNER_TEMP/volare-env/bin/pip" install volare==0.20.6
+          export PDK_ROOT="$RUNNER_TEMP/pdk"
+          "$RUNNER_TEMP/volare-env/bin/volare" enable --pdk sky130 c6d73a35f524070e85faff4a6a9eef49553ebc2b
+          echo "PDK_ROOT=$PDK_ROOT" >> "$GITHUB_ENV"
+      - name: Extract and compare public library DFF
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/evidence"
+          pdk="$PDK_ROOT/sky130A"
+          lib="$pdk/libs.ref/sky130_fd_sc_hd"
+          cell=sky130_fd_sc_hd__dfxtp_1
+          mag="$lib/mag/$cell.mag"
+          test -r "$mag"
+          cp "$mag" .
+          ref="$lib/spice/sky130_fd_sc_hd.spice"
+          test -r "$ref"
+          sha256sum "$mag" "$ref" "$pdk/libs.tech/magic/sky130A.tech" "$pdk/libs.tech/netgen/sky130A_setup.tcl" > source_hashes.txt
+          cat > extract.tcl <<'TCL'
+          load sky130_fd_sc_hd__dfxtp_1
+          select top cell
+          box values {*}[view bbox]
+          drc style drc(full)
+          drc check
+          drc catchup
+          puts "DRC_COUNT [drc list count total]"
+          puts "DRC_REASONS [drc listall why]"
+          extract all
+          ext2spice lvs
+          ext2spice -o dfxtp_extracted.spice
+          gds write dfxtp_reference.gds
+          quit -noprompt
+          TCL
+          magic -dnull -noconsole -rcfile "$pdk/libs.tech/magic/sky130A.magicrc" extract.tcl </dev/null > magic.log 2>&1
+          cat magic.log
+          ! grep -Ei "techfile.*contained errors|Magic version.*required|Malformed line for keyword|Error: Magic version" magic.log
+          grep -E "DRC_COUNT [0-9]+" magic.log
+          test -s dfxtp_extracted.spice
+          netgen=$(command -v netgen-lvs || command -v netgen)
+          "$netgen" -batch lvs "dfxtp_extracted.spice $cell" "$ref $cell" "$pdk/libs.tech/netgen/sky130A_setup.tcl" lvs.out > netgen.log 2>&1
+          cat lvs.out
+          grep -E 'Circuits match uniquely|Netlists match uniquely' lvs.out
+          echo PUBLIC_DFF_REFERENCE_LVS_PASS
+      - name: Hash public layout evidence
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/evidence"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-dff-layout-compatible
+          path: ${{ runner.temp }}/evidence
+          retention-days: 90
+          if-no-files-found: warn
