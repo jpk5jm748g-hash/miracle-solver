@@ -142,5 +142,89 @@ jobs:
             qe-benchmark/*.out
             surface-reference/*.in
             surface-reference/*.out
-          retention-days: 14
+          retention-days: 90
+          if-no-files-found: warn
+  ag-esm-gcscf-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Install public benchmark dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p gc-reference
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          "$CONDA/bin/conda" create -y -p "$RUNNER_TEMP/qe-env" --override-channels -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          "$CONDA/bin/conda" list -p "$RUNNER_TEMP/qe-env" --explicit > gc-reference/conda-explicit.txt
+          dpkg-query -W quantum-espresso-data-sssp > gc-reference/sssp-version.txt
+          echo "$RUNNER_TEMP/qe-env/bin" >> "$GITHUB_PATH"
+      - name: Fixed-electron-chemical-potential vacuum benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd gc-reference
+          sha256sum /usr/share/espresso/pseudo/Ag_ONCV_PBE-1.0.oncvpsp.upf /usr/share/espresso/pseudo/C.pbe-n-kjpaw_psl.1.0.0.UPF /usr/share/espresso/pseudo/O.pbe-n-kjpaw_psl.0.1.UPF > pseudopotentials.sha256
+          python3 - <<'PY'
+          import pathlib, math
+          a=4.09/math.sqrt(2); d=4.09/math.sqrt(3)
+          slab=[('Ag',0,0,-d),('Ag',a/2,a*math.sqrt(3)/6,0),('Ag',a,a*math.sqrt(3)/3,d)]
+          ads=slab+[('C',a,a*math.sqrt(3)/3,d+2.05),('O',a,a*math.sqrt(3)/3,d+3.2)]
+          spec={'Ag':'Ag 107.8682 Ag_ONCV_PBE-1.0.oncvpsp.upf','C':'C 12.011 C.pbe-n-kjpaw_psl.1.0.0.UPF','O':'O 15.999 O.pbe-n-kjpaw_psl.0.1.UPF'}
+          for mu in (-4.4,-4.6):
+              for name,atoms in [('slab',slab),('ads',ads)]:
+                  tag=f'{name}-{abs(mu):.1f}'
+                  pathlib.Path('scratch-'+tag).mkdir(exist_ok=True)
+                  types=list(dict.fromkeys(s for s,*_ in atoms))
+                  text=f"""&CONTROL
+          calculation='scf',prefix='{tag}',pseudo_dir='/usr/share/espresso/pseudo',outdir='./scratch-{tag}',
+          tprnfor=.true.,
+          /
+          &SYSTEM
+          ibrav=0,nat={len(atoms)},ntyp={len(types)},ecutwfc=60,ecutrho=480,
+          occupations='smearing',smearing='mv',degauss=0.02,
+          assume_isolated='esm',esm_bc='bc3',
+          lgcscf=.true.,gcscf_mu={mu},gcscf_conv_thr=0.01,gcscf_beta=0.05,
+          /
+          &ELECTRONS
+          conv_thr=1.0d-7,mixing_mode='local-TF',mixing_beta=0.15,electron_maxstep=250,
+          /
+          ATOMIC_SPECIES
+          """
+                  text+='\n'.join(spec[s] for s in types)+'\n'
+                  text+=f'CELL_PARAMETERS angstrom\n{a:.12f} 0 0\n{a/2:.12f} {a*math.sqrt(3)/2:.12f} 0\n0 0 24\n'
+                  text+='ATOMIC_POSITIONS angstrom\n'+''.join(s+' '+' '.join(f'{v:.12f}' for v in xyz)+'\n' for s,*xyz in atoms)
+                  text+='K_POINTS automatic\n4 4 1 1 1 0\n'
+                  pathlib.Path(tag+'.in').write_text(text)
+          PY
+          failed=0
+          for id in slab-4.4 ads-4.4 slab-4.6 ads-4.6; do
+            set +e
+            timeout 150 mpirun -np 2 pw.x -in "$id.in" > "$id.out" 2>&1
+            rc=$?
+            set -e
+            printf '%s exit=%s\n' "$id" "$rc" | tee -a exit-codes.txt
+            if [ "$rc" -ne 0 ] || ! grep -q 'JOB DONE' "$id.out" || ! grep -q 'convergence has been achieved' "$id.out"; then
+              tail -40 "$id.out"
+              failed=1
+            else
+              grep -iE 'Program PWSCF|^!.*total energy|Fermi energy|total charge|convergence has been achieved|JOB DONE' "$id.out" | tail -25
+            fi
+          done
+          sha256sum *.in *.out > input-output.sha256
+          exit "$failed"
+      - name: Retain original inputs outputs and environment
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qe-esm-gcscf-reference-raw
+          path: |
+            gc-reference/*.in
+            gc-reference/*.out
+            gc-reference/*.txt
+            gc-reference/*.sha256
+          retention-days: 90
           if-no-files-found: warn
