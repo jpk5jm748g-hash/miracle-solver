@@ -10,8 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        axis: [z,x]
-        mesh: ['2 2 3']
+        include:
+          - {axis: x, mesh: '2 2 3', tag: '223-x'}
+          - {axis: x, mesh: '3 3 3', tag: '333-x'}
+          - {axis: z, mesh: '3 3 3', tag: '333-z'}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -54,7 +56,7 @@ jobs:
            constrained_magnetization='total direction', fixed_magnetization(3)=$a, lambda=0.005
           /
           &ELECTRONS
-           conv_thr=1.0d-8, mixing_beta=0.08, mixing_ndim=12, electron_maxstep=160
+           conv_thr=1.0d-8, mixing_beta=0.12, electron_maxstep=100
           /
           ATOMIC_SPECIES
           Fe 55.845 Fe.UPF
@@ -78,7 +80,7 @@ jobs:
           sha256sum fept.in fept.out
           dpkg-query -W quantum-espresso > versions.txt
           sha256sum pseudo/*.UPF >> versions.txt
-          grep -aE 'Program PWSCF|number of k points|total magnetization|absolute magnetization|^!|convergence has been achieved|JOB DONE|constraint' fept.out | tail -40 || true
+          grep -aE 'estimated scf accuracy|E_constraint:|Program PWSCF|number of k points|total magnetization|absolute magnetization|^!|convergence has been achieved|JOB DONE|constraint' fept.out | tail -40 || true
           echo "exit=$rc"
           test "$rc" = 0
           grep -aq 'convergence has been achieved' fept.out
@@ -87,7 +89,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fept-223-${{ matrix.axis }}
+          name: fept-r07-${{ matrix.tag }}
           path: |
             fept.in
             fept.out
