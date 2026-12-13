@@ -1,0 +1,53 @@
+name: Generic coupled dielectric strip eigenmodes
+on:
+  push:
+    branches: [generic-coupled-guide-benchmark-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install MPB
+        run: |
+          mkdir -p results
+          sudo apt-get update
+          sudo apt-get install -y mpb
+          dpkg-query -W mpb > results/versions.txt
+      - name: Full-vector even and odd eigenmode sweep
+        run: |
+          cat > results/coupled.ctl <<'SCM'
+          (define-param res 32)
+          (define-param gap 0.4)
+          (define-param par (+ EVEN-Y EVEN-Z))
+          (set! geometry-lattice (make lattice (size no-size 6 4)))
+          (set! default-material (make dielectric (index 1.44)))
+          (define yc (/ (+ 0.8 gap) 2))
+          (set! geometry (list (make block (center 0 yc 0) (size infinity 0.8 0.4) (material (make dielectric (index 2.0)))) (make block (center 0 (- yc) 0) (size infinity 0.8 0.4) (material (make dielectric (index 2.0))))))
+          (set! resolution res)
+          (set! num-bands 1)
+          (set! tolerance 1e-9)
+          (define omega (/ 1 1.55))
+          (define ks (find-k par omega 1 1 (vector3 1 0 0) 1e-7 (* 1.65 omega) (* 1.44 omega) (* 2.01 omega)))
+          (define neff (* 1.55 (car ks)))
+          (if (or (<= neff 1.44) (>= neff 2.0)) (error "not guided" neff))
+          (format #t "COUPLED_ROW,~a,~a,~a,~a~%" res gap par neff)
+          SCM
+          set -o pipefail
+          for res in 24 32 48; do
+            for gap in 0.2 0.4 0.6 0.8; do
+              for par in 5 6; do
+                OMP_NUM_THREADS=1 mpb res="$res" gap="$gap" par="$par" results/coupled.ctl 2>&1 | tee -a results/coupled.log
+              done
+            done
+          done
+          grep COUPLED_ROW results/coupled.log > results/coupled.csv
+      - name: Preserve results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-coupled-guide-benchmark
+          path: results/
+          retention-days: 90
