@@ -1,0 +1,76 @@
+name: Generic photonic mode solver benchmark
+on:
+  push:
+    branches: [generic-photonic-mode-benchmark-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install open-source solvers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-meep mpb iverilog yosys
+          mkdir -p results
+          dpkg-query -W python3-meep mpb iverilog yosys > results/versions.txt
+      - name: Generic full-vector straight-guide eigenmode sweep
+        run: |
+          cat > results/strip.py <<'PY'
+          import meep as mp
+          from meep import mpb
+          import json
+          rows=[]
+          for res,cell in [(24,4),(32,4),(48,4),(32,6)]:
+              for lam in (1.54,1.55,1.56):
+                  ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(0,cell,cell)),geometry=[mp.Block(size=mp.Vector3(mp.inf,0.8,0.4),material=mp.Medium(index=2.0))],default_material=mp.Medium(index=1.44),resolution=res,num_bands=1,tolerance=1e-8)
+                  f=1/lam
+                  k=ms.find_k(mp.NO_PARITY,f,1,1,mp.Vector3(1),1e-6,1.65*f,1.44*f,2.01*f)[0]
+                  row=dict(resolution=res,cell_um=cell,wavelength_um=lam,k=float(k),effective_index=float(k/f))
+                  assert 1.44 < row['effective_index'] < 2
+                  rows.append(row)
+                  print("BENCHMARK_ROW",json.dumps(row),flush=True)
+          with open("results/strip.json","w") as fp: json.dump(rows,fp,indent=2)
+          PY
+          set -o pipefail
+          OMP_NUM_THREADS=1 /usr/bin/python3 results/strip.py 2>&1 | tee results/strip.log
+      - name: Generic synchronous ROM simulation and synthesis smoke test
+        run: |
+          cat > results/rom.v <<'V'
+          module rom(input clk,input [15:0] addr,output reg [2:0] q);
+          reg [2:0] mem[0:65535];
+          initial $readmemh("generic.hex",mem);
+          always @(posedge clk) q<=mem[addr];
+          endmodule
+          V
+          cat > results/tb.v <<'V'
+          module tb;
+          reg clk=0; reg [15:0] addr; wire [2:0] q;
+          rom dut(clk,addr,q);
+          integer i; reg [2:0] expected;
+          initial begin
+            for(i=0;i<65536;i=i+1) begin
+              addr=i; expected=(i^(i>>3)^(i>>7))&7;
+              #1; clk=1; #1;
+              if(q!==expected) $fatal(1,"ROM mismatch %d",i);
+              clk=0; #1;
+            end
+            $display("PASS 65536 generic ROM addresses"); $finish;
+          end
+          endmodule
+          V
+          cd results
+          /usr/bin/python3 -c "print('\n'.join(format((i^(i>>3)^(i>>7))&7,'x') for i in range(65536)))" > generic.hex
+          iverilog -g2012 -o sim rom.v tb.v
+          vvp sim | tee rom_sim.log
+          yosys -p 'read_verilog rom.v; hierarchy -top rom; proc; memory -nomap; opt; stat; write_json generic_netlist.json' > rom_synthesis.log
+          rm -f sim
+      - name: Preserve generic benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-mode-rom-benchmark
+          path: results/
+          retention-days: 90
