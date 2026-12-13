@@ -13,10 +13,10 @@ jobs:
     steps:
       - name: Install free distribution solver
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y python3-meep
           mkdir -p result
-          dpkg-query -W python3-meep python3-numpy > result/versions.txt
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --only-binary=:all: pymeep==1.36.0 2>&1 | tee result/install.log
+          .venv/bin/python -m pip freeze > result/versions.txt
           uname -a >> result/versions.txt
       - name: Run independent analytic-reference benchmark
         shell: bash
@@ -57,7 +57,7 @@ jobs:
           assert all(np.isfinite(r['T']) for r in rows)
           assert abs(rows[-1]['balance']-1)<0.03 and rows[-1]['abs_error']<0.03
           PY
-          /usr/bin/python3 result/benchmark.py 2>&1 | tee result/run.log
+          .venv/bin/python result/benchmark.py 2>&1 | tee result/run.log
           sha256sum result/benchmark.py result/results.json result/versions.txt result/run.log > result/SHA256SUMS
       - name: Preserve original outputs
         if: always()
