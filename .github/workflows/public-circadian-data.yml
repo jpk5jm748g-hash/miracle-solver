@@ -33,12 +33,11 @@ jobs:
                   t=data.decode('latin1')
               dialect=csv.Sniffer().sniff(t[:4096],delimiters=',;\t')
               rows=list(csv.reader(io.StringIO(t),dialect))
-              print('CSVINFO',json.dumps(dict(name=name,n=len(rows)-1,header=rows[0],sample=rows[1:3])),flush=True)
-              if re.search(r'dlmo|swa|sleep',name,re.I) and len(data)<100000:
-                  print('CSV',json.dumps(dict(name=name,sha256=hashlib.sha256(data).hexdigest(),text=t)),flush=True)
+              print('CSVINFO',json.dumps(dict(name=name,n=len(rows)-1,header=rows[0])),flush=True)
+              print('CSVHASH',json.dumps(dict(name=name,sha256=hashlib.sha256(data).hexdigest())),flush=True)
           for f in meta['files']:
               if f['size']>25000000: continue
-              data=get(f['downloadUrl'])
+              data=get(f['download_url'])
               assert len(data)==f['size'], f['name']
               assert hashlib.md5(data).hexdigest()==f['computed_md5'],f['name']
               print('VERIFIED',json.dumps(dict(name=f['name'],bytes=len(data),sha256=hashlib.sha256(data).hexdigest())),flush=True)
