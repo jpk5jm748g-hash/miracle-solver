@@ -1,0 +1,101 @@
+name: Public bipolar differential-pair benchmark
+on:
+  push:
+    branches: ['solver/public-hbt-differential-fixture']
+permissions:
+  contents: read
+jobs:
+  characterize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install public ngspice and pin PDK
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version
+          pdk=e73adb4045731ddec21634146d536380057f6a26
+          echo "$pdk" > pdk_commit.txt
+          base=https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/$pdk/ihp-sg13g2/libs.tech/ngspice/models
+          for f in cornerHBT.lib sg13g2_hbt_mod.lib sg13g2_hbt_stat.lib; do curl -fsSL --retry 2 "$base/$f" -o "$f"; done
+          dpkg-query -W ngspice > solver_version.txt
+      - name: Characterize public standard pair
+        run: |
+          cat > public_diff.py <<'PY'
+          from pathlib import Path
+          import itertools, subprocess, re, json, csv, math
+          root=Path('public_diff');root.mkdir(exist_ok=True)
+          def scalar(out,key):
+              return float(re.search(re.escape(key)+r'\s*=\s*([-+0-9.eE]+)',out,re.I)[1])
+          rows=[]; errors=[]
+          for corner,T,I,R in itertools.product(['hbt_typ','hbt_bcs','hbt_wcs'],[-40,27,125],[50e-6,100e-6,200e-6],[2000,5000]):
+              name=f'{corner}_{T}_{I}_{R}'; p=root/name;p.mkdir(exist_ok=True)
+              deck=f'''Public matched bipolar differential-pair reference; ideal tail and bias sources
+          .lib ../../cornerHBT.lib {corner}
+          .temp {T}
+          Vcc supply 0 1.8
+          Vcm cm 0 1.2
+          Vdiff diff 0 dc 0 ac 1
+          Ebp bp cm diff 0 .5
+          Ebn bn cm diff 0 -.5
+          Rcp supply cp {R}
+          Rcn supply cn {R}
+          XQp cp bp em 0 npn13G2 Nx=1
+          XQn cn bn em 0 npn13G2 Nx=1
+          Itail em 0 {I}
+          Eout out 0 cp cn 1
+          .control
+          set numdgt=15
+          set wr_singlescale
+          op
+          print v(cp) v(cn) v(em) i(vcc) i(vcm)
+          ac dec 20 1k 1G
+          wrdata ac.dat real(v(out)) imag(v(out))
+          noise v(out) Vdiff dec 20 1k 1G
+          setplot noise1
+          wrdata noise.dat onoise_spectrum inoise_spectrum
+          quit
+          .endc
+          .end
+          '''
+              (p/'input.cir').write_text(deck)
+              try:
+                  proc=subprocess.run(['ngspice','-b','input.cir'],cwd=p,capture_output=True,text=True,timeout=30)
+                  out=proc.stdout+'\n'+proc.stderr;(p/'ngspice.log').write_text(out)
+                  if proc.returncode or re.search(r'(?im)^error|fatal error|simulation interrupted|simulation\(s\) aborted',out):raise ValueError(out[-1200:])
+                  ac=[list(map(float,l.split())) for l in (p/'ac.dat').read_text().splitlines()]
+                  no=[list(map(float,l.split())) for l in (p/'noise.dat').read_text().splitlines()]
+                  assert len(ac)==len(no) and len(ac)>=120 and all(len(x)==3 for x in ac+no)
+                  assert all(abs(x[0]-y[0])<1e-5*x[0] for x,y in zip(ac,no))
+                  em=scalar(out,'v(em)');cp=scalar(out,'v(cp)');cn=scalar(out,'v(cn)')
+                  gain=math.hypot(*ac[0][1:]);dc=-1.8*scalar(out,'i(vcc)')-1.2*scalar(out,'i(vcm)')
+                  fmid=min(range(len(ac)),key=lambda j:abs(ac[j][0]-1e6))
+                  row=dict(corner=corner,temp_C=T,tail_A=I,load_ohm=R,Vce_min=min(cp,cn)-em,Vce_max=max(cp,cn)-em,Vbe=1.2-em,dc_mW=dc*1000,lowf_gain=gain,noise_1k_V_sqrtHz=no[0][2],noise_1M_V_sqrtHz=no[fmid][2],data_rows=len(ac))
+                  assert all(math.isfinite(v) for k,v in row.items() if k!='corner')
+                  rows.append(row);print('DIFF '+json.dumps(row),flush=True)
+              except Exception as e:
+                  errors.append([name,str(e)]);print('DIFF_ERROR '+json.dumps(errors[-1]),flush=True)
+          (root/'summary.json').write_text(json.dumps(dict(rows=rows,errors=errors,scope='public matched HBT pair, ideal tail/current source, input bias sources and output monitor; no physical controller'),indent=2))
+          print('DIFF_TOTAL',len(rows),'ERRORS',len(errors),flush=True)
+          assert len(rows)==54 and not errors
+          PY
+          python3 public_diff.py
+      - name: Hash raw outputs and inputs
+        if: always()
+        run: |
+          find public_diff -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum public_diff.py *.lib pdk_commit.txt solver_version.txt >> SHA256SUMS
+      - name: Preserve raw public results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-hbt-diff-raw
+          path: |
+            public_diff/
+            public_diff.py
+            *.lib
+            pdk_commit.txt
+            solver_version.txt
+            SHA256SUMS
+          retention-days: 90
