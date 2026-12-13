@@ -1,0 +1,60 @@
+name: Public WMAP ILC low multipole input preparation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/wmap-public-input.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare public input
+        run: |
+          python -m pip install 'healpy==1.19.0'
+          mkdir -p public_output
+          curl -fL --retry 1 --connect-timeout 10 --max-time 90 https://lambda.gsfc.nasa.gov/data/map/dr5/dfp/ilc/wmap_ilc_9yr_v5.fits -o ilc.fits
+          curl -fL --retry 1 --connect-timeout 10 --max-time 90 https://gs66-vdclambda.ndc.nasa.gov/data/map/dr5/ancillary/masks/wmap_temperature_kq75_analysis_mask_r9_9yr_v5.fits -o mask.fits
+          sha256sum ilc.fits mask.fits | tee public_output/source_sha256.txt
+          python - <<'PY'
+          import healpy as hp, numpy as np, platform, astropy
+          from astropy.io import fits
+          print("Versions", platform.python_version(), hp.__version__, np.__version__, astropy.__version__)
+          for f in ("ilc.fits","mask.fits"):
+              with fits.open(f) as h:
+                  print(f, h[1].columns.names, h[1].columns.units, h[1].header.get("ORDERING"),h[1].header.get("NSIDE"))
+          with fits.open("mask.fits") as h:
+              names=[s.upper().replace("_","") for s in h[1].columns.names]
+              idx=names.index("NOBS")
+          m=hp.read_map("ilc.fits",field=0,nest=False,dtype=np.float64)
+          mask=hp.read_map("mask.fits",field=idx,nest=False,dtype=np.float64)
+          assert np.isfinite(m).all() and np.max(abs(m))<1000
+          assert np.min(mask)>=0 and np.max(mask)<=1
+          al=hp.map2alm(m,lmax=10,iter=3)
+          al[:2]=0 # remove monopole/dipole using ell below
+          ell,mm=hp.Alm.getlm(10)
+          # recompute so all coefficients including m>=1 are correct
+          al=hp.map2alm(m,lmax=10,iter=3)
+          al[ell<2]=0
+          for nside in (8,16):
+              d=hp.alm2map(al,nside,lmax=10)
+              f=hp.ud_grade(mask,nside,order_in="RING",order_out="RING")
+              theta,phi=hp.pix2ang(nside,np.arange(len(d)))
+              np.savetxt(f"public_output/ilc_bandlimited_nside{nside}.csv",np.column_stack([theta,phi,d,f]),delimiter=",",header="theta_rad,phi_rad,temperature_native,mask_fraction",comments="")
+          np.savetxt("public_output/ilc_alm.csv",np.column_stack([ell,mm,al.real,al.imag]),delimiter=",",header="ell,m,re,im",comments="")
+          PY
+          python -m pip freeze > public_output/environment.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-wmap-input
+          path: public_output/
+          retention-days: 90
