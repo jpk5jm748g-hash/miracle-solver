@@ -15,11 +15,12 @@ theorem integerOrderedRoots (x y z : Int) (hxy : y ≤ x) :
   · intro h
     rcases h with h | h
     · omega
-    · by_contra hzx
-      have hneg : x-z < 0 := by omega
-      have hpos : 0 < z-y := by omega
-      have hbad := Int.mul_neg_of_neg_of_pos hneg hpos
-      omega
+    · by_cases hzx : z ≤ x
+      · exact hzx
+      · have hneg : x-z < 0 := by omega
+        have hpos : 0 < z-y := by omega
+        have hbad := Int.mul_neg_of_neg_of_pos hneg hpos
+        omega
 
 #print axioms integerCrossGap
 #print axioms integerOrderedRoots
