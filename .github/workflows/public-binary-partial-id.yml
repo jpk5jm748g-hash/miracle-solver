@@ -1,0 +1,83 @@
+name: Public longitudinal binary table and exact counterfactual bounds
+on:
+  push:
+    branches: ['solver/public-binary-partial-id-20261214']
+    paths: ['.github/workflows/public-binary-partial-id.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install z3-solver==4.13.3.0
+      - name: Standard finite-sample binary consistency bounds
+        run: |
+          mkdir -p results
+          python - <<'PY' | tee results/aggregate.log
+          import csv,io,hashlib,json,platform,urllib.request,itertools
+          from collections import defaultdict,Counter
+          from fractions import Fraction as F
+          import z3
+          url="https://raw.githubusercontent.com/borenstein-lab/microbiome-metabolome-curated-data/89a519d8c832008fbc6e650453e83e2f04858d02/data/processed_data/iHMP_IBDMDB_2019/metadata.tsv"
+          with urllib.request.urlopen(url,timeout=30) as s: raw=s.read(2_000_001)
+          assert len(raw)<=2_000_000
+          print("ENV",platform.python_version(),z3.get_version_string())
+          print("SOURCE",url,len(raw),hashlib.sha256(raw).hexdigest())
+          rows=list(csv.DictReader(io.StringIO(raw.decode()),delimiter="\t"))
+          print("EXPOSURE_CATEGORIES",json.dumps(Counter(r["Antibiotics"] for r in rows)))
+          groups=defaultdict(lambda:defaultdict(list))
+          for r in rows:
+              try:
+                  w=float(r["week_num"]);v=float(r["fecalcal"])
+                  if not w.is_integer() or w<0 or not (0<=v<float("inf")):continue
+              except (ValueError,TypeError):continue
+              g=r["Subject"]
+              if g and g!="NA":groups[g][int(w)].append((v,r["Antibiotics"].strip().lower()))
+          cohort=[];eligible_intervals=0;unknown=0
+          for g,byweek in sorted(groups.items()):
+              weeks=sorted(byweek);valid=[]
+              for u,v in zip(weeks,weeks[1:]):
+                  now=byweek[u];later=byweek[v];a={b for _,b in now}
+                  if len(a)!=1 or next(iter(a)) not in {"yes","no"}:unknown+=1;continue
+                  x=sum(c for c,_ in now)/len(now);y=sum(c for c,_ in later)/len(later)
+                  valid.append((int(next(iter(a))=="yes"),int(y<x),v-u))
+              eligible_intervals+=len(valid)
+              if valid:cohort.append(valid[0])
+          assert cohort
+          def bounds(name,records):
+              n=len(records);c=Counter((a,y) for a,y,_ in records)
+              # Observed labels only. Counterfactual interpretation requires
+              # a well-defined binary intervention and consistency, not supplied by these records.
+              low=c[1,1]-c[0,1]-c[1,0]-c[1,1]
+              high=c[1,1]-c[0,1]+c[0,0]+c[0,1]
+              cells={(a,y0,y1):z3.Int(f"x_{a}{y0}{y1}") for a,y0,y1 in itertools.product(range(2),repeat=3)}
+              constraints=[x>=0 for x in cells.values()]
+              for a,y in itertools.product(range(2),repeat=2):
+                  constraints.append(z3.Sum([x for (aa,y0,y1),x in cells.items() if aa==a and (y1 if a else y0)==y])==c[a,y])
+              obj=z3.Sum([(y1-y0)*x for (a,y0,y1),x in cells.items()])
+              for constraint,expect in [(obj<low,z3.unsat),(obj>high,z3.unsat),(obj==low,z3.sat),(obj==high,z3.sat),(obj==0,z3.sat)]:
+                  s=z3.Solver();s.add(*constraints,constraint);assert s.check()==expect
+              assert high-low==n
+              result=dict(subset=name,n=n,counts={f"a{a}_y{y}":c[a,y] for a,y in itertools.product(range(2),repeat=2)},gap_range=[min(t for _,_,t in records),max(t for _,_,t in records)],lower=str(F(low,n)),upper=str(F(high,n)),lower_float=low/n,upper_float=high/n,exact_checks=5)
+              print("TABLE",json.dumps(result),flush=True)
+              return result
+          out=[bounds("first_eligible_interval",cohort)]
+          short=[r for r in cohort if r[2]<=12]
+          if short:out.append(bounds("first_interval_gap_at_most_12_weeks",short))
+          data=dict(source=url,source_sha256=hashlib.sha256(raw).hexdigest(),source_rows=len(rows),eligible_intervals=eligible_intervals,unknown_exposure_intervals=unknown,subjects_with_valid_biomarker=len(groups),results=out,interpretation="Descriptive public table and hypothetical consistency-only bounds; not an antibiotic causal or clinical estimate.")
+          with open("results/aggregate.json","w") as f:json.dump(data,f,indent=2)
+          print("SUMMARY",json.dumps(data),flush=True)
+          PY
+          test -s results/aggregate.json
+          (cd results && sha256sum aggregate.json aggregate.log > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-binary-bounds
+          path: results/
+          retention-days: 90
+          if-no-files-found: error
