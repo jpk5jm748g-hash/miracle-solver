@@ -1,0 +1,94 @@
+name: Generic duct thermal eigenmodes and loaded elastic plates
+on:
+  push:
+    paths: ['.github/workflows/generic-duct-thermal-plate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Write generic dimensionless benchmark
+        run: |
+          mkdir -p out
+          cat > out/benchmark.py <<'PY'
+          import json, numpy as np, scipy, scipy.sparse as sp, scipy.sparse.linalg as sla
+          import ufl, dolfinx
+          from mpi4py import MPI
+          from petsc4py import PETSc
+          from dolfinx import mesh, fem
+          from dolfinx.fem.petsc import LinearProblem, assemble_matrix
+          print("versions",dolfinx.__version__,PETSc.Sys.getVersion(),scipy.__version__,flush=True)
+          def csr(A):
+              A.assemble()
+              i,j,v=A.getValuesCSR()
+              return sp.csr_matrix((v,j,i),shape=A.getSize())
+          def duct(w,n):
+              m=mesh.create_rectangle(MPI.COMM_WORLD,[[0.,0.],[w,1.]],[max(4,round(w*n)),n])
+              V=fem.functionspace(m,("Lagrange",1))
+              u,v=ufl.TrialFunction(V),ufl.TestFunction(V)
+              walls=mesh.locate_entities_boundary(m,1,lambda x: np.ones(x.shape[1],dtype=bool))
+              bc=fem.dirichletbc(PETSc.ScalarType(0),fem.locate_dofs_topological(V,1,walls),V)
+              a=ufl.inner(ufl.grad(u),ufl.grad(v))*ufl.dx
+              p=LinearProblem(a,v*ufl.dx,bcs=[bc],petsc_options_prefix="flow_",petsc_options={"ksp_type":"preonly","pc_type":"lu"})
+              vel=p.solve()
+              Q=float(fem.assemble_scalar(fem.form(vel*ufl.dx)))
+              exact=w**3/12*(1-192*w/np.pi**5*sum(np.tanh(j*np.pi/(2*w))/j**5 for j in range(1,2000,2)))
+              # Three isothermal walls; fourth (top) insulated. No axial conduction.
+              hot=mesh.locate_entities_boundary(m,1,lambda x: np.isclose(x[0],0)|np.isclose(x[0],w)|np.isclose(x[1],0))
+              fixed=fem.locate_dofs_topological(V,1,hot)
+              ids=np.setdiff1d(np.arange(V.dofmap.index_map.size_local),fixed)
+              A=csr(assemble_matrix(fem.form(a)))[ids,:][:,ids]
+              B=csr(assemble_matrix(fem.form(vel*u*v*ufl.dx)))[ids,:][:,ids]
+              eig,vec=sla.eigsh(A,k=1,M=B,sigma=0,which="LM",tol=1e-10)
+              lam=float(eig[0]); z=vec[:,0]
+              res=float(np.linalg.norm(A@z-lam*(B@z))/np.linalg.norm(A@z))
+              Dh=2*w/(1+w); Nu=lam*Q*Dh/(w+2)
+              return dict(aspect=w,n=n,flow=Q,flow_reference=exact,flow_relative_error=abs(Q-exact)/exact,Nusselt=Nu,eigen_residual=res)
+          def plate(n):
+              m=mesh.create_box(MPI.COMM_WORLD,[[0.,0.,0.],[1.,1.5,.2]],[n,int(1.5*n),max(3,n//4)])
+              V=fem.functionspace(m,("Lagrange",1,(3,)))
+              u,v=ufl.TrialFunction(V),ufl.TestFunction(V)
+              side=mesh.locate_entities_boundary(m,2,lambda x: np.isclose(x[0],0)|np.isclose(x[0],1)|np.isclose(x[1],0)|np.isclose(x[1],1.5))
+              top=mesh.locate_entities_boundary(m,2,lambda x: np.isclose(x[2],.2))
+              top=np.sort(top)
+              tags=mesh.meshtags(m,2,top,np.ones(len(top),dtype=np.int32))
+              ds=ufl.Measure("ds",domain=m,subdomain_data=tags)
+              bc=fem.dirichletbc(np.zeros(3,dtype=PETSc.ScalarType),fem.locate_dofs_topological(V,2,side),V)
+              E=1.; nu=.3; mu=E/(2*(1+nu)); la=E*nu/((1+nu)*(1-2*nu))
+              eps=lambda w: ufl.sym(ufl.grad(w))
+              sig=lambda w: 2*mu*eps(w)+la*ufl.tr(eps(w))*ufl.Identity(3)
+              traction=fem.Constant(m,np.array([0.,0.,-1.],dtype=PETSc.ScalarType))
+              a=ufl.inner(sig(u),eps(v))*ufl.dx
+              l=ufl.dot(traction,v)*ds(1)
+              p=LinearProblem(a,l,bcs=[bc],petsc_options_prefix="plate_",petsc_options={"ksp_type":"preonly","pc_type":"lu"})
+              sol=p.solve()
+              work=float(fem.assemble_scalar(fem.form(ufl.dot(traction,sol)*ds(1))))
+              energy=float(fem.assemble_scalar(fem.form(ufl.inner(sig(sol),eps(sol))*ufl.dx)))
+              return dict(n=n,compliance=work,max_abs_vertical_displacement=float(np.max(np.abs(sol.x.array[2::3]))),energy_residual=abs(work-energy)/work)
+          rows=[duct(w,n) for w in (.25,.5,1.) for n in (24,48,96)]
+          for w in (.25,.5,1.):
+              x=[r for r in rows if r["aspect"]==w]
+              assert x[-1]["flow_relative_error"]<.006 and x[-1]["flow_relative_error"]<x[0]["flow_relative_error"]
+              assert abs(x[-1]["Nusselt"]/x[-2]["Nusselt"]-1)<.03
+          assert max(r["eigen_residual"] for r in rows)<1e-6
+          plates=[plate(n) for n in (8,12,20)]
+          assert max(r["energy_residual"] for r in plates)<1e-8
+          assert plates[-1]["compliance"]>0
+          data=dict(ducts=rows,plates=plates,scope="Generic dimensionless cross sections and ideal clamped loaded plate; no specific device")
+          print(json.dumps(data,indent=2),flush=True)
+          with open("out/results.json","w") as f: json.dump(data,f,indent=2)
+          print("GENERIC THERMAL/ELASTIC PASS",flush=True)
+          PY
+      - name: Run pinned specialist image on standard public runner
+        run: |
+          set -o pipefail
+          docker run --rm -v "$PWD:/work" -w /work dolfinx/dolfinx@sha256:2f63a6ffb72b59e402631b2957f13a7955501ec3728df139a887c8fdfc21b333 python3 out/benchmark.py 2>&1 | tee out/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-duct-thermal-plate
+          path: out/
+          retention-days: 90
