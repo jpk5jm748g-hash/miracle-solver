@@ -1,0 +1,127 @@
+name: Public GST index-one saddle follow-up
+on:
+  push:
+    branches: [solver/lammps-pace-upstream]
+    paths: ['.github/workflows/gst-public-indexone.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  follow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        species: [1, 2]
+        sign: [-1, 1]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      SIGN: ${{ matrix.sign }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: gst-anchored-vacancy-${{ matrix.species }}
+          run-id: 48926070687
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: parent
+      - uses: actions/download-artifact@v4
+        with:
+          name: gst-local-saddle-${{ matrix.species }}
+          run-id: 49089394250
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: rootparent
+      - name: Fetch verified public solver and potential
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==2.2.6
+          mkdir -p evidence /tmp/lmpdist
+          cp .github/workflows/gst-public-connector-curvature.yml .github/workflows/gst-public-local-saddle.yml .github/workflows/gst-public-indexone.yml evidence/
+          curl -fsSL --retry 2 --max-time 120 https://github.com/lammps/lammps/releases/download/stable_30Sep2026/lammps-linux-x86_64-30Sep2026.tar.gz -o /tmp/lmp.tar.gz
+          sha256sum /tmp/lmp.tar.gz > evidence/solver.sha256
+          tar -xf /tmp/lmp.tar.gz -C /tmp/lmpdist
+          echo "LMP_EXE=/tmp/lmpdist/lammps-static/bin/lmp" >> "$GITHUB_ENV"
+          cd evidence
+          curl -fsSL --retry 2 'https://zenodo.org/records/12173540/files/ACE-Indir2.yace?download=1' -o ACE-Indir2.yace
+          echo '160d64edbc497e17269df57e726c78ea  ACE-Indir2.yace' | md5sum -c -
+          sha256sum ACE-Indir2.yace ../parent/result.json ../rootparent/result.json > inputs.sha256
+      - name: Follow a single unstable mode with transverse descent
+        run: |
+          set -euo pipefail
+          cd evidence
+          python - <<'PY'
+          from pathlib import Path
+          s=Path('../rootparent/saddle.py').read_text()
+          prefix=s.split("B,HB=inspect('base',base)",1)[0]
+          assert len(prefix)<len(s)
+          Path('follow.py').write_text(prefix)
+          PY
+          cat >> follow.py <<'PY'
+          root=Path('../rootparent')
+          prev=json.loads((root/'result.json').read_text())
+          sample=prev['root_candidate']['samples'][0];tag=sample['evaluation']
+          x=read(root/(tag+'.data'))[:,2:5]
+          D=np.loadtxt(root/(tag+'.dyn')).reshape(n,n)
+          H=D*M[:,None]*M[None,:];ev,V=np.linalg.eigh((H+H.T)/2)
+          assert (ev<0).sum()==2
+          dr=V[:,1].reshape(-1,3);dr*=int(os.environ['SIGN'])*.30/np.max(np.linalg.norm(dr,axis=1))
+          x[active]+=dr
+          steps=[]
+          for it in range(24):
+              en,f,H,q,tag=calc(x,.0001)
+              H=(H+H.T)/2;ev,V=np.linalg.eigh(H)
+              norm=float(np.linalg.norm(f));mx=float(np.max(np.linalg.norm(f.reshape(-1,3),axis=1)))
+              index=int((ev<0).sum())
+              steps.append({'iteration':it,'energy_eV':en,'force_norm':norm,'force_max':mx,'index':index,'min_eigenvalue':float(ev[0]),'evaluation':tag})
+              print('FOLLOW',steps[-1],flush=True)
+              if mx<1e-5 and index==1:break
+              den=np.maximum(abs(ev),.08);den[0]*=-1
+              dx=(V@((V.T@f)/den)).reshape(-1,3)
+              dx*=min(1,.12/np.max(np.linalg.norm(dx,axis=1)))
+              if index==1:
+                  accepted=False
+                  for a0 in (1,.5,.25,.125,.0625,.03125):
+                      trial=x.copy();trial[active]+=a0*dx
+                      ee,ff,_,_,_=calc(trial)
+                      if np.linalg.norm(ff)<norm:
+                          x=trial;accepted=True;break
+                  if not accepted:break
+              else:
+                  x[active]+=dx
+              if not np.isfinite(x).all():raise RuntimeError('nonfinite')
+          S,HS=inspect('candidate',x);ev,V=np.linalg.eigh(HS)
+          branches=[]
+          if S['samples'][0]['force_max_atom_eV_A']<1e-5 and int((ev<0).sum())==1:
+              dr=V[:,0].reshape(-1,3);dr*=.10/np.max(np.linalg.norm(dr,axis=1))
+              for sign in (-1,1):
+                  q=x.copy();q[active]+=sign*dr
+                  e,f,_,q,tag=calc(q,relax=True)
+                  branches.append({'sign':sign,'energy_eV':e,'force_max_atom':float(np.max(np.linalg.norm(f.reshape(-1,3),axis=1))),'rmsd_to_base_A':float(np.sqrt(np.mean(np.sum(mi(q[active]-base[active])**2,axis=1)))),'rmsd_to_endpoint_A':float(np.sqrt(np.mean(np.sum(mi(q[active]-end[active])**2,axis=1)))),'evaluation':tag})
+          out={'species':R['species'],'sign':int(os.environ['SIGN']),'active_atoms':len(active),'candidate':S,'steps':steps,'downhill_branches':branches,'trace':trace}
+          Path('result.json').write_text(json.dumps(out,indent=2))
+          print('DONE',len(steps),'iterations')
+          PY
+          python follow.py | tee summary.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gst-indexone-${{ matrix.species }}-${{ matrix.sign }}
+          path: |
+            evidence/*.py
+            evidence/*.data
+            evidence/*.in
+            evidence/*.log
+            evidence/*.dump
+            evidence/*.dyn
+            evidence/*.sha256
+            evidence/*.yml
+            evidence/result.json
+          retention-days: 90
+          if-no-files-found: warn
