@@ -1,0 +1,52 @@
+name: Public microscopy data size audit
+on:
+  push:
+    branches: [public-stem-file-audit-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Audit public Figshare file metadata and retrieve smallest raw file
+        shell: bash
+        run: |
+          mkdir -p output
+          cd output
+          python --version > environment.txt
+          curl --version >> environment.txt
+          python - <<'PY' > audit.log 2>&1
+          import urllib.request,json,pathlib,hashlib
+          ids=[3578658,3582078,3582090,3582093,3582102,3582117,3582204]
+          files=[]
+          for i in ids:
+              try:
+                  with urllib.request.urlopen(f'https://api.figshare.com/v2/articles/{i}',timeout=12) as r: raw=r.read()
+                  pathlib.Path(f'article_{i}.json').write_bytes(raw)
+                  a=json.loads(raw)
+                  for f in a.get('files',[]): files.append({'article':i,'license':a.get('license'),'file':f})
+                  print(i,len(a.get('files',[])),flush=True)
+              except Exception as e: print(i,repr(e),flush=True)
+          files.sort(key=lambda x:x['file'].get('size',10**30))
+          pathlib.Path('file_inventory.json').write_text(json.dumps(files,indent=2))
+          # Bound the external download and final artifact size. Only public declared files.
+          eligible=[x for x in files if 0<x['file'].get('size',0)<=20000000 and x['file'].get('downloadUrl') and (x.get('license') or {}).get('value') in ('CC BY 4.0','CC BY 4.0 International','CC0','CC BY')]
+          if eligible:
+              x=eligible[0]; f=x['file']; u=f['downloadUrl']
+              with urllib.request.urlopen(u,timeout=40) as r: b=r.read(20000001)
+              assert len(b)==f['size'] and len(b)<=20000000
+              md5=hashlib.md5(b).hexdigest(); expected=f.get('computed_md5') or f.get('supplied_md5')
+              assert not expected or md5==expected
+              p=pathlib.Path('raw_'+str(f['id'])+'_'+pathlib.Path(f['name']).name); p.write_bytes(b)
+              print('downloaded',p,len(b),md5,flush=True)
+          else: print('No eligible file <=20 MB under declared open license',flush=True)
+          PY
+          sha256sum * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-stem-file-audit
+          path: output/
+          retention-days: 90
