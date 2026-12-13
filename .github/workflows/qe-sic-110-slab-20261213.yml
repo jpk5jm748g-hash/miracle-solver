@@ -1,0 +1,119 @@
+name: Public SiC (110) nonpolar slab relaxation benchmark
+on:
+  push:
+    branches: [qe-bulk-sic-benchmark-20261202]
+    paths: [.github/workflows/qe-sic-110-slab-20261213.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bulk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cells: [3, 4]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - name: Install pinned conda-forge Quantum ESPRESSO
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe-benchmark
+          create-args: >-
+            qe=7.6=mpi_openmpi_hdb26816_104
+            -c conda-forge
+          init-shell: bash
+      - name: Record solver environment
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/pseudo
+          micromamba list --explicit > evidence/environment.txt
+          command -v pw.x ph.x mpirun > evidence/version.txt
+          uname -a >> evidence/version.txt
+          echo "$GITHUB_SHA" >> evidence/version.txt
+      - name: Download versioned PBE ultrasoft pseudopotentials
+        run: |
+          set -euo pipefail
+          cd evidence/pseudo
+          curl --fail --location --retry 3 -o Si.UPF https://pseudopotentials.quantum-espresso.org/upf_files/Si.pbe-n-rrkjus_psl.1.0.0.UPF
+          curl --fail --location --retry 3 -o C.UPF https://pseudopotentials.quantum-espresso.org/upf_files/C.pbe-n-rrkjus_psl.1.0.0.UPF
+          grep -q 'element="Si"' Si.UPF
+          grep -Eq 'element="[[:space:]]*C[[:space:]]*"' C.UPF
+          sha256sum *.UPF > ../pseudo-SHA256.txt
+          echo 'f3538158e59976e2d05079f4b7bdf890ee0c40d3bc3f4c49198762049cc80037  C.UPF' | sha256sum -c -
+          echo '669fb75395a9d26973b0ea1ce8223bbcb30d3396c5d48bf5e794d1243c52375a  Si.UPF' | sha256sum -c -
+      - name: Construct neutral (110) slab and relax
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          set -euo pipefail
+          cd evidence
+          cat > make_slab.py <<'PY'
+          import itertools, math, sys
+          a=4.3596
+          n=int(sys.argv[1])
+          vacuum=14.0
+          L=a/math.sqrt(2)
+          fcc=[(0,0,0),(0,.5,.5),(.5,0,.5),(.5,.5,0)]
+          pts=set()
+          for species,off in [('Si',0),('C',.25)]:
+              for p in fcc:
+                  for d in itertools.product(range(-2,3),repeat=3):
+                      x,y,z=[p[i]+off+d[i] for i in range(3)]
+                      u,v,w=y-x,z,x+y
+                      if all(-1e-9<=k<1-1e-9 for k in (u,v,w)):
+                          pts.add((species,round(u,8),round(v,8),round(w,8)))
+          assert len(pts)==4,pts
+          rows=[(sp,u*L,v*a,(w+j)*L+vacuum/2) for j in range(n) for sp,u,v,w in sorted(pts)]
+          assert len(rows)==4*n
+          out=f"""&CONTROL
+            calculation='relax', prefix='sic110', outdir='./tmp', pseudo_dir='./pseudo',
+            tprnfor=.true., tstress=.true., nstep=40, forc_conv_thr=5.0d-4, etot_conv_thr=1.0d-5,
+          /
+          &SYSTEM
+            ibrav=0, nat={len(rows)}, ntyp=2, ecutwfc=40, ecutrho=320, occupations='fixed',
+          /
+          &ELECTRONS
+            conv_thr=1.0d-9, mixing_beta=0.3,
+          /
+          &IONS
+            ion_dynamics='bfgs',
+          /
+          ATOMIC_SPECIES
+          Si 28.085 Si.UPF
+          C 12.011 C.UPF
+          CELL_PARAMETERS angstrom
+          {L:.12f} 0 0
+          0 {a:.12f} 0
+          0 0 {n*L+vacuum:.12f}
+          ATOMIC_POSITIONS angstrom
+          """
+          out+='\n'.join(f"{sp} {x:.12f} {y:.12f} {z:.12f}" for sp,x,y,z in rows)
+          out+='\nK_POINTS automatic\n4 4 1 0 0 0\n'
+          open('relax.in','w').write(out)
+          print(out)
+          PY
+          python make_slab.py "${{ matrix.cells }}" > construction.log
+          mpirun --mca pml ob1 --mca btl self,tcp -np 2 pw.x -in relax.in > relax.out 2>&1 || { tail -80 relax.out; exit 1; }
+          grep 'JOB DONE' relax.out
+          grep 'End of BFGS Geometry Optimization' relax.out
+          grep 'bfgs converged' relax.out
+      - name: Preserve inputs and solver logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-sic110-slab-${{ matrix.cells }}
+          path: |
+            evidence/version.txt
+            evidence/environment.txt
+            evidence/pseudo-SHA256.txt
+            evidence/pseudo/*.UPF
+            evidence/make_slab.py
+            evidence/construction.log
+            evidence/relax.in
+            evidence/relax.out
+          retention-days: 90
