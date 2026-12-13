@@ -1,0 +1,86 @@
+name: Public Cantera original-boundary continuation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cantera-original-boundaries-20261213.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fixed, refined]
+    env:
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cantera==3.2.0 numpy==2.2.6 PyYAML==6.0.2
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-profile-replay-evidence
+          run-id: 48934178427
+          github-token: ${{ github.token }}
+          path: input
+      - name: Independent original boundary solves
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          cat > evidence/solver.py <<'PY'
+          import cantera as ct,numpy as np,yaml,pathlib,hashlib,json,platform,os,traceback
+          p=pathlib.Path('input/corrected_profiles.yaml')
+          mechanism=next(pathlib.Path(d)/'gri30.yaml' for d in ct.get_data_directories() if (pathlib.Path(d)/'gri30.yaml').is_file())
+          mode=os.environ['MODE']
+          meta=dict(cantera=ct.__version__,numpy=np.__version__,python=platform.python_version(),mode=mode,input_sha256=hashlib.sha256(p.read_bytes()).hexdigest(),mechanism_sha256=hashlib.sha256(mechanism.read_bytes()).hexdigest())
+          print('ENV',json.dumps(meta),flush=True)
+          g=ct.Solution('gri30.yaml'); f=ct.CounterflowDiffusionFlame(g,width=.02)
+          f.restore(str(p),name='state_1')
+          f.two_point_control_enabled=False
+          f.flame.set_steady_tolerances(default=(1e-8,1e-12))
+          f.set_max_grid_points(f.flame,4000)
+          f.max_time_step_count=35
+          rows=[]
+          def write():
+              pathlib.Path('evidence/results.json').write_text(json.dumps(dict(meta=meta,rows=rows),indent=2))
+          def run(m,refine):
+              f.fuel_inlet.mdot=m; f.oxidizer_inlet.mdot=2*m
+              rec=dict(target=m,refine=refine)
+              try:
+                  f.solve(loglevel=0,refine_grid=refine,auto=False)
+                  f.eval(rdt=0.)
+                  rec.update(Tmax=float(max(f.T)),grid=len(f.grid),fuel=float(f.density[0]*f.velocity[0]),air=float(-f.density[-1]*f.velocity[-1]),minY=float(np.min(f.Y)),sumY=float(np.max(np.abs(f.Y.sum(axis=0)-1))),residual={str(n):float(np.max(np.abs(f.flame.residuals(n)))) for n in f.flame.component_names})
+                  rec['classification']='hot' if rec['Tmax']>1200 else 'other'
+                  f.save('evidence/profiles.yaml',name=f'state_{len(rows)}',overwrite=True)
+              except Exception as e:
+                  rec['error']=str(e)
+              rows.append(rec);write()
+              print('ROW',json.dumps(rec),flush=True)
+              return rec.get('classification')=='hot'
+          if mode=='fixed':
+              for m in [1.9029670576009845,1.90305,1.90315,1.90325,1.90335,1.90345,1.90355,1.90365,1.90375,1.90385]:
+                  if not run(m,False): break
+          else:
+              # Refine from the lower flux state to avoid presupposing a hot solution at the turning point.
+              f.restore(str(p),name='state_0')
+              f.two_point_control_enabled=False
+              f.flame.set_steady_tolerances(default=(1e-8,1e-12))
+              f.set_max_grid_points(f.flame,4000)
+              f.set_refine_criteria(ratio=3,slope=.01,curve=.0125)
+              if run(1.900,True):
+                  for m in [1.901,1.902,1.9025,1.903]:
+                      if not run(m,False): break
+          print('SUMMARY',json.dumps(dict(n=len(rows),hot=sum(r.get('classification')=='hot' for r in rows),last=rows[-1].get('target') if rows else None)),flush=True)
+          PY
+          python -u evidence/solver.py 2>&1 | tee evidence/stdout.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-original-boundaries-${{ matrix.mode }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: warn
