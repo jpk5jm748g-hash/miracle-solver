@@ -1,0 +1,79 @@
+name: Public HST association and Planck low-l baseline
+on:
+  push:
+    branches: [camb-transfer-smoke-20261213]
+    paths: [.github/workflows/public-hst-planck-20261214.yml]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install astropy requests camb==1.6.5 cobaya
+      - name: Fetch two public HST association products
+        run: |
+          mkdir -p output
+          python - <<'PY' | tee output/hst_download.log
+          import requests,json,hashlib
+          from astropy.io import fits
+          from pathlib import Path
+          res={}
+          for name in ('ibyg01010_drz.fits','ibyg01020_drz.fits','hst_12889_01_wfc3_ir_f160w_ibyg01_drz.fits'):
+              try:
+                  r=requests.get('https://mast.stsci.edu/api/v0.1/Download/file',params={'uri':'mast:HST/product/'+name},timeout=60)
+                  r.raise_for_status()
+                  if not r.content.startswith(b'SIMPLE  '): raise ValueError('not FITS')
+                  p=Path('output')/name
+                  p.write_bytes(r.content)
+                  with fits.open(p) as h:
+                      res[name]={'sha256':hashlib.sha256(r.content).hexdigest(),'bytes':len(r.content),'hdus':[{'name':s.name,'shape':list(s.data.shape) if s.data is not None else None,'bunit':s.header.get('BUNIT'),'exptime':s.header.get('EXPTIME'),'whttype':s.header.get('WHTTYPE')} for s in h],'primary':{k:h[0].header.get(k) for k in ['TARGNAME','RA_TARG','DEC_TARG','EXPTIME','FILTER','PROPOSID','ASN_ID','WHTTYPE']}}
+              except Exception as e: res[name]={'error':repr(e)}
+          print(json.dumps(res))
+          Path('output/hst_info.json').write_text(json.dumps(res,indent=2))
+          PY
+      - name: Planck native low multipole likelihood reference
+        run: |
+          set +e
+          cobaya-install planck_2018_lowl.TT planck_2018_lowl.EE --packages-path "$PWD/packages" > output/planck_install.log 2>&1
+          echo "install exit=$?" >> output/planck_install.log
+          python - <<'PY' > output/planck_compute.log 2>&1
+          import camb, numpy as np, json, os
+          from pathlib import Path
+          from cobaya.model import get_model
+          p=camb.CAMBparams()
+          p.set_cosmology(H0=67.4,ombh2=.0224,omch2=.120)
+          p.InitPower.set_params(As=2.1e-9,ns=.965)
+          p.set_for_lmax(80,lens_potential_accuracy=0)
+          p.set_accuracy(AccuracyBoost=2,lAccuracyBoost=2,lSampleBoost=2)
+          r=camb.get_results(p)
+          t=r.get_cmb_transfer_data()
+          np.savez_compressed('output/transfer.npz',q=t.q,L=t.L,delta=t.delta_p_l_k)
+          np.savetxt('output/cls.txt',r.get_unlensed_scalar_cls(CMB_unit='muK'))
+          info={'packages_path':os.path.abspath('packages'),'likelihood':{'planck_2018_lowl.TT':None,'planck_2018_lowl.EE':None},'theory':{'camb':None},'params':{'H0':67.4,'ombh2':.0224,'omch2':.120,'As':2.1e-9,'ns':.965,'tau':.054,'A_planck':1.0}}
+          try:
+              m=get_model(info)
+              p=m.logposterior({})
+              result={'loglikes':p.loglikes.tolist(),'logpost':float(p.logpost),'derived':p.derived}
+              print(result)
+              Path('output/planck_reference.json').write_text(json.dumps(result,default=str,indent=2))
+          except Exception as e:
+              print(repr(e))
+          PY
+          echo "compute exit=$?" >> output/planck_compute.log
+          # preserve installed input files, if any, but not transient caches
+          if [ -d packages/data ]; then cp -r packages/data output/planck_data; fi
+          set -e
+          python -m pip freeze > output/environment.txt
+          (cd output; find . -type f -print0 | sort -z | xargs -0 sha256sum > ../SHA256SUMS)
+          cp SHA256SUMS output/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hst-planck-public
+          path: output/
+          retention-days: 90
