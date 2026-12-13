@@ -1,0 +1,96 @@
+name: Public unsigned small-divisor RTL qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-small-divisor-rtl-20261213.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install standard toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 iverilog yosys
+      - name: Prove and compare public unsigned division
+        run: |
+          set -euo pipefail
+          mkdir results
+          { z3 --version; iverilog -V 2>/dev/null | sed -n '1,2p'; yosys -V; rustc --version; } | tee results/versions.txt
+          cat > results/digit.smt2 <<'EOF'
+          (set-logic QF_LIA)
+          (declare-const x Int)
+          (assert (and (<= 0 x) (<= x 207)))
+          (define-fun u () Int (div (* x 79) 1024))
+          (assert (or (not (= u (div x 13))) (< (- x (* 13 u)) 0) (>= (- x (* 13 u)) 13)))
+          (check-sat)
+          EOF
+          z3 results/digit.smt2 | tee results/smt.log
+          test "$(cat results/smt.log)" = unsat
+          cat > results/div.v <<'EOF'
+          module divdirect(input [15:0] x,output [15:0] q,output [3:0] r);
+          assign q=x/16'd13;
+          assign r=x%16'd13;
+          endmodule
+          module digit(input [3:0] prior,nib,output [3:0] q,r);
+          wire [7:0] v={prior,nib};
+          wire [14:0] p={7'b0,v}*15'd79;
+          assign q=p[13:10];
+          wire [7:0] rr=v-({4'b0,q}*8'd13);
+          assign r=rr[3:0];
+          endmodule
+          module divradix(input [15:0] x,output [15:0] q,output [3:0] r);
+          wire [3:0] r1,r2,r3,u1,u2,u3,u4;
+          digit a(4'd0,x[15:12],u1,r1);
+          digit b(r1,x[11:8],u2,r2);
+          digit c(r2,x[7:4],u3,r3);
+          digit d(r3,x[3:0],u4,r);
+          assign q={u1,u2,u3,u4};
+          endmodule
+          EOF
+          cat > results/tb.v <<'EOF'
+          module tb;
+          reg [15:0] x; wire [15:0] q; wire [3:0] r;
+          divradix dut(x,q,r);
+          integer i;
+          initial begin
+          for(i=0;i<65536;i=i+1) begin
+            x=i; #1;
+            if(q!==(i/13) || r!==(i%13)) $fatal(1,"mismatch");
+          end
+          $display("65536 quotient/remainder pairs PASS");
+          $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o /tmp/sim results/div.v results/tb.v
+          vvp /tmp/sim | tee results/sim.log
+          for top in divdirect divradix; do
+            yosys -Q -p "read_verilog results/div.v; synth -flatten -top $top; check; stat; write_json results/$top.json" > results/$top.log
+            echo "SYNTHESIS $top"
+            tail -n 25 results/$top.log
+          done
+          cat > results/div.rs <<'EOF'
+          fn main(){
+            for x in 0u32..65536 {
+              let(mut q,mut r)=(0u32,0u32);
+              for sh in [12,8,4,0] {
+                let v=16*r+((x>>sh)&15); let u=79*v>>10;
+                r=v-13*u; q=16*q+u;
+              }
+              assert_eq!((q,r),(x/13,x%13));
+            }
+            println!("Rust 65536 quotient/remainder pairs PASS");
+          }
+          EOF
+          rustc -O results/div.rs -o /tmp/divtest
+          /tmp/divtest | tee results/rust.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-small-divisor-rtl
+          path: results/
+          retention-days: 90
