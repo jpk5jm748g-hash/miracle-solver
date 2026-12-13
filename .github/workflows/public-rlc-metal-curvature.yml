@@ -1,0 +1,143 @@
+name: Public passive RLC guard and Cu directional DFT curvature
+on:
+  push:
+    branches: [bench/rlc-and-metal-curvature-20261213]
+    paths: ['.github/workflows/public-rlc-metal-curvature.yml']
+permissions:
+  contents: read
+jobs:
+  rlc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice
+          ngspice --version > evidence/version.txt
+          dpkg-query -W ngspice >> evidence/version.txt
+      - name: Generic dimensionless switched resistance and finite slope compliance
+        run: |
+          set -euo pipefail
+          cat > evidence/check.py <<'PY'
+          import itertools,subprocess,pathlib,json
+          p=pathlib.Path('evidence'); rows=[]
+          # Dimensionless voltage/current; r>=1, |command|<=2, safe |v|,|i|<=1.
+          # Clamp threshold .9, slope 64 > (2+4)/.1 = 60.
+          for k,(c,l,order,sgn) in enumerate(itertools.product((.05,.2),(.05,.2),(0,1),(1,-1))):
+              net=['Finite slope symmetric guard','Icmd 0 bus PWL(0 0 .001 '+str(2*sgn)+' 2 '+str(2*sgn)+' 2.001 '+str(-2*sgn)+' 4 '+str(-2*sgn)+')',
+                   f'Cbus bus 0 {c} IC=0',
+                   'Bguard bus 0 I={64*(max(V(bus)-0.9,0)-max(-V(bus)-0.9,0))}']
+              for i in range(4):
+                  start=.3+.2*(i if order==0 else 3-i)
+                  net += [f'L{i} bus n{i} {l*(1+.1*i)} IC=0',f'B{i} n{i} 0 I={{V(n{i})/(1+0.1*{i}+99*(0.5+0.5*tanh((time-{start})/0.002)))}}']
+              name=f'case_{k:02d}'
+              net+=['.options reltol=1e-8 abstol=1e-10 vntol=1e-9','.control','set wr_singlescale','set wr_vecnames','tran .0005 4 0 .0005 uic',f'wrdata evidence/{name}.dat v(bus) i(L0) i(L1) i(L2) i(L3)','quit','.endc','.end']
+              (p/f'{name}.cir').write_text('\n'.join(net)+'\n')
+              a=subprocess.run(['ngspice','-b',str(p/f'{name}.cir')],capture_output=True,text=True)
+              (p/f'{name}.log').write_text(a.stdout+a.stderr)
+              assert a.returncode==0
+              data=[[float(x) for x in line.split()] for line in (p/f'{name}.dat').read_text().splitlines()[1:] if line.strip()]
+              assert data and data[-1][0]>=3.99999 and all(len(row)==6 for row in data)
+              v=max(abs(r[1]) for r in data); ii=max(abs(x) for r in data for x in r[2:])
+              assert v<=1.000001 and ii<=1.000001
+              rows.append(dict(case=name,capacitance=c,inductance=l,order=order,sign=sgn,samples=len(data),peak_abs_voltage=v,peak_abs_current=ii))
+          result=dict(cases=rows,max_abs_voltage=max(x['peak_abs_voltage'] for x in rows),max_abs_current=max(x['peak_abs_current'] for x in rows))
+          (p/'result.json').write_text(json.dumps(result,indent=2))
+          print(json.dumps({k:v for k,v in result.items() if k!='cases'},indent=2))
+          PY
+          python3 evidence/check.py | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-rlc-guard
+          path: evidence/
+          retention-days: 90
+  curvature:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        state: [endpoint, midpoint]
+        axis: [longitudinal, transverse]
+    env:
+      STATE: ${{ matrix.state }}
+      AXIS: ${{ matrix.axis }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      UCX_TLS: 'self,sm,tcp'
+      UCX_NET_DEVICES: 'lo'
+    steps:
+      - name: Install QE 7.6 and SSSP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence scratch
+          exec > >(tee evidence/install.log) 2>&1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends quantum-espresso-data-sssp
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/qe76" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
+          ./bin/micromamba list -p "$RUNNER_TEMP/qe76"
+          dpkg-query -W quantum-espresso-data-sssp
+          echo "$RUNNER_TEMP/qe76/bin" >> "$GITHUB_PATH"
+      - name: Matched finite-displacement force response at two step sizes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > evidence/curvature.py <<'PY'
+          import os,pathlib,math,hashlib,subprocess,re,json
+          p=pathlib.Path('/usr/share/espresso/pseudo/Cu.paw.z_11.ld1.psl.v1.0.0-low.upf')
+          pathlib.Path('evidence/pseudo.sha256').write_text(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n')
+          a=6.83*.529177210903
+          fixed=[[0,a/2,a/2],[-a/2,a,a/2],[-a/2,0,a/2],[-a,a/2,a/2],[-a/2,a/2,a],[-a,a,a],[-a/2,a/2,0]]
+          mid=[[.0512792474,1.8584226168,2.0647588702],[-1.8584148259,3.5629989304,1.5495144656],[-1.8584115372,-.0512766724,2.0647723586],[-3.5629959537,1.8584205895,1.5495261621],[-1.8732551750,1.8732652361,3.6142795522],[-3.5481454161,3.5481669631,3.6142825870],[-.9035754802,.9035680878,.0000010150]]
+          state=os.environ['STATE']; axis=os.environ['AXIS']
+          base=fixed if state=='endpoint' else mid
+          q=[1/math.sqrt(2),-1/math.sqrt(2),0] if axis=='longitudinal' else [0,0,1]
+          rows=[]
+          for h in (.02,.01):
+              forces=[]; energies=[]
+              for sign in (-1,1):
+                  pos=[x[:] for x in base]
+                  pos[-1]=[x+sign*h*y for x,y in zip(base[-1],q)]
+                  tag=f'h{int(h*1000)}_s{sign:+d}'
+                  s=f"""&CONTROL
+           calculation='scf', prefix='cu', pseudo_dir='{p.parent}', outdir='./scratch', tprnfor=.true.,
+          /
+          &SYSTEM
+           ibrav=2, celldm(1)=13.66, nat=7, ntyp=1,
+           ecutwfc=35, ecutrho=280, occupations='smearing', smearing='mv', degauss=0.03, nosym=.true.,
+          /
+          &ELECTRONS
+           conv_thr=1.d-10, electron_maxstep=120, mixing_beta=0.3,
+          /
+          ATOMIC_SPECIES
+          Cu 63.546 {p.name}
+          ATOMIC_POSITIONS angstrom
+          """
+                  s+=''.join('Cu %.12f %.12f %.12f\n'%tuple(x) for x in pos)
+                  s+='K_POINTS automatic\n2 2 2 0 0 0\n'
+                  inp=pathlib.Path(f'evidence/{tag}.in'); inp.write_text(s)
+                  with open(f'evidence/{tag}.out','w') as out:
+                      subprocess.run(['timeout','120s','mpiexec','-n','2','pw.x','-in',str(inp)],stdout=out,stderr=subprocess.STDOUT,check=True)
+                  t=pathlib.Path(f'evidence/{tag}.out').read_text()
+                  assert 'convergence has been achieved' in t and 'JOB DONE' in t
+                  fs=re.findall(r'atom\s+7\s+type\s+\d+\s+force\s*=\s*([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)',t)
+                  assert fs
+                  f=sum(float(x)*y for x,y in zip(fs[-1],q))*13.605693122994/.529177210903
+                  forces.append(f); energies.append(float(re.findall(r'!\s+total energy\s+=\s+([-0-9.]+)',t)[-1]))
+              rows.append(dict(step_A=h,forces_eV_A=forces,energies_Ry=energies,curvature_eV_A2=-(forces[1]-forces[0])/(2*h)))
+          result=dict(state=state,axis=axis,rows=rows,scope='frozen-neighbor directional Hessian of a finite-cell smeared DFT energy; no full Hessian or certified derivative error')
+          print(json.dumps(result,indent=2))
+          pathlib.Path('evidence/result.json').write_text(json.dumps(result,indent=2))
+          PY
+          python3 evidence/curvature.py | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cu-curvature-${{ matrix.state }}-${{ matrix.axis }}
+          path: evidence/
+          retention-days: 90
