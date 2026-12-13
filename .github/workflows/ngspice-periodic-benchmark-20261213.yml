@@ -1,0 +1,65 @@
+name: Generic two-phase switched RLC benchmark
+on:
+  push:
+    branches: ['solver/ngspice-periodic-benchmark-20261213']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install and execute independent circuit benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice
+          mkdir -p evidence
+          ngspice --version > evidence/version.txt
+          # Generic solver benchmark, not a private device or research design.
+          cat > evidence/benchmark.cir <<'EOF'
+          Two-phase affine switched RLC solver benchmark
+          VBUS bus 0 48
+          Voff low 0 -0.8
+          Vg1 g1 0 PULSE(0 1 0 1n 1n 30u 50u)
+          Vg2 g2 0 PULSE(0 1 25u 1n 1n 30u 50u)
+          Bc1 gc1 0 V=1-v(g1)
+          Bc2 gc2 0 V=1-v(g2)
+          SH1 bus sw1 g1 0 HIGH
+          SH2 bus sw2 g2 0 HIGH
+          SL1 low sw1 gc1 0 LOW
+          SL2 low sw2 gc2 0 LOW
+          L1 sw1 x1 1m IC=1.3
+          L2 sw2 x2 1m IC=1.3
+          R1 x1 out 0.2
+          R2 x2 out 0.2
+          RC out cap 0.03
+          C1 cap 0 100u IC=28
+          RL out 0 10
+          .model HIGH SW(Ron=0.1 Roff=1e12 Vt=0.5 Vh=0)
+          .model LOW SW(Ron=0.15 Roff=1e12 Vt=0.5 Vh=0)
+          .options reltol=1e-7 abstol=1e-10 vntol=1e-7 method=gear
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          tran 0.2u 30m 29m 0.2u uic
+          wrdata evidence/waveform.dat v(out) i(l1) i(l2)
+          meas tran vavg AVG v(out) FROM=29.95m TO=30m
+          meas tran vpp PP v(out) FROM=29.95m TO=30m
+          meas tran iavg AVG i(l1) FROM=29.95m TO=30m
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b evidence/benchmark.cir | tee evidence/ngspice.log
+          test -s evidence/waveform.dat
+          grep -qi 'vavg' evidence/ngspice.log
+          sha256sum evidence/* > evidence/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-rlc-evidence
+          path: evidence/
+          retention-days: 90
