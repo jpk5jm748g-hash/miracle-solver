@@ -1,0 +1,176 @@
+name: Public latch admittance and standard-cell layout audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/latch-admittance-layout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  characterize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Install standard free solvers and pinned public PDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ngspice python3-venv
+          dpkg-query -W ngspice | tee "$RUNNER_TEMP/evidence/versions.txt"
+          python3 -m venv "$RUNNER_TEMP/volare-env"
+          "$RUNNER_TEMP/volare-env/bin/pip" install volare==0.20.6
+          "$RUNNER_TEMP/volare-env/bin/pip" freeze > "$RUNNER_TEMP/evidence/python_packages.txt"
+          export PDK_ROOT="$RUNNER_TEMP/pdk"
+          "$RUNNER_TEMP/volare-env/bin/volare" enable --pdk sky130 c6d73a35f524070e85faff4a6a9eef49553ebc2b
+          lib="$PDK_ROOT/sky130A/libs.tech/ngspice/sky130.lib.spice"
+          test -r "$lib"
+          (cd "$(dirname "$lib")"; find -L . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$RUNNER_TEMP/evidence/model_manifest.txt"
+          echo "PDK_LIB=$lib" >> "$GITHUB_ENV"
+      - name: Standard cross-coupled inverter admittance
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/evidence"
+          cat > measure.py <<'PY'
+          import pathlib,subprocess,os,math,json,cmath
+          lib=os.environ['PDK_LIB']
+          def run(name,deck):
+              pathlib.Path(name+'.cir').write_text(deck)
+              r=subprocess.run(['ngspice','-b','-o',name+'.log',name+'.cir'],timeout=90)
+              log=pathlib.Path(name+'.log').read_text(errors='replace')
+              assert r.returncode==0 and 'simulation interrupted' not in log.lower() and 'error:' not in log.lower(),log
+          def rows(file):
+              out=[]
+              for line in pathlib.Path(file).read_text().splitlines():
+                  try: out.append([float(x) for x in line.split()])
+                  except ValueError: pass
+              assert out and all(math.isfinite(x) for row in out for x in row)
+              return out
+          def inv(tag,out,gate):
+              return f'Xn{tag} {out} {gate} 0 0 sky130_fd_pr__nfet_01v8 W=1 L=0.15\nXp{tag} {out} {gate} vdd vdd sky130_fd_pr__pfet_01v8 W=2 L=0.15\n'
+          result=[]
+          for corner in ('tt','ff','ss','fs','sf'):
+              h=f'Public SKY130 cross-coupled inverter reference\n.lib "{lib}" {corner}\n.temp 27\nVdd vdd 0 1.8\n'
+              op=corner+'_op'
+              run(op,h+inv('0','m','m')+'.op\n.control\nset wr_singlescale\nset wr_vecnames\nrun\nwrdata '+op+'.dat v(m)\nquit\n.endc\n.end\n')
+              vstar=rows(op+'.dat')[-1][-1]
+              assert .18<vstar<1.62
+              ac=corner+'_ac'
+              deck=h
+              for a,b,s1,s2 in [('q1','b1',1,0),('q2','b2',0,1)]:
+                  deck+=f'V{a} {a} 0 DC {vstar:.12g} AC {s1}\nV{b} {b} 0 DC {vstar:.12g} AC {s2}\n'
+                  deck+=inv(a,a,b)+inv(b,b,a)+f'C{a} {a} 0 5f\nC{b} {b} 0 5f\n'
+              deck+='.ac dec 2 1Meg 100Meg\n.control\nset wr_singlescale\nset wr_vecnames\nrun\nwrdata '+ac+'.dat real(i(vq1)) imag(i(vq1)) real(i(vb1)) imag(i(vb1)) real(i(vq2)) imag(i(vq2)) real(i(vb2)) imag(i(vb2))\nquit\n.endc\n.end\n'
+              run(ac,deck)
+              modes=[]
+              for row in rows(ac+'.dat'):
+                  assert len(row)==9,row
+                  f=row[0]; w=2*math.pi*f
+                  y11,y21,y12,y22=[-complex(row[k],row[k+1]) for k in (1,3,5,7)]
+                  common=(y11+y22+y12+y21)/2
+                  diff=(y11+y22-y12-y21)/2
+                  assert common.imag>0 and diff.imag>0
+                  modes.append(dict(freq_Hz=f,Y_common_S=[common.real,common.imag],Y_diff_S=[diff.real,diff.imag],C_common_F=common.imag/w,C_diff_F=diff.imag/w,lambda_diff_per_s=-diff.real*w/diff.imag,lambda_common_per_s=-common.real*w/common.imag,reciprocity_difference_S=abs(y12-y21),diagonal_difference_S=abs(y11-y22)))
+              tr=corner+'_tr'
+              deck=h+inv('q','q','qb')+inv('b','qb','q')+f'Cq q 0 5f\nCb qb 0 5f\n.ic v(q)={vstar+1e-4:.12g} v(qb)={vstar-1e-4:.12g}\n.tran 0.5p 2n 0 0.5p uic\n.control\nset wr_singlescale\nset wr_vecnames\nrun\nwrdata {tr}.dat v(q) v(qb)\nquit\n.endc\n.end\n'
+              run(tr,deck)
+              rr=rows(tr+'.dat')
+              # Fit differential growth only on the contiguous low-amplitude range.
+              pts=[(r[0],math.log(abs((r[1]-r[2])/2))) for r in rr if r[0]>0 and 2e-4<=abs((r[1]-r[2])/2)<=2e-3]
+              assert len(pts)>=4
+              tx=sum(t for t,z in pts)/len(pts);zz=sum(z for t,z in pts)/len(pts)
+              fit=sum((t-tx)*(z-zz) for t,z in pts)/sum((t-tx)**2 for t,z in pts)
+              a=dict(corner=corner,vstar_V=vstar,modes=modes,transient_fit_per_s=fit,fit_points=len(pts),final_V=rr[-1][1:3])
+              result.append(a)
+              print('ADMITTANCE_POINT',json.dumps(a),flush=True)
+          pathlib.Path('summary.json').write_text(json.dumps(result,indent=2)+'\n')
+          print('PUBLIC_ADMITTANCE_COMPLETE',len(result),flush=True)
+          PY
+          python3 measure.py | tee measurement.log
+      - name: Hash public evidence
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/evidence"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-latch-admittance
+          path: ${{ runner.temp }}/evidence
+          retention-days: 90
+          if-no-files-found: warn
+  layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Install public physical verification tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends magic netgen-lvs python3-venv
+          dpkg-query -W magic netgen-lvs | tee "$RUNNER_TEMP/evidence/versions.txt"
+          python3 -m venv "$RUNNER_TEMP/volare-env"
+          "$RUNNER_TEMP/volare-env/bin/pip" install volare==0.20.6
+          export PDK_ROOT="$RUNNER_TEMP/pdk"
+          "$RUNNER_TEMP/volare-env/bin/volare" enable --pdk sky130 c6d73a35f524070e85faff4a6a9eef49553ebc2b
+          echo "PDK_ROOT=$PDK_ROOT" >> "$GITHUB_ENV"
+      - name: Extract and compare public library DFF
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/evidence"
+          pdk="$PDK_ROOT/sky130A"
+          lib="$pdk/libs.ref/sky130_fd_sc_hd"
+          cell=sky130_fd_sc_hd__dfxtp_1
+          mag="$lib/mag/$cell.mag"
+          test -r "$mag"
+          cp "$mag" .
+          ref="$lib/spice/sky130_fd_sc_hd.spice"
+          test -r "$ref"
+          sha256sum "$mag" "$ref" "$pdk/libs.tech/magic/sky130A.tech" "$pdk/libs.tech/netgen/sky130A_setup.tcl" > source_hashes.txt
+          cat > extract.tcl <<'TCL'
+          load sky130_fd_sc_hd__dfxtp_1
+          select top cell
+          drc style drc(full)
+          drc check
+          drc catchup
+          puts "DRC_COUNT [drc list count total]"
+          puts "DRC_REASONS [drc listall why]"
+          extract all
+          ext2spice lvs
+          ext2spice -o dfxtp_extracted.spice
+          gds write dfxtp_reference.gds
+          quit -noprompt
+          TCL
+          magic -dnull -noconsole -rcfile "$pdk/libs.tech/magic/sky130A.magicrc" extract.tcl </dev/null > magic.log 2>&1
+          cat magic.log
+          test -s dfxtp_extracted.spice
+          netgen=$(command -v netgen-lvs || command -v netgen)
+          "$netgen" -batch lvs "dfxtp_extracted.spice $cell" "$ref $cell" "$pdk/libs.tech/netgen/sky130A_setup.tcl" lvs.out > netgen.log 2>&1
+          cat lvs.out
+          grep -E 'Circuits match uniquely|Netlists match uniquely' lvs.out
+          echo PUBLIC_DFF_REFERENCE_LVS_PASS
+      - name: Hash public layout evidence
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/evidence"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-dff-layout
+          path: ${{ runner.temp }}/evidence
+          retention-days: 90
+          if-no-files-found: warn
