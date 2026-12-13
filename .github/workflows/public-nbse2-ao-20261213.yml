@@ -1,0 +1,39 @@
+name: Public NbSe2 AO displacement reference
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/nbse2_ao_20261213.py'
+      - '.github/workflows/public-nbse2-ao-20261213.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        mesh: [32,48]
+        delta: ['-0.01','0.00','0.01']
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 pyscf==2.10.0
+      - shell: bash
+        run: |
+          set -o pipefail
+          python -u benchmarks/nbse2_ao_20261213.py ${{ matrix.mesh }} "${{ matrix.delta }}" 2>&1 | tee calculation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ao-${{ matrix.mesh }}-${{ matrix.delta }}
+          retention-days: 90
+          path: |
+            outputs/
+            calculation.log
