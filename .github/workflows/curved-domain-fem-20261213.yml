@@ -1,0 +1,138 @@
+name: Generic curved domain heat flow eigenstrain FEM
+on:
+  push:
+    branches: [benchmark/curved-domain-fem-20261213]
+    paths: ['.github/workflows/curved-domain-fem-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install FEM
+        run: pip install scikit-fem==12.0.2 numpy scipy
+      - name: Generic toroidal FEM verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p result
+          cat > result/curved_fem.py <<'PY'
+          import numpy as np, scipy, skfem, json, sys, pathlib
+          from scipy.spatial import cKDTree
+          from scipy.sparse import bmat
+          from skfem import *
+          from skfem.helpers import grad, ddot, div, sym_grad, dot
+          from skfem.models.poisson import laplace
+          from skfem.models.elasticity import linear_elasticity
+          R=4.
+          def torus(ref,nphi,ellipse=1.,twist=False):
+              # Dimensionless generic test, no device-specific material or geometry.
+              cross=MeshTri.init_circle(ref)
+              xy=cross.p.T.copy()
+              n=len(xy); ts=np.sort(cross.t.T,axis=1)
+              neg=cKDTree(xy).query(-xy)[1] if twist else np.arange(n)
+              if twist:
+                  assert np.max(np.linalg.norm(xy[neg]+xy,axis=1))<1e-12
+                  assert {tuple(x) for x in np.sort(neg[ts],axis=1)}=={tuple(x) for x in ts}
+              pts=[]
+              for j in range(nphi):
+                  ph=2*np.pi*j/nphi; th=ph/2 if twist else 0.
+                  a=xy[:,0]; b=ellipse*xy[:,1]
+                  r=R+a*np.cos(th)-b*np.sin(th); z=a*np.sin(th)+b*np.cos(th)
+                  pts.append(np.c_[r*np.cos(ph),r*np.sin(ph),z])
+              tet=[]
+              for j in range(nphi):
+                  lo=j*n+np.arange(n)
+                  hi=(j+1)*n+np.arange(n) if j<nphi-1 else neg
+                  for a,b,c in ts:
+                      tet.extend([[lo[a],lo[b],lo[c],hi[c]],[lo[a],lo[b],hi[b],hi[c]],[lo[a],hi[a],hi[b],hi[c]]])
+              mesh=MeshTet(np.vstack(pts).T,np.array(tet,dtype=np.int32).T)
+              v=mesh.p[:,mesh.t]
+              det=np.linalg.det(np.transpose(v[:,1:]-v[:,:1],(2,0,1)))
+              assert np.min(np.abs(det))>1e-12
+              return mesh,float(np.sum(abs(det))/6)
+          def exact(x):
+              rho=np.hypot(x[0],x[1])
+              return 1-(rho-R)**2-x[2]**2
+          @LinearForm
+          def thermal_load(v,w):
+              rho=np.hypot(w.x[0],w.x[1])
+              return (4+2*(rho-R)/rho)*v
+          @Functional
+          def heaterr(w):
+              return (w.uh-exact(w.x))**2
+          @LinearForm
+          def expansion(v,w):
+              e=.01*(1+.4*w.x[2])
+              return (3*2.+2*1.)*e*div(v)
+          @Functional
+          def eigen_energy(w):
+              e=.01*(1+.4*w.x[2])
+              eps=sym_grad(w.uh)
+              tr=div(w.uh)-3*e
+              return (ddot(eps,eps)-2*e*div(w.uh)+3*e**2)+tr**2
+          @BilinearForm
+          def visc(u,v,w): return ddot(grad(u),grad(v))
+          @BilinearForm
+          def incompress(u,q,w): return div(u)*q
+          @LinearForm
+          def tangent(v,w):
+              rho2=w.x[0]**2+w.x[1]**2
+              return (-w.x[1]*v[0]+w.x[0]*v[1])/rho2
+          @Functional
+          def divnorm(w): return div(w.uh)**2
+          results=[]
+          for ref,nphi in [(1,16),(2,32)]:
+              mesh,vol=torus(ref,nphi)
+              b=Basis(mesh,ElementTetP1(),intorder=5)
+              d=b.get_dofs().all()
+              u=solve(*condense(asm(laplace,b),asm(thermal_load,b),D=d,x=exact(b.doflocs)))
+              he=float(np.sqrt(heaterr.assemble(b,uh=b.interpolate(u))))
+              e=Basis(mesh,ElementVector(ElementTetP1()),intorder=4)
+              K=asm(linear_elasticity(2.,1.),e); f=asm(expansion,e)
+              de=e.get_dofs().all()
+              eu=solve(*condense(K,f,D=de))
+              free=np.setdiff1d(np.arange(e.N),de)
+              ee=float(eigen_energy.assemble(e,uh=e.interpolate(eu)))
+              residual=float(np.linalg.norm((K@eu-f)[free]))
+              result=dict(kind='heat_and_clamped_eigenstrain',ref=ref,nphi=nphi,tets=int(mesh.nelements),volume=vol,thermal_L2=he,elastic_energy=ee,elastic_free_residual=residual)
+              results.append(result)
+              np.savez_compressed(f'result/solid_{ref}.npz',p=mesh.p,t=mesh.t,heat=u,displacement=eu)
+              assert he>0 and ee>=0 and residual<1e-8
+          for twist in [False,True]:
+              for ref,nphi in [(1,16),(2,32)]:
+                  mesh,vol=torus(ref,nphi,.7,twist)
+                  U=Basis(mesh,ElementVector(ElementTetP2()),intorder=4)
+                  P=Basis(mesh,ElementTetP1(),intorder=4)
+                  K=asm(visc,U); B=asm(incompress,U,P); f=asm(tangent,U)
+                  mat=bmat([[K,-B.T],[-B,None]],format='csr')
+                  rhs=np.r_[f,np.zeros(P.N)]
+                  d=np.r_[U.get_dofs().all(),U.N]
+                  x=solve(*condense(mat,rhs,D=d))
+                  u=x[:U.N]; p=x[U.N:]
+                  wk=float(f@u); ed=float(u@(K@u)); weak=float(np.linalg.norm(B@u))
+                  dn=float(np.sqrt(divnorm.assemble(U,uh=U.interpolate(u))))
+                  res=dict(kind='creeping_flow',twist=twist,ref=ref,nphi=nphi,tets=int(mesh.nelements),volume=vol,velocity_dofs=U.N,pressure_dofs=P.N,work=wk,dissipation=ed,weak_divergence=weak,divergence_L2=dn,conductance=wk/(2*np.pi)**2,energy_error=abs(wk-ed))
+                  results.append(res)
+                  np.savez_compressed(f'result/flow_{int(twist)}_{ref}.npz',p=mesh.p,t=mesh.t,velocity=u,pressure=p)
+                  assert wk>0 and weak<1e-8 and abs(wk-ed)<1e-8
+          assert results[1]['thermal_L2']<results[0]['thermal_L2']
+          out=dict(scope='generic dimensionless faceted torus; manufactured heat, clamped linear eigenstrain, steady creeping flow; no physical device or material',python=sys.version,numpy=np.__version__,scipy=scipy.__version__,skfem=skfem.__version__,results=results)
+          print(json.dumps(out,indent=2))
+          PY
+          python result/curved_fem.py | tee result/results.json
+          pip freeze > result/environment.txt
+          (cd result && sha256sum curved_fem.py results.json environment.txt *.npz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: curved-fem-results
+          path: result/
+          retention-days: 90
