@@ -1,0 +1,94 @@
+name: Public Si3N4 GFN1-xTB interpolation midpoint
+on:
+  push:
+    paths:
+      - '.github/workflows/public-si3n4-midpoint-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        q: [0, -1]
+    env:
+      OMP_NUM_THREADS: '4'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install tested periodic semiempirical evaluator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgfortran5 libgomp1 libopenblas0-pthread
+          python -m pip install numpy==1.26.4 tblite==0.8.0
+          python -c 'import tblite.interface'
+          python -m pip freeze | tee environment.txt
+      - name: Verify published structures
+        run: |
+          curl -fL --retry 1 --connect-timeout 15 --max-time 60 'https://zenodo.org/records/18887677/files/HSE_struc.tar.gz?download=1' -o HSE_struc.tar.gz
+          echo '9afdde6fb284dfa471b74db4eeea5947e89815d2d2b92ae0c4eac9a3fb177564  HSE_struc.tar.gz' | sha256sum -c -
+      - name: Calculate midpoint on specified same-index minimum-image path
+        run: |
+          cat > evaluate.py <<'PY'
+          import sys,tarfile,numpy as np,json,hashlib,pathlib
+          from tblite.interface import Calculator
+          q=int(sys.argv[1])
+          def read(tag):
+              with tarfile.open('HSE_struc.tar.gz') as f:
+                  matches=[m for m in f.getmembers() if m.isfile() and m.name.endswith('/'+tag+'/HSE_'+tag+'_struc_001.xyz')]
+                  assert len(matches)==1
+                  raw=f.extractfile(matches[0]).read()
+              l=raw.decode().splitlines()
+              assert int(l[0])==280 and l[1].split()[0]=='ABC'
+              abc=np.array([float(t) for t in l[1].split()[1:]])
+              z=np.array([{'Si':14,'N':7}[s.split()[0]] for s in l[2:] if s.strip()])
+              p=np.array([[float(t) for t in s.split()[1:4]] for s in l[2:] if s.strip()])
+              assert len(z)==280 and sum(z==14)==120 and sum(z==7)==160 and np.isfinite(p).all()
+              return z,p,abc,hashlib.sha256(raw).hexdigest()
+          z,a,L,ha=read('q0'); zz,b,LL,hb=read('q-1')
+          assert np.array_equal(z,zz) and np.array_equal(L,LL)
+          assert np.allclose(L,14.648813458302765,rtol=0,atol=1e-8)
+          assert ha=='5e840f37aae79cffb4c996d5c640b9b016232b88295f3032e91e1b233a9182c7'
+          assert hb=='782e465096cc5bfb66c472c63837b7f8188f452c157686e18f4ed49d03ec6b89'
+          delta=b-a; delta-=np.rint(delta/L)*L
+          p=a+0.5*delta
+          np.savez('midpoint_input.npz',Z=z,positions_A=p,cell_A=L,delta_A=delta)
+          bohr=0.529177210903
+          calc=Calculator('GFN1-xTB',z,np.ascontiguousarray(p/bohr),charge=float(q),uhf=abs(q),lattice=np.diag(L/bohr),periodic=np.ones(3,dtype=bool))
+          calc.set('accuracy',1.0)
+          calc.set('max-iter',100)
+          calc.set('verbosity',2)
+          result=calc.singlepoint()
+          e=float(result.get('energy')); grad=np.asarray(result.get('gradient')); charges=np.asarray(result.get('charges'))
+          assert np.isfinite(e) and np.isfinite(grad).all() and np.isfinite(charges).all() and abs(float(charges.sum())-q)<1e-5
+          np.savez('midpoint_output.npz',energy_Ha=e,gradient_Ha_per_bohr=grad,charges_e=charges)
+          d={'q':q,'x':0.5,'energy_Ha':e,'dE_dx_Ha':float(np.sum(grad*delta/bohr)),'max_gradient_Ha_per_bohr':float(np.max(np.linalg.norm(grad,axis=1))),'sum_atomic_charges_e':float(charges.sum()),'scope':'single fixed-geometry point on specified path, not NEB, minimum or activation barrier'}
+          pathlib.Path('result.json').write_text(json.dumps(d,indent=2)+'\n')
+          print('RESULT '+json.dumps(d),flush=True)
+          PY
+          set +e
+          timeout 480 python -u evaluate.py '${{ matrix.q }}' > endpoint.log 2>&1
+          rc=$?
+          set -e
+          echo "CASE exit=$rc"
+          tail -60 endpoint.log
+          test "$rc" = 0
+      - name: Preserve original inputs and outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: midpoint-q${{ matrix.q }}
+          path: |
+            evaluate.py
+            environment.txt
+            endpoint.log
+            midpoint_input.npz
+            midpoint_output.npz
+            result.json
+          retention-days: 90
