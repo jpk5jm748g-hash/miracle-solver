@@ -1,0 +1,79 @@
+name: Generic finite three-dimensional vector coupler benchmark
+on:
+  push:
+    branches: ["solver/finite-vector-coupler-20261213"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep
+          dpkg-query -W python3-meep
+      - name: Solve reference and finite staircase directional coupler
+        run: |
+          cat > coupler.py <<'PY'
+          import meep as mp, numpy as np, json, math
+          from pathlib import Path
+          # Generic lossless oxide-clad SOI directional coupler, units micrometres.
+          # Staircase transition is an explicit geometry, not a smooth bend or PDK layout.
+          f=1/1.55; L=11.91; t=2.; lead=3.; pad=1.; sep0=1.8; sep1=.65
+          half=L/2+t+lead+pad
+          si=mp.Medium(index=3.476); ox=mp.Medium(index=1.444)
+          def rail(x0,x1,y):
+              return mp.Block(center=mp.Vector3((x0+x1)/2,y,0),size=mp.Vector3(x1-x0,.45,.22),material=si)
+          def geo(ref):
+              if ref:return [rail(-half,half,sep0/2)]
+              g=[]
+              for sign in [1,-1]:
+                  g += [rail(-half,-L/2-t,sign*sep0/2),rail(-L/2,L/2,sign*sep1/2),rail(L/2+t,half,sign*sep0/2)]
+                  n=16
+                  for i in range(n):
+                      a=i/n;b=(i+1)/n;u=(a+b)/2
+                      s=(1-math.cos(math.pi*u))/2
+                      y=sign*(sep0+(sep1-sep0)*s)/2
+                      g += [rail(-L/2-t+a*t,-L/2-t+b*t,y),rail(L/2+t-b*t,L/2+t-a*t,y)]
+              return g
+          def run(res,ref,extra):
+              y=sep0/2
+              sx=-L/2-t-lead+.65; ix=sx+.75; oxpos=L/2+t+lead-.75
+              src=mp.EigenModeSource(src=mp.GaussianSource(f,fwidth=.12),center=mp.Vector3(sx,y,0),size=mp.Vector3(0,1.5,1.5),eig_band=1,eig_match_freq=True,eig_parity=mp.EVEN_Z,direction=mp.X)
+              sim=mp.Simulation(cell_size=mp.Vector3(2*half,5,3.4),boundary_layers=[mp.PML(pad)],geometry=geo(ref),default_material=ox,sources=[src],resolution=res,symmetries=[mp.Mirror(mp.Z,phase=1)])
+              def mon(x,y):return sim.add_mode_monitor(f,0,1,mp.ModeRegion(center=mp.Vector3(x,y,0),size=mp.Vector3(0,1.5,1.5),direction=mp.X))
+              m=[mon(ix,y),mon(oxpos,y)]
+              if not ref:m+=[mon(oxpos,-y),mon(ix,-y)]
+              sim.run(until_after_sources=extra)
+              out=[]
+              for mm in m:
+                  a=sim.get_eigenmode_coefficients(mm,[1],eig_parity=mp.EVEN_Z).alpha[0,0,:]
+                  out.append([[float(x.real),float(x.imag)] for x in a])
+              sim.reset_meep()
+              return out
+          rows=[]
+          for res in [12,16]:
+              ref=run(res,True,75); coupler=run(res,False,100)
+              conv=lambda a:complex(*a)
+              inc=abs(conv(ref[0][0]))**2
+              assert inc>0
+              through=abs(conv(coupler[1][0]))**2/inc
+              cross=abs(conv(coupler[2][0]))**2/inc
+              refl=(abs(conv(coupler[0][1]))**2+abs(conv(coupler[3][1]))**2)/inc
+              row=dict(resolution=res,ref=ref,coupler=coupler,incident=inc,reference_transmission=abs(conv(ref[1][0]))**2/inc,through=through,cross=cross,reflection=refl,unaccounted=1-through-cross-refl)
+              rows.append(row);print('MODE_RESULT='+json.dumps(row),flush=True)
+              Path('scattering.json').write_text(json.dumps(rows,indent=2))
+          print('VERSION='+str(mp.__version__))
+          PY
+          OMP_NUM_THREADS=2 /usr/bin/python3 coupler.py 2>&1 | tee meep.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: finite-vector-coupler
+          path: |
+            coupler.py
+            scattering.json
+            meep.log
+          retention-days: 90
