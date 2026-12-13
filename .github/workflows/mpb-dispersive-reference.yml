@@ -1,0 +1,63 @@
+name: Public dispersive dielectric waveguide reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/mpb-dispersive-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-test
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+            numpy
+            -c conda-forge
+          cache-environment: true
+      - name: Public generic straight waveguide dispersion and dimension sensitivity
+        run: |
+          mkdir -p results
+          python - <<'PY' | tee results/solver.log
+          import meep as mp
+          from meep import mpb
+          import numpy as np,json,platform
+          # Public Sellmeier reference films, not a calibrated foundry stack.
+          def eps(lam,A,B):
+              return 1+sum(a*lam**2/(lam**2-b**2) for a,b in zip(A,B))
+          f0=1/1.55
+          freqs=np.linspace(f0-.035,f0+.035,7)
+          out=[]
+          for res,w,h in [(24,1.5,.8),(32,1.5,.8),(40,1.5,.8),(32,1.48,.8),(32,1.52,.8),(32,1.5,.78),(32,1.5,.82)]:
+              ks=[]
+              for f in freqs:
+                  e1=eps(1/f,[3.0249,40314],[.1353406,1239.842])
+                  e2=eps(1/f,[.6961663,.4079426,.8974794],[.06840408,.1162414,9.896161])
+                  ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(0,5,5)),
+                       geometry=[mp.Block(size=mp.Vector3(mp.inf,w,h),material=mp.Medium(epsilon=e1))],
+                       default_material=mp.Medium(epsilon=e2),resolution=res,num_bands=1,tolerance=1e-10)
+                  k=ms.find_k(mp.EVEN_Z,float(f),1,1,mp.Vector3(1),1e-9,1.8*f,1.445*f,2.05*f)[0]
+                  ks.append(float(k))
+              assert np.all(np.isfinite(ks))
+              rec=dict(resolution=res,width=w,height=h,frequency=freqs.tolist(),k=ks)
+              out.append(rec)
+              print("MPB_DISPERSIVE",json.dumps(rec),flush=True)
+          with open('results/dispersion.json','w') as fp: json.dump(out,fp,indent=2)
+          print("MPB_VERSION",mp.__version__,platform.python_version())
+          PY
+          micromamba list > results/environment.txt
+          sha256sum results/* > results/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-dispersive-reference
+          path: results/
+          retention-days: 90
