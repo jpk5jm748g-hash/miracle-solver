@@ -1,0 +1,33 @@
+name: Retrieve public December 2026 nuclear evaluation tables
+on:
+  push:
+    branches: [public-ame2020-check-20261129]
+    paths: ['.github/workflows/public-evaluations-2026.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retrieval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Retrieve original public AMDC tables from ANL mirror
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p public-data
+          curl -fL --retry 1 --connect-timeout 10 --max-time 45 https://www.anl.gov/sites/www/files/2026-12/mass_1.mas26.txt -o public-data/mass_1.mas26.txt
+          curl -fL --retry 1 --connect-timeout 10 --max-time 45 https://www.anl.gov/sites/www/files/2026-11/nubase.mas26.txt -o public-data/nubase.mas26.txt
+          grep -m 1 'Ame2026 atomic mass evaluation' public-data/mass_1.mas26.txt
+          grep -m 1 'NUBASE2026' public-data/nubase.mas26.txt
+          test "$(wc -l < public-data/mass_1.mas26.txt)" -gt 3700
+          test "$(wc -l < public-data/nubase.mas26.txt)" -gt 6100
+          cd public-data
+          sha256sum *.txt | tee SHA256SUMS.txt
+          wc -l *.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-evaluations-2026
+          path: public-data/
+          retention-days: 90
