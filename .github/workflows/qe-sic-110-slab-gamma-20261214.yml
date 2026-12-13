@@ -49,7 +49,7 @@ jobs:
       - name: Recover public relaxed slab inputs
         uses: actions/download-artifact@v4
         with:
-          name: public-sic110-gamma-${{ matrix.cells }}
+          name: public-sic110-slab-${{ matrix.cells }}
           run-id: 49106725867
           github-token: ${{ github.token }}
           path: prior
@@ -67,25 +67,11 @@ jobs:
           output=(p/'relax.out').read_text()
           assert 'bfgs converged' in output and 'JOB DONE' in output
           final=output.split('Begin final coordinates')[-1].split('End final coordinates')[0]
-          atoms=re.findall(r'^\s*(?:Si|C)\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+\s*      - name: Preserve inputs and solver logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: public-sic110-slab-${{ matrix.cells }}
-          path: |
-            evidence/version.txt
-            evidence/environment.txt
-            evidence/pseudo-SHA256.txt
-            evidence/*.in
-            evidence/*.out
-            evidence/*.dyn
-            evidence/*.modes
-          retention-days: 90
-,final,re.M)
+          atoms=[a.strip() for a in final.splitlines() if a.split() and a.split()[0] in ('Si','C')]
           assert len(atoms) in (12,16)
           source=source.replace("calculation='relax'","calculation='scf'").replace(", nstep=40, forc_conv_thr=5.0d-4, etot_conv_thr=1.0d-5","")
           source=re.sub(r'&IONS[\s\S]*?\n\s*/','',source)
-          source=re.sub(r'ATOMIC_POSITIONS angstrom[\s\S]*?K_POINTS automatic','ATOMIC_POSITIONS angstrom\n'+'\n'.join(a.strip() for a in atoms)+'\nK_POINTS automatic',source)
+          source=re.sub(r'ATOMIC_POSITIONS angstrom[\s\S]*?K_POINTS automatic',lambda m:'ATOMIC_POSITIONS angstrom\n'+'\n'.join(atoms)+'\nK_POINTS automatic',source)
           Path('evidence/scf.in').write_text(source)
           Path('evidence/prior_relax.in').write_text((p/'relax.in').read_text())
           Path('evidence/prior_relax.out').write_text(output)
@@ -115,14 +101,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: public-sic110-slab-${{ matrix.cells }}
+          name: public-sic110-gamma-${{ matrix.cells }}
           path: |
             evidence/version.txt
             evidence/environment.txt
             evidence/pseudo-SHA256.txt
-            evidence/pseudo/*.UPF
-            evidence/make_slab.py
-            evidence/construction.log
-            evidence/relax.in
-            evidence/relax.out
+            evidence/*.in
+            evidence/*.out
+            evidence/*.dyn
+            evidence/*.modes
           retention-days: 90
