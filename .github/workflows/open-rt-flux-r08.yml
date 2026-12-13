@@ -1,0 +1,152 @@
+name: Public exact equilibrium and continuum electrostatic certificate
+on:
+  push:
+    branches: [solver/rt-flux-certificate-r08-20261213]
+    paths: ['.github/workflows/open-rt-flux-r08.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certificate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - name: Install specialist FEM
+        run: |
+          python3 -m venv /tmp/fem
+          /tmp/fem/bin/pip install --disable-pip-version-check numpy==2.2.6 scipy==1.15.3 scikit-fem==12.0.2
+          mkdir -p results
+          /tmp/fem/bin/pip freeze > results/environment.txt
+      - name: Construct and certify primal and equilibrated flux
+        shell: bash
+        run: |
+          set -o pipefail
+          cat > results/certify.py <<'PY'
+          import numpy as np, json, math
+          from collections import deque, defaultdict
+          from fractions import Fraction as Q
+          from scipy.sparse import coo_matrix, bmat
+          from scipy.sparse.linalg import spsolve
+          from skfem import MeshTet, Basis, ElementTetP1, asm, condense, solve
+          from skfem.models.poisson import laplace
+          S=10**9
+          EPS_PN=Q(88541878128,10**10)
+          def axis(xs,n):
+              return np.array([a*n+(b-a)*i for a,b in zip(xs[:-1],xs[1:]) for i in range(n)]+[xs[-1]*n])
+          def sqrt_up(q):
+              assert q>=0
+              M=10**12
+              return Q(math.isqrt(q.numerator*M*M//q.denominator)+1,M)
+          def run(n):
+              # Generic public reference, not private device.
+              # All coordinates are integers; physical geometry is these coordinates divided by n.
+              g=20*n
+              m=MeshTet.init_tensor(axis([0,5,10,30,35,40],n),axis([0,3,5,15,17,20],n),axis([0,10,20],n))
+              p=np.rint(m.p.T).astype(np.int64); t=m.t.T; faces=m.facets.T; f2t=m.f2t.T
+              V=p[t]
+              xyz=p[faces]
+              bot=np.all(xyz[:,:,2]==0,axis=1)
+              top=np.all(xyz[:,:,2]==g,axis=1)
+              hot=bot & np.all((xyz[:,:,0]>=10*n)&(xyz[:,:,0]<=30*n)&(xyz[:,:,1]>=5*n)&(xyz[:,:,1]<=15*n),axis=1)
+              cold=top | (bot & (np.all(xyz[:,:,0]<=5*n,axis=1)|np.all(xyz[:,:,0]>=35*n,axis=1)|np.all(xyz[:,:,1]<=3*n,axis=1)|np.all(xyz[:,:,1]>=17*n,axis=1)))
+              assert not np.any(hot&cold)
+              boundary=f2t[:,1]<0
+              assert np.all(boundary[hot|cold])
+              h=np.unique(faces[hot]); c=np.unique(faces[cold])
+              assert not np.intersect1d(h,c).size
+              b=Basis(m,ElementTetP1())
+              u=b.zeros(); u[h]=1.
+              u=solve(*condense(asm(laplace,b),x=u,D=np.union1d(h,c)))
+              ui=np.rint(u*S).astype(np.int64)
+              assert np.all(ui[h]==S) and np.all(ui[c]==0)
+              # Map opposite-vertex faces to globally oriented flux unknowns.
+              lookup={tuple(sorted(f)):i for i,f in enumerate(faces)}
+              fi=np.array([[lookup[tuple(sorted(np.delete(tv,k)))] for k in range(4)] for tv in t])
+              sig=np.where(f2t[fi,0]==np.arange(len(t))[:,None],1,-1)
+              assert np.all((f2t[fi,0]==np.arange(len(t))[:,None])|(f2t[fi,1]==np.arange(len(t))[:,None]))
+              norms=[]
+              for i in range(4):
+                  j,k,l=[a for a in range(4) if a!=i]
+                  N=np.cross(V[:,k]-V[:,j],V[:,l]-V[:,j])
+                  N*=np.where(np.sum(N*(V[:,i]-V[:,j]),axis=1)>0,-1,1)[:,None]
+                  norms.append(N)
+              normals=np.stack(norms,axis=1)
+              det=np.abs(np.sum((V[:,1]-V[:,0])*np.cross(V[:,2]-V[:,0],V[:,3]-V[:,0]),axis=1))
+              assert np.all(det>0)
+              vol=det/6.
+              grad=-np.sum(normals*(ui[t]/S)[:,:,None],axis=1)/det[:,None]
+              # RT0 basis (x-v_i)/(3 volume); constrain each tetra divergence to zero.
+              vf=V.astype(float); mean=vf.mean(axis=1)
+              ex2=(np.sum(vf*vf,axis=(1,2))+np.sum(vf.sum(axis=1)**2,axis=1))/20.
+              vm=np.einsum('tik,tk->ti',vf,mean)
+              loc=(ex2[:,None,None]-vm[:,:,None]-vm[:,None,:]+np.einsum('tik,tjk->tij',vf,vf))/(9*vol[:,None,None])
+              loc*=sig[:,:,None]*sig[:,None,:]
+              nf=len(faces); nt=len(t)
+              M=coo_matrix((loc.ravel(),(np.broadcast_to(fi[:,:,None],loc.shape).ravel(),np.broadcast_to(fi[:,None,:],loc.shape).ravel())),shape=(nf,nf)).tocsr()
+              B=coo_matrix((sig.ravel(),(np.repeat(np.arange(nt),4),fi.ravel())),shape=(nt,nf)).tocsr()
+              rhs=np.zeros(nf)
+              np.add.at(rhs,fi.ravel(),(np.einsum('tik,tk->ti',mean[:,None,:]-vf,grad)*sig/3).ravel())
+              free=np.flatnonzero(~boundary|hot|cold)
+              K=bmat([[M[free][:,free],B[:,free].T],[B[:,free],None]],format='csr')
+              z=spsolve(K,np.r_[rhs[free],np.zeros(nt)])
+              assert np.all(np.isfinite(z))
+              flux=np.zeros(nf,dtype=np.int64);flux[free]=np.rint(z[:len(free)]*S).astype(np.int64)
+              # Exact integer correction by a spanning tree rooted at Dirichlet exterior.
+              root=nt; adj=[[] for _ in range(nt+1)]
+              for f in free:
+                  a,b0=map(int,f2t[f]); b0=root if b0<0 else b0
+                  adj[a].append((b0,int(f))); adj[b0].append((a,int(f)))
+              par={root:(-1,-1)};order=[root]
+              for a in order:
+                  for b0,f in adj[a]:
+                      if b0 not in par: par[b0]=(a,f);order.append(b0)
+              assert len(order)==nt+1
+              res=[int(x) for x in np.sum(sig*flux[fi],axis=1)]
+              maxcorr=0
+              for a in reversed(order[1:]):
+                  b0,f=par[a]; s=1 if f2t[f,0]==a else -1
+                  corr=-s*res[a];flux[f]+=corr;maxcorr=max(maxcorr,abs(corr))
+                  if b0!=root: res[b0]+=res[a]
+                  res[a]=0
+              assert np.all(np.sum(sig*flux[fi],axis=1)==0)
+              assert np.all(flux[boundary&~(hot|cold)]==0)
+              # Integer exact integration of constant primal gradients and divergence-free RT0.
+              # gradient numerator -sum p_i N_i; flux numerator -2 sum f_i v_i.
+              # Both share denominator det*S, and volume det/6.
+              agg=defaultdict(lambda:[0,0,0,0])
+              for d,uv,N,v,fs in zip(det,ui[t],normals,V,sig*flux[fi]):
+                  d=int(d)
+                  a=[-sum(int(uv[i])*int(N[i,j]) for i in range(4)) for j in range(3)]
+                  q=[-2*sum(int(fs[i])*int(v[i,j]) for i in range(4)) for j in range(3)]
+                  acc=agg[d]
+                  acc[0]+=sum(x*x for x in a)
+                  acc[1]+=sum(2*x*y-y*y for x,y in zip(a,q))
+                  acc[2]+=a[2]**2-a[0]**2-a[1]**2
+                  acc[3]+=sum((x-y)**2 for x,y in zip(a,q))
+              P,D,J,delta=[sum((Q(acc[i],6*d*S*S) for d,acc in agg.items()),Q(0)) for i in range(4)]
+              assert P-D==delta and delta>=0
+              F=EPS_PN*J/(2*g)
+              err=EPS_PN*sqrt_up(P*delta)/g
+              assert P>0
+              # Store all integer witness arrays so admissibility and integrals can be rechecked.
+              np.savez_compressed('results/witness_%d.npz'%n,coordinates=p,tetrahedra=t,faces=faces,face_to_tet=f2t,hot=hot,cold=cold,potential_numerator=ui,flux_numerator=flux,scale=S,gap=g)
+              row=dict(mesh=n,tetrahedra=nt,scalar_dofs=len(p),flux_dofs=len(free),max_integer_correction=maxcorr,exact_equilibrium=True,energy_upper=str(P),energy_lower=str(D),energy_gap=str(delta),relative_energy_gap=float(delta/P),force_pN_V2=float(F),radius_pN_V2=float(err),relative_radius=float(err/abs(F)) if F else None,force_lower_rational=str(F-err),force_upper_rational=str(F+err))
+              print('CERTIFICATE',json.dumps(row),flush=True)
+              return row
+          rows=[run(n) for n in (1,2,3,4)]
+          out=dict(scope='public affine prism, constant permittivity, exact integer witnesses; not physical device',rows=rows)
+          with open('results/result.json','w') as f:json.dump(out,f,indent=2)
+          print('COMPLETE',flush=True)
+          PY
+          /tmp/fem/bin/python -u results/certify.py | tee results/solver.log
+          (cd results && sha256sum *.py *.json *.npz *.txt solver.log > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS.txt)
+      - name: Preserve original witnesses and output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-rt-flux-r08
+          path: results/
+          retention-days: 90
