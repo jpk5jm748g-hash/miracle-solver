@@ -1,0 +1,111 @@
+name: Continuous-phase rational two-slot tester benchmark
+on:
+  push:
+    branches: ["solver/covariant-bell-grid-20261213"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==1.26.4 cvxpy==1.6.5 scs==3.2.7
+      - name: Solve and certify
+        run: |
+          cat > certify.py <<'PY'
+          import numpy as np, cvxpy as cp, json, math
+          from fractions import Fraction as F
+          from pathlib import Path
+          I=lambda n:np.array([[F(int(i==j)) for j in range(n)] for i in range(n)],dtype=object)
+          Q=np.array([((i>>3)&1)+((i>>1)&1) for i in range(16)])
+          M0=(Q[:,None]==Q[None,:]).astype(int); M1=(abs(Q[:,None]-Q[None,:])==1).astype(int)
+          q=np.array([(i>>1)&1 for i in range(8)]); M8=(q[:,None]==q[None,:]).astype(int)
+          def pt(A): n=len(A)//2;return A[:n,:n]+A[n:,n:]
+          def J(r):
+              v=np.array([F(1),F(0),F(0),r],dtype=object); a=np.outer(v,v);a[1,1]+=1-r*r;return np.kron(a,a)
+          def C(r,e):
+              a=J(r);return (2+(r*r-e)**2)*M0*a-M1*a
+          g=[F(1,2)+F(i,32) for i in range(9)]; es=[r*r for r in g];n=len(es)
+          c=[[np.asarray(C(r,e),float) for e in es] for r in g]
+          def sparse(x):
+              z=np.rint(np.asarray(x)*10**7).astype(np.int64)
+              return [[i,j,int(z[i,j])] for i in range(len(z)) for j in range(i,len(z)) if z[i,j]]
+          def unpack(a,n):
+              z=np.full((n,n),F(0),dtype=object)
+              for i,j,v in a:z[i,j]=z[j,i]=F(v,10**7)
+              return z
+          if not Path('witness.json').exists():
+              T=[cp.Variable((16,16),symmetric=True) for e in es]
+              S=cp.Variable((8,8),symmetric=True);R=cp.Variable((2,2),symmetric=True);t=cp.Variable()
+              con=[x>>0 for x in T]+[S>>0,R>>0,cp.multiply(M0,sum(T))==cp.kron(np.eye(2),S),pt(S)==cp.kron(np.eye(2),R),cp.trace(R)==1]
+              for row in c:con+=[sum(cp.trace(x@A) for x,A in zip(T,row))<=t]
+              p=cp.Problem(cp.Minimize(t),con);p.solve(solver='SCS',eps=2e-7,max_iters=100000)
+              Y=cp.Variable((16,16),symmetric=True);Z=cp.Variable((4,4),symmetric=True);l=cp.Variable();w=cp.Variable(len(g),nonneg=True)
+              con=[cp.sum(w)==1,cp.multiply(M0,Y)==Y,pt(Y)>>cp.kron(np.eye(2),Z),pt(Z)>>l*np.eye(2)]
+              for k in range(n):con+=[sum(w[j]*c[j][k] for j in range(len(g)))-Y>>0]
+              d=cp.Problem(cp.Maximize(l),con);d.solve(solver='SCS',eps=2e-7,max_iters=100000)
+              assert p.status in ('optimal','optimal_inaccurate') and d.status in ('optimal','optimal_inaccurate')
+              raw=dict(T=[sparse(x.value) for x in T],S=sparse(S.value),R=sparse(R.value),Y=sparse(Y.value),Z=sparse(Z.value),l=round(float(l.value)*10**7),w=[round(float(x)*10**7) for x in w.value],float_primal=p.value,float_dual=d.value)
+              Path('witness.json').write_text(json.dumps(raw,separators=(',',':')))
+          else:raw=json.loads(Path('witness.json').read_text())
+          def pd(A):
+              A=A.copy();assert np.array_equal(A,A.T) and all(isinstance(v,F) for v in A.flat)
+              for k in range(len(A)):
+                  p=A[k,k]
+                  if p<=0:return False
+                  for i in range(k+1,len(A)):
+                      for j in range(i,len(A)):A[i,j]=A[j,i]=A[i,j]-A[i,k]*A[j,k]/p
+              return True
+          r=unpack(raw['R'],2);r=r+(1-np.trace(r))*I(2)/2
+          s=unpack(raw['S'],8)*M8;s=s+np.kron(I(2)/2,np.kron(I(2),r)-pt(s))
+          ts=[unpack(x,16) for x in raw['T']];defect=np.kron(I(2),s)-M0*sum(ts);ts=[x+defect/n for x in ts]
+          for a in [F(1,10**k) for k in range(7,-1,-1)]:
+              rr=(1-a)*r+a*I(2)/2;ss=(1-a)*s+a*I(8)/4
+              tt=[(1-a)*x+a*I(16)/(4*n) for x in ts]
+              if all(pd(x) for x in [rr,ss]+tt):break
+          assert np.trace(rr)==1 and np.array_equal(pt(ss),np.kron(I(2),rr)) and np.array_equal(M0*sum(tt),np.kron(I(2),ss))
+          w=[max(F(0),F(x,10**7)) for x in raw['w']];w=[x/sum(w) for x in w]
+          y0=unpack(raw['Y'],16)*M0;z0=unpack(raw['Z'],4)
+          cc=[sum(w[j]*C(r,e) for j,r in enumerate(g)) for e in es]
+          for b in [F(1,10**k) for k in range(7,-1,-1)]:
+              y=y0-b*I(16);z=z0-3*b*I(4);lo=F(raw['l'],10**7)-7*b
+              if all(pd(x-y) for x in cc) and pd(pt(y)-np.kron(I(2),z)) and pd(pt(z)-lo*I(2)):break
+          assert all(pd(x-y) for x in cc) and pd(pt(y)-np.kron(I(2),z)) and pd(pt(z)-lo*I(2))
+          dot=lambda A,B:sum((x*y for x,y in zip(A.flat,B.T.flat)),F(0))
+          risk=lambda r:sum(dot(A,C(r,e)) for A,e in zip(tt,es))
+          # Exact interpolation at 9 equally spaced nodes in u=(r-1/2)*4; degree <=8.
+          def mul(a,b):
+              c=[F(0)]*(len(a)+len(b)-1)
+              for i,x in enumerate(a):
+                  for j,y in enumerate(b):c[i+j]+=x*y
+              return c
+          p=[F(0)]*9
+          for i,r in enumerate(g):
+              v=[F(1)];den=F(1)
+              for j in range(9):
+                  if j!=i:v=mul(v,[-F(j,8),F(1)]);den*=F(i-j,8)
+              f=risk(r)/den
+              p=[x+f*y for x,y in zip(p,v)]
+          assert sum(p[k]*F(1,17)**k for k in range(9))==risk(F(1,2)+F(1,68))
+          # Rational Bernstein bound on 256 subintervals, exact polynomial.
+          upper=max(max(sum(sum(p[k]*math.comb(k,j)*F(i,256)**(k-j)*F(1,256)**j for k in range(j,9))*F(math.comb(h,j),math.comb(8,j)) for j in range(h+1)) for h in range(9)) for i in range(256))
+          lower=lo-max(es[i+1]-es[i] for i in range(n-1))**2/4
+          assert lower<=upper
+          res=dict(lower=str(lower),upper=str(upper),lower_decimal=float(lower),upper_decimal=float(upper),gap=float(upper-lower),grid_lower=float(lo),grid_upper=float(max(risk(r) for r in g)),primal_mix=str(a),dual_shift=str(b),float_primal=raw['float_primal'],float_dual=raw['float_dual'],status='exact PASS')
+          Path('result.json').write_text(json.dumps(res,indent=2)); print('RESULT='+json.dumps(res));print('WITNESS='+json.dumps(raw,separators=(',',':')))
+          PY
+          python certify.py | tee output.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: covariant-rational-benchmark
+          path: |
+            certify.py
+            witness.json
+            result.json
+            output.log
+          retention-days: 90
