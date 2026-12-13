@@ -1,0 +1,51 @@
+name: Public Voyager and IMAP time series
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve public records
+        run: |
+          mkdir -p records
+          python - <<'PY'
+          import urllib.request,urllib.parse,re,pathlib,hashlib,json,concurrent.futures
+          p=pathlib.Path("records")
+          def get(u,limit=8_000_000):
+              with urllib.request.urlopen(u,timeout=20) as f:b=f.read(limit+1)
+              if len(b)>limit:raise ValueError("size")
+              print("FETCH",u,len(b),hashlib.sha256(b).hexdigest(),flush=True)
+              return b
+          def voy():
+              u="https://spdf.gsfc.nasa.gov/pub/data/voyager/voyager1/magnetic_fields/ip_1hour_ascii/"
+              try:
+                  b=get(u);(p/"voyager_listing.html").write_bytes(b)
+                  links=re.findall(r'href="([^"]+)"',b.decode(errors="replace"),re.I)
+                  print("LINKS",links[:150],flush=True)
+                  for l in links:
+                      if ("2013" in l or "2014" in l or "readme" in l.lower() or "format" in l.lower()) and not l.endswith("/") and not l.startswith("?"):
+                          try:
+                              a=get(urllib.parse.urljoin(u,l));(p/pathlib.PurePosixPath(l).name).write_bytes(a)
+                              print("HEAD",l,a[:1000].decode(errors="replace"),flush=True)
+                          except Exception as e:print("FILE_FAIL",l,repr(e),flush=True)
+              except Exception as e:print("VOYAGER_FAIL",repr(e),flush=True)
+          def imap(ds):
+              try:
+                  base="https://cdaweb.gsfc.nasa.gov/hapi/data?"
+                  q={"id":ds,"time.min":"2026-07-01T00:00:00Z","time.max":"2026-07-01T00:05:00Z","format":"json","include":"header"}
+                  b=get(base+urllib.parse.urlencode(q));r=json.loads(b);(p/(ds+".json")).write_bytes(b);print("HAPI",ds,r.get("status"),len(r.get("data",[])),flush=True)
+              except Exception as e:print("HAPI_FAIL",ds,repr(e),flush=True)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+              fs=[ex.submit(voy)]+[ex.submit(imap,d) for d in ["IMAP_MAG_L2_NORM-RTN","IMAP_SWAPI_L3A_PROTON-SW"]]
+              for f in fs:f.result()
+          PY
+          (cd records && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-voyager-imap-records
+          path: records/
+          retention-days: 90
