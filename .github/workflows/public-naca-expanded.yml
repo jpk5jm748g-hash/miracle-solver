@@ -1,0 +1,74 @@
+name: Public standard NACA expanded Reynolds polar benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-naca-expanded.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Build pinned public XFOIL source
+        run: |
+          set -o pipefail
+          mkdir -p public-results
+          sudo apt-get update -qq
+          sudo apt-get install -y gfortran libx11-dev cmake xvfb xauth
+          git clone https://github.com/RobotLocomotion/xfoil.git /tmp/xfoil-src
+          git -C /tmp/xfoil-src checkout d11a1544b53623c01bb3b0cceb5862311be0e1f8
+          git -C /tmp/xfoil-src rev-parse HEAD | tee public-results/source-sha.txt
+          gfortran --version > public-results/compiler.txt
+          cmake -S /tmp/xfoil-src -B /tmp/xfoil-build -DCMAKE_INSTALL_PREFIX=/tmp/xfoil-install -DCMAKE_Fortran_FLAGS="-fallow-argument-mismatch" | tee public-results/config.log
+          cmake --build /tmp/xfoil-build --parallel 2 2>&1 | tee public-results/build.log
+          cmake --install /tmp/xfoil-build | tee public-results/install.log
+      - name: Clean and forced-transition standard sections
+        run: |
+          export XFOIL_BIN=/tmp/xfoil-install/bin/xfoil-6.97
+          test -x "$XFOIL_BIN"
+          xvfb-run -a python3 - <<'PY'
+          import pathlib,itertools,subprocess,os,json,math,concurrent.futures
+          root=pathlib.Path('public-results').resolve()
+          def run(case):
+              foil,re,trip=case
+              p=root/f'NACA{foil}_Re{re}_{trip}';p.mkdir(exist_ok=True)
+              tr='VPAR\nXTR\n0.05\n0.05\n\n' if trip=='trip' else ''
+              cmd=f'NACA {foil}\nPANE\nPLOP\nG\n\nOPER\nVISC {re}\nITER 200\n'+tr+'PACC\npolar.txt\n\nASEQ 0 12 1\nPACC\n\nQUIT\n'
+              (p/'input.txt').write_text(cmd)
+              try:
+                  q=subprocess.run([os.environ['XFOIL_BIN']],input=cmd,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=35,cwd=p)
+                  log=q.stdout;rc=q.returncode
+              except subprocess.TimeoutExpired as e:
+                  log=(e.stdout or b'').decode(errors='replace') if isinstance(e.stdout,bytes) else (e.stdout or '');rc=None
+              (p/'stdout.txt').write_text(log)
+              rows=[]
+              if (p/'polar.txt').exists():
+                  for line in (p/'polar.txt').read_text(errors='replace').splitlines():
+                      f=line.split()
+                      if len(f)>=7:
+                          try:
+                              v=list(map(float,f[:7]))
+                              if all(math.isfinite(x) for x in v) and 0<=v[0]<=12 and v[2]>=0:rows.append(v)
+                          except ValueError:pass
+              return dict(foil=foil,Re=re,transition=trip,returncode=rc,rows=rows,explicit_failure=('Convergence failed' in log),polar_header=(p/'polar.txt').read_text(errors='replace').splitlines()[:10] if (p/'polar.txt').exists() else [])
+          cases=list(itertools.product(['0024','0030','0036','0048'],[1000000,3000000,5000000,10000000,20000000],['clean','trip']))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+              out=list(ex.map(run,cases))
+          (root/'results.json').write_text(json.dumps(out,indent=2))
+          print(json.dumps([{k:v for k,v in x.items() if k not in ('rows','polar_header')}|{'n':len(x['rows'])} for x in out]))
+          print('Stored rows:',sum(len(x['rows']) for x in out),'of',len(cases)*13)
+          PY
+      - name: Preserve raw outputs
+        if: always()
+        run: |
+          mkdir -p public-results
+          tar -czf public-naca-expanded.tar.gz public-results
+          sha256sum public-naca-expanded.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-naca-expanded
+          path: public-naca-expanded.tar.gz
+          retention-days: 90
