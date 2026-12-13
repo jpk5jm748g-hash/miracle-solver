@@ -1,0 +1,58 @@
+name: Public two-strip eigenmode refinement
+on:
+  push:
+    branches: [solver-public-supermode-refinement-20261213]
+    paths: ['.github/workflows/public-strip-refinement.yml']
+permissions:
+  contents: read
+jobs:
+  modes:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - name: Install open-source solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-meep python3-matplotlib python3-h5py mpb
+          /usr/bin/python3 -c 'import meep; from meep import mpb; print("MEEP",meep.__version__)'
+          dpkg-query -W mpb python3-meep python3-h5py
+      - name: Refine already-public textbook strip cross section
+        run: |
+          cat > refine.py <<'PY'
+          import meep as mp
+          from meep import mpb
+          import json,math
+          # Generic nondispersive SOI-like reference, not a research-device layout.
+          records=[]
+          c=299792458.
+          f0=1/1.55
+          cases=[(r,3.5,3.,0.) for r in (48,64,80,96)]+[(80,4.5,4.,0.),(80,3.5,3.,-50e9),(80,3.5,3.,50e9)]
+          for r,by,bz,df in cases:
+              f=f0+df*1e-6/c
+              gap=.3
+              gg=[mp.Block(center=mp.Vector3(0,s*(.5+gap)/2,0),size=mp.Vector3(mp.inf,.5,.22),material=mp.Medium(index=3.48)) for s in (-1,1)]
+              ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(0,by,bz)),geometry=gg,default_material=mp.Medium(index=1.444),resolution=r,num_bands=1,tolerance=1e-9)
+              ks=[]
+              for par in (mp.EVEN_Y,mp.ODD_Y):
+                  ks.append(float(ms.find_k(mp.EVEN_Z+par,f,1,1,mp.Vector3(1,0,0),1e-7,2.4*f,1.45*f,3.49*f)[0]))
+              dn=abs(ks[0]-ks[1])/f
+              row=dict(resolution=r,box_y_um=by,box_z_um=bz,offset_Hz=df,neff_even=ks[0]/f,neff_odd=ks[1]/f,L3dB_um=1/(4*f*dn))
+              assert min(ks)/f>1.444 and dn>0
+              records.append(row)
+              print("REFERENCE_RESULT",json.dumps(row),flush=True)
+              with open("refine.json","w") as out:json.dump(records,out,indent=2)
+          print("REFERENCE_ONLY: no continuum enclosure or foundry qualification")
+          PY
+          set -o pipefail
+          OMP_NUM_THREADS=2 /usr/bin/python3 refine.py | tee refine.log
+      - name: Preserve original outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-strip-refinement
+          path: |
+            refine.py
+            refine.json
+            refine.log
+          retention-days: 90
+          if-no-files-found: warn
