@@ -1,0 +1,102 @@
+name: Public spectrum response grid
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-spectrum-grid.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cascades:
+    strategy:
+      fail-fast: false
+      matrix:
+        distance: [3, 5]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: crcheck
+          python-version: '3.11'
+          channels: conda-forge,crpropa
+          channel-priority: strict
+          auto-activate-base: false
+      - name: Unthinned public EM and nuclear terminal ledger
+        shell: bash -el {0}
+        env:
+          OMP_NUM_THREADS: '1'
+          DISTANCE_MPC: ${{ matrix.distance }}
+        run: |
+          conda install -y -c conda-forge crpropa::crpropa=3.3.1
+          conda list --explicit > environment.txt
+          mkdir -p output
+          cat > cascade.py <<'PY'
+          import crpropa as cp
+          import math,json,os
+          distance=float(os.environ['DISTANCE_MPC'])
+          from collections import deque
+          cp.Random.instance().seed(13122026+int(distance))
+          def B(p):
+              p=int(p)
+              return ((abs(p)//10)%1000)*(1 if p>0 else -1) if abs(p)>1000000000 else (1 if p in (2212,2112) else -1 if p in (-2212,-2112) else 0)
+          def st(c):
+              return [int(c.current.getId()),float(c.current.getEnergy()/cp.EeV),float(c.getWeight()),float(c.getTrajectoryLength()/cp.Mpc)]
+          mods=[("prop",cp.SimplePropagation(.001*cp.Mpc,.05*cp.Mpc))]
+          for j,bg in enumerate([cp.CMB(),cp.IRB_Finke22()]):
+              mods.extend([("dis"+str(j),cp.PhotoDisintegration(bg,True)),("pion"+str(j),cp.PhotoPionProduction(bg,True,True,True)),("pair"+str(j),cp.ElectronPairProduction(bg,True))])
+          mods.append(("decay",cp.NuclearDecay(True,True,True)))
+          for j,bg in enumerate([cp.CMB(),cp.IRB_Finke22(),cp.URB_Protheroe96()]):
+              mods.extend([("EMpair"+str(j),cp.EMPairProduction(bg,True,0.)),("IC"+str(j),cp.EMInverseComptonScattering(bg,True,0.))])
+          for j,bg in enumerate([cp.CMB(),cp.IRB_Finke22()]):
+              mods.extend([("double"+str(j),cp.EMDoublePairProduction(bg,True,0.)),("triplet"+str(j),cp.EMTripletPairProduction(bg,True,0.))])
+          mods.append(("cut",cp.MinimumEnergy(1e17*cp.eV)));mods.append(("length",cp.MaximumTrajectoryLength(12*cp.Mpc)))
+          obs=cp.Observer();obs.add(cp.Observer1D());obs.setDeactivateOnDetection(True);mods.append(("observer",obs))
+          rows=[]
+          for pid,E in [(cp.nucleusId(A,Z),float(E)) for A,Z in [(1,1),(4,2),(14,7),(56,26)] for E in [35,45,55,70,90,110,140]]:
+              for trial in range(4):
+                  source=cp.Source();source.add(cp.SourcePosition(distance*cp.Mpc));source.add(cp.SourceDirection(cp.Vector3d(-1,0,0)));source.add(cp.SourceParticleType(pid));source.add(cp.SourceEnergy(E*cp.EeV));root=source.getCandidate();root.setWeight(1.)
+                  r=int(root.getSerialNumber());queue=deque([root]);held=[root];birth={};end={};trans=[];steps=0
+                  while queue:
+                      c=queue.popleft();sn=int(c.getSerialNumber());reason="inactive_birth"
+                      while c.isActive():
+                          steps+=1
+                          if steps>1500000:raise RuntimeError("step budget")
+                          for name,mod in mods:
+                              if not c.isActive():break
+                              before=st(c);old={int(x.getSerialNumber()) for x in c.secondaries}
+                              try:mod.process(c)
+                              except TypeError:
+                                  if hasattr(c,'get'):mod.process(c.get())
+                                  else:
+                                      ml=cp.ModuleList();ml.add(mod);ml.process(c)
+                              after=st(c);children=[]
+                              for x in c.secondaries:
+                                  k=int(x.getSerialNumber())
+                                  if k in old:continue
+                                  assert k not in birth and k!=r
+                                  bs=st(x);birth[k]=[sn,name,bs];children.append(bs);queue.append(x);held.append(x)
+                              assert before[2]==1 and after[2]==1 and all(x[2]==1 for x in children)
+                              dB=B(before[0])-B(after[0])-sum(B(x[0]) for x in children)
+                              dE=before[1]-after[1]-math.fsum(x[1] for x in children)
+                              if children or dE or dB:trans.append([sn,name,dB,dE])
+                              if not c.isActive():reason=name
+                      assert sn not in end;end[sn]=[reason,st(c)]
+                  assert set(end)==(set(birth)|{r})
+                  B_end=sum(B(x[1][0]) for x in end.values());E_end=math.fsum(x[1][1] for x in end.values());dE=math.fsum(x[3] for x in trans)
+                  assert abs(E-E_end-dE)<1e-7 and B_end==B(pid)
+                  rows.append(dict(distance_Mpc=distance,pid=pid,E=E,trial=trial,root=r,steps=steps,births=birth,ends=end,transfer=trans,B_end=B_end,E_end=E_end,residual=E-E_end-dE))
+                  with open("output/cascade.json","w") as f:json.dump(rows,f)
+                  print("CASE",pid,E,trial,len(birth),len(end),B_end,E-E_end-dE,flush=True)
+          print("SUMMARY",len(rows),sum(len(x["ends"]) for x in rows),flush=True)
+          PY
+          python -u cascade.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-spectrum-kernel-${{ matrix.distance }}
+          path: |
+            output/
+            cascade.py
+            environment.txt
+          retention-days: 14
