@@ -1,0 +1,57 @@
+name: Retrieve public sulfate conductivity archive
+on:
+  push:
+    branches: [public-mgso4-calibration-20261214]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve public records and prior acquisition provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p archive
+          curl -fsSL --max-time 30 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/jobs/151057396320/logs" -o archive/job_151057396320.log || true
+          curl -fsSL --max-time 30 https://raw.githubusercontent.com/jpk5jm748g-hash/miracle-solver/e5b2c1a01d4e1e697c2b43ed507751c51c9e6acb/.github/workflows/public-e04-dynamic-20261213.yml -o archive/public-e04-dynamic-20261213.yml || true
+          cat > archive/get_public_data.py <<'PY'
+          import urllib.request as u, pathlib, json, hashlib
+          d=pathlib.Path(__file__).parent
+          def read(url,cap=15000000):
+              with u.urlopen(u.Request(url,headers={'User-Agent':'Public scientific archive retrieval'}),timeout=40) as r:
+                  data=r.read(cap+1)
+                  if len(data)>cap:raise ValueError('transfer cap')
+                  return data
+          url='https://data.mendeley.com/public-api/datasets/v58jfmfwfm/files?folder_id=root&version=3'
+          raw=read(url); (d/'catalogue.json').write_bytes(raw)
+          def walk(x):
+              if isinstance(x,dict):
+                  yield x
+                  for v in x.values():yield from walk(v)
+              elif isinstance(x,list):
+                  for v in x:yield from walk(v)
+          files=[]
+          for x in walk(json.loads(raw)):
+              name=x.get('filename',x.get('name',''))
+              if not isinstance(name,str) or not name.lower().endswith(('.xlsx','.xls','.csv')):continue
+              link=x.get('content_details',{}).get('download_url') or x.get('download_url')
+              if not link:continue
+              b=read(link);p=d/pathlib.Path(name).name;p.write_bytes(b)
+              files.append({'name':p.name,'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest(),'source':link});print(files[-1],flush=True)
+          assert files,'no source data files downloaded'
+          (d/'provenance.json').write_text(json.dumps({'doi':'10.17632/v58jfmfwfm.3','files':files},indent=2))
+          PY
+          python archive/get_public_data.py 2>&1 | tee archive/retrieve.log
+          find archive -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > archive/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-sulfate-archive
+          path: archive/
+          retention-days: 90
+          if-no-files-found: error
