@@ -1,0 +1,117 @@
+name: Public GF polynomial parallel evaluation benchmark
+on:
+  push:
+    paths: ['.github/workflows/public-gf-polynomial-parallel.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install open source HDL tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y iverilog yosys
+          iverilog -V
+          yosys -V
+      - name: Generate exact linear maps and verify independent Horner vectors
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cp .github/workflows/public-gf-polynomial-parallel.yml .github/workflows/public-rs-mixed-decoder.yml evidence/
+          cd evidence
+          cat > gen.py <<'PY'
+          import random,json
+          def mul(a,b):
+              q=0
+              for i in range(10):
+                  if b>>i&1:q^=a<<i
+              for i in range(18,9,-1):
+                  if q>>i&1:q^=0x409<<(i-10)
+              return q
+          ex=[1]
+          for i in range(1022):ex.append(mul(ex[-1],2))
+          assert len(set(ex))==1023
+          def a(k):return ex[k%1023]
+          def pack(v):return sum(x<<(10*i) for i,x in enumerate(v))
+          def ev(p,z):
+              y=0
+              for c in p[::-1]:y=mul(y,z)^c
+              return y
+          def line(f,out,terms):
+              for bit in range(10):
+                  xs=[]
+                  for name,k,c in terms:
+                      for j in range(10):
+                          if mul(c,1<<j)>>bit&1:xs.append('%s[%d]'%(name,10*k+j))
+                  f.write('assign %s[%d] = %s;\n'%(out[0],10*out[1]+bit,('^{'+','.join(xs)+'}') if xs else "1'b0"))
+          with open('parallel.sv','w') as f:
+              f.write('module parallel_poly(input wire clk,rst,load,step,input wire [309:0] initp,input wire [299:0] inito,output wire [79:0] pe,oe,de);\nreg [309:0] p;reg [299:0] o;wire [309:0] pn;wire [299:0] on;\n')
+              for k in range(31):line(f,('pn',k),[('p',k,a(8*k))])
+              for k in range(30):line(f,('on',k),[('o',k,a(8*k))])
+              for j in range(8):
+                  line(f,('pe',j),[('p',k,a(j*k)) for k in range(31)])
+                  line(f,('oe',j),[('o',k,a(j*k)) for k in range(30)])
+                  line(f,('de',j),[('p',k,a(j*k)) for k in range(1,31,2)])
+              f.write('always @(posedge clk)if(rst)begin p<=0;o<=0;end else if(load)begin p<=initp;o<=inito;end else if(step)begin p<=pn;o<=on;end\nendmodule\n')
+          rng=random.Random(13012026)
+          # Include every individual GF input bit, plus independent random multi-cycle cases.
+          cases=[]
+          for i in range(610):
+              p=[0]*31;o=[0]*30
+              if i<310:p[i//10]=1<<(i%10)
+              else:o[(i-310)//10]=1<<((i-310)%10)
+              cases.append((p,o,1))
+          for _ in range(8):cases.append(([rng.randrange(1024) for k in range(31)],[rng.randrange(1024) for k in range(30)],68))
+          with open('p.hex','w') as fp,open('o.hex','w') as fo,open('len.hex','w') as fl,open('ex.hex','w') as fe:
+              for p,o,n in cases:
+                  fp.write('%078x\n'%pack([mul(x,a(-543*k)) for k,x in enumerate(p)]))
+                  fo.write('%075x\n'%pack([mul(x,a(-543*k)) for k,x in enumerate(o)]))
+                  fl.write('%02x\n'%n)
+                  for g in range(n):
+                      P=[];O=[];D=[]
+                      for j in range(8):
+                          z=a(8*g+j-543);P.append(ev(p,z));O.append(ev(o,z));D.append(mul(z,ev([p[k] if k%2 else 0 for k in range(1,31)],z)))
+                      fe.write('%060x\n'%(pack(P)|(pack(O)<<80)|(pack(D)<<160)))
+          print('VECTORS',len(cases),sum(n for p,o,n in cases))
+          PY
+          python3 gen.py
+          cat > tb.sv <<'EOF'
+          module tb;
+          reg clk=0,rst=1,load=0,step=0;reg [309:0] initp;reg [299:0] inito;
+          wire [79:0] pe,oe,de;
+          parallel_poly dut(clk,rst,load,step,initp,inito,pe,oe,de);
+          reg [309:0] pp[0:617];reg [299:0] oo[0:617];reg [7:0] lens[0:617];reg [239:0] ex[0:1153];
+          integer t,g,k;always #5 clk=~clk;
+          initial begin
+            $readmemh("p.hex",pp);$readmemh("o.hex",oo);$readmemh("len.hex",lens);$readmemh("ex.hex",ex);
+            repeat(2)@(negedge clk);rst=0;k=0;
+            for(t=0;t<618;t=t+1)begin
+              load=1;step=0;initp=pp[t];inito=oo[t];@(negedge clk);load=0;
+              for(g=0;g<lens[t];g=g+1)begin
+                if({de,oe,pe}!==ex[k])$fatal(1,"linear evaluation mismatch case %d stripe %d",t,g);
+                k=k+1;step=1;@(negedge clk);
+              end
+              step=0;
+            end
+            $display("PARALLEL_POLY_PASS %0d stripes %0d position triples",k,k*8);$finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o /tmp/poly_tb parallel.sv tb.sv
+          vvp /tmp/poly_tb | tee native.log
+          yosys -Q -p 'read_verilog -sv parallel.sv; hierarchy -top parallel_poly; proc; opt; stat; write_json poly.json' > synth.log
+          tail -25 synth.log
+          iverilog -V > versions.log 2>&1
+          yosys -V >> versions.log
+          sha256sum *.yml *.sv *.hex *.py *.json *.log > manifest.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-gf-polynomial-evidence
+          path: evidence
+          retention-days: 90
