@@ -1,0 +1,132 @@
+name: Generic circular open-domain residual check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-circular-residual.yml'
+permissions:
+  contents: read
+jobs:
+  circular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+      - name: Generic circular mixed-material whole-space residual estimator
+        run: |
+          mkdir -p evidence
+          cat > evidence/circular_residual.py <<'PY'
+          """Independent public dimensionless circular benchmark; not a private antenna.
+          Exact circular coefficient definition; centroid voxel approximation on tets.
+          Zero-tangential extensions of E and auxiliary curl field. Bounds evaluated
+          in floating point, not directed intervals; no small continuum error claimed."""
+          import json, platform
+          import numpy as np
+          import scipy, skfem
+          from scipy.sparse.linalg import splu
+          from skfem import MeshTet, Basis, ElementTetN1, BilinearForm, LinearForm, asm
+          from skfem.helpers import dot, curl
+          from pathlib import Path
+          R=.30; a=.12; b=.17; kmax=.2; kd=.2; bmin=1.5
+          Vd=4*np.pi**2*R*b*b
+          c=Vd**(1/3)
+          theta=c*np.sqrt(kmax)
+          M=max((.1**2+v*v)/v for v in (1.5,20.))
+          A=c+1/np.sqrt(bmin)+np.sqrt(M)/kd
+          BB=1+np.sqrt(2*kmax)*A/(1-theta)
+          DD=np.sqrt(2)*kmax/(kd*(1-theta))
+          C=((BB+np.sqrt(BB*BB+4*DD))/2)**2
+          assert theta<1
+          def region(x,rad):
+              X,Y,Z=x; rr=np.hypot(Y,Z)
+              g=(Y>0)&(np.abs(Z)<Y/2)
+              wedge=(np.abs(Y/2-Z)<=np.sqrt(1.25)*rad)|(np.abs(Y/2+Z)<=np.sqrt(1.25)*rad)|(np.abs(Y)<=rad)
+              kap=np.full_like(X,.1); loss=np.full_like(X,1.5)
+              uncertain=np.zeros_like(X,dtype=bool); gaps=[]; src_unc=[]
+              for xc in (-.6,.6):
+                  d=np.hypot(X-xc,rr-R)
+                  metal=(d<a)&~g; dielectric=(d<b)&~metal
+                  kap[dielectric]=.2;loss[dielectric]=0;loss[metal]=20
+                  uncertain|=(np.abs(d-a)<=rad)|(np.abs(d-b)<=rad)|((d<=a+rad)&wedge)
+                  gaps.append((d<a)&g)
+                  src_unc.append(((np.abs(d-a)<=rad)&(g|wedge))|((d<=a+rad)&wedge))
+              return kap,loss,np.asarray(gaps),uncertain,np.asarray(src_unc)
+          @BilinearForm(dtype=complex)
+          def aa(u,v,w):
+              return dot(curl(u),curl(v))+(-w.k+1j*w.s)*dot(u,v)
+          @BilinearForm
+          def rec(u,v,w):
+              return dot(curl(u),curl(v))+kmax*dot(u,v)
+          @LinearForm(dtype=complex)
+          def ff(v,w):
+              return w.g*v[2]
+          @LinearForm(dtype=complex)
+          def rr(v,w):
+              return dot(w.p,curl(v))+kmax*dot(w.q,v)
+          def cx(A):
+              return [[[float(z.real),float(z.imag)] for z in row] for row in A]
+          rows=[]
+          for L,n in ((1.2,12),(1.6,16),(1.6,20)):
+              t=np.linspace(-L,L,n+1); mesh=MeshTet.init_tensor(t,t,t)
+              basis=Basis(mesh,ElementTetN1(),intorder=3)
+              verts=mesh.p[:,mesh.t]; center=verts.mean(axis=1)
+              rad=np.max(np.linalg.norm(verts-center[:,None,:],axis=0),axis=0)
+              k,s,g,unc,sunc=region(center,rad)
+              assert np.all(g.sum(axis=1)>0)
+              def tile(v):return np.broadcast_to(v[:,None],basis.dx.shape)
+              kv=tile(k);sv=tile(s)
+              A0=asm(aa,basis,k=kv,s=sv)
+              B=np.column_stack([asm(ff,basis,g=tile(gg.astype(float))) for gg in g])
+              I=np.setdiff1d(np.arange(basis.N),basis.get_dofs().all())
+              U=np.zeros_like(B);U[I]=splu(A0[I][:,I].tocsc()).solve(B[I])
+              K=asm(rec,basis); Klu=splu(K[I][:,I].astype(complex).tocsc())
+              Zp=1j*B.T@U
+              data=[]
+              vol=np.sum(basis.dx,axis=1)
+              def sqint(v):return np.sum(np.sum(np.abs(v)**2,axis=0)*basis.dx,axis=1)
+              for j in range(2):
+                  uh=basis.interpolate(U[:,j]); jj=np.zeros_like(uh)
+                  jj[2]=tile(g[j].astype(float))
+                  p=jj-(-kv+1j*sv)*uh
+                  Y=np.zeros(basis.N,complex)
+                  F=asm(rr,basis,p=p,q=uh.curl)
+                  Y[I]=Klu.solve(F[I]); yh=basis.interpolate(Y)
+                  r0=np.sqrt(sqint(p-yh.curl).sum())
+                  r1=np.sqrt(sqint(yh-uh.curl).sum())
+                  geom=21*np.sqrt(sqint(uh)[unc].sum())+np.sqrt(vol[sunc[j]].sum())
+                  rho=np.sqrt((r0+geom)**2/kmax+r1*r1)
+                  emax=C*rho/np.sqrt(kmax)
+                  U_norm=np.sqrt(sqint(uh).sum())
+                  # true source volume <= full torus volume
+                  zerr=np.sqrt(2*np.pi**2*R*a*a)*emax+np.sqrt(vol[sunc[1-j]].sum())*U_norm
+                  data.append(dict(r0=float(r0),r1=float(r1),geometry_r0_upper_evaluation=float(geom),rho=float(rho),E_L2_error_upper_evaluation=float(emax),cross_Z_error_upper_evaluation=float(zerr),source_cells=int(g[j].sum())))
+              h=(Zp+Zp.conj().T)/2
+              row=dict(box_half_width=L,n=n,dofs=int(basis.N),tets=int(mesh.nelements),Z=cx(Zp),reciprocity=float(np.linalg.norm(Zp-Zp.T)/np.linalg.norm(Zp)),algebraic_residual=float(np.linalg.norm((A0@U-B)[I])/np.linalg.norm(B[I])),passivity_min_eigenvalue=float(np.linalg.eigvalsh(h)[0]),uncertain_cells=int(unc.sum()),ports=data)
+              rows.append(row)
+              print(json.dumps(row),flush=True)
+              Path('evidence/circular_result.json').write_text(json.dumps(dict(scope='generic, dimensionless, true circular coefficient with centroid approximation and global zero-extension residual; floating-point estimator evaluation only',python=platform.python_version(),numpy=np.__version__,scipy=scipy.__version__,skfem=skfem.__version__,theta=float(theta),weak_stability_C=float(C),rows=rows),indent=2))
+              assert row['reciprocity']<1e-7 and row['algebraic_residual']<1e-7 and row['passivity_min_eigenvalue']>0
+          PY
+          set -o pipefail
+          python evidence/circular_residual.py | tee evidence/circular_stdout.log
+      - name: Preserve prior generic runner logs
+        if: always()
+        run: |
+          cp -r validation-logs/maxwell evidence/prior-runner-logs
+          cp .github/workflows/generic-circular-residual.yml evidence/workflow.yml
+          python -m pip freeze > evidence/pip-freeze.txt
+          (cd evidence; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-circular-residual
+          path: evidence/
+          retention-days: 90
