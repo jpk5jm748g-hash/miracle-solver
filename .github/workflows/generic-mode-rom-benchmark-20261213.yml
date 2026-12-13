@@ -12,30 +12,37 @@ jobs:
     steps:
       - name: Install open-source solvers
         run: |
-          sudo apt-get update
-          sudo apt-get install -y python3-meep mpb iverilog yosys
           mkdir -p results
-          dpkg-query -W python3-meep mpb iverilog yosys > results/versions.txt
+          sudo apt-get update
+          sudo apt-get install -y mpb iverilog yosys
+          mkdir -p results
+          dpkg-query -W mpb iverilog yosys > results/versions.txt
       - name: Generic full-vector straight-guide eigenmode sweep
         run: |
-          cat > results/strip.py <<'PY'
-          import meep as mp
-          from meep import mpb
-          import json
-          rows=[]
-          for res,cell in [(24,4),(32,4),(48,4),(32,6)]:
-              for lam in (1.54,1.55,1.56):
-                  ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(0,cell,cell)),geometry=[mp.Block(size=mp.Vector3(mp.inf,0.8,0.4),material=mp.Medium(index=2.0))],default_material=mp.Medium(index=1.44),resolution=res,num_bands=1,tolerance=1e-8)
-                  f=1/lam
-                  k=ms.find_k(mp.NO_PARITY,f,1,1,mp.Vector3(1),1e-6,1.65*f,1.44*f,2.01*f)[0]
-                  row=dict(resolution=res,cell_um=cell,wavelength_um=lam,k=float(k),effective_index=float(k/f))
-                  assert 1.44 < row['effective_index'] < 2
-                  rows.append(row)
-                  print("BENCHMARK_ROW",json.dumps(row),flush=True)
-          with open("results/strip.json","w") as fp: json.dump(rows,fp,indent=2)
-          PY
+          cat > results/strip.ctl <<'SCM'
+          (define-param res 32)
+          (define-param cell 4)
+          (define-param lam 1.55)
+          (set! geometry-lattice (make lattice (size no-size cell cell)))
+          (set! default-material (make dielectric (index 1.44)))
+          (set! geometry (list (make block (center 0 0 0) (size infinity 0.8 0.4) (material (make dielectric (index 2.0))))))
+          (set! resolution res)
+          (set! num-bands 1)
+          (set! tolerance 1e-8)
+          (define omega (/ 1 lam))
+          (define ks (find-k NO-PARITY omega 1 1 (vector3 1 0 0) 1e-6 (* 1.65 omega) (* 1.44 omega) (* 2.01 omega)))
+          (define neff (* lam (car ks)))
+          (if (or (<= neff 1.44) (>= neff 2.0)) (error "not guided" neff))
+          (format #t "BENCHMARK_ROW,~a,~a,~a,~a~%" res cell lam neff)
+          SCM
           set -o pipefail
-          OMP_NUM_THREADS=1 /usr/bin/python3 results/strip.py 2>&1 | tee results/strip.log
+          for pair in '24 4' '32 4' '48 4' '32 6'; do
+            read -r res cell <<< "$pair"
+            for lam in 1.54 1.55 1.56; do
+              OMP_NUM_THREADS=1 mpb res="$res" cell="$cell" lam="$lam" results/strip.ctl 2>&1 | tee -a results/strip.log
+            done
+          done
+          grep BENCHMARK_ROW results/strip.log > results/strip.csv
       - name: Generic synchronous ROM simulation and synthesis smoke test
         run: |
           cat > results/rom.v <<'V'
