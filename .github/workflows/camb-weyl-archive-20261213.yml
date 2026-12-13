@@ -1,0 +1,73 @@
+name: Public Weyl transfer and HST archival input benchmark
+on:
+  push:
+    branches: [camb-transfer-smoke-20261213]
+    paths: [.github/workflows/camb-weyl-archive-20261213.yml]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install camb==1.6.5 numpy scipy astropy astroquery requests
+      - name: Standard Weyl transfer and one calibrated public HST product
+        run: |
+          mkdir -p output
+          python - <<'PY' | tee output/compute.log
+          import camb,numpy as np,json
+          from pathlib import Path
+          from astropy.coordinates import SkyCoord
+          import astropy.units as u
+          from astroquery.mast import Observations
+          import requests
+          p=camb.CAMBparams()
+          p.set_cosmology(H0=67.4,ombh2=.0224,omch2=.120)
+          p.InitPower.set_params(As=2.1e-9,ns=.965)
+          p.set_for_lmax(50,lens_potential_accuracy=0)
+          p.set_accuracy(AccuracyBoost=2,lAccuracyBoost=2,lSampleBoost=2)
+          r=camb.get_results(p)
+          k=np.geomspace(5e-6,.08,361);z=np.linspace(0,3,151)
+          W=r.get_redshift_evolution(k,z,vars=['Weyl'],lAccuracyBoost=4)[:,:,0]/k[:,None]**2
+          np.savez_compressed('output/weyl.npz',k=k,z=z,W=W,chi=r.comoving_radial_distance(z),H=r.hubble_parameter(z))
+          info=dict(camb=camb.__version__,weyl_shape=list(W.shape),weyl_range=[float(W.min()),float(W.max())])
+          try:
+              Observations.TIMEOUT=45
+              obs=Observations.query_region(SkyCoord(69.56208,-12.28733,unit='deg'),radius=.005*u.deg)
+              mask=(np.asarray(obs['obs_collection']).astype(str)=='HST')&(np.asarray(obs['proposal_id']).astype(str)=='12889')&np.char.find(np.asarray(obs['filters']).astype(str),'F160W').__ge__(0)
+              sub=obs[mask]
+              sub.write('output/hst_observations.ecsv',format='ascii.ecsv',overwrite=True)
+              info['hst_matches']=len(sub)
+              if len(sub):
+                  pr=Observations.get_product_list(sub)
+                  pr.write('output/hst_products.ecsv',format='ascii.ecsv',overwrite=True)
+                  candidates=[]
+                  for row in pr:
+                      if str(row['productSubGroupDescription']).upper() in ['DRZ','DRC'] and str(row['productType']).upper()=='SCIENCE':
+                          size=int(row['size'])
+                          if size>0 and size<=50_000_000:
+                              candidates.append((str(row['dataURI']),size,str(row['productFilename'])))
+                  info['hst_candidate_count']=len(candidates)
+                  if candidates:
+                      uri,size,fn=sorted(candidates)[0]
+                      res=requests.get('https://mast.stsci.edu/api/v0.1/Download/file',params={'uri':uri},timeout=60);res.raise_for_status()
+                      if res.content[:8]!=b'SIMPLE  ': raise ValueError('not a FITS product')
+                      Path('output/'+fn).write_bytes(res.content)
+                      info['hst_file']=fn;info['hst_uri']=uri;info['hst_bytes']=len(res.content)
+          except Exception as e: info['hst_error']=repr(e)
+          print(json.dumps(info))
+          Path('output/result.json').write_text(json.dumps(info,indent=2))
+          PY
+          python -m pip freeze > output/environment.txt
+          sha256sum output/* > SHA256SUMS
+          cp SHA256SUMS output/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-weyl-archive
+          path: output/
+          retention-days: 90
