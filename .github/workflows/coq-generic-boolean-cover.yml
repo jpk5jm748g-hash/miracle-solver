@@ -1,0 +1,125 @@
+name: Generic ordered decision-tree witnesses and finite covers
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/coq-generic-boolean-cover.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install Coq and Z3; check standard Boolean lemmas
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends coq z3 > evidence/install.log 2>&1
+          cat > evidence/GenericBooleanCover.v <<'COQ'
+          From Coq Require Import List Bool Arith Lia.
+          Import ListNotations.
+          Inductive tree := Leaf (b:bool) | Branch (i:nat) (l r:tree).
+          Fixpoint eval (t:tree) (rho:nat->bool) : bool :=
+           match t with Leaf b => b | Branch i l r => if rho i then eval r rho else eval l rho end.
+          Fixpoint ordered (k:nat) (t:tree) : Prop :=
+           match t with Leaf _=>True | Branch i l r=>k<=i /\ ordered (S i) l /\ ordered (S i) r end.
+          Fixpoint sat (t:tree) : bool :=
+           match t with Leaf b=>b | Branch _ l r=>sat l || sat r end.
+          Definition update (rho:nat->bool) (i:nat) (b:bool) :=
+           fun j => if Nat.eqb j i then b else rho j.
+          Lemma eval_ext_from : forall t k rho sigma,
+           ordered k t -> (forall j, k<=j -> rho j=sigma j) -> eval t rho=eval t sigma.
+          Proof.
+           induction t as [v|i l IHl r IHr]; intros k rho sigma H E; simpl in *.
+           - reflexivity.
+           - destruct H as [A [B C]]. rewrite E by exact A.
+             destruct (sigma i).
+             + eapply IHr; [exact C|]. intros j J. apply E. lia.
+             + eapply IHl; [exact B|]. intros j J. apply E. lia.
+          Qed.
+          Lemma update_above : forall rho i b j, S i<=j -> update rho i b j=rho j.
+          Proof. intros. unfold update. assert (Nat.eqb j i=false) as E by (apply Nat.eqb_neq; lia). rewrite E. reflexivity. Qed.
+          Theorem ordered_sat_sound : forall t k, ordered k t -> sat t=true ->
+           exists rho, eval t rho=true.
+          Proof.
+           induction t as [v|i l IHl r IHr]; intros k H S; simpl in *.
+           - exists (fun _=>false). exact S.
+           - destruct H as [A [B C]]. apply orb_true_iff in S. destruct S as [L|R].
+             + destruct (IHl _ B L) as [rho E]. exists (update rho i false).
+               assert (update rho i false i=false) as F by (unfold update; rewrite Nat.eqb_refl; reflexivity).
+               rewrite F. rewrite (eval_ext_from l (Datatypes.S i) (update rho i false) rho B).
+               * exact E.
+               * intros j J. apply update_above. exact J.
+             + destruct (IHr _ C R) as [rho E]. exists (update rho i true).
+               assert (update rho i true i=true) as F by (unfold update; rewrite Nat.eqb_refl; reflexivity).
+               rewrite F. rewrite (eval_ext_from r (Datatypes.S i) (update rho i true) rho C).
+               * exact E.
+               * intros j J. apply update_above. exact J.
+          Qed.
+          Theorem sat_complete : forall t rho, eval t rho=true -> sat t=true.
+          Proof.
+           induction t as [v|i l IHl r IHr]; intros rho H; simpl in *; [exact H|].
+           apply orb_true_iff. destruct (rho i); [right; eapply IHr|left; eapply IHl]; eassumption.
+          Qed.
+          Section Cover.
+          Context {X Y:Type}.
+          Variable eqb:Y->Y->bool.
+          Hypothesis eqb_spec:forall a b, eqb a b=true <-> a=b.
+          Definition covered (target:X->Y) (sources:list (X->Y)) (x:X) :=
+           existsb (fun f=>eqb (target x) (f x)) sources.
+          Theorem covered_spec : forall t ss x, covered t ss x=true <->
+           exists f, In f ss /\ t x=f x.
+          Proof.
+           intros t ss x. unfold covered. rewrite existsb_exists. split.
+           - intros [f [H E]]. exists f. split; [exact H|apply eqb_spec; exact E].
+           - intros [f [H E]]. exists f. split; [exact H|apply eqb_spec; exact E].
+          Qed.
+          Theorem finite_cover_spec : forall t ss dom,
+           forallb (covered t ss) dom=true <->
+           forall x, In x dom -> exists f, In f ss /\ t x=f x.
+          Proof.
+           intros t ss dom. rewrite forallb_forall. split.
+           - intros H x I. apply covered_spec. apply H. exact I.
+           - intros H x I. apply covered_spec. apply H. exact I.
+          Qed.
+          End Cover.
+          Print Assumptions ordered_sat_sound.
+          Print Assumptions sat_complete.
+          Print Assumptions covered_spec.
+          Print Assumptions finite_cover_spec.
+          COQ
+          cat > evidence/public.smt2 <<'SMT'
+          (set-logic QF_BV)
+          (declare-fun x () (_ BitVec 32))
+          (push 1)
+          (assert (not (= (bvand x (_ bv1 32)) (_ bv0 32))))
+          (assert (not (= (bvand x (_ bv1 32)) (_ bv1 32))))
+          (check-sat)
+          (pop 1)
+          (push 1)
+          (assert (= (bvand x (_ bv1 32)) (_ bv1 32)))
+          (check-sat)
+          (pop 1)
+          (push 1)
+          (assert (not (= (bvxor x (_ bv4294967295 32)) (bvnot x))))
+          (check-sat)
+          (pop 1)
+          SMT
+          cd evidence
+          coqc --version | tee versions.txt
+          z3 --version | tee -a versions.txt
+          coqc GenericBooleanCover.v 2>&1 | tee coqc.log
+          coqchk GenericBooleanCover > coqchk.log 2>&1
+          tail -n 5 coqchk.log
+          z3 public.smt2 | tee z3.log
+          printf 'unsat\nsat\nunsat\n' | diff - z3.log
+          sha256sum GenericBooleanCover.v public.smt2 versions.txt coqc.log coqchk.log z3.log install.log | tee SHA256SUMS
+          echo "GENERIC_BOOLEAN_COVER_PASS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-boolean-cover-evidence
+          path: evidence/
+          retention-days: 90
