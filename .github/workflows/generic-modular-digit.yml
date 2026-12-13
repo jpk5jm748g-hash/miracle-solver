@@ -1,0 +1,102 @@
+name: Generic modular arithmetic digit certificate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-modular-digit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install public arithmetic solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y iverilog yosys
+          mkdir -p evidence
+          dpkg-query -W iverilog yosys | tee evidence/versions.txt
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > evidence/run.txt
+      - name: Exhaustive generic modular digit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > evidence/digit.sv <<'EOF'
+          module digit #(parameter W=4,K=3)(
+            input wire [W-1:0] a,inv,
+            input wire [K-1:0] n,m,
+            input wire signed [K:0] carry,
+            output wire [W-1:0] b,
+            output wire signed [K:0] carry_next);
+            wire [K+W-1:0] na=n*a;
+            wire signed [K+W+1:0] t=$signed({{(W+1){carry[K]}},carry})+$signed({2'b00,na});
+            assign b=t[W-1:0]*inv;
+            wire [K+W-1:0] mb=m*b;
+            wire signed [K+W+1:0] diff=t-$signed({2'b00,mb});
+            assign carry_next=diff >>> W;
+          endmodule
+          EOF
+          cat > evidence/test.sv <<'EOF'
+          module test;
+            reg [3:0] a,inv;
+            reg [2:0] n,m;
+            reg signed [3:0] carry;
+            wire [3:0] b;
+            wire signed [3:0] carry_next;
+            digit dut(.*);
+            integer ni,mi,ci,ai,ii,expected,t,cn,checked;
+            initial begin
+              checked=0;
+              for(ni=1;ni<8;ni=ni+1)
+                for(mi=1;mi<8;mi=mi+2)
+                  for(ci=1-mi;ci<ni;ci=ci+1)
+                    for(ai=0;ai<16;ai=ai+1) begin
+                      n=ni;m=mi;carry=ci;a=ai;
+                      for(ii=0;ii<16;ii=ii+1)
+                        if((mi*ii)%16==1) inv=ii;
+                      t=ci+ni*ai;
+                      expected=-1;
+                      for(ii=0;ii<16;ii=ii+1)
+                        if(((t-mi*ii)&15)==0)expected=ii;
+                      cn=(t-mi*expected)/16;
+                      #1;
+                      if(b!==expected[3:0] || $signed(carry_next)!=cn || cn<=-mi || cn>=ni)
+                        $fatal(1,"digit mismatch");
+                      checked=checked+1;
+                    end
+              $display("Generic digit exhaustive %0d PASS",checked);$finish;
+            end
+          endmodule
+          EOF
+          iverilog -g2012 -s test -o /tmp/test evidence/digit.sv evidence/test.sv
+          vvp /tmp/test | tee evidence/exhaustive.log
+      - name: SAT proof of bounded carry and exact identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > evidence/proof.sv <<'EOF'
+          module proof(input [3:0] a,inv,input [2:0] n,m,input signed [3:0] carry,output ok);
+            wire [3:0] b;
+            wire signed [3:0] carry_next;
+            digit dut(.*);
+            wire signed [15:0] c=carry,cn=carry_next;
+            wire signed [15:0] nn=$signed({1'b0,n}),mm=$signed({1'b0,m});
+            wire signed [15:0] aa=$signed({1'b0,a}),bb=$signed({1'b0,b});
+            wire [3:0] prod=m*inv;
+            wire valid=n!=0 && m[0] && prod==1 && c> -mm && c<nn;
+            assign ok=!valid || ((c+nn*aa==mm*bb+16*cn) && cn> -mm && cn<nn);
+          endmodule
+          EOF
+          yosys -p 'read_verilog -sv evidence/digit.sv evidence/proof.sv; hierarchy -top proof; proc; flatten; opt; sat -verify -prove ok 1 -show-inputs -show-outputs' | tee evidence/sat.log
+      - name: Hash evidence
+        if: always()
+        run: |
+          cd evidence
+          sha256sum *.sv *.log *.txt > SHA256SUMS || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-modular-digit-evidence
+          path: evidence/
+          retention-days: 90
