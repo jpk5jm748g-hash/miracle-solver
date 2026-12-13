@@ -1,0 +1,68 @@
+name: Generic threshold full-state equivalence
+on:
+  push:
+    branches: ['solver/threshold-equivalence-20261213']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install solver and recover exact prior netlist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out/original
+          sudo apt-get update
+          sudo apt-get install -y yosys
+          yosys -V | tee out/version.txt
+          gh api repos/${{ github.repository }}/actions/artifacts/16599915585/zip > out/previous.zip
+          echo 'be485892254f7cef2d3f3b19563abb8001d9e88efc9f9968a5c39c68147be13a  out/previous.zip' | sha256sum -c
+          unzip -q out/previous.zip -d out/original
+          echo 'd28685222fa32e72bb837be6a8f0d663c1dfc2c390a9d9b09cc79437cef1e53a  out/original/rational_threshold.sv' | sha256sum -c
+          echo '2c61981d3dca53c7ab3ad1cf4f2eff575265b473328d6577b1a2911e5a69510e  out/original/generic_netlist.v' | sha256sum -c
+      - name: Prove one-step state equality and reset initialization
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('out')
+          a=(p/'original/rational_threshold.sv').read_text()
+          b=(p/'original/generic_netlist.v').read_text()
+          a=a.replace('module rational_threshold ', 'module gold ',1).replace('output reg busy, done, value, error','output wire [40:0] audit_state, output reg busy, done, value, error',1)
+          b=b.replace('module rational_threshold(', 'module gate(',1).replace('busy, done, value, error);','busy, done, value, error, audit_state);',1)
+          b=b.replace('endmodule','output [40:0] audit_state;\nendmodule',1)
+          for name,s in [('gold',a),('gate',b)]:
+              s=s.replace('endmodule','assign audit_state={rem,den_reg,count,busy,done,value,error};\nendmodule',1)
+              (p/(name+'.v')).write_text(s)
+          (p/'miter.v').write_text('''module miter(input clk,rst,start,bit_valid,bit_in,input [15:0] num,den,output eq_state);
+          wire [40:0] a,b;
+          gold g(.clk(clk),.rst(rst),.start(start),.bit_valid(bit_valid),.bit_in(bit_in),.num(num),.den(den),.audit_state(a),.busy(),.done(),.value(),.error());
+          gate h(.clk(clk),.rst(rst),.start(start),.bit_valid(bit_valid),.bit_in(bit_in),.num(num),.den(den),.audit_state(b),.busy(),.done(),.value(),.error());
+          assign eq_state=(a==b);
+          endmodule
+          ''')
+          PY
+          cat > out/prove.ys <<'YS'
+          read_verilog -sv out/gold.v out/gate.v out/miter.v
+          prep -top miter -flatten
+          check -assert
+          sat -seq 2 -set-at 1 rst 1 -prove eq_state 1 -prove-skip 1 -verify
+          sat -seq 2 -set-at 1 eq_state 1 -prove eq_state 1 -prove-skip 1 -verify
+          YS
+          yosys -Q -s out/prove.ys | tee out/formal.log
+          grep -c 'SUCCESS' out/formal.log | tee out/success_count.txt
+          test "$(cat out/success_count.txt)" -eq 2
+          find out -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > out/SHA256SUMS.txt
+      - name: Preserve all proof outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: threshold-full-state-proof
+          path: out/
+          retention-days: 90
