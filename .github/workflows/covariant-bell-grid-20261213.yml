@@ -24,7 +24,7 @@ jobs:
           Q=np.array([((i>>3)&1)+((i>>1)&1) for i in range(16)])
           M0=(Q[:,None]==Q[None,:]).astype(int); M1=(abs(Q[:,None]-Q[None,:])==1).astype(int)
           q=np.array([(i>>1)&1 for i in range(8)]); M8=(q[:,None]==q[None,:]).astype(int)
-          def pt(A): n=len(A)//2;return A[:n,:n]+A[n:,n:]
+          def pt(A): n=A.shape[0]//2;return A[:n,:n]+A[n:,n:]
           def J(r):
               v=np.array([F(1),F(0),F(0),r],dtype=object); a=np.outer(v,v);a[1,1]+=1-r*r;return np.kron(a,a)
           def C(r,e):
@@ -98,6 +98,7 @@ jobs:
           res=dict(lower=str(lower),upper=str(upper),lower_decimal=float(lower),upper_decimal=float(upper),gap=float(upper-lower),grid_lower=float(lo),grid_upper=float(max(risk(r) for r in g)),primal_mix=str(a),dual_shift=str(b),float_primal=raw['float_primal'],float_dual=raw['float_dual'],status='exact PASS')
           Path('result.json').write_text(json.dumps(res,indent=2)); print('RESULT='+json.dumps(res));print('WITNESS='+json.dumps(raw,separators=(',',':')))
           PY
+          set -o pipefail
           python certify.py | tee output.log
       - uses: actions/upload-artifact@v4
         if: always()
