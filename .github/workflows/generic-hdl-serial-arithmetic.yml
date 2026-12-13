@@ -1,0 +1,121 @@
+name: Generic serial signed arithmetic verification
+on:
+  push:
+    branches: [generic-hdl-serial-arithmetic-20261213]
+    paths: ['.github/workflows/generic-hdl-serial-arithmetic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install free HDL tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y iverilog yosys
+      - name: Generate and verify generic arithmetic
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out
+          cat > out/serial.v <<'EOF'
+          module serial(input clk,reset,start,mode,
+            input [63:0] a,b,d,input [127:0] n,
+            output reg busy,done,output reg [127:0] result);
+            reg [1:0] state;
+            reg op,neg;
+            reg [7:0] count;
+            reg [127:0] p,x,q,v;
+            reg [63:0] y,den;
+            reg [64:0] remn;
+            wire [64:0] rnext={remn[63:0],v[127]};
+            wire ge=rnext >= {1'b0,den};
+            wire [127:0] qr=q+((remn<<1)>{1'b0,den} || (((remn<<1)=={1'b0,den}) && q[0]));
+            always @(posedge clk) begin
+              if(reset) begin state<=0;busy<=0;done<=0;result<=0; end
+              else begin
+                done<=0;
+                case(state)
+                  0: if(start) begin
+                    busy<=1;state<=1;op<=mode;count<=0;
+                    neg<=mode?n[127]:(a[63]^b[63]);
+                    p<=0;x<=a[63]?{64'b0,(~a+64'd1)}:{64'b0,a};
+                    y<=b[63]?(~b+64'd1):b;
+                    q<=0;remn<=0;den<=d;v<=n[127]?(~n+128'd1):n;
+                  end
+                  1: if(!op) begin
+                    if(y[0]) p<=p+x;
+                    x<=x<<1;y<=y>>1;count<=count+1;
+                    if(count==63) state<=2;
+                  end else begin
+                    remn<=ge?rnext-{1'b0,den}:rnext;
+                    q<={q[126:0],ge};v<=v<<1;count<=count+1;
+                    if(count==127) state<=2;
+                  end
+                  2: begin
+                    result<=neg?(~(op?qr:p)+128'd1):(op?qr:p);
+                    busy<=0;done<=1;state<=0;
+                  end
+                  default: begin state<=0;busy<=0;end
+                endcase
+              end
+            end
+          endmodule
+          EOF
+          cat > out/tb.v <<'EOF'
+          module tb;
+            reg clk=0,reset=1,start=0,mode=0;
+            reg [63:0] a=0,b=0,d=1;
+            reg [127:0] n=0;
+            wire busy,done;wire [127:0] result;
+            serial dut(clk,reset,start,mode,a,b,d,n,busy,done,result);
+            always #5 clk=~clk;
+            integer f,rc,k,cycles,op;
+            reg [127:0] expected;
+            initial begin
+              @(negedge clk);reset=0;
+              f=$fopen("out/vectors.txt","r");k=0;
+              while(!$feof(f)) begin
+                rc=$fscanf(f,"%d %h %h %h %h %h\n",op,a,b,n,d,expected);
+                if(rc==6) begin
+                  mode=op;start=1;@(negedge clk);start=0;cycles=1;
+                  while(!done && cycles<132) begin @(negedge clk);cycles=cycles+1;end
+                  if(result!==expected || cycles!=(op?130:66)) begin
+                    $display("FAIL %d op=%d cycles=%d got=%h expected=%h",k,op,cycles,result,expected);$fatal;
+                  end
+                  k=k+1;
+                end
+              end
+              $display("PASS vectors=%0d",k);$finish;
+            end
+          endmodule
+          EOF
+          python - <<'PY' > out/vectors.txt
+          import random
+          r=random.Random(317)
+          def emit(op,a,b,n,d,w):
+              print(op, f'{a%(1<<64):016x}',f'{b%(1<<64):016x}',f'{n%(1<<128):032x}',f'{d:016x}',f'{w%(1<<128):032x}')
+          for a in [0,1,-1,2**63-1,-2**63]:
+              for b in [0,1,-1,2**63-1,-2**63]: emit(0,a,b,0,1,a*b)
+          for _ in range(512):
+              a=r.randrange(-2**63,2**63);b=r.randrange(-2**63,2**63);emit(0,a,b,0,1,a*b)
+          def div(n,d):
+              q,t=divmod(abs(n),d);q+=int(2*t>d or (2*t==d and q%2));return -q if n<0 else q
+          for n in range(-21,22): emit(1,0,0,n,2,div(n,2))
+          for _ in range(512):
+              n=r.randrange(-2**127+1,2**127);d=r.randrange(1,2**63);emit(1,0,0,n,d,div(n,d))
+          PY
+          iverilog -V > out/iverilog-version.txt 2>&1
+          yosys -V > out/yosys-version.txt
+          iverilog -g2012 -s tb -o out/test out/serial.v out/tb.v
+          vvp out/test | tee out/test.log
+          yosys -p 'read_verilog out/serial.v; synth -top serial; check; stat; write_json out/netlist.json' | tee out/yosys.log
+          sha256sum out/serial.v out/tb.v out/vectors.txt out/netlist.json out/test.log > out/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-hdl-results
+          path: out/
+          retention-days: 90
