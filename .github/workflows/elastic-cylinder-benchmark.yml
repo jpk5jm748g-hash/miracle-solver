@@ -1,0 +1,79 @@
+name: Elastic cylinder CalculiX benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/elastic-cylinder-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  cylinder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install open-source structural solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y calculix-ccx
+          dpkg-query -W calculix-ccx > solver-version.txt
+      - name: Create generic thick-cylinder benchmark
+        run: |
+          python3 - <<'PY'
+          import math
+          a,b,E,nu,p=50.,100.,210000.,0.3,10.
+          nr,nt,nz=16,48,2
+          def node(i,j,k): return 1+i+(nr+1)*(j+(nt+1)*k)
+          with open('tube.inp','w') as f:
+              def w(s): f.write(s+'\n')
+              w('*NODE')
+              for k in range(nz+1):
+                  for j in range(nt+1):
+                      t=j*math.pi/(2*nt)
+                      for i in range(nr+1):
+                          r=a+(b-a)*i/nr
+                          w(f'{node(i,j,k)},{r*math.cos(t):.12g},{r*math.sin(t):.12g},{k*5.}')
+              w('*ELEMENT,TYPE=C3D8,ELSET=ALL')
+              inner=[]; el=0
+              for k in range(nz):
+                  for j in range(nt):
+                      for i in range(nr):
+                          el+=1
+                          nodes=[node(i,j,k),node(i+1,j,k),node(i+1,j+1,k),node(i,j+1,k),node(i,j,k+1),node(i+1,j,k+1),node(i+1,j+1,k+1),node(i,j+1,k+1)]
+                          w(','.join(map(str,[el]+nodes)))
+                          if i==0: inner.append(el)
+              for name,ns in [('XSYM',[node(i,nt,k) for k in range(nz+1) for i in range(nr+1)]),('YSYM',[node(i,0,k) for k in range(nz+1) for i in range(nr+1)]),('ZENDS',[node(i,j,k) for k in [0,nz] for j in range(nt+1) for i in range(nr+1)]),('PROBE',[node(0,0,0)])]:
+                  w('*NSET,NSET='+name)
+                  for v in range(0,len(ns),12): w(','.join(map(str,ns[v:v+12])))
+              w('*ELSET,ELSET=INNER')
+              for v in range(0,len(inner),12): w(','.join(map(str,inner[v:v+12])))
+              w('*MATERIAL,NAME=STEEL');w('*ELASTIC');w(f'{E},{nu}');w('*SOLID SECTION,ELSET=ALL,MATERIAL=STEEL')
+              w('*BOUNDARY');w('XSYM,1,1');w('YSYM,2,2');w('ZENDS,3,3')
+              w('*STEP');w('*STATIC');w('*DLOAD');w(f'INNER,P6,{p}');w('*NODE PRINT,NSET=PROBE');w('U');w('*END STEP')
+          PY
+      - name: Run and compare with plane-strain Lame solution
+        run: |
+          ccx -i tube | tee run.log
+          python3 - <<'PY'
+          import re, math, json
+          s=open('tube.dat').read()
+          rows=re.findall(r'^\s*1\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)\s*$',s,re.M)
+          assert rows, s
+          u=float(rows[-1][0])
+          a,b,E,nu,p=50.,100.,210000.,.3,10.
+          A=p*a*a/(b*b-a*a); B=A*b*b
+          expected=(1+nu)/E*((1-2*nu)*A*a+B/a)
+          result={'probe_mm':u,'analytic_mm':expected,'relative_error':abs(u/expected-1)}
+          print(result)
+          open('comparison.json','w').write(json.dumps(result,indent=2))
+          assert result['relative_error']<.02
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: elastic-cylinder-benchmark
+          path: |
+            tube.*
+            run.log
+            solver-version.txt
+            comparison.json
+          retention-days: 90
