@@ -1,0 +1,80 @@
+name: Public vendor-model RF bridge benchmark
+on:
+  pull_request:
+    paths: ['.github/workflows/standard-vendor-bridge.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+      - name: Standard RF bridge sweep
+        run: |
+          mkdir -p evidence
+          cd evidence
+          ngspice --version > version.txt
+          cat > run.py <<'PY'
+          import pathlib, subprocess, math, json, sys
+          print(sys.version)
+          model=".model DTEST D(IS=5e-6 RS=20 N=1.05 TT=1e-11 CJO=.14p M=.4 EG=.69 XTI=2 FC=.5 BV=2 IBV=1e-4 VJ=.34)"
+          # Skyworks public datasheet 200041AH, Tables 1 and 5.
+          # Generic four-arm RLC star: same standard benchmark as prior public workflow.
+          out=[]
+          for f in (10_000_000,100_000_000):
+            for rl in (50,100,200,500,1000):
+              for cap in (0,1e-9):
+                name=f"bridge_{f}_{rl}_{int(cap*1e9)}n"
+                per=1/f
+                step=per/100
+                stop=max(200*per,12*rl*cap)
+                start=stop-20*per
+                lines=["Generic symmetric RF star with two public vendor-model full bridges",
+                  "V1 s1 0 SIN(0 .8 "+str(f)+")","V2 s2 0 SIN(0 .8 "+str(f)+")",
+                  "RS1 s1 p1 50","RS2 s2 p2 50",
+                  "R1 p1 n1 .1","L1 n1 h 1n","R2 p2 n2 .1","L2 n2 h 1n",
+                  "R3 h n3 .1","L3 n3 p3 1n","R4 h n4 .1","L4 n4 p4 1n",
+                  "CP h 0 1p","RP h 0 100k",model,".temp 25"]
+                for j,p in [(3,"p3"),(4,"p4")]:
+                  u,v=f"u{j}",f"v{j}"
+                  for k,a,b in [(1,p,u),(2,"0",u),(3,v,p),(4,v,"0")]:
+                    m=f"m{j}{k}"
+                    lines += [f"Lpkg{j}{k} {a} {m} .7n",f"D{j}{k} {m} {b} DTEST"]
+                  lines += [f"RL{j} {u} {v} {rl}"]
+                  if cap: lines += [f"CL{j} {u} {v} {cap}"]
+                lines += [".options reltol=1e-6 abstol=1e-12",f".tran {step} {stop} {start} {step}",
+                  ".control","set wr_singlescale","set numdgt=15","run",
+                  f"wrdata {name}.dat v(s1) v(p1) v(s2) v(p2) v(p3) v(u3) v(v3) v(p4) v(u4) v(v4)",
+                  "quit",".endc",".end"]
+                pathlib.Path(name+".cir").write_text("\n".join(lines)+"\n")
+                with open(name+".log","w") as log: subprocess.run(["ngspice","-b",name+".cir"],stdout=log,stderr=subprocess.STDOUT,check=True)
+                rows=[list(map(float,x.split())) for x in open(name+".dat") if x.strip()]
+                assert len(rows)>1000 and all(len(x)==11 for x in rows)
+                duration=rows[-1][0]-rows[0][0]
+                def mean(fun):
+                  return sum((b[0]-a[0])*(fun(a)+fun(b))/2 for a,b in zip(rows,rows[1:]))/duration
+                inc=mean(lambda x:(x[1]**2+x[3]**2)/200)
+                ret=mean(lambda x:((2*x[2]-x[1])**2+(2*x[4]-x[3])**2)/200)
+                load=mean(lambda x:((x[6]-x[7])**2+(x[9]-x[10])**2)/rl)
+                smooth=(mean(lambda x:x[6]-x[7])**2+mean(lambda x:x[9]-x[10])**2)/rl
+                reverse=max(max(x[6]-x[5],x[6],x[5]-x[7],-x[7],x[9]-x[8],x[9],x[8]-x[10],-x[10]) for x in rows)
+                assert inc>0 and 0<=smooth<=load*1.00001 and inc-ret-load>=-1e-6
+                item=dict(f_Hz=f,R_ohm=rl,C_F=cap,samples=len(rows),incident_W=inc,returned_W=ret,load_W=load,mean_component_W=smooth,eff_load=load/inc,eff_smooth=smooth/inc,loss_residual_W=inc-ret-load,max_external_reverse_V=reverse)
+                out.append(item)
+                print(json.dumps(item),flush=True)
+          pathlib.Path("summary.json").write_text(json.dumps(out,indent=2))
+          PY
+          python3 run.py | tee sweep.log
+          test -s summary.json
+      - name: Preserve raw results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-vendor-bridge-evidence
+          path: evidence/
+          retention-days: 90
