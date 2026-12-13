@@ -1,0 +1,98 @@
+name: Generic loaded Hcurl two-port benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-hcurl-loaded-port.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  loaded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libglu1-mesa
+          python -m pip install ngsolve gmsh numpy
+      - name: Loaded two-port Hcurl benchmark with exact TEM scattering
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p outputs
+          python -m pip freeze > outputs/environment.txt
+          cat > outputs/benchmark.py <<'PY'
+          import gmsh, ngsolve as ng, numpy as np, math, cmath, json
+          from netgen.read_gmsh import ReadGmsh
+          from pathlib import Path
+          # Generic rectangular TEM guide, dimensions unrelated to any device.
+          # PEC walls normal to y; natural PMC walls normal to x.
+          d=2.3; k=1.2; er=2.2; yp=math.sqrt(er); out=[]
+          ng.SetNumThreads(2)
+          def mesh_build(h,fn):
+              gmsh.initialize()
+              try:
+                  gmsh.model.add('generic_tem')
+                  occ=gmsh.model.occ
+                  v=occ.addBox(0,0,0,1,1,d);occ.synchronize()
+                  def group(dim,ids,name):
+                      t=gmsh.model.addPhysicalGroup(dim,ids);gmsh.model.setPhysicalName(dim,t,name)
+                  group(3,[v],'dielectric')
+                  groups={'port1':[],'port2':[],'pec':[],'pmc':[]}
+                  for _,s in gmsh.model.getEntities(2):
+                      x,y,z=occ.getCenterOfMass(2,s)
+                      key='port1' if abs(z)<1e-8 else 'port2' if abs(z-d)<1e-8 else 'pec' if min(abs(y),abs(y-1))<1e-8 else 'pmc'
+                      groups[key].append(s)
+                  for name,ids in groups.items(): group(2,ids,name)
+                  gmsh.option.setNumber('Mesh.MeshSizeMax',h);gmsh.option.setNumber('Mesh.MeshSizeMin',h)
+                  gmsh.option.setNumber('Mesh.MshFileVersion',2.2)
+                  gmsh.model.mesh.generate(3);gmsh.write(fn)
+              finally: gmsh.finalize()
+          for h in (.40,.28,.20):
+              fn=f'outputs/tem_{h}.msh';mesh_build(h,fn)
+              mesh=ng.Mesh(ReadGmsh(fn))
+              print('boundaries',mesh.GetBoundaries(),flush=True)
+              fes=ng.HCurl(mesh,order=2,complex=True,dirichlet='pec')
+              u,v=fes.TnT(); p=ng.CoefficientFunction((0,1,0))
+              for ratio in (1.,1.7):
+                  ys=[yp,yp/ratio];names=['port1','port2']
+                  a=ng.BilinearForm(fes)
+                  a+= (ng.InnerProduct(ng.curl(u),ng.curl(v))-k*k*er*ng.InnerProduct(u,v))*ng.dx
+                  for name,y in zip(names,ys): a+=-1j*k*y*ng.InnerProduct(u.Trace(),v.Trace())*ng.ds(name)
+                  a.Assemble()
+                  inv=a.mat.Inverse(fes.FreeDofs(),inverse='umfpack')
+                  S=np.zeros((2,2),complex); pbal=[]
+                  for i in range(2):
+                      f=ng.LinearForm(fes); f+=-2j*k*math.sqrt(ys[i])*ng.InnerProduct(p,v.Trace())*ng.ds(names[i]);f.Assemble()
+                      g=ng.GridFunction(fes);g.vec.data=inv*f.vec
+                      powers=[]
+                      for j in range(2):
+                          r=mesh.Boundaries(names[j])
+                          E=ng.Integrate(ng.InnerProduct(g.Trace(),p),mesh,definedon=r,order=6)
+                          S[j,i]=math.sqrt(ys[j])*E-(i==j)
+                          powers.append(ys[j]*ng.Integrate(ng.InnerProduct(g.Trace(),ng.Conj(g.Trace())),mesh,definedon=r,order=6).real)
+                      pbal.append(abs(sum(powers)-2*(S[i,i].real+1)))
+                  phase=cmath.exp(1j*k*yp*d);r=(ys[0]-ys[1])/(ys[0]+ys[1]);t=2*math.sqrt(ys[0]*ys[1])/(ys[0]+ys[1])
+                  # Reverse drive sees port 1 matched. The guide from port 2 to port 1 is matched in its own impedance;
+                  # reflection of reverse excitation is localized at port2 rather than a round trip.
+                  ref=np.array([[r*phase**2,t*phase],[t*phase,-r]],complex)
+                  err=float(np.max(abs(S-ref)))
+                  record=dict(h=h,ratio=ratio,dofs=fes.ndof,max_S_error=err,reciprocity=float(abs(S[0,1]-S[1,0])),power_residual=float(max(pbal)),S_real=S.real.tolist(),S_imag=S.imag.tolist())
+                  out.append(record);print('LOADED_PORT_RESULT',json.dumps(record),flush=True)
+                  assert err<.035 and max(pbal)<1e-7 and abs(S[0,1]-S[1,0])<1e-8,record
+          json.dump(out,open('outputs/summary.json','w'),indent=2)
+          PY
+          python outputs/benchmark.py 2>&1 | tee outputs/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-loaded-hcurl
+          path: outputs/
+          retention-days: 90
