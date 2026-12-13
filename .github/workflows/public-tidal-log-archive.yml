@@ -1,0 +1,37 @@
+name: Preserve public solver runner logs
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-tidal-log-archive.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Retrieve raw runner logs and exact workflow versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          for job in 150975078162 150977550323 150977550094 150979603485; do
+            gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/${job}/logs" > "logs/job_${job}.log"
+          done
+          for run in 49080776955 49081570513 49081570446 49082230417; do
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run}" > "logs/run_${run}.json"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/artifacts" > "logs/artifacts_${run}.json"
+          done
+          gh api "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/public-naca-expanded.yml?ref=ebf15f72a7c907aeac401a5661d2eca733ae075a" --jq .content | base64 -d > logs/public-naca-expanded.yml
+          gh api "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/public-naca-pressure.yml?ref=5a1c7feec92e22a5d4a9a08a1d704e07dfdb5d27" --jq .content | base64 -d > logs/public-naca-pressure.yml
+          cd logs
+          sha256sum * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-tidal-runner-logs
+          path: logs/
+          retention-days: 90
