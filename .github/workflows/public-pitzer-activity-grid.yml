@@ -19,23 +19,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p evidence
-          cp .github/workflows/public-pitzer-activity-grid.yml evidence/workflow.yml
-          python -m pip install phreeqpy==0.6.0 2>&1 | tee evidence/install.log
-          python -m pip freeze > evidence/environment.txt
-          uname -a >> evidence/environment.txt
-          curl -fL --retry 2 https://raw.githubusercontent.com/phreeqc-dev/phreeqc/f62e3c2a2fc9422b7403083cfd47be27dd0a28fe/database/pitzer.dat -o evidence/pitzer.dat
-          sha256sum evidence/pitzer.dat > evidence/database.sha256
+          mkdir -p pitzer-output
+          cp .github/workflows/public-pitzer-activity-grid.yml pitzer-output/workflow.yml
+          python -m pip install phreeqpy==0.6.0 2>&1 | tee pitzer-output/install.log
+          python -m pip freeze > pitzer-output/environment.txt
+          uname -a >> pitzer-output/environment.txt
+          curl -fL --retry 2 https://raw.githubusercontent.com/phreeqc-dev/phreeqc/f62e3c2a2fc9422b7403083cfd47be27dd0a28fe/database/pitzer.dat -o pitzer-output/pitzer.dat
+          sha256sum pitzer-output/pitzer.dat > pitzer-output/database.sha256
       - name: Pure NaCl public thermodynamic benchmark
         shell: bash
         run: |
           set -euo pipefail
-          cat > evidence/verify.py <<'PY'
+          cat > pitzer-output/verify.py <<'PY'
           from phreeqpy.iphreeqc.phreeqc_dll import IPhreeqc
           from pathlib import Path
           import csv, json, math
           p=IPhreeqc()
-          p.load_database(str(Path('evidence/pitzer.dat').resolve()))
+          p.load_database(str(Path('pitzer-output/pitzer.dat').resolve()))
           assert not p.get_error_string().strip(),p.get_error_string()
           rows=[]
           inputs=[]
@@ -68,17 +68,17 @@ jobs:
                   rows.append(dict(T_C=T,mol_kgw=m,aw=a,SI=v['si_Halite']))
               q=[r for r in rows if r['T_C']==T]
               assert all(q[k+1]['aw']<q[k]['aw'] for k in range(len(q)-1)),T
-          with open('evidence/activity.csv','w') as f:
+          with open('pitzer-output/activity.csv','w') as f:
               w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
-          Path('evidence/inputs.pqi').write_text('\n'.join(inputs))
+          Path('pitzer-output/inputs.pqi').write_text('\n'.join(inputs))
           print('SUMMARY',json.dumps([r for r in rows if r['mol_kgw'] in (0,1,3,5,6)]))
           print('PASS',len(rows),'pure NaCl model grid points; not mixed brine or hardware')
           PY
-          python evidence/verify.py 2>&1 | tee evidence/solver.log
-          sha256sum evidence/* > evidence/SHA256SUMS.txt
+          python pitzer-output/verify.py 2>&1 | tee pitzer-output/solver.log
+          (cd pitzer-output && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: public-pitzer-activity-grid
-          path: evidence/
+          path: pitzer-output/
           retention-days: 90
