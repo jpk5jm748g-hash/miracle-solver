@@ -1,0 +1,132 @@
+name: Public neutron heavy-light finite-window IBP
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-neutron-hla02-ibp.yml'
+permissions:
+  contents: read
+jobs:
+  reduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check python-flint==0.8.0 sympy==1.14.0
+      - name: Exact rational and modular finite-window reduction
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cat > evidence/ibp.py <<'PY'
+          import os, json, itertools as it, platform
+          from collections import defaultdict
+          from pathlib import Path
+          import sympy as s, flint
+          from flint import fmpq_mat, fmpq, nmod_mat
+          # Public heavy-light family, Cao et al. arXiv:2611.34804, App. A.
+          # The finite seed window deliberately does NOT claim complete IBP reduction.
+          k2,q2,kq,vk,vq,pk,pq=s.symbols('k2 q2 kq vk vq pk pq')
+          z=s.Matrix([k2,q2,kq,vk,vq,pk,pq]); Ds=s.Matrix(s.symbols('D1:8')); w,d=s.symbols('w d')
+          D=s.Matrix([-2*vk,-2*(vk+vq),-k2,-q2,-(k2+q2+2*kq),-q2-2*pq,-(k2+q2+2*kq)-2*(pk+pq)])
+          V=[s.Matrix([2*k2,0,kq,vk,0,pk,0]),s.Matrix([2*kq,0,q2,vq,0,pq,0]),s.Matrix([2*vk,0,vq,1,0,w,0]),s.Matrix([2*pk,0,pq,w,0,1,0]),s.Matrix([0,2*kq,k2,0,vk,0,pk]),s.Matrix([0,2*q2,kq,0,vq,0,pq]),s.Matrix([0,2*vq,vk,0,1,0,w]),s.Matrix([0,2*pq,pk,0,w,0,1])]
+          J=D.jacobian(z); assert J.det()!=0
+          directions=[(J*v).subs(dict(zip(z,J.inv()*Ds)),simultaneous=True).applyfunc(s.expand) for v in V]
+          assert all((r.subs(dict(zip(Ds,D)),simultaneous=True)-J*v).applyfunc(s.expand)==s.zeros(7,1) for r,v in zip(directions,V))
+          active=[0,3,5,6]
+          def comp(n):
+              return [a for a in it.product(range(n+1),repeat=4) if sum(a)<=n and sum(a)>0]
+          seeds=[]
+          for a in comp(5):
+              p=[0]*7
+              for i,x in zip(active,a): p[i]=x
+              seeds.append(tuple(p))
+              if all(a):
+                  for i in [1,2,4]:
+                      b=p.copy();b[i]=-1;seeds.append(tuple(b))
+          # Drop only integrals whose positive propagators span fewer than two loop directions.
+          # Polynomial numerators do not change the absence of a scale in the unused loop.
+          loopdir=[(1,0),(1,1),(1,0),(0,1),(1,1),(0,1),(1,1)]
+          def zero(a):
+              v=[loopdir[i] for i,x in enumerate(a) if x>0]
+              return not any(x[0]*y[1]!=x[1]*y[0] for x in v for y in v)
+          def equations(dd,ww):
+              ans=[]
+              for a in seeds:
+                  if zero(a):continue
+                  for j,r in enumerate(directions):
+                      row=defaultdict(lambda:s.Rational(0))
+                      if j in [0,5]:row[a]+=dd
+                      for i,n in enumerate(a):
+                          if not n:continue
+                          b=list(a);b[i]+=1
+                          x=r[i].subs(w,ww)
+                          c=x.subs(dict.fromkeys(Ds,0))
+                          if c and not zero(b): row[tuple(b)]-=n*c
+                          for h in range(7):
+                              c=x.coeff(Ds[h])
+                              if c:
+                                  t=b.copy();t[h]-=1
+                                  if not zero(t):row[tuple(t)]-=n*c
+                      row={k:v for k,v in row.items() if v}
+                      if row:ans.append(row)
+              return ans
+          def order(a):
+              return (sum(x>0 for x in a),sum(max(x,0) for x in a),sum(max(-x,0) for x in a),a)
+          def rational(v):return fmpq(int(v.p),int(v.q))
+          out={'version':flint.__version__,'python':platform.python_version(),'commit':os.environ['GITHUB_SHA'],'family':'hlA02','seed_count':len(seeds),'maximum_positive_seed_sum':5,'samples':[]}
+          for dd,ww in [(s.Rational(7,2),s.Rational(3,2)),(s.Rational(11,3),s.Rational(5,3))]:
+              rows=equations(dd,ww);cols=sorted(set().union(*[set(r) for r in rows]),key=order,reverse=True); pos={a:i for i,a in enumerate(cols)}
+              M=fmpq_mat(len(rows),len(cols))
+              for i,r in enumerate(rows):
+                  for a,v in r.items():M[i,pos[a]]=rational(v)
+              R,rank=M.rref()
+              pivots={}
+              for i in range(rank):
+                  j=next(j for j in range(len(cols)) if R[i,j])
+                  assert R[i,j]==1
+                  pivots[j]=i
+              # Independently verify that every input row is annihilated by substitution of solved columns.
+              for i,row in enumerate(rows):
+                  a={pos[k]:rational(v) for k,v in row.items()}
+                  for p in sorted(set(a)&set(pivots)):
+                      c=a.pop(p,0)
+                      if c:
+                          rr=pivots[p]
+                          for k in range(p+1,len(cols)):
+                              if R[rr,k]:a[k]=a.get(k,0)-c*R[rr,k]
+                  assert all(v==0 for v in a.values())
+              # Modular rank cross-check, at good primes.
+              modular=[]
+              for prime in [1000003,1000033]:
+                  N=nmod_mat(len(rows),len(cols),prime)
+                  for i,r in enumerate(rows):
+                      for a,v in r.items():N[i,pos[a]]=int(v.p)*pow(int(v.q),-1,prime)%prime
+                  nr=N.rank();assert nr==rank
+                  modular.append([prime,nr])
+              red=[]
+              for h in [1,2,3]:
+                  a=(h,0,0,1,0,1,1)
+                  if a not in pos or pos[a] not in pivots:continue
+                  p=pos[a];rr=pivots[p]
+                  red.append({'target':list(a),'terms':[{'index':list(cols[j]),'coefficient':str(-R[rr,j])} for j in range(p+1,len(cols)) if R[rr,j]]})
+              sample={'d':str(dd),'w':str(ww),'rows':len(rows),'columns':len(cols),'rank':rank,'nullity':len(cols)-rank,'modular_rank':modular,'selected_reductions':red}
+              assert red and any(x['target'][0]==3 for x in red)
+              out['samples'].append(sample)
+              # Preserve exact finite-window coefficient matrix and its RREF as sparse rows.
+              pth=Path('evidence')/('sample_'+str(len(out['samples']))+'.json')
+              pth.write_text(json.dumps({'columns':[list(x) for x in cols],'input_rows':[{str(pos[k]):str(v) for k,v in row.items()} for row in rows],'rref_rows':[{str(j):str(R[i,j]) for j in range(len(cols)) if R[i,j]} for i in range(rank)]},separators=(',',':')))
+              print('IBP_SAMPLE',json.dumps(sample),flush=True)
+          Path('evidence/summary.json').write_text(json.dumps(out,indent=2)+'\n')
+          print('PASS: exact rational finite-window IBP and independent modular ranks; not generic-d,w reconstruction',flush=True)
+                    PY
+          python evidence/ibp.py 2>&1 | tee evidence/run.log
+          sha256sum evidence/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-hla02-ibp-evidence
+          path: evidence/
+          retention-days: 90
