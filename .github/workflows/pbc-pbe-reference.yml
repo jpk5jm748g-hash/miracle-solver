@@ -1,0 +1,84 @@
+name: Public periodic PBE reference cells
+on:
+  push:
+    branches: ['solver-check/solid-state-dft-20261213']
+    paths: ['.github/workflows/pbc-pbe-reference.yml']
+permissions:
+  contents: read
+jobs:
+  pbe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: diamond, basis: gth-dzvp, cutoff: 50}
+          - {case: nv16, basis: gth-szv, cutoff: 40}
+          - {case: nv16, basis: gth-dzvp, cutoff: 50}
+          - {case: gaas, basis: gth-dzvp, cutoff: 50}
+    env:
+      CASE: ${{ matrix.case }}
+      BASIS: ${{ matrix.basis }}
+      CUTOFF: ${{ matrix.cutoff }}
+      OMP_NUM_THREADS: 2
+      OPENBLAS_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyscf==2.11.0
+      - name: Run public unrelaxed periodic references
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p results
+          python -u - <<'PY' | tee results/calculation.log
+          import os,json,itertools
+          import numpy as np,pyscf
+          from pyscf.pbc import gto,dft
+          case=os.environ['CASE']; basis=os.environ['BASIS']; cutoff=float(os.environ['CUTOFF'])
+          a=5.6533 if case=='gaas' else 3.567
+          prim=a/2*np.array([[0,1,1],[1,0,1],[1,1,0]])
+          n=2 if case=='nv16' else 1
+          atoms=[]
+          for i in itertools.product(range(n),repeat=3):
+              origin=np.asarray(i)@prim
+              for sub in range(2):
+                  if case=='nv16' and i==(0,0,0) and sub==1: continue
+                  el=('Ga' if sub==0 else 'As') if case=='gaas' else ('N' if case=='nv16' and i==(0,0,0) else 'C')
+                  atoms.append((el,(origin+sub*a/4).tolist()))
+          cell=gto.Cell()
+          cell.a=n*prim; cell.atom=atoms; cell.unit='Angstrom'
+          cell.basis=basis; cell.pseudo='gth-pbe'; cell.ke_cutoff=cutoff
+          cell.charge=-1 if case=='nv16' else 0
+          cell.spin=2 if case=='nv16' else 0
+          cell.verbose=4; cell.max_memory=3500
+          cell.build()
+          mf=(dft.UKS(cell) if cell.spin else dft.RKS(cell))
+          mf.xc='pbe'; mf.max_cycle=80; mf.conv_tol=1e-7
+          mf.chkfile='results/scf.chk'
+          mf.level_shift=.15 if cell.spin else 0
+          mf.kernel()
+          en=np.atleast_2d(mf.mo_energy); occ=np.atleast_2d(mf.mo_occ)
+          out=dict(case=case,basis=basis,cutoff_Ha=cutoff,pyscf=pyscf.__version__,numpy=np.__version__,
+              lattice_A=cell.a.tolist(),atoms=atoms,charge=cell.charge,spin=cell.spin,nelectron=cell.nelectron,
+              mesh=cell.mesh.tolist(),nao=cell.nao_nr(),converged=bool(mf.converged),
+              energy_Ha=float(mf.e_tot),orbital_eV=(en*27.211386245988).tolist(),occupancy=occ.tolist())
+          print('DFTJSON '+json.dumps(out,separators=(',',':')),flush=True)
+          with open('results/result.json','w') as f: json.dump(out,f,indent=2)
+          PY
+      - name: Save environment
+        if: always()
+        run: |
+          mkdir -p results
+          python -m pip freeze > results/requirements-resolved.txt
+          (cd results && sha256sum * > ../checksums.txt)
+          mv checksums.txt results/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pbe-${{ matrix.case }}-${{ matrix.basis }}
+          path: results/
+          retention-days: 90
