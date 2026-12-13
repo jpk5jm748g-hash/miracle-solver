@@ -23,6 +23,7 @@ jobs:
           python -m pip freeze > evidence/environment.txt
       - name: Manufactured pure bending and torsion on polygonal cylinder
         run: |
+          set -euo pipefail
           cat > evidence/elastic.py <<'PY'
           import numpy as np, json, sys
           from scipy.spatial import Delaunay
@@ -71,7 +72,7 @@ jobs:
               sig=2*mu*strain+lam*np.einsum('ii...->...',strain)[None,None,...]*np.eye(3)[:,:,None,None]
               err=np.sqrt(np.sum(np.sum((sig-stress(X))**2,axis=(0,1))*basis.dx)/np.sum(np.sum(stress(X)**2,axis=(0,1))*basis.dx))
               e=np.linalg.norm(u-ue)/np.linalg.norm(ue)
-              r={'order':order,'nr':nr,'nt':nt,'nz':nz,'nodes':m.p.shape[1],'tetrahedra':m.t.shape[1],'dof':basis.N,'relative_nodal_displacement_error':float(e),'relative_L2_stress_error':float(err),'relative_free_residual':float(res)}
+              r={'order':order,'nr':nr,'nt':nt,'nz':nz,'nodes':int(m.p.shape[1]),'tetrahedra':int(m.t.shape[1]),'dof':int(basis.N),'relative_nodal_displacement_error':float(e),'relative_L2_stress_error':float(err),'relative_free_residual':float(res)}
               out.append(r);print('FEM_RESULT',json.dumps(r),flush=True)
               np.savez_compressed(Path(__file__).parent/f'mesh_{nr}_{order}.npz',points=m.p,tets=m.t,u=u,exact=ue)
               assert res<1e-6 and np.isfinite(err)
@@ -80,7 +81,8 @@ jobs:
           Path(__file__).with_name('summary.json').write_text(json.dumps(out,indent=2))
           print('PASS: exact manufactured traction on polygonal boundary; not a machine structural certification')
           PY
-          python evidence/elastic.py | tee evidence/results.log
+          python evidence/elastic.py 2>&1 | tee evidence/results.log
+          test -s evidence/summary.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
