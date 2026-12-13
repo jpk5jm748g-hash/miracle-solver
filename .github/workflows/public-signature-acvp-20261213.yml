@@ -1,0 +1,48 @@
+name: Public FIPS signature ACVP qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-signature-acvp-20261213.yml'
+permissions:
+  contents: read
+jobs:
+  public-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mldsa
+            repo: pq-code-package/mldsa-native
+            sha: dc29c507bb0d9bae4e6c64b8095dc0518f5c58d2
+          - name: slhdsa
+            repo: pq-code-package/slhdsa-c
+            sha: 4d41884ab277ad7511fdc54123744a565b79b9a1
+    steps:
+      - name: Build pinned public upstream and run ACVP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir upstream results
+          cd upstream
+          git init -q
+          git remote add origin https://github.com/${{ matrix.repo }}.git
+          git fetch --depth 1 origin ${{ matrix.sha }}
+          git checkout --detach FETCH_HEAD
+          { git rev-parse HEAD; gcc --version; python3 --version; } | tee ../results/environment.txt
+          if [ "${{ matrix.name }}" = mldsa ]; then
+            make -j2 acvp 2>&1 | tee ../results/build.log
+            python3 test/acvp/acvp_client.py --version v1.1.0.43 --jobs 2 2>&1 | tee ../results/acvp.log
+          else
+            make -j2 2>&1 | tee ../results/build.log
+            python3 test/acvp_client.py --version v1.1.0.43 --jobs 2 --coverage full 2>&1 | tee ../results/acvp.log
+          fi
+      - name: Preserve full public build and test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-${{ matrix.name }}-acvp
+          path: results/
+          retention-days: 90
