@@ -1,0 +1,83 @@
+name: Public WinNet astrophysical example preservation
+on:
+  push:
+    branches: [public-ame2020-check-20261129]
+    paths: ['.github/workflows/public-winnet-example-preservation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  example:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Run pinned published single-zone astrophysical example
+        shell: bash
+        run: |
+          set -eu
+          image=ghcr.io/nuc-astro/winnet@sha256:7bdb91095943fccaaabb27d83a7496b3e00760730ac96c9bb7a5fd83b9571042
+          mkdir -p result
+          chmod 777 result
+          docker pull "$image"
+          docker image inspect "$image" --format '{{json .RepoDigests}}' > result/image-digest.txt
+          docker run -i --rm --network none --mount type=bind,src="$PWD/result",dst=/result --entrypoint bash "$image" -s <<'BASH'
+          set -eo pipefail
+          cd /home/winnet/WinNet
+          git rev-parse HEAD | tee /result/upstream-commit.txt
+          python --version | tee /result/python-version.txt
+          if ! command -v ifx >/dev/null 2>&1; then source /opt/intel/oneapi/setvars.sh --force; fi
+          ifx --version | tee /result/compiler-version.txt
+          export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 WinNet_path="$PWD/"
+          make -j2 >/result/build.log 2>&1 || { tail -40 /result/build.log; exit 1; }
+          ulimit -s unlimited
+          python - <<'PY'
+          import pathlib, subprocess, hashlib, json
+          root=pathlib.Path.cwd().resolve()
+          src=root/"par/Example_NSM_dyn_ejecta_rosswog.par"
+          work=pathlib.Path("/result")
+          for d in ("snaps","flow"): (work/d).mkdir(exist_ok=True)
+          raw=src.read_bytes()
+          (work/"upstream-original.par").write_bytes(raw)
+          text=raw.decode().replace("@WINNET@",str(root))
+          (work/"example.par").write_text(text)
+          missing=[]
+          for line in text.splitlines():
+              s=line.split("#",1)[0]
+              if "=" not in s: continue
+              val=s.split("=",1)[1].strip().strip('"')
+              if val.startswith(str(root)+"/") and not pathlib.Path(val).is_file():
+                  missing.append(val)
+          if missing: raise SystemExit("Missing referenced input files: "+repr(missing))
+          with (work/"stdout.log").open("w") as out,(work/"stderr.log").open("w") as err:
+              try:
+                  p=subprocess.run([str(root/"bin/winnet"),"example.par"],cwd=work,stdout=out,stderr=err,timeout=360)
+                  rc=p.returncode
+              except subprocess.TimeoutExpired:
+                  rc=124
+          out=(work/"stdout.log").read_text(errors="replace")
+          result={"exit":rc,"final_time_reached":"Final time reached." in out,
+                  "finab_present":(work/"finab.dat").is_file(),
+                  "mainout_present":(work/"mainout.dat").is_file(),
+                  "input_sha256":hashlib.sha256(raw).hexdigest()}
+          (work/"execution.json").write_text(json.dumps(result,indent=2))
+          print("PUBLIC_EXAMPLE_RESULT",json.dumps(result),flush=True)
+          print("LAST_STDOUT_LINES",out.splitlines()[-12:],flush=True)
+          print("LAST_STDERR_LINES",(work/"stderr.log").read_text(errors="replace").splitlines()[-20:],flush=True)
+          if rc!=0 or not result["final_time_reached"] or not result["finab_present"]: raise SystemExit(1)
+          PY
+          BASH
+      - name: Checksum preserved output
+        if: always()
+        run: |
+          if [ -d result ]; then
+            cd result
+            find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt
+            du -sh .
+          fi
+      - name: Preserve original public example output, including failure logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-winnet-example-output
+          path: result/
+          retention-days: 90
