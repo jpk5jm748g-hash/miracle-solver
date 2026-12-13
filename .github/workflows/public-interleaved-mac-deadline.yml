@@ -1,0 +1,196 @@
+name: Public interleaved arithmetic and transaction deadline
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-interleaved-mac-deadline.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install HDL tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iverilog yosys
+          iverilog -V
+          yosys -V
+      - name: Generic arithmetic and protocol tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > r012_interleaved_mac.sv <<'EOF'
+          // Generic fixed-point matrix-vector engine. No trained coefficients.
+          // Synchronous reset; combinational bias/weight/feature ROM response.
+          module interleaved_mac #(
+           parameter integer NC=9, NF=49,
+           parameter integer CW=(NC<=1?1:$clog2(NC)), FW=(NF<=1?1:$clog2(NF)),
+           parameter integer AW=(NC*NF<=1?1:$clog2(NC*NF))
+          )(input wire clk,rst,start,done_ready,
+           output wire [CW-1:0] bias_addr,
+           output reg [FW-1:0] feature_addr,
+           output reg [AW-1:0] weight_addr,
+           input wire signed [38:0] bias_data,
+           input wire signed [14:0] feature_data,
+           input wire signed [21:0] weight_data,
+           output wire busy,done,mac_en,feature_capture,
+           output wire [NC*39-1:0] scores_flat);
+           localparam IDLE=0,INIT=1,MAC=2,OUT=3;
+           reg [1:0] state;
+           reg [CW-1:0] cls;
+           reg signed [14:0] held_feature;
+           reg signed [38:0] score [0:NC-1];
+           wire signed [14:0] x=(cls==0)?feature_data:held_feature;
+           wire signed [36:0] prod=weight_data*x;
+           wire signed [38:0] extended={{2{prod[36]}},prod};
+           assign bias_addr=cls;
+           assign busy=state!=IDLE;assign done=state==OUT;
+           assign mac_en=state==MAC;assign feature_capture=mac_en&&cls==0;
+           genvar g;generate for(g=0;g<NC;g=g+1) begin: FLAT
+            assign scores_flat[g*39+:39]=score[g];
+           end endgenerate
+           always @(posedge clk) begin
+            if(rst) begin state<=IDLE;cls<=0;feature_addr<=0;weight_addr<=0;held_feature<=0;end
+            else case(state)
+             IDLE: if(start) begin cls<=0;feature_addr<=0;weight_addr<=0;state<=INIT;end
+             INIT: begin score[cls]<=bias_data;
+              if(cls==NC-1)begin cls<=0;state<=MAC;end else cls<=cls+1'b1;
+             end
+             MAC: begin
+              if(cls==0)held_feature<=feature_data;
+              score[cls]<=score[cls]+extended;
+              if(cls==NC-1)begin
+               if(feature_addr==NF-1)state<=OUT;
+               else begin feature_addr<=feature_addr+1'b1;weight_addr<=feature_addr+1'b1;cls<=0;end
+              end else begin cls<=cls+1'b1;weight_addr<=weight_addr+NF;end
+             end
+             OUT: if(done_ready)state<=IDLE;
+             default:state<=IDLE;
+            endcase
+           end
+          endmodule
+          EOF
+          cat > r012_deadline.sv <<'EOF'
+          // Generic alarm-only watchdog. Sticky timeout and pending-audit status.
+          // reset/reconcile must be coordinated with durable journal before service resumes.
+          module transaction_deadline #(parameter integer LIMIT=1024,
+           parameter integer CW=(LIMIT<=1?1:$clog2(LIMIT+1)))(
+           input wire clk,rst,launch,pred_commit,audit_commit,core_busy,
+           output wire allow_start,output reg deadline_alarm,output reg pending_audit);
+           reg active;reg [CW-1:0] elapsed;
+           assign allow_start=!active&&!core_busy&&!deadline_alarm&&!pending_audit;
+           always @(posedge clk)begin
+            if(rst)begin active<=0;elapsed<=0;deadline_alarm<=0;pending_audit<=0;end
+            else begin
+             if(launch&&allow_start)begin active<=1;elapsed<=0;end
+             if(pred_commit)pending_audit<=1;
+             if(audit_commit)pending_audit<=0;
+             if(active)begin
+              if(audit_commit)active<=0;
+              else if(elapsed==LIMIT-1)deadline_alarm<=1;
+              else if(!deadline_alarm)elapsed<=elapsed+1'b1;
+             end
+            end
+           end
+          endmodule
+          EOF
+          cat > tb.sv <<'EOF'
+          module tb_mac;
+           parameter integer NC=9,NF=49;
+           localparam CW=(NC<=1?1:$clog2(NC)), FW=(NF<=1?1:$clog2(NF)),AW=(NC*NF<=1?1:$clog2(NC*NF));
+           reg clk=0;always #5 clk=~clk;
+           reg rst=1,start=0,done_ready=0;
+           wire [CW-1:0] bias_addr;
+           wire [FW-1:0] feature_addr;
+           wire [AW-1:0] weight_addr;
+           wire busy,done,mac_en,feature_capture;
+           wire [NC*39-1:0] scores_flat;
+           integer run=0;
+           function automatic longint signed b(input integer r,c); b=1000000*r-1234567*c; endfunction
+           function automatic longint signed w(input integer r,c,f); w=((37*r+1597*c+7897*f)%65536)-32768; endfunction
+           function automatic longint signed x(input integer r,f); x=((109*r+5273*f)%16385)-8192; endfunction
+           wire signed [38:0] bias_data=b(run,bias_addr);
+           wire signed [21:0] weight_data=w(run,weight_addr/NF,weight_addr%NF);
+           // Only the first class gets the true feature. Later classes must reuse the register.
+           wire signed [14:0] feature_data=feature_capture?x(run,feature_addr):15'sd123;
+           interleaved_mac #(.NC(NC),.NF(NF)) dut(.*);
+           task tick; begin @(negedge clk);end endtask
+           integer c,f,count,macs,caps,cycles;longint signed expected;reg [NC*39-1:0] old;
+           initial begin
+            tick();rst=0;count=0;
+            for(run=0;run<128;run=run+1)begin
+             start=1;tick();start=0;macs=0;caps=0;cycles=0;
+             while(!done)begin
+              if(!busy||cycles>NC*(NF+1)+1)$fatal(1,"progress");
+              if(mac_en)begin
+                if(feature_addr!==FW'(macs/NC)||weight_addr!==AW'((macs%NC)*NF+macs/NC))$fatal(1,"address");
+                if(feature_capture!==(macs%NC==0))$fatal(1,"capture");
+                macs=macs+1;caps=caps+feature_capture;
+              end
+              cycles=cycles+1;tick();
+             end
+             if(macs!=NC*NF||caps!=NF||cycles!=NC*(NF+1))$fatal(1,"counts");
+             for(c=0;c<NC;c=c+1)begin
+              expected=b(run,c);
+              for(f=0;f<NF;f=f+1)expected=expected+w(run,c,f)*x(run,f);
+              if($signed(scores_flat[c*39+:39])!=expected)$fatal(1,"score");
+             end
+             old=scores_flat;repeat(3)begin tick();if(!done||scores_flat!==old)$fatal(1,"output stall");end
+             done_ready=1;tick();done_ready=0;if(busy)$fatal(1,"done ready");
+             count=count+macs;
+            end
+            $display("PASS_GENERIC_INTERLEAVED NC=%0d NF=%0d records=128 products=%0d",NC,NF,count);$finish;
+           end
+          endmodule
+          module tb_watchdog;
+           reg clk=0;always #5 clk=~clk;
+           reg rst=1,launch=0,pred_commit=0,audit_commit=0,core_busy=0;
+           wire allow_start,deadline_alarm,pending_audit;
+           transaction_deadline #(.LIMIT(8)) dut(.*);
+           task tick;begin @(negedge clk);end endtask
+           integer p,i;
+           initial begin
+            tick();rst=0;
+            for(p=0;p<8;p=p+1)begin
+             if(!allow_start)$fatal(1,"start lock");
+             launch=1;tick();launch=0;core_busy=1;
+             for(i=0;i<8;i=i+1)begin
+              if(deadline_alarm||allow_start)$fatal(1,"early alarm");
+              pred_commit=(i==p);tick();pred_commit=0;
+              if(i>=p&&!pending_audit)$fatal(1,"lost audit");
+             end
+             if(!deadline_alarm||!pending_audit||allow_start)$fatal(1,"timeout lock");
+             repeat(4)begin tick();if(!pending_audit||!deadline_alarm)$fatal(1,"sticky");end
+             audit_commit=1;tick();audit_commit=0;core_busy=0;
+             tick();if(pending_audit||!deadline_alarm||allow_start)$fatal(1,"recovery lock");
+             rst=1;tick();rst=0;
+            end
+            launch=1;tick();launch=0;core_busy=1;pred_commit=1;tick();pred_commit=0;
+            audit_commit=1;tick();audit_commit=0;core_busy=0;tick();
+            if(!allow_start||deadline_alarm||pending_audit)$fatal(1,"normal service");
+            $display("PASS_GENERIC_DEADLINE scenarios=9");$finish;
+           end
+          endmodule
+          EOF
+          sha256sum r012_interleaved_mac.sv r012_deadline.sv tb.sv | tee evidence.log
+          for cfg in "9 49" "3 5" "1 1"; do
+            read -r nc nf <<< "$cfg"
+            iverilog -g2012 -s tb_mac -Ptb_mac.NC="$nc" -Ptb_mac.NF="$nf" -o sim r012_interleaved_mac.sv tb.sv
+            vvp sim | tee -a evidence.log
+          done
+          iverilog -g2012 -s tb_watchdog -o sim r012_deadline.sv tb.sv
+          vvp sim | tee -a evidence.log
+          yosys -p 'read_verilog -sv r012_interleaved_mac.sv; synth -top interleaved_mac; check; stat' > mac_synth.log
+          yosys -p 'read_verilog -sv r012_deadline.sv; synth -top transaction_deadline; check; stat' > watchdog_synth.log
+          grep -E 'Found and reported|Number of cells:' mac_synth.log watchdog_synth.log | tee -a evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-interleaved-deadline
+          path: |
+            *.sv
+            *.log
+          retention-days: 90
+          if-no-files-found: warn
