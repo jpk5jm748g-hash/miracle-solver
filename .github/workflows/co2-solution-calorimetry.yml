@@ -1,0 +1,97 @@
+name: Public CO2 solution enthalpy experiment comparison
+on:
+  push:
+    branches: ['solver/thermochemical-reference-20261213']
+    paths: ['.github/workflows/co2-solution-calorimetry.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Pinned references
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          python -m pip install phreeqpy==0.6.0 CoolProp==7.2.0 | tee results/install.log
+          curl -fL --retry 1 --max-time 40 https://raw.githubusercontent.com/phreeqc-dev/phreeqc3/v3.7.3/database/pitzer.dat -o results/pitzer.dat
+          python -m pip freeze > results/environment.txt
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > results/github.txt
+      - name: Compare published numeric calorimetry entries (no fit)
+        run: |
+          set -o pipefail
+          python - <<'PY' | tee results/calorimetry.log
+          import csv,json,pathlib,math
+          import numpy as np
+          from phreeqpy.iphreeqc.phreeqc_dll import IPhreeqc
+          from CoolProp.CoolProp import PropsSI
+          d=pathlib.Path("results");ph=IPhreeqc();ph.load_database(str(d/"pitzer.dat"))
+          assert "ERROR:" not in ph.get_error_string()
+          # Numeric facts transcribed from Koschel et al., Fluid Phase Equilib. 247 (2006) 107-120,
+          # Tables 4 and 7, DOI 10.1016/j.fluid.2006.06.006. Units MPa and kJ/mol.
+          groups=[
+          (323.1,0,[(2.06,-14.8,.7),(5.10,-13.1,.3),(10.53,-7.5,.3),(14.20,-5.6,.2),(20.20,-4.7,.2)]),
+          (373.1,0,[(5.05,-6.3,.4),(10.08,-4.6,.2),(19.47,-1.8,.1)]),
+          (323.1,1,[(5.10,-13.1,.5),(10.03,-8.1,.2),(14.38,-5.3,.2),(20.24,-4.4,.2)]),
+          (373.1,1,[(5.07,-6.7,.5),(10.40,-4.6,.3),(19.14,-1.6,.1)]),
+          (323.1,3,[(5.00,-11.4,.3),(10.04,-7.3,.2),(14.41,-4.3,.1),(20.24,-3.4,.2)]),
+          (373.1,3,[(5.04,-6.85,.4),(10.29,-4.6,.4),(19.02,-1.55,.1)])]
+          R=8.314462618
+          def state(T,P,s,c):
+              # near-pure water uses trace NaCl only to avoid an empty electrolyte list.
+              salt=max(1e-8,s)
+              ph.run_string(f"""DELETE
+          -all
+          END
+          SOLUTION 1
+          temp {T-273.15}
+          pressure {P*1e6/101325}
+          units mol/kgw
+          pH 6 charge
+          Na {salt}
+          Cl {salt}
+          C(4) {c}
+          -water 1
+          SELECTED_OUTPUT 1
+          -reset false
+          -pH true
+          USER_PUNCH 1
+          -headings SI_CO2 m_CO2
+          10 PUNCH SI("CO2(g)"), MOL("CO2")
+          END
+          """)
+              a=ph.get_selected_output_array();r=dict(zip(a[0],a[-1]))
+              return r["SI_CO2"]-math.log10(r["m_CO2"])
+          out=[]
+          for T,s,points in groups:
+              for P,obs,u in points:
+                  # Gas h(T,P)-h(T,1 Pa) approximates residual enthalpy at P.
+                  hp=PropsSI("Hmolar","T",T,"P",P*1e6,"CO2")-PropsSI("Hmolar","T",T,"P",1.,"CO2")
+                  preds=[]
+                  for c in [1e-5,1e-4,1e-3]:
+                      for h in [.1,.05]:
+                          dL=(state(T+h,P,s,c)-state(T-h,P,s,c))/(2*h)
+                          preds.append(-R*T*T*math.log(10)*dL/1000-hp/1000)
+                  pred=preds[1];row=dict(T_K=T,P_MPa=P,s_molkg=s,observed_kJ_mol=obs,reported_u=u,predicted_kJ_mol=pred,signed_error=pred-obs,sensitivity_span=max(preds)-min(preds),predictions=preds)
+                  out.append(row);print("CALORIC",json.dumps(row))
+          (d/"calorimetry_results.json").write_text(json.dumps(out,indent=2))
+          err=np.array([r["signed_error"] for r in out])
+          print("CAL_SUMMARY",json.dumps(dict(n=len(out),MAE=float(abs(err).mean()),RMSE=float(np.sqrt((err**2).mean())),bias=float(err.mean()),max_abs=float(abs(err).max()),within_reported_u=sum(abs(r["signed_error"])<=r["reported_u"] for r in out),max_sensitivity=max(r["sensitivity_span"] for r in out))))
+          PY
+      - name: Checksums
+        if: always()
+        run: |
+          cd results
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-calorimetry-comparison
+          path: results/
+          retention-days: 90
