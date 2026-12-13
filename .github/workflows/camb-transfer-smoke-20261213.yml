@@ -1,0 +1,51 @@
+name: CAMB transfer benchmark
+on:
+  push:
+    branches: [camb-transfer-smoke-20261213]
+    paths: [.github/workflows/camb-transfer-smoke-20261213.yml]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install camb==1.6.5 numpy scipy
+      - name: Generate standard scalar transfer benchmark
+        run: |
+          mkdir -p output
+          python - <<'PY'
+          import camb,numpy as np,scipy,json,platform
+          from scipy.integrate import trapezoid
+          p=camb.CAMBparams()
+          p.set_cosmology(H0=67.4,ombh2=.0224,omch2=.120)
+          p.InitPower.set_params(As=2.1e-9,ns=.965)
+          p.set_for_lmax(50,lens_potential_accuracy=0)
+          p.WantCls=True
+          r=camb.get_results(p)
+          t=r.get_cmb_transfer_data()
+          np.savez_compressed('output/transfer.npz',q=t.q,L=t.L,delta=t.delta_p_l_k)
+          cls=r.get_unlensed_scalar_cls(CMB_unit='muK')
+          np.savetxt('output/TTTEEEBB.txt',cls)
+          result=dict(camb=camb.__version__,numpy=np.__version__,scipy=scipy.__version__,python=platform.python_version(),q_count=len(t.q),q_min=float(t.q.min()),q_max=float(t.q.max()),ell=t.L.tolist(),transfer_shape=list(t.delta_p_l_k.shape),TT_Dell_2_to_6=cls[2:7,0].tolist())
+          for l in range(2,7):
+              idx=np.where(t.L==l)[0]
+              if len(idx):
+                  d=t.delta_p_l_k[0,idx[0]]
+                  result['integral_TT_'+str(l)]=float(2*l*(l+1)*trapezoid(2.1e-9*(t.q/.05)**(-.035)*d*d,np.log(t.q))*(2.7255e6)**2)
+          print(json.dumps(result))
+          with open('output/result.json','w') as f: json.dump(result,f,indent=2)
+          PY
+          python -m pip freeze > output/environment.txt
+          sha256sum output/* > SHA256SUMS
+          cp SHA256SUMS output/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camb-standard-transfer
+          path: output/
+          retention-days: 90
