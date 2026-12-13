@@ -1,0 +1,54 @@
+name: Public NIST ACVP raw fixture archive
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-acvp-fixture-archive-20261213.yml'
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download pinned official data
+        run: |
+          set -euo pipefail
+          mkdir -p fixtures
+          cd fixtures
+          commit=c719d09ba78c58c8a2083f0967c23fafb2e088bc
+          echo "$commit" > upstream-commit.txt
+          for a in ML-KEM-encapDecap-FIPS203 ML-DSA-sigGen-FIPS204 ML-DSA-sigVer-FIPS204 SLH-DSA-keyGen-FIPS205; do
+            curl --fail --retry 2 -sSL "https://raw.githubusercontent.com/usnistgov/ACVP-Server/$commit/gen-val/json-files/$a/internalProjection.json" -o "$a.json"
+            printf '%s %s\n' "$(git hash-object "$a.json")" "$a.json" | tee -a git-blobs.txt
+          done
+          for a in SLH-DSA-sigGen-FIPS205 SLH-DSA-sigVer-FIPS205; do
+            curl --fail --retry 2 -sSL "https://raw.githubusercontent.com/usnistgov/ACVP-Server/$commit/gen-val/json-files/$a/internalProjection.json" -o "/tmp/$a.json"
+            printf '%s %s\n' "$(git hash-object "/tmp/$a.json")" "$a.json (complete upstream source)" | tee -a git-blobs.txt
+            sha256sum "/tmp/$a.json" | tee -a full-upstream-sha256.txt
+          done
+          python3 - <<'PY'
+          import json
+          for mode in ('sigGen','sigVer'):
+              path='SLH-DSA-'+mode+'-FIPS205'
+              data=json.load(open('/tmp/'+path+'.json'))
+              groups=data['testGroups']
+              # Keep a reproducible representative sample per group, preserving all group metadata.
+              # For generation prefer shortest message and deterministic group if present; verification
+              # retains one example of each outcome in every group.
+              for g in groups:
+                  ts=g['tests']
+                  if mode=='sigGen':
+                      g['tests']=[min(ts,key=lambda t:(len(t.get('message','')),t['tcId']))]
+                  else:
+                      g['tests']=[min(sub,key=lambda t:(len(t.get('message','')),t['tcId'])) for b in sorted({t.get('testPassed',False) for t in ts}) if (sub:=[t for t in ts if t.get('testPassed',False)==b])]
+              with open(path+'-selected.json','w') as f: json.dump(data,f,separators=(',',':'))
+              print(path, len(groups), sum(len(g['tests']) for g in groups))
+          PY
+          sha256sum *.json > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nist-public-acvp-fixtures
+          path: fixtures/
+          retention-days: 90
