@@ -1,0 +1,42 @@
+name: Public CC-BY supplementary data retrieval
+on:
+  push:
+    branches: [public-data-retrieval-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch public supplementary files
+        shell: bash
+        run: |
+          mkdir -p output
+          cd output
+          python --version > environment.txt
+          curl --version >> environment.txt
+          curl -fL --retry 1 --connect-timeout 12 --max-time 55 --max-filesize 20000000 'https://www.ebi.ac.uk/europepmc/webservices/rest/PMC5476802/supplementaryFiles' -o supplementary.zip > retrieval.log 2>&1 || true
+          curl -fL --retry 1 --connect-timeout 12 --max-time 55 --max-filesize 2000000 'https://pmc.ncbi.nlm.nih.gov/articles/instance/5476802/bin/ncomms13040-s3.txt' -o dose_notebook.txt >> retrieval.log 2>&1 || true
+          curl -fL --retry 1 --connect-timeout 12 --max-time 30 --max-filesize 2000000 'https://api.figshare.com/v2/collections/3311946/articles' -o figshare_index.json >> retrieval.log 2>&1 || true
+          python - <<'PY'
+          import zipfile, pathlib, json
+          p=pathlib.Path('supplementary.zip')
+          r={'zip_valid':zipfile.is_zipfile(p),'files':[]}
+          if r['zip_valid']:
+              with zipfile.ZipFile(p) as z:
+                  r['files']=z.namelist()
+                  r['crc_error']=z.testzip()
+          q=pathlib.Path('dose_notebook.txt')
+          r['notebook_signature']=q.exists() and b'Notebook[' in q.read_bytes()
+          pathlib.Path('validation.json').write_text(json.dumps(r,indent=2))
+          print(r)
+          PY
+          sha256sum * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-supplementary-source
+          path: output/
+          retention-days: 90
