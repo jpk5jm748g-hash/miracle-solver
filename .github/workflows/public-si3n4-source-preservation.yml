@@ -1,0 +1,30 @@
+name: Preserve published Si3N4 reference inputs
+on:
+  push:
+    paths:
+      - '.github/workflows/public-si3n4-source-preservation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify and preserve public Zenodo source files
+        run: |
+          mkdir -p source
+          cd source
+          for f in HSE_struc.tar.gz PBE_struc.tar.gz CP2K_Build_Input_Data; do
+            curl -fL --retry 1 --connect-timeout 15 --max-time 60 "https://zenodo.org/records/18887677/files/$f?download=1" -o "$f"
+          done
+          printf '%s\n' 'c02864f57e03b1441ff94b75084402e1  HSE_struc.tar.gz' '0c14e33c2dfc4e4a9d6fa3b05a0d306b  PBE_struc.tar.gz' 'a2635f16fe0e31f897b4577596a0f145  CP2K_Build_Input_Data' > MD5SUMS.txt
+          md5sum -c MD5SUMS.txt
+          sha256sum HSE_struc.tar.gz PBE_struc.tar.gz CP2K_Build_Input_Data | tee SHA256SUMS.txt
+          echo '9afdde6fb284dfa471b74db4eeea5947e89815d2d2b92ae0c4eac9a3fb177564  HSE_struc.tar.gz' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-zenodo-18887677-reference-inputs
+          path: source/
+          retention-days: 90
+          if-no-files-found: error
