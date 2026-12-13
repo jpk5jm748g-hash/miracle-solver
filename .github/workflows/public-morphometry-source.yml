@@ -1,0 +1,46 @@
+name: Public morphometry source transport
+on:
+  push:
+    paths:
+      - '.github/workflows/public-morphometry-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve bounded published source files
+        run: |
+          python3 - <<'PY'
+          import urllib.request, pathlib, hashlib, json, concurrent.futures, platform
+          root=pathlib.Path('public-source');root.mkdir()
+          urls=[
+              'https://cdn.elifesciences.org/articles/68135/elife-68135-fig7-data1-v2.xls',
+              'https://cdn.elifesciences.org/articles/84749/elife-84749-fig1-data1-v2.xlsx'
+          ]
+          def retrieve(url):
+              try:
+                  req=urllib.request.Request(url,headers={'User-Agent':'scientific-reproducibility/1.0'})
+                  with urllib.request.urlopen(req,timeout=40) as r:
+                      b=r.read(20_000_001)
+                  assert len(b)<=20_000_000,'bounded input limit exceeded'
+                  assert b.startswith(bytes.fromhex('D0CF11E0A1B11AE1')) or b.startswith(b'PK'), 'not a workbook'
+                  (root/url.rsplit('/',1)[-1]).write_bytes(b)
+                  return dict(url=url,bytes=len(b),sha256=hashlib.sha256(b).hexdigest())
+              except Exception as e:
+                  return dict(url=url,error=repr(e))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+              res=list(pool.map(retrieve,urls))
+          report=dict(python=platform.python_version(),sources=res)
+          (root/'transport.json').write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          assert any('sha256' in x for x in res)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: published-morphometry-source
+          path: public-source/
+          retention-days: 90
