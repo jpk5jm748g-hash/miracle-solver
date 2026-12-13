@@ -1,0 +1,52 @@
+name: Public passive multilayer optics crosscheck
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-layered-optics-tmm.yml'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install independent thin film transfer matrix solver
+        run: |
+          python -m pip install tmm==0.2.0 numpy==2.2.6
+          python -m pip freeze
+          python - <<'PY'
+          import numpy as np, json, os, platform
+          from tmm import coh_tmm
+          from importlib.metadata import version
+          # Generic dimensionless passive textbook layers; no device parameters.
+          rows=[]
+          for pol in ['s','p']:
+              for theta in [0.,.2,.7,1.2]:
+                  for d in [.1,.5,2.,10.]:
+                      for nb in [1.+0j,1.5+.2j,3.+5j]:
+                          n=[1.+0j,2.+.15j,nb]
+                          kz=2*np.pi*np.sqrt(np.array(n)**2-np.sin(theta)**2)
+                          ep=np.array(n)**2
+                          def fres(i,j):
+                              a,b=kz[i],kz[j]
+                              if pol=='p': a,b=ep[j]*a,ep[i]*b
+                              return (a-b)/(a+b)
+                          p=np.exp(2j*kz[1]*d)
+                          r=(fres(0,1)+fres(1,2)*p)/(1+fres(0,1)*fres(1,2)*p)
+                          ref=coh_tmm(pol,n,[np.inf,d,np.inf],theta,1.)
+                          err=abs(r-ref['r'])
+                          assert err<2e-12 and abs(r)<=1+1e-12
+                          rows.append(dict(pol=pol,theta=theta,d=d,nb=[nb.real,nb.imag],error=float(err),R=float(abs(r)**2),reference_R=float(ref['R'])))
+          out=dict(commit=os.environ['GITHUB_SHA'],python=platform.python_version(),tmm=version('tmm'),numpy=np.__version__,cases=len(rows),max_error=max(r['error'] for r in rows),rows=rows)
+          print('FINAL '+json.dumps({k:v for k,v in out.items() if k!='rows'}))
+          with open('layered_optics.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-layered-optics
+          path: layered_optics.json
+          retention-days: 90
