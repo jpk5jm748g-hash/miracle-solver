@@ -58,7 +58,7 @@ jobs:
               vm=np.sqrt(1.5*np.sum(dev*dev,axis=(0,1)))
               xq=basis.global_coordinates()[0]
               mask=xq>=2*h
-              row=dict(n=n,ndofs=basis.N,tets=mesh.nelements,compliance=compliance,ratio_EB=compliance/C0,relative_residual=residual,energy_difference=abs(en-rhs@u),max_vm_sample=float(vm.max()),max_vm_away_root=float(vm[mask].max()),analytical_lower=Cminus,analytical_upper=Cplus)
+              row=dict(n=n,ndofs=int(basis.N),tets=int(mesh.nelements),compliance=compliance,ratio_EB=compliance/C0,relative_residual=residual,energy_difference=abs(en-rhs@u),max_vm_sample=float(vm.max()),max_vm_away_root=float(vm[mask].max()),analytical_lower=Cminus,analytical_upper=Cplus)
               assert Cminus<=compliance<=Cplus*(1+1e-8)
               assert residual<1e-6
               rows.append(row)
@@ -67,7 +67,7 @@ jobs:
           open('results.json','w').write(json.dumps(dict(parameters=dict(L=L,b=b,h=h,E=E,nu=nu,F=F),rows=rows),indent=2))
           print('FEM_COMPLETE',len(rows))
           PY
-          python cantilever.py | tee solver.log
+          python cantilever.py 2>&1 | tee solver.log
       - name: Preserve numerical fields and solver inputs
         if: always()
         uses: actions/upload-artifact@v4
