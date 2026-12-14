@@ -1,0 +1,167 @@
+name: Generic bounded periodic transaction gate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/bounded-periodic-gate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install standard solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y iverilog yosys
+          mkdir -p evidence
+          dpkg-query -W iverilog yosys | tee evidence/versions.txt
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > evidence/run.txt
+      - name: Verify generic control gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > evidence/bounded_slot_gate.sv <<'EOF'
+          // Generic, reusable bounded periodic transaction gate (no application data).
+          // Strict scheduled pulses: every due edge needs exactly one valid event;
+          // no event at any other edge. Finish is legal only in DRAIN.
+          module bounded_slot_step #(
+           parameter integer N=3,C=4,
+           parameter [63:0] LIMIT=2,
+           parameter integer NW=(N<=1?1:$clog2(N)),TW=(C<=1?1:$clog2(C)),AW=$clog2(LIMIT+64'd1)
+          )(input wire [2:0] state,
+           input wire [NW-1:0] seen,input wire [TW-1:0] wait_count,input wire [AW-1:0] used,
+           input wire fault,start_valid,sample_valid,finish_valid,
+           output wire start_ready,sample_ready,start_fire,capture,last_capture,launch,error,
+           output reg [2:0] state_next,output reg [NW-1:0] seen_next,
+           output reg [TW-1:0] wait_next,output reg [AW-1:0] used_next);
+           localparam [2:0] IDLE=0,ACTIVE=1,DRAIN=2,EXHAUSTED=3,LOCK=4;
+           wire invalid=(state>LOCK)||(used>LIMIT)||
+             (state==IDLE&&(used==LIMIT||seen!=0||wait_count!=0))||
+             (state==ACTIVE&&(used==0||seen>=N||wait_count>=C))||
+             (state==DRAIN&&(used==0||seen!=0||wait_count!=0))||
+             (state==EXHAUSTED&&(used!=LIMIT||seen!=0||wait_count!=0));
+           assign sample_ready=!fault&&!invalid&&state==ACTIVE&&wait_count==0;
+           wire bad_sample=(sample_valid!=sample_ready);
+           wire bad_finish=finish_valid&&state!=DRAIN;
+           // error excludes bad_finish to avoid feedback from a downstream finish signal.
+           // An illegal finish still locks at the edge and cancels all transfers.
+           assign error=fault||invalid||state==LOCK||bad_sample;
+           assign start_ready=!error&&!bad_finish&&state==IDLE;
+           assign start_fire=start_valid&&start_ready;
+           assign capture=sample_ready&&sample_valid&&!error&&!bad_finish;
+           assign last_capture=capture&&seen==N-1;
+           assign launch=start_fire||(capture&&!last_capture);
+           always @* begin
+            state_next=state;seen_next=seen;wait_next=wait_count;used_next=used;
+            if(error||bad_finish)begin state_next=LOCK;seen_next=0;wait_next=0;end
+            else case(state)
+             IDLE:if(start_fire)begin used_next=used+1'b1;state_next=ACTIVE;seen_next=0;wait_next=C-1;end
+             ACTIVE:if(wait_count!=0)wait_next=wait_count-1'b1;
+               else if(last_capture)begin state_next=DRAIN;seen_next=0;wait_next=0;end
+               else if(capture)begin seen_next=seen+1'b1;wait_next=C-1;end
+             DRAIN:if(finish_valid)state_next=(used==LIMIT)?EXHAUSTED:IDLE;
+             EXHAUSTED:state_next=EXHAUSTED;
+             default:begin state_next=LOCK;seen_next=0;wait_next=0;end
+            endcase
+           end
+          endmodule
+          
+          module bounded_slot_gate #(
+           parameter integer N=3,C=4,parameter [63:0] LIMIT=2,
+           parameter integer NW=(N<=1?1:$clog2(N)),TW=(C<=1?1:$clog2(C)),AW=$clog2(LIMIT+64'd1)
+          )(input wire clk,rst_n,fault,start_valid,sample_valid,finish_valid,
+           output wire start_ready,sample_ready,start_fire,capture,last_capture,launch,error,
+           output wire draining,exhausted,locked,output wire [AW-1:0] attempts);
+           reg [2:0] state;
+           reg [NW-1:0] seen;reg [TW-1:0] wait_count;reg [AW-1:0] used;
+           wire [2:0] sn;wire [NW-1:0] nn;wire [TW-1:0] tn;wire [AW-1:0] un;
+           bounded_slot_step #(.N(N),.C(C),.LIMIT(LIMIT)) step(.state(state),.seen(seen),.wait_count(wait_count),.used(used),
+            .fault(fault||!rst_n),.start_valid(start_valid),.sample_valid(sample_valid),.finish_valid(finish_valid),
+            .start_ready(start_ready),.sample_ready(sample_ready),.start_fire(start_fire),.capture(capture),.last_capture(last_capture),.launch(launch),.error(error),
+            .state_next(sn),.seen_next(nn),.wait_next(tn),.used_next(un));
+           assign draining=state==2;assign exhausted=state==3;assign locked=state==4;assign attempts=used;
+           always @(posedge clk or negedge rst_n)begin
+            if(!rst_n)begin state<=0;seen<=0;wait_count<=0;used<=0;end
+            else begin state<=sn;seen<=nn;wait_count<=tn;used<=un;end
+           end
+          endmodule
+          EOF
+          cat > evidence/proof.sv <<'EOF'
+          module proof(input [2:0] state,input [1:0] seen,wait_count,used,
+           input fault,start_valid,sample_valid,finish_valid,output ok);
+           wire start_ready,sample_ready,start_fire,capture,last_capture,launch,error;
+           wire [2:0] state_next;wire [1:0] seen_next,wait_next,used_next;
+           bounded_slot_step #(.N(3),.C(4),.LIMIT(2)) dut(.*);
+           function automatic valid(input [2:0] s,input [1:0] n,t,u);
+           begin
+             case(s)
+              0:valid=u<2 && n==0 && t==0;
+              1:valid=u>=1 && u<=2 && n<3;
+              2:valid=u>=1 && u<=2 && n==0 && t==0;
+              3:valid=u==2 && n==0 && t==0;
+              4:valid=u<=2 && n==0 && t==0;
+              default:valid=0;
+             endcase
+           end endfunction
+           wire v=valid(state,seen,wait_count,used);
+           wire v_next=valid(state_next,seen_next,wait_next,used_next);
+           wire due=!fault && state==1 && wait_count==0;
+           wire bad=fault || state==4 || (due!=sample_valid) || (finish_valid&&state!=2);
+           reg expected;always @* begin
+            expected=1;
+            if(v) begin
+             expected=v_next && used_next<=2 && used_next>=used
+              && sample_ready==due && (used_next==used+start_fire)
+              && (start_fire==(start_valid&&start_ready))
+              && (capture==(due&&sample_valid&&!bad))
+              && (last_capture==(capture&&seen==2))
+              && (launch==(start_fire||(capture&&!last_capture)));
+             if(bad) expected=expected&&(state_next==4)&&!start_fire&&!capture;
+             else case(state)
+              0:expected=expected&&(start_ready)&&
+                (start_valid ? (state_next==1&&seen_next==0&&wait_next==3) : (state_next==0));
+              1:expected=expected&&!start_ready&&
+                ((wait_count!=0) ? (state_next==1&&wait_next+1==wait_count&&seen_next==seen) :
+                 ((seen==2) ? (state_next==2&&seen_next==0&&wait_next==0) :
+                 (state_next==1&&seen_next==seen+1&&wait_next==3)));
+              2:expected=expected&&(state_next==(finish_valid?(used==2?3:0):2));
+              3:expected=expected&&(state_next==3)&&!start_ready;
+              default:expected=0;
+             endcase
+            end
+           end
+           assign ok=expected;
+          endmodule
+          EOF
+          cat > evidence/test.sv <<'EOF'
+          module test;
+           reg [2:0] state;reg [1:0] seen,wait_count,used;
+           reg fault,start_valid,sample_valid,finish_valid;
+           wire ok;
+           proof p(.*);
+           integer i;
+           initial begin
+             for(i=0;i<8192;i=i+1)begin
+               {state,seen,wait_count,used,fault,start_valid,sample_valid,finish_valid}=i;
+               #1;if(ok!==1'b1)$fatal(1,"state-input check %0d",i);
+             end
+             $display("Generic bounded slot exhaustive 8192 state/input encodings PASS");$finish;
+           end
+          endmodule
+          EOF
+          iverilog -g2012 -s test -o /tmp/test evidence/bounded_slot_gate.sv evidence/proof.sv evidence/test.sv
+          vvp /tmp/test | tee evidence/exhaustive.log
+          yosys -p 'read_verilog -sv evidence/bounded_slot_gate.sv evidence/proof.sv; hierarchy -top proof; proc; flatten; opt; sat -verify -prove ok 1 -show-inputs -show-outputs' | tee evidence/sat.log
+      - name: Hash evidence
+        if: always()
+        run: |
+          cd evidence
+          sha256sum *.sv *.log *.txt > SHA256SUMS || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bounded-periodic-gate-evidence
+          path: evidence/
+          retention-days: 90
