@@ -1,0 +1,73 @@
+name: Public LGPS 600 Ry checkpoint and prior execution logs
+on:
+  push:
+    branches: ['solver/ionic-checkpoint-relax-20261214']
+    paths: ['.github/workflows/ionic-lgps-600-20261214.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Recover available completed job consoles and metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p logs
+          for j in 150918221573 150918221929 151348723126; do
+            gh api "repos/$GH_REPO/actions/jobs/$j" > "logs/$j.json"
+            curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/actions/jobs/$j/logs" -o "logs/$j.log" || echo "$j unavailable" >> logs/failures.txt
+          done
+          for r in 49062835995 49198058240; do
+            gh api "repos/$GH_REPO/actions/runs/$r" > "logs/run-$r.json"
+            gh api "repos/$GH_REPO/actions/runs/$r/artifacts" > "logs/artifacts-$r.json"
+          done
+          (cd logs && sha256sum * > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prior-job-consoles
+          path: logs/
+          retention-days: 90
+  high:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: '4'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-mtn
+          path: previous
+          run-id: 49198058240
+          github-token: ${{ github.token }}
+      - name: Install CP2K
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cp2k cp2k-data
+          cp2k --version
+          dpkg-query -W cp2k cp2k-data
+      - name: Restart fixed geometry at 600 Ry
+        run: |
+          mkdir -p results
+          cp previous/geometry.json previous/source.cif results/
+          cd results
+          sha256sum ../previous/continue_mtn-RESTART.wfn /usr/share/cp2k/BASIS_MOLOPT /usr/share/cp2k/GTH_POTENTIALS > data_sha256.txt
+          sed -e 's/PROJECT continue_mtn/PROJECT high_mtn/' -e 's/CUTOFF 400/CUTOFF 600/' -e 's|../previous/public_mtn_400-RESTART.wfn|../previous/continue_mtn-RESTART.wfn|' ../previous/reference.inp > reference.inp
+          grep 'WFN_RESTART_FILE_NAME ../previous/continue_mtn-RESTART.wfn' reference.inp
+          timeout 1200 cp2k -i reference.inp -o reference.out || { tail -50 reference.out; exit 1; }
+          grep -E 'SCF run converged|ENERGY\| Total FORCE_EVAL|PROGRAM ENDED' reference.out
+          grep -q 'SCF run converged' reference.out
+          grep -q 'PROGRAM ENDED' reference.out
+          ! grep -q 'SCF run NOT converged' reference.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: high-mtn-600
+          path: results/
+          retention-days: 90
