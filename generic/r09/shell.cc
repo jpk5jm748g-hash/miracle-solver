@@ -24,10 +24,11 @@
 #include <iomanip>
 #include <string>
 #include <cstdlib>
+#include <algorithm>
 static double wall, bore, energy, angle, cut, ix=40,iy=60,iz=80;
 static int cas, nev;
 struct Score{ double e[3]={0,0,0};double sec[3]={0,0,0};int neut=0;int pri=0;};
-static Score s;static std::ofstream out;
+static Score evtScore;static std::ofstream out;
 class D:public G4VUserDetectorConstruction{
 G4VPhysicalVolume* Construct() override{
 auto n=G4NistManager::Instance();
@@ -46,8 +47,8 @@ for(int i=0;i<3;i++) new G4PVPlacement(nullptr,G4ThreeVector(0,0,(i-1)*iz/4*mm),
 return wp;
 }};
 class Gun:public G4VUserPrimaryGeneratorAction {G4ParticleGun g{1}; public: Gun(){g.SetParticleDefinition(G4Proton::Definition());}void GeneratePrimaries(G4Event* e)override{G4ThreeVector dir(std::sin(angle*deg),0,-std::cos(angle*deg));G4ThreeVector p(0,0,0);g.SetParticlePosition(p-dir*200*mm);g.SetParticleMomentumDirection(dir);g.SetParticleEnergy(energy*MeV);g.GeneratePrimaryVertex(e);}};
-class E:public G4UserEventAction{void BeginOfEventAction(const G4Event*)override{s={};}void EndOfEventAction(const G4Event*e)override{out<<cas<<","<<e->GetEventID()<<","<<wall<<","<<bore<<","<<energy<<","<<angle<<","<<cut;for(int i=0;i<3;i++)out<<","<<s.e[i]<<","<<s.sec[i];out<<","<<s.neut<<","<<s.pri<<"\n";}};
-class S:public G4UserSteppingAction{void UserSteppingAction(const G4Step*st)override{auto p=st->GetPreStepPoint()->GetPhysicalVolume();if(!p)return;if(p->GetName()=="sensor"){int i=p->GetCopyNo();double de=st->GetTotalEnergyDeposit()/MeV;s.e[i]+=de;if(st->GetTrack()->GetParentID()>0)s.sec[i]+=de;if(st->GetTrack()->GetTrackID()==1)s.pri|=1<<i;}if(p->GetName()=="shell"){for(auto t:*st->GetSecondaryInCurrentStep())if(t->GetDefinition()->GetParticleName()=="neutron")s.neut++;}}};
+class E:public G4UserEventAction{void BeginOfEventAction(const G4Event*)override{evtScore={};}void EndOfEventAction(const G4Event*e)override{out<<cas<<","<<e->GetEventID()<<","<<wall<<","<<bore<<","<<energy<<","<<angle<<","<<cut;for(int i=0;i<3;i++)out<<","<<evtScore.e[i]<<","<<evtScore.sec[i];out<<","<<evtScore.neut<<","<<evtScore.pri<<"\n";}};
+class S:public G4UserSteppingAction{void UserSteppingAction(const G4Step*st)override{auto p=st->GetPreStepPoint()->GetPhysicalVolume();if(!p)return;if(p->GetName()=="sensor"){int i=p->GetCopyNo();double de=st->GetTotalEnergyDeposit()/MeV;evtScore.e[i]+=de;if(st->GetTrack()->GetParentID()>0)evtScore.sec[i]+=de;if(st->GetTrack()->GetTrackID()==1)evtScore.pri|=1<<i;}if(p->GetName()=="shell"){for(auto t:*st->GetSecondaryInCurrentStep())if(t->GetDefinition()->GetParticleName()=="neutron")evtScore.neut++;}}};
 int main(int argc,char**v){if(argc!=8&&argc!=11)return 2;wall=std::stod(v[1]);bore=std::stod(v[2]);energy=std::stod(v[3]);angle=std::stod(v[4]);cut=std::stod(v[5]);cas=std::stoi(v[6]);nev=std::stoi(v[7]);if(argc==11){ix=std::stod(v[8]);iy=std::stod(v[9]);iz=std::stod(v[10]);}if(ix<12||iy<12||iz<12||wall<0||bore<0||bore>=std::min(ix,iy)/2||cut<=0||energy<=0||nev<1)return 3;
 out.open("events_"+std::to_string(cas)+".csv");out<<std::setprecision(12)<<"case,event,wall_mm,bore_mm,E_MeV,angle_deg,cut_mm,e0,s0,e1,s1,e2,s2,neutrons,primary_mask\n";
 G4Random::setTheSeed(84721+cas);auto r=new G4RunManager; r->SetUserInitialization(new D);auto p=new FTFP_BERT;p->SetVerboseLevel(0);p->SetDefaultCutValue(cut*mm);r->SetUserInitialization(p);r->SetUserAction(new Gun);r->SetUserAction(new E);r->SetUserAction(new S);r->Initialize();r->BeamOn(nev);delete r;out.close();return 0;}
