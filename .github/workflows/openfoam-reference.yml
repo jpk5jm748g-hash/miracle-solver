@@ -1,0 +1,50 @@
+name: OpenFOAM public reference checks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/openfoam-reference.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/openfoam-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install packaged OpenFOAM and public tutorials
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openfoam openfoam-examples
+          dpkg-query -W openfoam openfoam-examples > solver-version.txt
+      - name: Run packaged turbulent flat-plate reference
+        shell: bash
+        run: |
+          set -eo pipefail
+          rc="$(dpkg -L openfoam | grep '/etc/bashrc$' | head -n1 || true)"
+          if [ -z "$rc" ]; then rc="$(find /usr/share/openfoam /usr/lib/openfoam /opt -path '*/etc/bashrc' -print 2>/dev/null | head -n1 || true)"; fi
+          if [ -n "$rc" ]; then source "$rc" || true; fi
+          command -v blockMesh
+          command -v simpleFoam
+          dict="$(dpkg -L openfoam-examples | grep '/turbulentFlatPlate/system/blockMeshDict$' | head -n1 || true)"
+          test -n "$dict"
+          src="$(dirname "$(dirname "$dict")")"
+          cp -a "$src" reference-case
+          cd reference-case
+          if [ ! -d 0 ] && [ -d 0.orig ]; then cp -a 0.orig 0; fi
+          test -d 0
+          blockMesh > ../blockMesh.log 2>&1
+          checkMesh > ../checkMesh.log 2>&1
+          simpleFoam > ../simpleFoam.log 2>&1
+          grep -q '^End' ../simpleFoam.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openfoam-public-reference
+          path: |
+            solver-version.txt
+            *.log
+            reference-case/
+          retention-days: 90
