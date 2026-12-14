@@ -1,0 +1,137 @@
+name: Generic leaky-capacitor and restart-lockout verification
+on:
+  push:
+    paths: ['.github/workflows/generic-leak-lockout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install solvers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice yosys iverilog
+          ngspice --version
+          yosys -V
+          iverilog -V 2>/dev/null | head -n 2
+      - name: Passive RC with leakage and unilateral-source regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > leaky.cir <<'EOF'
+          Generic leaky capacitor step
+          V1 src 0 12
+          R1 src c 100
+          C1 c 0 1m IC=0
+          R2 c 0 1k
+          .tran 20u 1 0 20u UIC
+          .meas tran a FIND v(c) AT=0.1
+          .meas tran b FIND v(c) AT=1
+          .control
+          set wr_singlescale
+          run
+          wrdata leaky.dat v(c) i(V1)
+          quit
+          .endc
+          .end
+          EOF
+          cat > reverse.cir <<'EOF'
+          Generic unilateral supply with initially overcharged capacitor
+          V1 src 0 12
+          D1 src a DTEST
+          R1 a c 10
+          C1 c 0 1m IC=15
+          R2 c 0 1k
+          .model DTEST D(Is=1e-14 N=1 Rs=0.01)
+          .tran 10u 20m 0 10u UIC
+          .meas tran sinkmax MAX i(V1) FROM=0.1m TO=20m
+          .control
+          set wr_singlescale
+          run
+          wrdata reverse.dat v(c) i(V1)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b leaky.cir > leaky.log 2>&1
+          ngspice -b reverse.cir > reverse.log 2>&1
+          cat leaky.log reverse.log
+          python3 - <<'PY'
+          import math
+          a=[list(map(float,l.split())) for l in open('leaky.dat') if l.strip()]
+          b=[list(map(float,l.split())) for l in open('reverse.dat') if l.strip()]
+          assert a and b
+          e=max(abs(v-12/1.1*(1-math.exp(-t/(100*1000/1100*.001)))) for t,v,i in a)
+          sink=max(i for t,v,i in b if t>=.0001)
+          print('leaky RC max error V:',e,'reverse current A:',sink)
+          assert e<1e-4 and sink<1e-8
+          PY
+      - name: Prove priority and explicit-clear logic
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > lock.v <<'EOF'
+          module lock_step(input locked, trip, clear, permit, arm, output next_locked);
+          assign next_locked=trip || (locked && !(clear && !permit && !arm));
+          endmodule
+          module lock_proof(input locked,trip,clear,permit,arm,output ok);
+          wire n;
+          lock_step d(locked,trip,clear,permit,arm,n);
+          assign ok=(!trip || n) &&
+             (!(locked && (!clear || permit || arm)) || n) &&
+             (!(clear && !permit && !arm && !trip) || !n) &&
+             (!(!locked && !trip) || !n);
+          endmodule
+          module restart_lock(input clk, trip, clear, permit, arm, output reg locked=1);
+          wire n;
+          lock_step d(locked,trip,clear,permit,arm,n);
+          always @(posedge clk or posedge trip)
+             if(trip) locked<=1'b1;
+             else locked<=n;
+          endmodule
+          EOF
+          yosys -Q -p 'read_verilog lock.v; prep -top lock_proof -flatten; sat -verify -prove ok 1 -show-inputs' > lock_sat.log
+          cat lock_sat.log
+          cat > tb.v <<'EOF'
+          module tb;
+          reg clk=0,trip=0,clear=0,permit=0,arm=0;wire locked;
+          restart_lock d(clk,trip,clear,permit,arm,locked);
+          always #5 clk=~clk;
+          initial begin
+            #1;if(!locked)$fatal(1,"startup not locked");
+            @(negedge clk);clear=1;
+            @(negedge clk);if(locked)$fatal(1,"clear failed");clear=0;permit=1;arm=1;
+            #2;trip=1;#1;if(!locked)$fatal(1,"async trip failed");trip=0;
+            @(negedge clk);permit=0;arm=0;
+            repeat(3)@(negedge clk);if(!locked)$fatal(1,"permit reset cleared fault");
+            permit=1;clear=1;
+            @(negedge clk);if(!locked)$fatal(1,"live clear");
+            permit=0;arm=1;
+            @(negedge clk);if(!locked)$fatal(1,"armed clear");
+            arm=0;trip=1;
+            @(negedge clk);if(!locked)$fatal(1,"trip priority");
+            trip=0;
+            @(negedge clk);if(locked)$fatal(1,"safe clear failed");
+            $display("Explicit clear / trip priority PASS");$finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o tb lock.v tb.v
+          vvp tb | tee lock_tb.log
+          yosys -Q -p 'read_verilog lock.v; synth -top restart_lock; check -assert' > lock_synth.log
+          sha256sum *.cir *.dat *.v *.log > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-leak-lockout
+          retention-days: 90
+          path: |
+            *.cir
+            *.dat
+            *.v
+            *.log
+            SHA256SUMS
