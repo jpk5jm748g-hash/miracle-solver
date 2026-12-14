@@ -1,0 +1,93 @@
+name: Public closed-ring separated-port PML reference
+on:
+  push:
+    branches: ['solver-check/solid-state-dft-20261213']
+    paths: ['.github/workflows/meep-closed-separated-ports.yml']
+permissions:
+  contents: read
+jobs:
+  closed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {res: 12, transverse: 8, pml: 1}
+          - {res: 16, transverse: 8, pml: 1}
+    env:
+      RES: ${{ matrix.res }}
+      TRANS: ${{ matrix.transverse }}
+      PML: ${{ matrix.pml }}
+    steps:
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: separated
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+          init-shell: bash
+      - name: Generic separated-port straight and closed half-twist test
+        shell: micromamba-shell {0}
+        run: |
+          set -o pipefail
+          mkdir -p results
+          python -u - <<'PY' | tee results/calculation.log
+          import os,math,json
+          import numpy as np,meep as mp
+          res=int(os.environ['RES']); trans=float(os.environ['TRANS']); pml=float(os.environ['PML'])
+          cell=mp.Vector3(8,trans,4)
+          R=1.35; a=.25; b=.17; ybus=-1.96
+          ap=mp.Vector3(0,1.2,1.2)
+          assert abs(ybus)+ap.y/2<trans/2-pml
+          assert ap.z/2<cell.z/2-pml
+          fc=.80; df=.12; nf=5
+          parity=[mp.EVEN_Z+mp.ODD_Y,mp.ODD_Z+mp.EVEN_Y]
+          rows=[]
+          print('VERSIONS',mp.__version__,np.__version__,flush=True)
+          for kind in ('straight','half_twist'):
+              cols=[]
+              def eps(p):
+                  if abs(p.y-ybus)<=.22 and abs(p.z)<=.17: return 9.
+                  if kind=='straight': return 1.
+                  phi=math.atan2(p.y,p.x); d=math.hypot(p.x,p.y)-R
+                  c=math.cos(phi/2); s=math.sin(phi/2)
+                  return 9. if abs(d*c+p.z*s)<=a and abs(-d*s+p.z*c)<=b else 1.
+              for inp in (0,1):
+                  src=mp.EigenModeSource(src=mp.GaussianSource(fc,fwidth=.25),
+                      center=mp.Vector3(-2.65,ybus),size=ap,direction=mp.X,
+                      eig_band=1,eig_parity=parity[inp],eig_match_freq=True)
+                  sim=mp.Simulation(cell_size=cell,dimensions=3,resolution=res,
+                      boundary_layers=[mp.PML(pml)],epsilon_func=eps,eps_averaging=False,sources=[src])
+                  ms=[sim.add_mode_monitor(fc,df,nf,mp.ModeRegion(center=mp.Vector3(x,ybus),size=ap,direction=mp.X)) for x in (-2.15,2.15)]
+                  sim.run(until_after_sources=100)
+                  fr=mp.get_flux_freqs(ms[0])
+                  v=np.array([[sim.get_eigenmode_coefficients(m,[1],eig_parity=p,direction=mp.X).alpha[0] for p in parity] for m in ms])
+                  cols.append(v)
+                  sim.reset_meep()
+              x=np.stack(cols,axis=-1)
+              for j,f in enumerate(fr):
+                  P=x[0,:,j,0,:]; B=x[1,:,j,0,:]; Q=x[0,:,j,1,:]
+                  assert np.linalg.cond(P)<100
+                  T=B@np.linalg.inv(P); refl=Q@np.linalg.inv(P)
+                  row=dict(res=res,kind=kind,freq=f,cond=float(np.linalg.cond(P)),
+                      T_re=T.real.tolist(),T_im=T.imag.tolist(),R_re=refl.real.tolist(),R_im=refl.imag.tolist(),
+                      T_power=(abs(T)**2).tolist(),balance=np.linalg.eigvalsh(T.conj().T@T+refl.conj().T@refl).tolist())
+                  rows.append(row)
+                  print('SEPARATEDJSON '+json.dumps(row,separators=(',',':')),flush=True)
+              with open('results/port-data.json','w') as f: json.dump(rows,f,indent=2)
+          PY
+      - name: Save environment and checksums
+        if: always()
+        shell: micromamba-shell {0}
+        run: |
+          mkdir -p results
+          micromamba list > results/environment.txt
+          (cd results && sha256sum * > ../checksums.txt)
+          mv checksums.txt results/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: separated-ports-${{ matrix.res }}
+          path: results/
+          retention-days: 90
