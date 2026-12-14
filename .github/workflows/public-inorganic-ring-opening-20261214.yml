@@ -1,0 +1,129 @@
+name: Public inorganic cyclic phosphate ring-opening path screen
+on:
+  push:
+    branches: [public-phosphate-benchmark-20261130]
+    paths: ['.github/workflows/public-inorganic-ring-opening-20261214.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned public inorganic solvers
+        run: |
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y xtb=6.6.1-1
+          xtb --version | tee evidence/xtb-version.txt
+          python -m pip install --disable-pip-version-check rdkit==2024.9.6 numpy==1.26.4
+          python -m pip freeze > evidence/pip-freeze.txt
+      - name: Screen atom-mapped inorganic hydrolysis cluster
+        run: |
+          python -u - <<'PY' | tee evidence/solver.log
+          import json, pathlib, subprocess, re, math, hashlib
+          import numpy as np
+          from rdkit import Chem, rdBase
+          from rdkit.Chem import AllChem
+          root=pathlib.Path('evidence').resolve()
+          report={'scope':'public inorganic P3O9(3-) + H2O -> H2P3O10(3-) cluster path candidate, not a rate, solution Gibbs energy, RNA activation pathway or TS/IRC certificate','rows':[],'path':{}}
+          def save():
+              (root/'report.json').write_text(json.dumps(report,indent=2))
+          def read_xyz(path):
+              lines=path.read_text().splitlines()
+              n=int(lines[0]); rows=[x.split() for x in lines[2:2+n]]
+              return [r[0] for r in rows],np.array([[float(v) for v in r[1:4]] for r in rows])
+          def write_xyz(path,sym,xyz):
+              path.write_text(str(len(sym))+'\natom-map order 1..15\n'+'\n'.join(s+' '+' '.join(f'{v:.12f}' for v in r) for s,r in zip(sym,xyz))+'\n')
+          parser=Chem.SmilesParserParams();parser.removeHs=False
+          specs={
+            'reactant':'[O-:1][P:2]1(=[O:3])[O:4][P:5](=[O:6])([O-:7])[O:8][P:9](=[O:10])([O-:11])[O:12]1.[O:13]([H:14])[H:15]',
+            'product':'[O-:1][P:2](=[O:3])([O:13][H:14])[O:4][P:5](=[O:6])([O-:7])[O:8][P:9](=[O:10])([O-:11])[O:12][H:15]'}
+          systems={}
+          for name,smiles in specs.items():
+              m=Chem.MolFromSmiles(smiles,parser);assert m is not None
+              assert Chem.GetFormalCharge(m)==-3 and m.GetNumAtoms()==15
+              idx=sorted(range(m.GetNumAtoms()),key=lambda i:m.GetAtomWithIdx(i).GetAtomMapNum())
+              assert [m.GetAtomWithIdx(i).GetAtomMapNum() for i in idx]==list(range(1,16))
+              m=Chem.RenumberAtoms(m,idx)
+              prm=AllChem.ETKDGv3();prm.randomSeed=12345;prm.numThreads=1
+              assert AllChem.EmbedMolecule(m,prm)==0,name
+              AllChem.UFFOptimizeMolecule(m,maxIters=1000)
+              sym=[a.GetSymbol() for a in m.GetAtoms()];pos=np.array(m.GetConformer().GetPositions())
+              assert {s:sym.count(s) for s in set(sym)}=={'H':2,'O':10,'P':3}
+              systems[name]=(sym,pos)
+          sym,reactant=systems['reactant']
+          # Public inorganic reactant-cluster orientation, not a sampled solvent ensemble.
+          axis=reactant[1]-reactant[11];axis/=np.linalg.norm(axis)
+          reactant[12:]+=reactant[1]+2.9*axis-reactant[12]
+          product=systems['product'][1]
+          assert systems['product'][0]==sym
+          # Align shared mapped heavy atoms before the path screen.
+          a=product[:12]-product[:12].mean(axis=0);b=reactant[:12]-reactant[:12].mean(axis=0)
+          u,s,v=np.linalg.svd(a.T@b);fix=np.eye(3);fix[-1,-1]=np.linalg.det(u@v)
+          product=(product-product[:12].mean(axis=0))@u@fix@v+reactant[:12].mean(axis=0)
+          report['symbols']=sym;report['charge']=-3
+          def distances(p):
+              return {'P2_O12_A':float(np.linalg.norm(p[1]-p[11])),'P2_O13_A':float(np.linalg.norm(p[1]-p[12])),'O13_H14_A':float(np.linalg.norm(p[12]-p[13])),'O13_H15_A':float(np.linalg.norm(p[12]-p[14])),'O12_H15_A':float(np.linalg.norm(p[11]-p[14]))}
+          def xtb(args,d,log,timeout=90):
+              try:
+                  p=subprocess.run(['xtb']+args,cwd=d,capture_output=True,text=True,timeout=timeout)
+                  s=p.stdout+'\n'+p.stderr;(d/log).write_text(s);return p.returncode,s
+              except subprocess.TimeoutExpired as e:
+                  s=(e.stdout or b'');s=s.decode(errors='replace') if isinstance(s,bytes) else s
+                  t=(e.stderr or b'');t=t.decode(errors='replace') if isinstance(t,bytes) else t
+                  (d/log).write_text(s+'\n'+t+'\nTIMEOUT');return -1,s+t
+          def parse_energy(log):
+              x=re.findall(r'TOTAL ENERGY\s+(-?\d+\.\d+)\s+Eh',log,re.I);return float(x[-1]) if x else None
+          endpoints={}
+          for name,pos in [('reactant',reactant),('product',product)]:
+              d=root/name;d.mkdir();write_xyz(d/'input.xyz',sym,pos)
+              args=['input.xyz','--gfn','2','--chrg','-3','--uhf','0','--alpb','water','--ohess','tight','--parallel','2']
+              rc,log=xtb(args,d,'xtb.log',120)
+              row={'name':name,'returncode':rc,'energy_Eh':parse_energy(log),'optimizer_converged':bool(re.search('GEOMETRY OPTIMIZATION CONVERGED',log,re.I))}
+              if (d/'xtbopt.xyz').exists():
+                  sy,p=read_xyz(d/'xtbopt.xyz');assert sy==sym
+                  row['distances_A']=distances(p);endpoints[name]=p
+                  if (d/'vibspectrum').exists():row['spectrum_present']=True
+              report['rows'].append(row);save();print('ENDPOINT',json.dumps(row))
+          if len(endpoints)==2 and all(r['optimizer_converged'] and r['returncode']==0 for r in report['rows']):
+              dr=distances(endpoints['reactant']);dp=distances(endpoints['product'])
+              # Distance-based topology screen is a necessary diagnostic, not bond-order proof.
+              topology_ok=(dr['P2_O12_A']<2.0 and dr['P2_O13_A']>2.1 and dp['P2_O12_A']>2.1 and dp['P2_O13_A']<2.0)
+              report['endpoint_distance_screen']=bool(topology_ok);save()
+              if topology_ok:
+                  d=root/'path';d.mkdir()
+                  write_xyz(d/'start.xyz',sym,endpoints['reactant'])
+                  write_xyz(d/'end.xyz',sym,endpoints['product'])
+                  (d/'path.inp').write_text('$path\n nrun=1\n npoint=25\n anopt=10\n kpush=0.003\n kpull=-0.015\n ppull=0.05\n alp=1.2\n$end\n')
+                  rc,log=xtb(['start.xyz','--path','end.xyz','--input','path.inp','--gfn','2','--chrg','-3','--uhf','0','--alpb','water','--parallel','2'],d,'path.log',150)
+                  report['path']={'returncode':rc,'diagnostic_lines':[x.strip() for x in log.splitlines() if re.search(r'forward\s+barrier|backward\s+barrier|reaction energy|product.end path RMSD|norm\(g\)|estimated TS',x,re.I)],'TS_guess_present':(d/'xtbpath_ts.xyz').exists(),'path_xyz_files':[x.name for x in d.glob('xtbpath*.xyz')]}
+                  # Re-evaluate the candidate geometry and Hessian without path bias.
+                  if (d/'xtbpath_ts.xyz').exists():
+                      sy,p=read_xyz(d/'xtbpath_ts.xyz');assert sy==sym
+                      report['path']['guess_distances_A']=distances(p)
+                      h=root/'candidate';h.mkdir();write_xyz(h/'guess.xyz',sym,p)
+                      rc2,log2=xtb(['guess.xyz','--gfn','2','--chrg','-3','--uhf','0','--alpb','water','--hess','--parallel','2'],h,'candidate.log',90)
+                      report['path']['candidate_Hessian']={'returncode':rc2,'energy_Eh':parse_energy(log2),'frequency_lines':[x.strip() for x in log2.splitlines() if 'eigval :' in x.lower()],'gradient_lines':[x.strip() for x in log2.splitlines() if 'GRADIENT NORM' in x]}
+          report['TS_IRC_certified']=False
+          save();print('SUMMARY',json.dumps(report))
+          PY
+      - name: Preserve all public input and output hashes
+        if: always()
+        run: |
+          find evidence -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > evidence/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inorganic-ring-opening-screen
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
