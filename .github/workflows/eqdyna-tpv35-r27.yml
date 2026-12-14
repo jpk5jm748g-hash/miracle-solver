@@ -1,0 +1,43 @@
+name: EQdyna public TPV35 smoke
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/eqdyna-tpv35-r27.yml']
+permissions:
+  contents: read
+jobs:
+  tpv35:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install dependencies and run upstream pinned public benchmark gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MPLBACKEND=Agg OMP_NUM_THREADS=1
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y gfortran mpich libmpich-dev libnetcdf-dev libnetcdff-dev
+          python -m pip install numpy scipy matplotlib xarray netCDF4
+          git clone --depth 1 --branch v5.25.1 https://github.com/EQDYNA/EQdyna.git upstream
+          git -C upstream rev-parse HEAD | tee evidence/upstream-sha.txt
+          git -C upstream archive --format=tar.gz -o "$PWD/evidence/upstream-source.tar.gz" HEAD
+          python -m pip freeze > evidence/python-versions.txt
+          gfortran --version > evidence/fortran-version.txt
+          mpichversion > evidence/mpi-version.txt
+          export EQDYNAROOT="$PWD/upstream"
+          export PATH="$EQDYNAROOT/bin:$EQDYNAROOT/scripts:$PATH"
+          export PYTHONPATH="$EQDYNAROOT/src/python"
+          cd upstream
+          ./install-eqdyna.sh -m ubuntu 2>&1 | tee ../evidence/install.log
+          python testsys/e2e/run_e2e.py --cases test.tpv35 --backends fortran 2>&1 | tee ../evidence/tpv35-gate.log
+          cd ..
+          find upstream -type f \( -name 'frt.txt*' -o -name 'frt.canonical.txt' -o -name 'fault.dyna.r.nc' -o -name 'body*.txt' -o -name 'faultst*.txt' -o -name 'summary.json' \) -exec cp --parents {} evidence/ \;
+          find evidence -type f -not -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > evidence/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eqdyna-tpv35-public-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
