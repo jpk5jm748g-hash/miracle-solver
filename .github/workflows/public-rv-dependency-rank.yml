@@ -1,0 +1,172 @@
+name: Public RVWMO dependency litmus and generic ranked evaluator
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/public-rv-dependency-rank.yml']
+permissions:
+  contents: read
+jobs:
+  herd:
+    runs-on: ubuntu-24.04
+    container: debian:forky
+    timeout-minutes: 7
+    steps:
+      - name: Replay public dependency and partial fence tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          apt-get update -qq
+          apt-get install -y --no-install-recommends herdtools7=7.58-2 python3 > evidence/install.log 2>&1
+          cd evidence
+          herd7 -version | tee versions.txt
+          sha256sum "$(herd7 -libdir)/riscv.cat" "$(herd7 -libdir)/riscv-defs.cat" | tee model_hashes.txt
+          cat > public_rv.py <<'PY'
+          import pathlib, subprocess, json, re, itertools, hashlib
+          # Public textbook-style copy, forwarding and store-buffer examples.
+          P=[
+          ("LBcopy", [[["R",0],["C",1,0]],[["R",1],["C",0,0]]]),
+          ("MPcopy", [[["W",0,1],["W",1,2]],[["R",1],["C",0,0],["R",0]]]),
+          ("Forward", [[["R",0],["C",1,0],["R",1]],[["W",0,1],["W",1,2]]]),
+          ("WRCcopy", [[["W",0,1]],[["R",0],["C",1,0]],[["R",1],["R",0]]]),
+          ("SameWord", [[["R",0],["C",0,0],["R",0]],[["W",0,1]]]),
+          ("SB", [[["W",0,1],["R",1]],[["W",1,2],["R",0]]]),
+          ("MP", [[["W",0,1],["W",1,2]],[["R",1],["R",0]]]),
+          ("CopyChain", [[["R",0],["C",1,0],["R",1],["C",0,2]],[["W",0,1],["R",1]]])]
+          root=pathlib.Path("litmus");root.mkdir(exist_ok=True)
+          rows=[]
+          for name,ts in P:
+           cuts=[(t,j) for t,row in enumerate(ts) for j in range(1,len(row))]
+           for mask in range(1<<len(cuts)):
+            sel={c for k,c in enumerate(cuts) if mask>>k&1}
+            # Full and single direction fences; actual memory model decides sufficiency.
+            for strength in ("rw,rw","r,w","w,r"):
+             if mask==0 and strength!="rw,rw":continue
+             init=[f"x=3; y=4;"]+[f"{t}:a0=x; {t}:a1=y;" for t in range(len(ts))]
+             regs=[]; instr=[]
+             for t,row in enumerate(ts):
+              out=[]; rr={}
+              for j,a in enumerate(row):
+               if (t,j) in sel:out.append("fence "+strength)
+               k,x,*arg=a
+               addr=f"0(a{x})"
+               if k=="R":
+                reg=f"x{18+j}";rr[j]=reg;regs.append(f"{t}:{reg}")
+                out.append(f"lw {reg},{addr}")
+               elif k=="W":
+                out+=["li t0,"+str(arg[0]),f"sw t0,{addr}"]
+               else:out.append(f"sw {rr[arg[0]]},{addr}")
+              instr.append(out)
+             ident=f"{name}_{mask}_{strength.replace(',','')}"
+             # Explicit locations request all read registers and final shared locations.
+             content=f"RISCV {ident}\n{{ {' '.join(init)} }}\n"+" | ".join(f"P{t}" for t in range(len(ts)))+" ;\n"
+             content+="".join(" | ".join(x)+" ;\n" for x in itertools.zip_longest(*instr,fillvalue=""))
+             content+="locations ["+"; ".join(["x","y"]+regs)+"]\nexists (x=3)\n"
+             f=root/(ident+".litmus");f.write_text(content)
+             r=subprocess.run(["herd7",str(f)],capture_output=True,text=True,timeout=30)
+             (root/(ident+".log")).write_text(r.stdout+r.stderr)
+             if r.returncode or not re.search(r"(?m)^States \d+",r.stdout):raise RuntimeError((ident,r.stdout,r.stderr))
+             rows.append(dict(name=ident,threads=ts,mask=mask,strength=strength,initial=[3,4],registers=regs,sha256=hashlib.sha256(f.read_bytes()).hexdigest()))
+             print(ident,re.search(r"(?m)^States \d+",r.stdout).group(),flush=True)
+          pathlib.Path("cases.json").write_text(json.dumps(rows,indent=2))
+          print("PUBLIC_RV_DEPENDENCY_PASS",len(rows))
+          PY
+          python3 public_rv.py | tee results.log
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-rv-dependency-evidence
+          path: evidence/
+          retention-days: 90
+  coq:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Kernel check generic ranked evaluator
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends coq > evidence/install.log 2>&1
+          cd evidence
+          coqc --version | tee versions.txt
+          cat > GenericRankedCopy.v <<'COQ'
+          From Coq Require Import List Arith Lia.
+          Import ListNotations.
+          Section Ranked.
+          Context {A : Type}.
+          Variable base : nat -> A.
+          Inductive expr := Constant (v:A) | Input (i:nat) | Copy (i:nat).
+          Definition step (xs:list A) (e:expr) : A :=
+           match e with Constant v=>v | Input i=>base i | Copy i=>nth i xs (base 0) end.
+          Fixpoint execute (p:list expr) (xs:list A) : list A :=
+           match p with []=>xs | e::q=>execute q (xs++[step xs e]) end.
+          Definition valid (k:nat) (e:expr) : Prop :=
+           match e with Copy i=>i<k | _=>True end.
+          Fixpoint wellformed (k:nat) (p:list expr) : Prop :=
+           match p with []=>True | e::q=>valid k e /\ wellformed (S k) q end.
+          Lemma execute_length : forall p xs, length (execute p xs)=length xs+length p.
+          Proof. induction p; intros; simpl; [lia|]. rewrite IHp, app_length. simpl. lia. Qed.
+          Lemma execute_prefix : forall p xs, exists ys, execute p xs=xs++ys.
+          Proof.
+           induction p as [|e p IH]; intros xs; simpl.
+           - exists []. rewrite app_nil_r. reflexivity.
+           - destruct (IH (xs++[step xs e])) as [ys E].
+             exists (step xs e::ys). rewrite E, <- app_assoc. reflexivity.
+          Qed.
+          Lemma execute_nth : forall p xs i, i<length xs ->
+           nth i (execute p xs) (base 0)=nth i xs (base 0).
+          Proof. intros p xs i H. destruct (execute_prefix p xs) as [ys E].
+           rewrite E, nth_app_left; auto.
+          Qed.
+          Definition satisfies (p:list expr) (xs:list A) (r:nat->A) :=
+           (forall i, i<length xs -> r i=nth i xs (base 0)) /\
+           (forall j e, nth_error p j=Some e ->
+            r (length xs+j)=match e with Constant v=>v | Input i=>base i | Copy i=>r i end).
+          Theorem execute_unique : forall p xs, wellformed (length xs) p ->
+           forall r, satisfies p xs r ->
+           forall i, i<length xs+length p -> r i=nth i (execute p xs) (base 0).
+          Proof.
+           induction p as [|e p IH]; intros xs H r [P Q] i I; simpl in *.
+           - apply P. lia.
+           - destruct H as [V W].
+             set (v:=step xs e).
+             assert (E:r (length xs)=v).
+             { specialize (Q 0 e eq_refl). rewrite Nat.add_0_r in Q.
+               unfold v,step. destruct e; simpl in *; try exact Q.
+               rewrite Q. apply P. exact V. }
+             apply (IH (xs++[v])).
+             + rewrite app_length. simpl. replace (length xs+1) with (S (length xs)) by lia. exact W.
+             + split.
+               * intros j J. rewrite app_length in J. simpl in J.
+                 destruct (Nat.lt_ge_cases j (length xs)) as [L|G].
+                 -- rewrite nth_app_left by exact L. apply P. exact L.
+                 -- assert (j=length xs) by lia. subst j.
+                    rewrite nth_app_right by lia. rewrite Nat.sub_diag. simpl. exact E.
+               * intros j a J. rewrite app_length. simpl.
+                 replace (length xs+1+j) with (length xs+S j) by lia.
+                 apply (Q (S j) a). exact J.
+             + rewrite app_length. simpl. lia.
+          Qed.
+          End Ranked.
+          Print Assumptions execute_length.
+          Print Assumptions execute_unique.
+          Require Extraction.
+          Extraction Language OCaml.
+          Extraction "ranked.ml" execute.
+          COQ
+          coqc GenericRankedCopy.v 2>&1 | tee coqc.log
+          coqchk GenericRankedCopy > coqchk.log 2>&1
+          ocamlc -c ranked.mli
+          ocamlc -c ranked.ml
+          tail -n 6 coqchk.log
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          echo RANKED_COPY_KERNEL_PASS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-ranked-copy-evidence
+          path: evidence/
+          retention-days: 90
