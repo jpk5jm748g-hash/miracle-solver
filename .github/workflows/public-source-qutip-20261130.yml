@@ -1,0 +1,56 @@
+name: Public coupled waveguide eigenmode benchmark
+on:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mpb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install public solver
+        run: |
+          set -o pipefail
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update -qq
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 install -y --no-install-recommends python3-meep python3-scipy python3-h5py mpb
+          dpkg-query -W python3-meep python3-scipy python3-h5py mpb | tee versions.txt
+      - name: Generic straight symmetric dielectric guide pair
+        run: |
+          set -o pipefail
+          /usr/bin/python3 - <<'PY' 2>&1 | tee coupled_modes.txt
+          import meep as mp
+          from meep import mpb
+          import json, math, platform
+          print("ENV",platform.platform(),mp.__version__,flush=True)
+          mp.verbosity(0)
+          f=1/1.55
+          mat=mp.Medium(epsilon_diag=mp.Vector3(2.2111**2,2.1376**2,2.2111**2))
+          rows=[]
+          # Public generic geometry; not an unpublished device layout.
+          for w in [1.2,3.5]:
+              for gap in [.4,.8,1.2]:
+                  for res in [16,24]:
+                      geom=[mp.Block(center=mp.Vector3(s*(w+gap)/2,0,0),size=mp.Vector3(w,.6,mp.inf),material=mat) for s in [-1,1]]
+                      ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(2*w+gap+5,5,0)),geometry=geom,default_material=mp.Medium(index=1.44),resolution=res,num_bands=2,tolerance=1e-9)
+                      k=ms.find_k(mp.NO_PARITY,f,1,2,mp.Vector3(0,0,1),1e-8,2.0*f,1.4*f,2.22*f)
+                      n=[float(x/f) for x in k]
+                      assert len(n)==2 and all(math.isfinite(x) and 1.44<x<2.22 for x in n)
+                      row=dict(w_um=w,gap_um=gap,res=res,n_eff=n,delta_n=abs(n[0]-n[1]))
+                      rows.append(row)
+                      print("PAIR",json.dumps(row),flush=True)
+          with open("coupled_modes.json","w") as out: json.dump(rows,out,indent=2)
+          assert len(rows)==12
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-coupled-mode-benchmark
+          path: |
+            versions.txt
+            coupled_modes.txt
+            coupled_modes.json
+            .github/workflows/public-source-qutip-20261130.yml
+          retention-days: 90
