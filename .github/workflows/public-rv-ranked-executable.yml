@@ -1,0 +1,131 @@
+name: Generic ranked evaluator executable replay
+on:
+  push:
+    branches: [coq-generic-stack-smoke-20261130]
+    paths: ['.github/workflows/public-rv-ranked-executable.yml']
+permissions:
+  contents: read
+jobs:
+  coq:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Kernel check generic ranked evaluator
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends coq > evidence/install.log 2>&1
+          cd evidence
+          coqc --version | tee versions.txt
+          cat > GenericRankedCopy.v <<'COQ'
+          From Coq Require Import List Arith Lia.
+          Import ListNotations.
+          Section Ranked.
+          Context {A : Type}.
+          Variable base : nat -> A.
+          Inductive expr := Constant (v:A) | Input (i:nat) | Copy (i:nat).
+          Definition step (xs:list A) (e:expr) : A :=
+           match e with Constant v=>v | Input i=>base i | Copy i=>nth i xs (base 0) end.
+          Fixpoint execute (p:list expr) (xs:list A) : list A :=
+           match p with []=>xs | e::q=>execute q (xs++[step xs e]) end.
+          Definition valid (k:nat) (e:expr) : Prop :=
+           match e with Copy i=>i<k | _=>True end.
+          Fixpoint wellformed (k:nat) (p:list expr) : Prop :=
+           match p with []=>True | e::q=>valid k e /\ wellformed (S k) q end.
+          Lemma execute_length : forall p xs, length (execute p xs)=length xs+length p.
+          Proof. induction p; intros; simpl; [lia|]. rewrite IHp, app_length. simpl. lia. Qed.
+          Lemma execute_prefix : forall p xs, exists ys, execute p xs=xs++ys.
+          Proof.
+           induction p as [|e p IH]; intros xs; simpl.
+           - exists []. rewrite app_nil_r. reflexivity.
+           - destruct (IH (xs++[step xs e])) as [ys E].
+             exists (step xs e::ys). rewrite E, <- app_assoc. reflexivity.
+          Qed.
+          Lemma execute_nth : forall p xs i, i<length xs ->
+           nth i (execute p xs) (base 0)=nth i xs (base 0).
+          Proof. intros p xs i H. destruct (execute_prefix p xs) as [ys E].
+           rewrite E, app_nth1; auto.
+          Qed.
+          Definition satisfies (p:list expr) (xs:list A) (r:nat->A) :=
+           (forall i, i<length xs -> r i=nth i xs (base 0)) /\
+           (forall j e, nth_error p j=Some e ->
+            r (length xs+j)=match e with Constant v=>v | Input i=>base i | Copy i=>r i end).
+          Theorem execute_unique : forall p xs, wellformed (length xs) p ->
+           forall r, satisfies p xs r ->
+           forall i, i<length xs+length p -> r i=nth i (execute p xs) (base 0).
+          Proof.
+           induction p as [|e p IH]; intros xs H r [P Q] i I; simpl in *.
+           - apply P. lia.
+           - destruct H as [V W].
+             set (v:=step xs e).
+             assert (E:r (length xs)=v).
+             { specialize (Q 0 e eq_refl). rewrite Nat.add_0_r in Q.
+               unfold v,step. destruct e; simpl in *; try exact Q.
+               rewrite Q. apply P. exact V. }
+             apply (IH (xs++[v])).
+             + rewrite app_length. simpl. replace (length xs+1) with (S (length xs)) by lia. exact W.
+             + split.
+               * intros j J. rewrite app_length in J. simpl in J.
+                 destruct (Nat.lt_ge_cases j (length xs)) as [L|G].
+                 -- rewrite app_nth1 by exact L. apply P. exact L.
+                 -- assert (j=length xs) by lia. subst j.
+                    rewrite app_nth2 by lia. rewrite Nat.sub_diag. simpl. exact E.
+               * intros j a J. rewrite app_length. simpl.
+                 replace (length xs+1+j) with (length xs+S j) by lia.
+                 apply (Q (S j) a). exact J.
+             + rewrite app_length. simpl. lia.
+          Qed.
+          End Ranked.
+          Print Assumptions execute_length.
+          Print Assumptions execute_unique.
+          Require Extraction.
+          Extraction Language OCaml.
+          Extraction "ranked.ml" execute.
+          COQ
+          coqc GenericRankedCopy.v 2>&1 | tee coqc.log
+          coqchk GenericRankedCopy > coqchk.log 2>&1
+          ocamlc -c ranked.mli
+          ocamlc -c ranked.ml
+          cat > driver.ml <<'ML'
+          open Ranked
+          let rec n i = if i=0 then O else if i<0 then failwith "negative index" else S(n(i-1))
+          let rec i = function O->0 | S j->1+i j
+          let rec of_list = function []->Nil | h::t->Cons(h,of_list t)
+          let rec to_list = function Nil->[] | Cons(h,t)->h::to_list t
+          let parse line =
+            let tokens = List.filter ((<>) "") (String.split_on_char ' ' line) in
+            let rec read_inputs acc = function
+              | "|"::rest -> (Array.of_list(List.rev acc),rest)
+              | h::t -> read_inputs (int_of_string h::acc) t
+              | [] -> failwith "missing separator" in
+            let base,ops = read_inputs [] tokens in
+            if Array.length base=0 then failwith "empty input";
+            let parse_op k tok =
+              let v=int_of_string(String.sub tok 1 (String.length tok-1)) in
+              match tok.[0] with
+              | 'K' -> if v<0 || v>4294967295 then failwith "word"; Constant v
+              | 'I' -> if v<0 || v>=Array.length base then failwith "input"; Input(n v)
+              | 'C' -> if v<0 || v>=k then failwith "rank"; Copy(n v)
+              | _ -> failwith "opcode" in
+            let res=execute (fun j->base.(i j)) (of_list(List.mapi parse_op ops)) Nil in
+            print_endline(String.concat " " (List.map string_of_int(to_list res)))
+          let () =
+            try while true do parse(read_line()) done
+            with End_of_file -> ()
+          ML
+          ocamlopt -c ranked.ml
+          ocamlopt ranked.cmx driver.ml -o ranked_checker
+          printf '3 4 | I0 C0 K4294967295 C2 I1\n' | ./ranked_checker | tee cli.log
+          printf '3 3 4294967295 4294967295 4\n' | diff - cli.log
+          tail -n 6 coqchk.log
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          echo RANKED_COPY_KERNEL_PASS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-ranked-executable-evidence
+          path: evidence/
+          retention-days: 90
+          include-hidden-files: true
