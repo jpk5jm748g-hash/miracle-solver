@@ -1,0 +1,62 @@
+name: Public 3D trajectory workbook transport
+on:
+  push:
+    paths:
+      - '.github/workflows/public-trajectory-workbook-v2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check openpyxl==3.1.5
+      - name: Retrieve bounded public trajectory workbook and inspect schema
+        run: |
+          python - <<'PY'
+          import urllib.request, pathlib, hashlib, json, openpyxl, platform, zipfile
+          root=pathlib.Path('public-trajectories'); root.mkdir()
+          url='https://cdn.elifesciences.org/articles/84749/elife-84749-fig1-data1-v2.xlsx'
+          limit=100_000_000
+          target=root/url.rsplit('/',1)[-1]
+          meta=dict(url=url,limit=limit,python=platform.python_version(),openpyxl=openpyxl.__version__)
+          try:
+              req=urllib.request.Request(url,headers={'User-Agent':'scientific-reproducibility/1.0'})
+              with urllib.request.urlopen(req,timeout=90) as r:
+                  with target.open('wb') as f:
+                      n=0
+                      while True:
+                          b=r.read(1024*1024)
+                          if not b: break
+                          n+=len(b)
+                          if n>limit: raise ValueError('bounded input exceeded')
+                          f.write(b)
+              meta['bytes']=target.stat().st_size
+              meta['sha256']=hashlib.sha256(target.read_bytes()).hexdigest()
+              with zipfile.ZipFile(target) as z: assert z.testzip() is None
+          except Exception as exc:
+              target.unlink(missing_ok=True)
+              meta['error']=repr(exc)
+              (root/'transport.json').write_text(json.dumps(meta,indent=2))
+              raise
+          w=openpyxl.load_workbook(target,read_only=True,data_only=True)
+          meta['sheets']=[]
+          for s in w:
+              rowlist=[]
+              for row in s.iter_rows(min_row=1,max_row=7,max_col=min(s.max_column or 20,20),values_only=True):
+                  rowlist.append(list(row))
+              meta['sheets'].append(dict(name=s.title,rows=s.max_row,columns=s.max_column,preview=rowlist))
+          w.close()
+          (root/'transport.json').write_text(json.dumps(meta,indent=2,default=str))
+          print(json.dumps(meta,indent=2,default=str))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: published-trajectories
+          path: public-trajectories/
+          retention-days: 90
