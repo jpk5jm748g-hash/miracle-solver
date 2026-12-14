@@ -1,0 +1,83 @@
+name: Public TFA stationary geometry refinement
+on:
+  pull_request:
+    paths: ['.github/workflows/pyscf-tight-stationary.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  refinement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [minus, plus]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned solvers
+        run: |
+          python -m pip install 'pyscf==2.10.0' 'geometric==1.1.1' 'numpy==1.26.4' 'scipy==1.15.3'
+          python -m pip freeze > versions.txt
+      - name: Refine public gas-phase trifluoroacetate
+        shell: bash
+        run: |
+          set -o pipefail
+          python -u - <<'PY' 2>&1 | tee refine.log
+          import os,json,platform,numpy as np
+          from pyscf import gto,dft,lib
+          from pyscf.geomopt.geometric_solver import optimize
+          from pyscf.hessian import thermo
+          lib.num_threads(2)
+          atoms=['O','C','O','C','F','F','F']
+          xyz=np.array([[.8572100315554617,1.3979746082437858,-.5097163283525206],[.6167472700127131,.2463195078356839,-.12452822601289808],[1.349152673803887,-.7032115274062921,.1864808481467615],[-.9167495415542086,-.08150740256883748,.04362359440932628],[-1.2806088174023758,-.041909779957318594,1.3487441817458796],[-1.7382027730934446,.7712831506703656,-.5954543764929631],[-1.246286799391663,-1.3126499743376432,-.3977000206239053]])
+          # Public benchmark geometry, deterministic opposite torsional seeds.
+          axis=xyz[3]-xyz[1]; axis/=np.linalg.norm(axis)
+          sign=1 if os.environ['SEED']=='plus' else -1
+          a=sign*0.15
+          r=xyz[4:]-xyz[3]
+          xyz[4:]=xyz[3]+r*np.cos(a)+np.cross(axis,r)*np.sin(a)+np.outer(r@axis,axis)*(1-np.cos(a))
+          out=dict(seed=os.environ['SEED'],sha=os.getenv('GITHUB_SHA'),python=platform.python_version(),symbols=atoms,initial_xyz=xyz.tolist(),basis='def2-svpd',method='density-fitted PBE0',charge=-1,spin=0,grid_level=4,seed_rotation_rad=a)
+          def save():
+              with open('refine.json','w') as f: json.dump(out,f,indent=2)
+          save()
+          mol=gto.M(atom=list(zip(atoms,xyz)),charge=-1,spin=0,basis=out['basis'],unit='Angstrom',verbose=4)
+          def make(m):
+              mf=dft.RKS(m).density_fit();mf.xc='pbe0';mf.grids.level=4;mf.conv_tol=1e-11;mf.max_cycle=150;return mf
+          mf=make(mol)
+          e=mf.kernel()
+          assert mf.converged
+          out['initial_energy_hartree']=float(e);save()
+          eq=optimize(mf,maxsteps=80,assert_convergence=True,convergence_energy=1e-8,convergence_grms=5e-6,convergence_gmax=1e-5,convergence_drms=1e-5,convergence_dmax=3e-5)
+          mf=make(eq);e=mf.kernel();assert mf.converged
+          g=mf.nuc_grad_method().kernel()
+          out.update(final_xyz=eq.atom_coords(unit='Angstrom').tolist(),final_energy_hartree=float(e),gradient_hartree_bohr=g.tolist(),gradient_max=float(np.max(np.abs(g))),gradient_rms=float(np.sqrt(np.mean(g*g))));save()
+          h=mf.Hessian()
+          if hasattr(h,'auxbasis_response'):h.auxbasis_response=2
+          raw=h.kernel()
+          out['raw_hessian_hartree_bohr2']=raw.tolist();save()
+          f=np.asarray(thermo.harmonic_analysis(eq,raw,exclude_trans=True,exclude_rot=True,imaginary_freq=True)['freq_wavenumber'])
+          out['signed_frequencies_cm_inverse']=[float(x.real) if abs(x.imag)<1e-8 else -float(abs(x.imag)) for x in f]
+          out['numerical_test_pass']=bool(len(f)==15 and np.isfinite(raw).all() and min(out['signed_frequencies_cm_inverse'])>0 and out['gradient_max']<=1e-5)
+          save()
+          print('RESULT',json.dumps({k:v for k,v in out.items() if k!='raw_hessian_hartree_bohr2'}))
+          # A negative mode is a scientifically valid result, not hidden.
+          assert len(f)==15 and np.isfinite(raw).all()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: refine-${{ matrix.seed }}
+          path: |
+            refine.json
+            refine.log
+            versions.txt
+          if-no-files-found: warn
+          retention-days: 90
