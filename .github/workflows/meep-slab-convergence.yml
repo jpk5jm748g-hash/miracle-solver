@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - name: Install free distribution solver
+        shell: bash
         run: |
           mkdir -p result
           python3 -m venv .venv
@@ -30,7 +31,7 @@ jobs:
           # Three-dimensional Yee cell, transverse periodicity, normal incidence.
           n=2.0; d=0.4; f=1.0
           def run(res, slab, incident=None):
-              sim=mp.Simulation(cell_size=mp.Vector3(6,0.5,0.5), resolution=res,
+              sim=mp.Simulation(cell_size=mp.Vector3(6,0.5,0.5), resolution=res, k_point=mp.Vector3(0,0,0),
                   boundary_layers=[mp.PML(1,direction=mp.X)],
                   geometry=[mp.Block(size=mp.Vector3(d,mp.inf,mp.inf),material=mp.Medium(index=n))] if slab else [],
                   sources=[mp.Source(mp.GaussianSource(f,fwidth=0.4),component=mp.Ey,
@@ -44,7 +45,7 @@ jobs:
               return result
           rows=[]
           T_exact=1/(1+((n*n-1)**2/(4*n*n))*math.sin(2*math.pi*n*d*f)**2)
-          for res in (16,24,32):
+          for res in (16,24,32,48):
               _,inc,data=run(res,False)
               reflected,transmitted,_=run(res,True,data)
               R=-reflected/inc; T=transmitted/inc
@@ -58,7 +59,12 @@ jobs:
           assert abs(rows[-1]['balance']-1)<0.03 and rows[-1]['abs_error']<0.03
           PY
           .venv/bin/python result/benchmark.py 2>&1 | tee result/run.log
-          sha256sum result/benchmark.py result/results.json result/versions.txt result/run.log > result/SHA256SUMS
+      - name: Record checksums even on failure
+        if: always()
+        shell: bash
+        run: |
+          cd result
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
       - name: Preserve original outputs
         if: always()
         uses: actions/upload-artifact@v4
