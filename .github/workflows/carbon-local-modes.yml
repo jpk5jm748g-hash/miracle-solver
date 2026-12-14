@@ -1,0 +1,122 @@
+name: Public REBO-KC local stiffness benchmark
+on:
+  push:
+    branches: [carbon-hessian-smoke-20261214]
+permissions:
+  contents: read
+jobs:
+  phonon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - name: Install LAMMPS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lammps-data libmpich-dev python3-venv
+          python3 -m venv "$HOME/md-venv"
+          "$HOME/md-venv/bin/pip" install --only-binary=:all: lammps==2025.7.22.4.0 numpy
+          "$HOME/md-venv/bin/pip" freeze | tee environment.txt
+          mkdir -p "$HOME/md-lib"
+          MP=$(find /usr/lib -name libmpich.so.12 -print -quit)
+          if [ -n "$MP" ]; then ln -sf "$MP" "$HOME/md-lib/libmpi.so.12"; fi
+          echo "LD_LIBRARY_PATH=$HOME/md-lib" >> "$GITHUB_ENV"
+      - name: Local equilibrium and force derivative
+        shell: bash
+        run: |
+          set -euo pipefail
+          for p in CC.KC CH.rebo; do P=$(find /usr/share -name "$p" -print -quit); test -n "$P"; cp "$P" .; done
+          sha256sum CC.KC CH.rebo | tee potential_hashes.txt
+          cat > local_modes.py <<'PY'
+          import numpy as np, math, json
+          from lammps import lammps
+          a=2.46
+          def layer(R,theta,z):
+              out=[]; c,s=math.cos(theta),math.sin(theta)
+              M=math.ceil(2*R/a)+2
+              for i in range(-M,M+1):
+                  for j in range(-M,M+1):
+                      for d in (0,1):
+                          x=a*(i+j/2+d/2); y=a*math.sqrt(3)*(j/2+d/6)
+                          if x*x+y*y<=R*R+1e-10: out.append((c*x-s*y,s*x+c*y,z))
+              return out
+          lo=layer(23,0,0); rows=[]
+          for theta in (0,30):
+              hi=layer(5,math.radians(theta),3.35); n=len(hi); N=len(lo)+n
+              with open('flake.data','w') as f:
+                  f.write(f'carbon flake\n\n{N} atoms\n2 atom types\n\n-40 40 xlo xhi\n-40 40 ylo yhi\n-20 30 zlo zhi\n\nMasses\n\n1 12.011\n2 12.011\n\nAtoms # atomic\n\n')
+                  for i,(x,y,z) in enumerate(lo+hi,1):
+                      f.write(f'{i} {1 if i<=len(lo) else 2} {x:.12f} {y:.12f} {z:.12f}\n')
+              m=lammps(cmdargs=['-log','none','-screen','none'])
+              m.commands_string("""units metal
+          atom_style atomic
+          atom_modify sort 0 0.0
+          boundary f f f
+          read_data flake.data
+          pair_style hybrid/overlay rebo kolmogorov/crespi/z 16.0
+          pair_coeff * * none
+          pair_coeff * * rebo CH.rebo NULL C
+          pair_coeff 1 2 kolmogorov/crespi/z CC.KC C C
+          group top type 2
+          group bottom type 1
+          fix hold bottom setforce 0 0 0
+          fix ref top store/state 0 x y
+          run 0
+          variable s equal 0.0
+          variable ex atom x-f_ref[1]-v_s
+          variable ey atom y-f_ref[2]
+          variable fx atom -3.0*v_ex
+          variable fy atom -3.0*v_ey
+          variable ue atom 1.5*(v_ex*v_ex+v_ey*v_ey)+0.03*z
+          fix drive top addforce v_fx v_fy -0.03 energy v_ue
+          fix_modify drive energy yes
+          min_style cg
+          minimize 1e-15 1e-10 5000 10000
+          run 0
+          """)
+              ids=m.numpy.extract_atom('id')[:N].copy()
+              typ=m.numpy.extract_atom('type')[:N].copy()
+              ix=np.flatnonzero(typ==2); assert len(ix)==n
+              x0=m.numpy.extract_atom('x')[:N].copy()
+              def force(delta,stage=0.0):
+                  m.command(f'variable s equal {stage:.16g}')
+                  x=m.numpy.extract_atom('x'); x[:N]=x0; x[ix]+=delta.reshape(n,3)
+                  m.command('run 0 pre yes post no')
+                  assert np.array_equal(m.numpy.extract_atom('id')[:N],ids)
+                  return m.numpy.extract_atom('f')[ix].copy().reshape(-1)
+              f0=force(np.zeros(3*n)); dim=3*n
+              assert np.max(np.abs(f0))<1e-4, f0
+              B=np.zeros((n,3)); B[:,0]=3.0; B=B.ravel()
+              for d in (1e-4,5e-5):
+                  H=np.empty((dim,dim))
+                  for j in range(dim):
+                      t=np.zeros(dim);t[j]=d
+                      H[:,j]=-(force(t)-force(-t))/(2*d)
+                  bd=(force(np.zeros(dim),d)-force(np.zeros(dim),-d))/(2*d)
+                  S=(H+H.T)/2; ev,V=np.linalg.eigh(S); assert ev.min()>0
+                  chi=np.linalg.solve(S,B).reshape(n,3)
+                  internal=chi-chi.mean(axis=0)
+                  row=dict(theta=theta,atoms=n,bottom_atoms=len(lo),step_A=d,force_residual=float(np.max(np.abs(f0))),H_asym=float(np.max(np.abs(H-H.T))),b_error=float(np.max(np.abs(B-bd))),lambda_min=float(ev.min()),lambda_max=float(ev.max()),G_internal=float(np.sum(internal**2)),G_total=float(np.sum(chi**2)))
+                  rows.append(row);print('MODE_ROW',json.dumps(row),flush=True)
+                  np.savez_compressed(f'modes_{theta}_{d}.npz',H=H,B=B,B_fd=bd,eigenvalues=ev,eigenvectors=V,positions=x0,ids=ids,top_indices=ix,force=f0,chi=chi)
+              m.close()
+          open('results.json','w').write(json.dumps(rows,indent=2))
+          print('MODE_COMPLETE',len(rows))
+          PY
+          "$HOME/md-venv/bin/python" local_modes.py 2>&1 | tee solver.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: carbon-local-modes
+          path: |
+            local_modes.py
+            modes_*.npz
+            results.json
+            solver.log
+            environment.txt
+            potential_hashes.txt
+            CC.KC
+            CH.rebo
+          retention-days: 90
