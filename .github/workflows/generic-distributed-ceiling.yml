@@ -1,0 +1,54 @@
+name: Generic distributed ceiling RANS sensitivity
+on:
+  pull_request:
+    paths: ['.github/workflows/generic-distributed-ceiling.yml', 'benchmarks/generic-distributed-ceiling.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  room:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [cool, warm, neutral]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenFOAM
+        run: |
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends openfoam openfoam-examples
+          dpkg-query -W openfoam > evidence/version.txt
+      - name: Run two meshes and save checkpoints
+        env:
+          MODE: ${{ matrix.mode }}
+        shell: bash
+        run: |
+          set -eo pipefail
+          export WM_PROJECT_DIR=/usr/share/openfoam
+          export FOAM_ETC=/usr/share/openfoam/etc
+          cp benchmarks/generic-distributed-ceiling.py evidence/
+          python3 benchmarks/generic-distributed-ceiling.py
+          for c in evidence/room_*; do
+            case "$c" in
+              evidence/room_"$MODE"_*) ;;
+              *) rm -rf "$c"; continue;;
+            esac
+            (
+              cd "$c"
+              blockMesh > log.blockMesh 2>&1
+              checkMesh > log.checkMesh 2>&1
+              buoyantBoussinesqSimpleFoam -noFunctionObjects > log.buoyant 2>&1
+              grep 'Mesh OK' log.checkMesh
+              grep '^End' log.buoyant
+              tail -25 log.buoyant
+            )
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-distributed-ceiling-${{ matrix.mode }}
+          path: evidence
+          retention-days: 90
