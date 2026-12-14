@@ -1,0 +1,121 @@
+name: Public inorganic cyclic phosphate independent NEB screen
+on:
+  push:
+    branches: [public-phosphate-benchmark-20261130]
+    paths: ['.github/workflows/public-inorganic-ring-neb-20261214.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  neb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install standard public solvers
+        run: |
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y xtb=6.6.1-1
+          xtb --version > evidence/xtb-version.txt
+          python -m pip install --disable-pip-version-check ase==3.24.0 numpy==1.26.4 scipy==1.14.1
+          python -m pip freeze > evidence/pip-freeze.txt
+      - name: Independent IDPP and NEB for public inorganic cluster
+        run: |
+          python -u - <<'PY' | tee evidence/solver.log
+          import pathlib, subprocess, re, json, traceback
+          import numpy as np
+          import ase
+          from ase import Atoms
+          from ase.io import write
+          from ase.units import Hartree,Bohr
+          from ase.calculators.calculator import Calculator,all_changes
+          from ase.mep import NEB
+          from ase.optimize import FIRE
+          root=pathlib.Path('evidence').resolve()
+          sy='O P O O P O O O P O O O O H H'.split()
+          r=np.array([[-1.839484843033,-1.086902655767,-.412301095308],[-1.026415205212,-.928266898242,.820056412377],[-1.361631735324,-1.739489545339,2.014061988357],[-1.007543602907,.621641693947,1.307426218797],[-.311983594939,1.833613688355,.463973959887],[-.139856201590,2.951641448378,1.422173502923],[-1.024124272942,2.061918519238,-.814727498794],[1.177648105544,1.226351482452,.206131809913],[1.466260292895,-.241610992526,-.440800091435],[1.008484948858,-.303188753598,-1.848397459955],[2.873954351170,-.566987238967,-.108506786173],[.547323494327,-1.195649940821,.511036223362],[-3.976809872531,-2.346665724940,-1.793619897620],[-4.089005257281,-3.065311338159,-1.161113338714],[-3.247151214584,-1.814900161101,-1.447768536704]])
+          p=np.array([[-1.871932271254,-2.056489752761,-1.852992831863],[-2.047800221510,-1.186388698363,-.654358446896],[-2.548720217936,-1.804605215260,.603915904430],[-.629306966274,-.429181431580,-.419883891423],[-.592749936572,1.077792391713,.216297263068],[-.681903932030,2.060594466707,-.895490515057],[-1.486243868252,1.217645673420,1.390439074295],[.927501658309,1.038634749492,.780702210707],[2.160095114472,.206146661881,.074055212308],[2.069091037150,-1.236102315240,.442235330225],[3.393130672967,.957220246000,.421396717666],[1.898126702235,.404419590404,-1.509983899653],[-2.956959013029,.100541171783,-1.044911099917],[-3.822661775198,-.210753259930,-1.348261666319],[1.084009766672,-.042645446951,-1.759948602658]])
+          report={'scope':'public inorganic one-water cluster only; discrete NEB screen, not solution barrier, rate, or TS/IRC','ase':ase.__version__,'method':'GFN2-xTB/ALPB water','stages':[]}
+          def save():(root/'report.json').write_text(json.dumps(report,indent=2))
+          class CLI(Calculator):
+              implemented_properties=['energy','forces']
+              def __init__(self,label):
+                  super().__init__();self.d=root/label;self.d.mkdir(exist_ok=True);self.n=0
+              def calculate(self,atoms=None,properties=('energy','forces'),system_changes=all_changes):
+                  super().calculate(atoms,properties,system_changes)
+                  self.n+=1
+                  for name in ['gradient','xtbrestart','energy','engrad']:
+                      (self.d/name).unlink(missing_ok=True)
+                  write(self.d/'input.xyz',self.atoms,format='xyz')
+                  proc=subprocess.run(['xtb','input.xyz','--grad','--gfn','2','--chrg','-3','--uhf','0','--alpb','water','--acc','0.1','--parallel','1'],cwd=self.d,capture_output=True,text=True,timeout=30)
+                  log=proc.stdout+'\n'+proc.stderr
+                  with (self.d/'raw-calls.log').open('a') as f:f.write(f'\nCALL {self.n}\n'+log)
+                  assert proc.returncode==0 and '[ERROR]' not in log,log[-1200:]
+                  match=re.findall(r'TOTAL ENERGY\s+(-?\d+\.\d+)\s+Eh',log,re.I)
+                  assert match,'missing energy'
+                  raw=(self.d/'gradient').read_text()
+                  with (self.d/'raw-gradients.log').open('a') as f:f.write(f'\nCALL {self.n}\n'+raw)
+                  vals=[]
+                  for line in raw.splitlines():
+                      a=line.split()
+                      if len(a)!=3:continue
+                      try:vals.append([float(v.replace('D','E').replace('d','e')) for v in a])
+                      except ValueError:pass
+                  assert len(vals)>=len(self.atoms),(len(vals),raw[-1200:])
+                  grad=np.array(vals[-len(self.atoms):])
+                  assert np.isfinite(grad).all()
+                  self.results={'energy':float(match[-1])*Hartree,'forces':-grad*Hartree/Bohr}
+                  with (self.d/'evaluations.jsonl').open('a') as f:f.write(json.dumps({'call':self.n,'energy_eV':self.results['energy'],'positions_A':self.atoms.positions.tolist(),'forces_eV_A':self.results['forces'].tolist()})+'\n')
+          def frame(a):
+              return {'energy_eV':float(a.get_potential_energy()),'max_raw_force_eV_A':float(np.linalg.norm(a.get_forces(),axis=1).max()),'positions_A':a.positions.tolist(),'P2_O12_A':float(a.get_distance(1,11)),'P2_O13_A':float(a.get_distance(1,12)),'O12_H15_A':float(a.get_distance(11,14))}
+          try:
+              # Verify gradient parser/sign with a central energy difference, before NEB.
+              a=Atoms(sy,positions=r);a.calc=CLI('gradient-check')
+              f=a.get_forces();rng=np.random.default_rng(26);v=rng.normal(size=r.shape);v/=np.linalg.norm(v)
+              h=.0005
+              a.positions=r+h*v;ep=a.get_potential_energy();a.positions=r-h*v;em=a.get_potential_energy()
+              fd=(ep-em)/(2*h);analytic=-float(np.sum(f*v))
+              report['gradient_check']={'finite_difference_eV_A':fd,'analytic_eV_A':analytic,'difference_eV_A':abs(fd-analytic)}
+              save();print('GRADIENT_CHECK',json.dumps(report['gradient_check']))
+              assert abs(fd-analytic)<.01,'CLI gradient parse/consistency check failed'
+              for n,climb,steps in [(9,False,70),(9,True,120)]:
+                  if not report['stages']:
+                      images=[Atoms(sy,positions=r)]+[Atoms(sy,positions=r.copy()) for _ in range(n-2)]+[Atoms(sy,positions=p)]
+                      for i,a in enumerate(images):a.calc=CLI(f'image-{i}')
+                      band=NEB(images,k=.12,method='improvedtangent',remove_rotation_and_translation=True,climb=False)
+                      band.interpolate(method='idpp')
+                      write(root/'initial-idpp.xyz',images)
+                  else:
+                      band=NEB(images,k=.12,method='improvedtangent',remove_rotation_and_translation=True,climb=climb)
+                  opt=FIRE(band,logfile=str(root/f'fire-{int(climb)}.log'),trajectory=str(root/f'band-{int(climb)}.traj'),dt=.08,maxstep=.08)
+                  ok=bool(opt.run(fmax=.08,steps=steps))
+                  frames=[frame(a) for a in images]
+                  max_neb=float(np.linalg.norm(band.get_forces(),axis=1).max())
+                  high=max(range(1,n-1),key=lambda i:frames[i]['energy_eV'])
+                  row={'climb':climb,'converged':ok,'steps':opt.nsteps,'max_NEB_force_eV_A':max_neb,'highest_interior_index':high,'discrete_peak_eV_above_start':max(x['energy_eV'] for x in frames)-frames[0]['energy_eV'],'frames':frames}
+                  report['stages'].append(row);save();write(root/f'band-final-{int(climb)}.xyz',images)
+                  print('BAND',json.dumps({k:v for k,v in row.items() if k!='frames'}))
+              report['TS_IRC_certified']=False
+          except Exception as exc:
+              report['error']=repr(exc);report['traceback']=traceback.format_exc();print(report['traceback'])
+          save()
+          print('SUMMARY',json.dumps({k:v for k,v in report.items() if k!='stages'}))
+          PY
+      - name: Save raw public calculation checksums
+        if: always()
+        run: |
+          find evidence -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > evidence/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inorganic-ring-opening-neb
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
