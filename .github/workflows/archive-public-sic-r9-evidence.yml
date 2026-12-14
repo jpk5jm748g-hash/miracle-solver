@@ -1,0 +1,36 @@
+name: Archive public SiC R9 benchmark evidence
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/archive-public-sic-r9-evidence.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download immutable public benchmark provenance and complete provider logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: '49242639457'
+          SHA: 'af2c007290a5a31d2e16950cfab81fb59514c21e'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          gh api "/repos/$REPO/actions/runs/$RUN" > evidence/run.json
+          gh api "/repos/$REPO/actions/runs/$RUN/jobs?per_page=100" > evidence/jobs.json
+          gh api "/repos/$REPO/actions/runs/$RUN/artifacts?per_page=100" > evidence/artifacts.json
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/actions/runs/$RUN/logs" -o evidence/original-provider-run-logs.zip
+          unzip -t evidence/original-provider-run-logs.zip
+          gh api "/repos/$REPO/contents/.github/workflows/public-sic-rumpling-bracket.yml?ref=$SHA" --jq .content | base64 -d > evidence/public-sic-rumpling-bracket.yml
+          (cd evidence && sha256sum * > SHA256SUMS.txt)
+          cat evidence/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-sic-r9-complete-run-evidence
+          path: evidence/
+          retention-days: 90
