@@ -47,7 +47,7 @@ jobs:
               free=np.setdiff1d(np.arange(basis.N),D)
               residual=float(np.max(np.abs((A@u-f)[free])))
               err=float(np.max(np.abs(u-exact)))
-              result={'nr':nr,'nt':nt,'dofs':basis.N,'triangles':mesh.t.shape[1],'max_nodal_error':err,'free_residual':residual}
+              result={'nr':nr,'nt':nt,'dofs':int(basis.N),'triangles':int(mesh.t.shape[1]),'max_nodal_error':err,'free_residual':residual}
               print('RESULT',json.dumps(result),flush=True)
               np.savez_compressed('reference-results/mesh-%d.npz'%nr,points=mesh.p,triangles=mesh.t,solution=u,exact=exact)
               out.append(result)
@@ -55,7 +55,7 @@ jobs:
           assert out[-1]['max_nodal_error']<out[0]['max_nodal_error']
           Path('reference-results/results.json').write_text(json.dumps({'skfem':skfem.__version__,'cases':out},indent=2))
           PY
-          python -u reference-results/annulus.py | tee reference-results/run.log
+          python -u reference-results/annulus.py 2>&1 | tee reference-results/run.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
