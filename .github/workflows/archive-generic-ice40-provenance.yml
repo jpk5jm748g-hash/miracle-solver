@@ -1,0 +1,33 @@
+name: Archive generic FPGA route provenance
+on:
+  push:
+    branches: [generic-hdl-serial-arithmetic-20261213]
+    paths: ['.github/workflows/archive-generic-ice40-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Save runner log, immutable workflow, and metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p provenance
+          gh api --allow-escape-sequences repos/jpk5jm748g-hash/miracle-solver/actions/jobs/151482331719/logs > provenance/runner-job.log
+          gh api 'repos/jpk5jm748g-hash/miracle-solver/contents/.github/workflows/generic-hdl-ice40-route.yml?ref=18664f404f27d2bd7b33d8f7c82d5bb6c45e8669' --jq .content | base64 -d > provenance/workflow.yml
+          gh api repos/jpk5jm748g-hash/miracle-solver/actions/runs/49239509688 > provenance/run.json
+          gh api repos/jpk5jm748g-hash/miracle-solver/actions/jobs/151482331719 > provenance/job.json
+          gh api repos/jpk5jm748g-hash/miracle-solver/actions/artifacts/16728501826 > provenance/artifact.json
+          gh api 'repos/jpk5jm748g-hash/miracle-solver/contents/.github/workflows/archive-generic-ice40-provenance.yml?ref='${GITHUB_SHA} --jq .content | base64 -d > provenance/archive-workflow.yml
+          test -s provenance/runner-job.log
+          (cd provenance; sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-ice40-provenance
+          path: provenance/
+          retention-days: 90
