@@ -1,0 +1,75 @@
+name: Public primitive-cell frozen displacement reference
+on:
+  push:
+    branches: ['solver-check/solid-state-dft-20261213']
+    paths: ['.github/workflows/pbc-frozen-displacement.yml']
+permissions:
+  contents: read
+jobs:
+  frozen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: diamond, kmesh: 1, cutoff: 50}
+          - {case: diamond, kmesh: 2, cutoff: 60}
+          - {case: gaas, kmesh: 1, cutoff: 50}
+          - {case: gaas, kmesh: 2, cutoff: 60}
+    env:
+      CASE: ${{ matrix.case }}
+      KMESH: ${{ matrix.kmesh }}
+      CUTOFF: ${{ matrix.cutoff }}
+      OMP_NUM_THREADS: 2
+      OPENBLAS_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyscf==2.11.0
+      - name: Frozen sublattice displacement energies
+        run: |
+          set -o pipefail
+          mkdir -p results
+          python -u - <<'PY' | tee results/calculation.log
+          import os,json
+          import numpy as np,pyscf
+          from pyscf.pbc import gto,dft
+          case=os.environ['CASE']; nk=int(os.environ['KMESH']); cutoff=float(os.environ['CUTOFF'])
+          a=3.567 if case=='diamond' else 5.6533
+          prim=a/2*np.array([[0,1,1],[1,0,1],[1,1,0]])
+          els=('C','C') if case=='diamond' else ('Ga','As')
+          rows=[]
+          for u in (0.,-.02,.02,-.01,.01):
+              cell=gto.Cell()
+              cell.a=prim; cell.unit='Angstrom'; cell.atom=[(els[0],(0,0,0)),(els[1],(a/4+u,a/4,a/4))]
+              cell.basis='gth-dzvp'; cell.pseudo='gth-pbe'; cell.ke_cutoff=cutoff
+              cell.verbose=4; cell.max_memory=3000; cell.build()
+              mf=dft.KRKS(cell,kpts=cell.make_kpts([nk]*3))
+              mf.xc='pbe'; mf.conv_tol=1e-10; mf.max_cycle=80
+              mf=mf.multigrid_numint()
+              tag=str(u).replace('-','m').replace('.','p')
+              mf.chkfile='results/scf_'+tag+'.chk'
+              mf.kernel()
+              row=dict(case=case,kmesh=nk,cutoff_Ha=cutoff,u_A=u,energy_Ha=float(mf.e_tot),
+                  converged=bool(mf.converged),mesh=cell.mesh.tolist(),nao=cell.nao_nr(),
+                  pyscf=pyscf.__version__,numpy=np.__version__)
+              rows.append(row)
+              print('FROZENJSON '+json.dumps(row),flush=True)
+              with open('results/energies.json','w') as f: json.dump(rows,f,indent=2)
+          PY
+      - name: Save environment and checksums
+        if: always()
+        run: |
+          mkdir -p results
+          python -m pip freeze > results/requirements.txt
+          (cd results && sha256sum * > ../checksums.txt)
+          mv checksums.txt results/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-${{ matrix.case }}-k${{ matrix.kmesh }}
+          path: results/
+          retention-days: 90
