@@ -1,0 +1,48 @@
+name: Public MPB dispersion corrected Scheme API
+on:
+  push:
+    branches: [solver-photonics-3d-20261212]
+    paths: ['.github/workflows/public-mpb-dispersion-corrected.yml']
+permissions:
+  contents: read
+jobs:
+  strip-dispersion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install MPB
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mpb
+          mkdir -p out
+          dpkg-query -W mpb > out/versions.txt
+      - name: Mode and group index sweep
+        run: |
+          set -euo pipefail
+          for r in 32 64; do
+            for width in 0.48 0.50 0.52; do
+              for height in 0.21 0.22 0.23; do
+                tag="r${r}-w${width}-h${height}"
+                cat > "out/$tag.ctl" <<EOF
+          (set! geometry-lattice (make lattice (size 3 3 no-size)))
+          (set! default-material (make dielectric (index 1.444)))
+          (set! geometry (list (make block (center 0 0 0) (size $width $height infinity) (material (make dielectric (index 3.473))))))
+          (set! resolution $r)
+          (set! num-bands 1)
+          (set! tolerance 1e-8)
+          (define ks (find-k NO-PARITY (/ 1 1.55) 1 1 (vector3 0 0 1) 1e-6 1.5 0.94 2.25))
+          (set! k-points (list (vector3 0 0 (car ks))))
+          (run)
+          (print "RESULT $tag neff=" (* 1.55 (car ks)) " vg=" (vector3-z (compute-1-group-velocity 1)) "\n")
+          EOF
+                mpb "out/$tag.ctl" > "out/$tag.log" 2>&1 || { cat "out/$tag.log"; exit 1; }
+                grep '^RESULT ' "out/$tag.log"
+              done
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strip-dispersion
+          path: out/
+          retention-days: 90
