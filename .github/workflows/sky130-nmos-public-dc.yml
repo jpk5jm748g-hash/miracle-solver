@@ -1,0 +1,91 @@
+name: Public SKY130 NMOS deterministic DC reference
+on:
+  push:
+    paths:
+      - '.github/workflows/sky130-nmos-public-dc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install standard simulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+      - name: Fetch pinned public primitive and sweep DC
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          ngspice --version > evidence/versions.txt
+          uname -a >> evidence/versions.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import urllib.request, subprocess, json, math, hashlib
+          p=Path('evidence')
+          revision='f62031a1be9aefe902d6d54cddd6f59b57627436'
+          base='https://raw.githubusercontent.com/google/skywater-pdk-libs-sky130_fd_pr/'+revision+'/'
+          files={}
+          for suffix in ('__tt.pm3.spice','__mismatch.corner.spice'):
+              name='sky130_fd_pr__nfet_01v8'+suffix
+              b=urllib.request.urlopen(base+'cells/nfet_01v8/'+name,timeout=30).read()
+              (p/name).write_bytes(b)
+              files[name]=hashlib.sha256(b).hexdigest()
+          results=[]
+          for temp in (-40,30,125):
+              stem='dc_'+str(temp).replace('-','m')
+              deck=f'''Public SKY130 typical NMOS DC sweep at {temp} C
+          .option scale=1u
+          .temp {temp}
+          .include sky130_fd_pr__nfet_01v8__mismatch.corner.spice
+          .include sky130_fd_pr__nfet_01v8__tt.pm3.spice
+          Vd d 0 0
+          Vg g 0 0
+          Xn d g 0 0 sky130_fd_pr__nfet_01v8 w=1.26 l=0.15
+          .dc Vg 0 1.8 .05 Vd 0 1.8 .05
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          run
+          wrdata {stem}.dat v(g) v(d) i(Vd)
+          write {stem}.raw v(g) v(d) i(Vd)
+          quit
+          .endc
+          .end
+          '''
+              (p/(stem+'.cir')).write_text(deck)
+              q=subprocess.run(['ngspice','-b',stem+'.cir'],cwd=p,capture_output=True,text=True,timeout=60)
+              (p/(stem+'.log')).write_text(q.stdout+q.stderr)
+              print(stem,'returncode',q.returncode,q.stdout[-1000:],q.stderr[-2000:],flush=True)
+              assert q.returncode==0 and (p/(stem+'.dat')).exists(),stem
+              rows=[]
+              for ln in (p/(stem+'.dat')).read_text().splitlines():
+                  try: a=list(map(float,ln.split()))
+                  except ValueError: continue
+                  if len(a)==4: rows.append(a)
+              assert len(rows)==37*37 and all(math.isfinite(x) for a in rows for x in a),len(rows)
+              assert abs(max(a[1] for a in rows)-1.8)<1e-5 and abs(max(a[2] for a in rows)-1.8)<1e-5
+              on=max(rows,key=lambda a:a[1]+a[2])
+              assert -on[3]>1e-6,on
+              results.append({'temp_C':temp,'points':len(rows),'on_current_A':-on[3],
+                  'min_drain_current_A':min(-a[3] for a in rows),'max_drain_current_A':max(-a[3] for a in rows)})
+          out={'source_revision':revision,'sources_sha256':files,'scope':'deterministic TT source model, finite DC points only; no PVT continuum or mismatch proof','results':results}
+          (p/'summary.json').write_text(json.dumps(out,indent=2))
+          print('PUBLIC_SKY130_NMOS_DC_PASS',json.dumps(out),flush=True)
+          PY
+      - name: Preserve manifest
+        if: always()
+        run: |
+          mkdir -p evidence
+          (cd evidence && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sky130-nmos-dc-evidence
+          path: evidence/
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: warn
