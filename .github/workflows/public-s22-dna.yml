@@ -1,0 +1,80 @@
+name: Public S22 DNA base interaction benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-s22-dna.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interaction:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        complex: [WC, stack]
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      COMPLEX: ${{ matrix.complex }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyscf==2.10.0' 'ase==3.26.0'
+      - name: Counterpoise HF and MP2 at fixed public S22 geometries
+        run: |
+          python - <<'PY'
+          import os,sys,json,hashlib
+          from pathlib import Path
+          import numpy as np,ase,pyscf
+          from ase.data.s22 import create_s22_system,get_number_of_dimer_atoms,get_interaction_energy_s22
+          from ase.io import write
+          from pyscf import gto,scf,mp
+          which=os.environ['COMPLEX']
+          name={'WC':'Adenine-thymine_Watson-Crick_complex','stack':'Adenine-thymine_complex_stack'}[which]
+          a=create_s22_system(name)
+          n,m=get_number_of_dimer_atoms(name)
+          assert n==m==15 and len(a)==30
+          write(which+'.xyz',a)
+          real=list(zip(a.get_chemical_symbols(),a.get_positions().tolist()))
+          assert sum(gto.charge(s) for s,_ in real)==136
+          def solve(atoms,basis,electrons):
+              mol=gto.M(atom=atoms,basis=basis,unit='Angstrom',charge=0,spin=0,verbose=0,max_memory=3500)
+              assert mol.nelectron==electrons
+              mf=scf.RHF(mol)
+              mf.conv_tol=1e-10;mf.conv_tol_grad=1e-6;mf.max_cycle=120
+              mf.kernel();assert mf.converged
+              D=mf.make_rdm1();S=mf.get_ovlp();F=mf.get_fock(dm=D)
+              assert abs(np.trace(D@S)-electrons)<1e-7
+              p=mp.MP2(mf)
+              p.kernel()
+              return dict(HF_Eh=float(mf.e_tot),MP2_Eh=float(p.e_tot),correlation_Eh=float(p.e_corr),electrons=electrons,nao=mol.nao_nr(),scf_commutator=float(np.linalg.norm(F@D@S-S@D@F)))
+          A=real[:n];B=real[n:]
+          Aghost=[('ghost-'+s,r) for s,r in A];Bghost=[('ghost-'+s,r) for s,r in B]
+          na=sum(gto.charge(s) for s,_ in A);nb=sum(gto.charge(s) for s,_ in B)
+          assert sorted([na,nb])==[66,70]
+          out={}
+          for basis in ['6-31g','6-31g(d)']:
+              raw={k:solve(atoms,basis,e) for k,atoms,e in [('AB',real,na+nb),('A_AB',A+Bghost,na),('B_AB',Aghost+B,nb),('A_A',A,na),('B_B',B,nb)]}
+              result={}
+              for meth in ['HF_Eh','MP2_Eh']:
+                  x=raw['AB'][meth]-raw['A_A'][meth]-raw['B_B'][meth]
+                  y=raw['AB'][meth]-raw['A_AB'][meth]-raw['B_AB'][meth]
+                  result[meth]=dict(uncorrected_kcal_mol=x*627.5094740631,counterpoise_kcal_mol=y*627.5094740631,correction_kcal_mol=(y-x)*627.5094740631)
+              out[basis]=dict(raw=raw,interaction=result)
+              print('BASIS_RESULT='+json.dumps({basis:out[basis]},separators=(',',':')),flush=True)
+          d=dict(complex=which,ASE_name=name,ASE=ase.__version__,PySCF=pyscf.__version__,numpy=np.__version__,python=sys.version,xyz_sha256=hashlib.sha256(Path(which+'.xyz').read_bytes()).hexdigest(),S22_reference_eV=get_interaction_energy_s22(name),results=out,scope='Fixed gas-phase neutral dimer geometries; conventional RHF-MP2; no solvent or backbone; no free energy or CBS certification')
+          Path(which+'.json').write_text(json.dumps(d,indent=2))
+          print('S22_RESULT='+json.dumps(d,separators=(',',':')),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-s22-${{ matrix.complex }}
+          retention-days: 90
+          path: |
+            *.xyz
+            *.json
