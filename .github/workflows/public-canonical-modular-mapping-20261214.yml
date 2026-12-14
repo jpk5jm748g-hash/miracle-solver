@@ -15,7 +15,6 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends yosys iverilog z3
-          if apt-cache show opensta >/dev/null 2>&1; then sudo apt-get install -y --no-install-recommends opensta; fi
       - name: Verify standard public arithmetic and map to pinned open library
         shell: bash
         run: |
@@ -87,8 +86,9 @@ jobs:
           EOF
           iverilog -g2012 -s tb -o /tmp/sim mul.v tb.v
           vvp /tmp/sim | tee sim.log
+          printf '%s\n' 'set_driving_cell BUF_X1' 'set_load 5.0' > abc.constr
           for top in direct truncated restoring; do
-            yosys -Q -p "read_verilog mul.v; synth -flatten -noabc -top $top; abc -liberty nangate.lib; clean; stat -liberty nangate.lib; write_verilog -noattr -noexpr $top.mapped.v" > "$top.map.log"
+            yosys -Q -p "read_verilog mul.v; synth -flatten -noabc -top $top; abc -liberty nangate.lib -constr abc.constr; clean; stat -liberty nangate.lib; write_verilog -noattr -noexpr $top.mapped.v" > "$top.map.log"
             echo "MAPPED $top"
             tail -n 35 "$top.map.log"
             if command -v sta >/dev/null; then
