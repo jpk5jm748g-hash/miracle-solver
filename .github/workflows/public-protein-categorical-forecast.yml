@@ -1,0 +1,99 @@
+name: Public protein label forecast benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/public-protein-categorical-forecast.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  forecast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          mkdir -p output
+          set -o pipefail
+          python -m pip install numpy==1.26.4 scipy==1.14.1 scikit-learn==1.5.2 hmmlearn==0.3.3 2>&1 | tee output/install.log
+          python -m pip freeze > output/pip-freeze.txt
+      - name: Chronological categorical HMM and first observed exit
+        shell: bash
+        run: |
+          set -o pipefail
+          cat > output/forecast.py <<'PY'
+          import hashlib,json,urllib.request,sys,platform,math
+          from pathlib import Path
+          import numpy as np
+          import scipy, sklearn, hmmlearn
+          from scipy.io import loadmat
+          from hmmlearn.hmm import CategoricalHMM
+          from collections import Counter
+          from fractions import Fraction
+          base='https://raw.githubusercontent.com/michaelfaran/A-Stochastic-Landscape-Approach-for-Protein-Folding-State-Classification/main/'
+          hashes={'GT_Chingolin.mat':'be609f405d93380823d92a6367425b3f8e128726','GT_Tr_cage.mat':'309bc6779a84985ddd68a5d8b7e36246e8a5fc8e'}
+          result={'scope':'public simulated label series, separate half-training within each protein, no physical-time calibration, no prospective experiment; nonoverlapping forecast windows within each horizon','source_doi':'10.1021/acs.jctc.4c00464','python':sys.version,'platform':platform.platform(),'numpy':np.__version__,'scipy':scipy.__version__,'hmmlearn':hmmlearn.__version__,'sklearn':sklearn.__version__,'datasets':[]}
+          for file,expected in hashes.items():
+              with urllib.request.urlopen(base+file,timeout=30) as f: data=f.read(2000000)
+              blob=hashlib.sha1(('blob '+str(len(data))+'\x00').encode()+data).hexdigest()
+              assert blob==expected
+              Path('output',file).write_bytes(data)
+              raw=loadmat(Path('output',file))['ground_truth_vec'].ravel()
+              assert np.isfinite(raw).all() and np.all(raw==np.rint(raw))
+              labels,y=np.unique(raw.astype(int),return_inverse=True)
+              n=len(y); cut=n//2; K=len(labels)
+              assert K>=2 and n>=500 and len(np.unique(y[:cut]))==K
+              obs=y.reshape(-1,1)
+              candidates=[]; models=[]
+              for d in (K,K+1,K+2):
+                  for seed in (7,19,31):
+                      h=CategoricalHMM(n_components=d,n_features=K,n_iter=200,tol=1.e-6,random_state=seed,implementation='log',startprob_prior=1.01,transmat_prior=1.01,emissionprob_prior=1.01)
+                      h.fit(obs[:cut])
+                      ll=float(h.score(obs[:cut]))
+                      bic=-2*ll+((d-1)+d*(d-1)+d*(K-1))*math.log(cut)
+                      candidates.append({'hidden_states':d,'seed':seed,'train_loglik':ll,'bic':bic,'iterations':h.monitor_.iter,'last_gain':float(h.monitor_.history[-1]-h.monitor_.history[-2])})
+                      models.append(h)
+              m=int(np.argmin([c['bic'] for c in candidates])); h=models[m]
+              A=h.transmat_; B=h.emissionprob_
+              assert np.allclose(A.sum(1),1) and np.allclose(B.sum(1),1)
+              filt=[]; v=h.startprob_.copy()
+              for t,k in enumerate(y):
+                  v=(v@A if t else v)*B[:,k]
+                  v=v/v.sum();filt.append(v.copy())
+              age=np.ones(n,dtype=int); first=int(np.flatnonzero(y[1:]!=y[:-1])[0]+1)
+              for t in range(1,n):
+                  age[t]=min(5,age[t-1]+1) if y[t]==y[t-1] else 1
+              def bucket(a):return 1 if a==1 else 2 if a<5 else 5
+              cnt=Counter((int(y[t]),bucket(age[t]),int(y[t+1]!=y[t])) for t in range(first,cut-1))
+              p={k:Fraction(1+sum(cnt[k,a,1] for a in (1,2,5)),2+sum(cnt[k,a,e] for a in (1,2,5) for e in (0,1))) for k in range(K)}
+              q={(k,a):Fraction(1+cnt[k,a,1],2+cnt[k,a,0]+cnt[k,a,1]) for k in range(K) for a in (1,2,5)}
+              rows=[]
+              for H in (1,5,25,50):
+                  surv={k:np.linalg.matrix_power(A*B[:,k][None,:],H)@np.ones(len(A)) for k in range(K)}
+                  for t in range(cut-1,n-H,H):
+                      k=int(y[t]);event=int(np.any(y[t+1:t+H+1]!=k))
+                      r=1-(1-p[k])**H
+                      s=1-math.prod(1-q[k,bucket(min(5,age[t]+i))] for i in range(H))
+                      z=float(np.clip(1-filt[t]@surv[k],0,1))
+                      rows.append({'H':H,'origin':t,'label':int(labels[k]),'event':event,'p_markov':float(r),'p_age':float(s),'p_hmm':z})
+              scores=[]
+              for H in (1,5,25,50):
+                  sub=[r for r in rows if r['H']==H]
+                  scores.append({'H':H,'n':len(sub),'events':sum(r['event'] for r in sub),**{k:float(np.mean([(r[k]-r['event'])**2 for r in sub])) for k in ('p_markov','p_age','p_hmm')}})
+              result['datasets'].append({'file':file,'git_blob':blob,'sha256':hashlib.sha256(data).hexdigest(),'n':n,'train_n':cut,'labels':{str(int(k)):int(v) for k,v in zip(labels,np.bincount(y))},'candidates':candidates,'selected':candidates[m],'start':h.startprob_.tolist(),'transition':A.tolist(),'emission':B.tolist(),'scores':scores,'predictions':rows})
+              print(file,json.dumps(scores),flush=True)
+              Path('output/result.json').write_text(json.dumps(result,indent=2))
+          PY
+          python output/forecast.py 2>&1 | tee output/forecast.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-protein-categorical-forecast
+          path: output/
+          retention-days: 90
