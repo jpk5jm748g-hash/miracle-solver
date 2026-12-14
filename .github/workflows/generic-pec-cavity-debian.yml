@@ -18,7 +18,7 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           apt-get update -qq 2>&1 | tee evidence/apt_update.log
-          apt-get install -y python3-meep 2>&1 | tee evidence/apt_install.log
+          DEBIAN_FRONTEND=noninteractive apt-get install -y python3-meep python3-matplotlib python3-scipy python3-h5py 2>&1 | tee evidence/apt_install.log
           dpkg-query -W python3-meep > evidence/version.txt
           cat > evidence/cavity.py <<'PY'
           import meep as mp
@@ -40,7 +40,7 @@ jobs:
           with open('evidence/results.json','w') as f: json.dump(rows,f,indent=2)
           assert rows[-1]['relative_error']<.05
           PY
-          /usr/bin/python3 evidence/cavity.py 2>&1 | tee evidence/solver.log
+          MPLBACKEND=Agg /usr/bin/python3 evidence/cavity.py 2>&1 | tee evidence/solver.log
           printf '%s\n' "$GITHUB_SHA" > evidence/commit.txt
           sha256sum evidence/* > evidence/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
