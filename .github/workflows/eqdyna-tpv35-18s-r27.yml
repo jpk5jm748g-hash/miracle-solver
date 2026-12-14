@@ -1,0 +1,50 @@
+name: EQdyna public TPV35 18-second coarse run
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/eqdyna-tpv35-18s-r27.yml']
+permissions:
+  contents: read
+jobs:
+  tpv35:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Run published TPV35 case to 18s without tuning
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MPLBACKEND=Agg OMP_NUM_THREADS=1
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y gfortran mpich libmpich-dev libnetcdf-dev libnetcdff-dev
+          python -m pip install numpy scipy matplotlib xarray netCDF4
+          git clone --depth 1 --branch v5.25.1 https://github.com/EQDYNA/EQdyna.git upstream
+          test "$(git -C upstream rev-parse HEAD)" = d14ca8db003297039256e230ce0a921cc98ec9b3
+          git -C upstream rev-parse HEAD > evidence/upstream-sha.txt
+          python -m pip freeze > evidence/python-versions.txt
+          gfortran --version > evidence/fortran-version.txt
+          mpichversion > evidence/mpi-version.txt
+          export EQDYNAROOT="$PWD/upstream"
+          export PATH="$EQDYNAROOT/bin:$EQDYNAROOT/scripts:$PATH"
+          export PYTHONPATH="$EQDYNAROOT/src/python"
+          cd upstream
+          ./install-eqdyna.sh -m ubuntu 2>&1 | tee ../evidence/install.log
+          cd ..
+          create.newcase "$PWD/case18" test.tpv35
+          cd case18
+          sed -i 's/^par.term = 5\.$/par.term = 18./' user_defined_params.py
+          grep -q '^par.term = 18\.$' user_defined_params.py
+          ./case.setup 2>&1 | tee ../evidence/setup.log
+          mpirun -np 4 eqdyna 2>&1 | tee ../evidence/run.log
+          python "$(command -v plotRuptureDynamics)" 2>&1 | tee ../evidence/postprocess.log
+          cd ..
+          cp -a case18 evidence/
+          find evidence -type f -not -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > evidence/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eqdyna-tpv35-18s-public
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
