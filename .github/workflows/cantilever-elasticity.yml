@@ -1,0 +1,82 @@
+name: Public 3D elasticity cantilever benchmark
+on:
+  push:
+    branches: [elasticity-cantilever-smoke-20261214]
+permissions:
+  contents: read
+jobs:
+  elastic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install solver
+        run: |
+          python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==12.0.2
+          python -m pip freeze | tee environment.txt
+      - name: Generic dimensionless 3D cantilever
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > cantilever.py <<'PY'
+          import numpy as np, scipy, skfem, json, sys
+          from skfem import MeshTet, Basis, ElementVector, ElementTetP2, FacetBasis, LinearForm, asm, condense, solve
+          from skfem.models.elasticity import linear_elasticity, lame_parameters
+          from skfem.helpers import sym_grad, trace, eye
+          L,b,h,E,nu,F=15.,5.,1.,1.,.3,1.
+          I=b*h**3/12
+          lam,mu=lame_parameters(E,nu)
+          M=lam+2*mu
+          C0=L**3/(3*E*I)
+          Cminus=E/M*C0
+          Cplus=C0+6*F**0*L/(5*mu*b*h)
+          rows=[]
+          for n in (1,2,3):
+              mesh=MeshTet.init_tensor(np.linspace(0,L,15*n+1),np.linspace(-b/2,b/2,5*n+1),np.linspace(-h/2,h/2,n+1))
+              elem=ElementVector(ElementTetP2())
+              basis=Basis(mesh,elem,intorder=4)
+              right=FacetBasis(mesh,elem,facets=mesh.facets_satisfying(lambda x:np.isclose(x[0],L)),intorder=6)
+              @LinearForm
+              def traction(v,w):
+                  return v[2]*(F/(2*I))*(h*h/4-w.x[2]**2)
+              K=asm(linear_elasticity(lam,mu),basis)
+              rhs=asm(traction,right)
+              D=basis.get_dofs(lambda x: np.isclose(x[0],0))
+              u=solve(*condense(K,rhs,D=D))
+              free=basis.complement_dofs(D)
+              residual=float(np.linalg.norm((K@u-rhs)[free])/np.linalg.norm(rhs))
+              compliance=float(rhs@u/F**2)
+              en=float(u@(K@u))
+              eps=sym_grad(basis.interpolate(u))
+              sig=2*mu*eps+lam*eye(trace(eps),3)
+              dev=sig-eye(trace(sig)/3,3)
+              vm=np.sqrt(1.5*np.sum(dev*dev,axis=(0,1)))
+              xq=basis.global_coordinates()[0]
+              mask=xq>=2*h
+              row=dict(n=n,ndofs=basis.N,tets=mesh.nelements,compliance=compliance,ratio_EB=compliance/C0,relative_residual=residual,energy_difference=abs(en-rhs@u),max_vm_sample=float(vm.max()),max_vm_away_root=float(vm[mask].max()),analytical_lower=Cminus,analytical_upper=Cplus)
+              assert Cminus<=compliance<=Cplus*(1+1e-8)
+              assert residual<1e-6
+              rows.append(row)
+              print('FEM_ROW',json.dumps(row),flush=True)
+              np.savez_compressed(f'field_{n}.npz',p=mesh.p,t=mesh.t,u=u,quadrature_x=basis.global_coordinates(),von_mises=vm)
+          open('results.json','w').write(json.dumps(dict(parameters=dict(L=L,b=b,h=h,E=E,nu=nu,F=F),rows=rows),indent=2))
+          print('FEM_COMPLETE',len(rows))
+          PY
+          python cantilever.py | tee solver.log
+      - name: Preserve numerical fields and solver inputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cantilever-3d
+          path: |
+            cantilever.py
+            field_*.npz
+            results.json
+            environment.txt
+            solver.log
+          retention-days: 90
