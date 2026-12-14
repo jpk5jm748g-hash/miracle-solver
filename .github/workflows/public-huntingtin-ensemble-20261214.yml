@@ -1,0 +1,39 @@
+name: Public HTTex1 ensemble sampling audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-huntingtin-ensemble-20261214.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install remotezip==0.12.3 numpy==1.26.4 scipy==1.11.4 pymbar==4.0.3
+      - name: Inventory selected public processed simulation data
+        run: |
+          mkdir -p results
+          python - <<'PY' | tee results/inventory.log
+          import hashlib, json, urllib.request, remotezip, re
+          from pathlib import Path
+          import numpy as np, scipy, pymbar, sys
+          print('VERSIONS',sys.version,np.__version__,scipy.__version__,pymbar.__version__)
+          url='https://zenodo.org/records/19513198/files/datafiles_for_analysis.zip?download=1'
+          with urllib.request.urlopen(urllib.request.Request(url,headers={'Range':'bytes=0-0'}),timeout=30) as r:
+              assert r.status==206 and len(r.read(2))==1
+          with remotezip.RemoteZip(url,timeout=60) as z:
+              hits=[i for i in z.infolist() if not i.is_dir() and re.search(r'htt|16q|huntingtin',i.filename,re.I) and '__MACOSX' not in i.filename]
+              print('INVENTORY',json.dumps([(i.filename,i.file_size,i.compress_size) for i in hits]))
+              for i in hits:
+                  if i.file_size<=5000 and re.search(r'colvar|weight|gyr|rg|helic|readme',i.filename,re.I):
+                      print('SMALL',i.filename,repr(z.read(i)[:1000]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-htt-ensemble-inventory
+          retention-days: 90
+          path: results/
