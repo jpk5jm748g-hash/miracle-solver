@@ -1,0 +1,149 @@
+name: Public transistor SAR4 reference with external clocks
+on:
+  push:
+    paths:
+      - '.github/workflows/public-transistor-sar4-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ngspice
+        run: |
+          set -euo pipefail
+          mkdir -p raw
+          cp .github/workflows/public-transistor-sar4-reference.yml raw/workflow.yml
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          { ngspice --version; dpkg-query -W ngspice; } > raw/environment.txt
+      - name: Public textbook topology with transistor switches, mirror comparator and CMOS trial logic
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > raw/run.py <<'PY'
+          import math,json,pathlib,re,subprocess,hashlib
+          root=pathlib.Path('raw')
+          records=[]
+          for code in range(16):
+              vin=.6+.4*(code+.5)/16
+              deck=f"""Public generic 4-bit SAR reference; Level-1 transistor analog and digital data path; external clock and reference
+          .model NM NMOS(LEVEL=1 VTO=0.35 KP=200u LAMBDA=0.02)
+          .model PM PMOS(LEVEL=1 VTO=-0.35 KP=100u LAMBDA=0.02)
+          .subckt inv a y dd ss
+          MN y a ss ss NM W=2u L=1u
+          MP y a dd dd PM W=4u L=1u
+          .ends inv
+          .subckt nand a b y dd ss
+          MN1 y a z ss NM W=4u L=1u
+          MN2 z b ss ss NM W=4u L=1u
+          MP1 y a dd dd PM W=4u L=1u
+          MP2 y b dd dd PM W=4u L=1u
+          .ends nand
+          .subckt nor a b y dd ss
+          MN1 y a ss ss NM W=2u L=1u
+          MN2 y b ss ss NM W=2u L=1u
+          MP1 y a z dd PM W=8u L=1u
+          MP2 z b dd dd PM W=8u L=1u
+          .ends nor
+          .subckt tg a b en eb dd ss
+          MN a en b ss NM W=40u L=1u
+          MP a eb b dd PM W=80u L=1u
+          .ends tg
+          VDD dd 0 1.8
+          VREF ref 0 .4
+          VBASE base 0 .6
+          VIN in 0 {vin}
+          VB bias 0 .55
+          VS s 0 PWL(0 0 2n 0 2.1n 1.8 35n 1.8 35.1n 0 350n 0)
+          XI_S s sb dd 0 inv
+          XS in h s sb dd 0 tg
+          CH h 0 1p IC=0
+          RH h 0 1e15
+          VRST rst 0 PWL(0 1.8 20n 1.8 20.1n 0 350n 0)
+          XI_R rst rstb dd 0 inv
+          XR base dac rst rstb dd 0 tg
+          CDUMMY dac 0 1p IC=.6
+          RDAC dac 0 1e15
+          M1 a h e 0 NM W=8u L=1u
+          M2 z dac e 0 NM W=8u L=1u
+          M3 a a dd dd PM W=16u L=1u
+          M4 z a dd dd PM W=16u L=1u
+          MT e bias 0 0 NM W=2u L=1u
+          XC1 z cy dd 0 inv
+          XC2 cy cmp dd 0 inv
+          CCMP cmp 0 20f
+          """
+              clocks=['VS','VRST']
+              for i in range(3,-1,-1):
+                  t=45+70*(3-i)
+                  deck+=f"""
+          VT{i} t{i} 0 PWL(0 0 {t}n 0 {t+.1}n 1.8 {t+60}n 1.8 {t+60.1}n 0 350n 0)
+          VD{i} d{i} 0 PWL(0 0 {t+60}n 0 {t+60.1}n 1.8 350n 1.8)
+          VK{i} k{i} 0 PWL(0 0 {t+35}n 0 {t+35.1}n 1.8 {t+50}n 1.8 {t+50.1}n 0 350n 0)
+          XI_K{i} k{i} kb{i} dd 0 inv
+          XK{i} cmp mem{i} k{i} kb{i} dd 0 tg
+          XMR{i} 0 mem{i} rst rstb dd 0 tg
+          CM{i} mem{i} 0 100f IC=0
+          RM{i} mem{i} 0 1e15
+          XN{i} d{i} mem{i} nd{i} dd 0 nand
+          XA{i} nd{i} a{i} dd 0 inv
+          XO{i} a{i} t{i} qb{i} dd 0 nor
+          XQ{i} qb{i} q{i} dd 0 inv
+          XHI{i} ref b{i} q{i} qb{i} dd 0 tg
+          XLO{i} 0 b{i} qb{i} q{i} dd 0 tg
+          C{i} dac b{i} {2**i}p IC=.6
+          """
+                  clocks.extend([f'VT{i}',f'VD{i}',f'VK{i}'])
+              terms=['v(dd)*i(VDD)','v(ref)*i(VREF)','v(base)*i(VBASE)','v(in)*i(VIN)','v(bias)*i(VB)']
+              for i in range(4):terms.extend([f'v(t{i})*i(VT{i})',f'v(d{i})*i(VD{i})',f'v(k{i})*i(VK{i})'])
+              terms+=['v(s)*i(VS)','v(rst)*i(VRST)']
+              deck+='\nBPOWER power 0 V=-('+ '+'.join(terms)+')\n'
+              deck+="""
+          .ic v(h)=0 v(dac)=.6 v(mem0)=0 v(mem1)=0 v(mem2)=0 v(mem3)=0
+          .options method=gear maxord=2 reltol=1e-5 abstol=1e-13 vntol=1e-7
+          .tran .1n 345n 0 .1n UIC
+          .meas tran held FIND v(h) AT=40n
+          .meas tran b0 FIND v(mem0) AT=340n
+          .meas tran b1 FIND v(mem1) AT=340n
+          .meas tran b2 FIND v(mem2) AT=340n
+          .meas tran b3 FIND v(mem3) AT=340n
+          .meas tran vdac FIND v(dac) AT=340n
+          .meas tran work INTEG v(power) FROM=0n TO=340n
+          .end
+          """
+              p=root/f'code_{code:02}.cir';p.write_text(deck)
+              try:
+                  run=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=22)
+                  log=run.stdout+run.stderr
+              except subprocess.TimeoutExpired as exc:
+                  def dec(x):return x.decode(errors='replace') if isinstance(x,bytes) else (x or '')
+                  log=dec(exc.stdout)+dec(exc.stderr)+' TIMEOUT'
+                  run=subprocess.CompletedProcess(exc.cmd,124)
+              p.with_suffix('.log').write_text(log)
+              keys=['held','b0','b1','b2','b3','vdac','work']
+              vals={}
+              for k in keys:
+                  m=re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',log)
+                  if m:vals[k]=float(m[1])
+              ok=run.returncode==0 and len(vals)==len(keys) and all(math.isfinite(x) for x in vals.values())
+              got=sum((1<<i)*int(vals['b'+str(i)]>=.9) for i in range(4)) if ok else None
+              good=ok and got==code and abs(vals['held']-vin)<.005 and abs(vals['vdac']-(.6+.4*code/16))<.005
+              rec=dict(code=code,decoded=got,vin=vin,executed=ok,criterion_pass=good,values=vals,deck_sha256=hashlib.sha256(deck.encode()).hexdigest(),log_sha256=hashlib.sha256(log.encode()).hexdigest())
+              records.append(rec)
+              print('PUBLIC_TRANSISTOR_SAR_CASE',json.dumps(rec),flush=True)
+              if not ok:print(log[-1200:],flush=True)
+          (root/'results.json').write_text(json.dumps(records,indent=2))
+          print('PUBLIC_TRANSISTOR_SAR_TOTAL',sum(x['executed'] for x in records),sum(x['criterion_pass'] for x in records),len(records))
+          assert all(x['criterion_pass'] for x in records)
+          PY
+          python raw/run.py | tee raw/summary.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-transistor-sar4
+          path: raw
+          retention-days: 90
