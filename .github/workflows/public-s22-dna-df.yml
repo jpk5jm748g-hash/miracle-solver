@@ -1,0 +1,78 @@
+name: Public S22 density-fitted interaction diagnostics
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-s22-dna-df.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interaction:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        complex: [WC, stack]
+    env:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      COMPLEX: ${{ matrix.complex }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyscf==2.10.0' 'ase==3.26.0'
+      - name: Density-fitted HF and MP2 counterpoise checkpoint audit
+        run: |
+          python - <<'PY'
+          import os,sys,json,hashlib
+          from pathlib import Path
+          import numpy as np,ase,pyscf
+          from ase.data.s22 import create_s22_system,get_number_of_dimer_atoms,get_interaction_energy_s22
+          from ase.io import write
+          from pyscf import gto,scf,mp
+          which=os.environ['COMPLEX']
+          name={'WC':'Adenine-thymine_Watson-Crick_complex','stack':'Adenine-thymine_complex_stack'}[which]
+          a=create_s22_system(name); n,m=get_number_of_dimer_atoms(name)
+          assert n==m==15 and len(a)==30
+          write(which+'.xyz',a)
+          real=list(zip(a.get_chemical_symbols(),a.get_positions().tolist()))
+          A=real[:n]; B=real[n:]
+          Ag=[('ghost-'+s,r) for s,r in A]; Bg=[('ghost-'+s,r) for s,r in B]
+          na=sum(gto.charge(s) for s,_ in A);nb=sum(gto.charge(s) for s,_ in B)
+          assert sorted([na,nb])==[66,70]
+          d=dict(complex=which,ASE_name=name,ASE=ase.__version__,PySCF=pyscf.__version__,numpy=np.__version__,python=sys.version,xyz_sha256=hashlib.sha256(Path(which+'.xyz').read_bytes()).hexdigest(),S22_reference_eV=get_interaction_energy_s22(name),method='DF-RHF + DF-MP2, finite basis, fixed geometry',basis='6-31g',fragments={})
+          out=Path(which+'.json')
+          def save():
+              out.write_text(json.dumps(d,indent=2))
+          save()
+          for label,atoms,ne in [('AB',real,na+nb),('A_AB',A+Bg,na),('B_AB',Ag+B,nb)]:
+              mol=gto.M(atom=atoms,basis=d['basis'],unit='Angstrom',charge=0,spin=0,verbose=0,max_memory=2000)
+              assert mol.nelectron==ne
+              mf=scf.RHF(mol).density_fit()
+              mf.conv_tol=1e-9;mf.conv_tol_grad=1e-6;mf.max_cycle=80
+              mf.kernel();assert mf.converged
+              D=mf.make_rdm1();S=mf.get_ovlp();F=mf.get_fock(dm=D)
+              assert abs(np.trace(D@S)-ne)<1e-7
+              row=dict(electrons=ne,trace_DS=float(np.trace(D@S)),nao=mol.nao_nr(),HF_Eh=float(mf.e_tot),HF_auxbasis=str(mf.with_df.auxbasis),scf_commutator=float(np.linalg.norm(F@D@S-S@D@F)))
+              d['fragments'][label]=row;save();print('HF_CHECKPOINT='+json.dumps({label:row}),flush=True)
+              p=mp.MP2(mf).density_fit()
+              p.kernel()
+              row.update(MP2_Eh=float(p.e_tot),correlation_Eh=float(p.e_corr),MP2_auxbasis=str(p.with_df.auxbasis))
+              assert np.isfinite([row['MP2_Eh'],row['correlation_Eh']]).all()
+              save();print('MP2_CHECKPOINT='+json.dumps({label:row}),flush=True)
+          d['counterpoise_kcal_mol']={k:(d['fragments']['AB'][k]-d['fragments']['A_AB'][k]-d['fragments']['B_AB'][k])*627.5094740631 for k in ['HF_Eh','MP2_Eh']}
+          save()
+          print('S22_DF_RESULT='+json.dumps(d,separators=(',',':')),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-s22-df-${{ matrix.complex }}
+          retention-days: 90
+          path: |
+            *.xyz
+            *.json
