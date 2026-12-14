@@ -1,0 +1,30 @@
+name: Public inorganic solver exact provenance export
+on:
+  push:
+    branches: [public-phosphate-benchmark-20261130]
+    paths: ['.github/workflows/public-phosphate-provenance-20261214.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Export exact solver source revisions and checksums
+        run: |
+          mkdir -p evidence
+          git show 308ba52220cd4ae3dae96fa2c95e099f6fc46dfb:.github/workflows/public-phosphate-grid-audit-20261213.yml > evidence/V25_GRID_ORIGINAL.yml
+          git show 7984a270b0788c223a857da6804e350b97ce3245:.github/workflows/public-inorganic-ring-opening-20261214.yml > evidence/V26_RING_ORIGINAL.yml
+          git show fdbd37a72e75c6503795fe4d80bd59683f35df94:.github/workflows/public-inorganic-ring-neb-20261214.yml > evidence/V26_NEB_ORIGINAL.yml
+          git show HEAD:.github/workflows/public-phosphate-provenance-20261214.yml > evidence/V26_PROVENANCE_ORIGINAL.yml
+          git rev-parse HEAD > evidence/provenance-commit.txt
+          (cd evidence; sha256sum *.yml provenance-commit.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-inorganic-exact-provenance
+          path: evidence/
+          retention-days: 90
