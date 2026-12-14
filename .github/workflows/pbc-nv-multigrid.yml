@@ -1,0 +1,61 @@
+name: Public NV small-cell multigrid retry
+on:
+  push:
+    branches: ['solver-check/solid-state-dft-20261213']
+    paths: ['.github/workflows/pbc-nv-multigrid.yml']
+permissions:
+  contents: read
+jobs:
+  nv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: 4
+      OPENBLAS_NUM_THREADS: 4
+      MKL_NUM_THREADS: 4
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pyscf==2.11.0
+      - name: Retry unrelaxed NV- with accelerated integration
+        run: |
+          set -o pipefail
+          mkdir -p results
+          python -u - <<'PY' | tee results/calculation.log
+          import numpy as np,pyscf,itertools,json
+          from pyscf.pbc import gto,dft
+          a=3.567; prim=a/2*np.array([[0,1,1],[1,0,1],[1,1,0]])
+          atoms=[]
+          for i in itertools.product(range(2),repeat=3):
+              for sub in range(2):
+                  if i==(0,0,0) and sub==1: continue
+                  atoms.append(('N' if i==(0,0,0) else 'C',(np.asarray(i)@prim+sub*a/4).tolist()))
+          cell=gto.Cell(); cell.a=2*prim; cell.atom=atoms; cell.unit='Angstrom'
+          cell.basis='gth-dzvp'; cell.pseudo='gth-pbe'; cell.ke_cutoff=50
+          cell.charge=-1; cell.spin=2; cell.verbose=4; cell.max_memory=3500; cell.build()
+          mf=dft.UKS(cell); mf.xc='pbe'; mf.conv_tol=1e-7; mf.max_cycle=80
+          mf=mf.multigrid_numint()
+          mf.level_shift=.15; mf.chkfile='results/scf.chk'
+          mf.kernel()
+          out=dict(case='nv16',basis='gth-dzvp',cutoff_Ha=50,pyscf=pyscf.__version__,numpy=np.__version__,
+              integration='multigrid',atoms=atoms,lattice_A=(2*prim).tolist(),
+              charge=cell.charge,spin=cell.spin,mesh=cell.mesh.tolist(),nao=cell.nao_nr(),
+              converged=bool(mf.converged),energy_Ha=float(mf.e_tot),
+              orbital_eV=(np.asarray(mf.mo_energy)*27.211386245988).tolist(),occupancy=np.asarray(mf.mo_occ).tolist())
+          print('NVJSON '+json.dumps(out,separators=(',',':')),flush=True)
+          with open('results/result.json','w') as f: json.dump(out,f,indent=2)
+          PY
+      - name: Save environment and checksums
+        if: always()
+        run: |
+          mkdir -p results
+          python -m pip freeze > results/requirements.txt
+          (cd results && sha256sum * > ../checksums.txt)
+          mv checksums.txt results/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nv16-dzvp-multigrid
+          path: results/
+          retention-days: 90
