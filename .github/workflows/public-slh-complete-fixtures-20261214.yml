@@ -1,0 +1,31 @@
+name: Public SLH-DSA complete fixture archive
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-slh-complete-fixtures-20261214.yml'
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve pinned public NIST inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir fixtures
+          cd fixtures
+          commit=c719d09ba78c58c8a2083f0967c23fafb2e088bc
+          echo "$commit" > upstream-commit.txt
+          for a in SLH-DSA-sigGen-FIPS205 SLH-DSA-sigVer-FIPS205; do
+            curl --fail --retry 2 -sSL "https://raw.githubusercontent.com/usnistgov/ACVP-Server/$commit/gen-val/json-files/$a/internalProjection.json" -o "$a.json"
+            git hash-object "$a.json" | tee "$a.blob"
+          done
+          sha256sum *.json | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-slh-complete-fixtures
+          path: fixtures/
+          retention-days: 90
