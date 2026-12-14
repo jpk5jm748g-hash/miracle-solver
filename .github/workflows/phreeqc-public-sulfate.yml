@@ -9,7 +9,7 @@ permissions:
 jobs:
   sulfate-reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - name: Install IPhreeqc interface and versioned USGS databases
         shell: bash
@@ -29,13 +29,21 @@ jobs:
           test -s "$db2"
           cp "$db2" sulfate-raw/phreeqc.dat
           sha256sum sulfate-raw/*.dat
+          cd "$RUNNER_TEMP/iphreeqc-3.8.6-17100"
+          ./configure --enable-shared --disable-static --prefix="$RUNNER_TEMP/iphreeqc-install" > "$GITHUB_WORKSPACE/sulfate-raw/configure.log" 2>&1
+          make -j4 > "$GITHUB_WORKSPACE/sulfate-raw/build.log" 2>&1
+          make install >> "$GITHUB_WORKSPACE/sulfate-raw/build.log" 2>&1
+          lib=$(find "$RUNNER_TEMP/iphreeqc-install" -type f -name 'libiphreeqc.so*' -print -quit)
+          test -s "$lib"
+          echo "IPHREEQC_LIB=$lib" >> "$GITHUB_ENV"
+          sha256sum "$lib" > "$GITHUB_WORKSPACE/sulfate-raw/engine.sha256"
       - name: Compute public acid sulfate aqueous equilibrium comparison
         shell: bash
         run: |
           set -euxo pipefail
           cd sulfate-raw
           cat > run.py <<'PY'
-          import csv, pathlib, hashlib, sys
+          import csv, pathlib, hashlib, sys, os
           from phreeqpy.iphreeqc.phreeqc_dll import IPhreeqc
           import phreeqpy
           root=pathlib.Path(phreeqpy.__file__).parent
@@ -68,8 +76,9 @@ jobs:
           """
                   if co2: text+='    C(4) 0.01 CO2(g) 0\n'
                   text+='END\n'
-              p=IPhreeqc()
-              p.load_database(database)
+              p=IPhreeqc(os.environ['IPHREEQC_LIB'])
+              p.load_database(str(pathlib.Path(database).resolve()))
+              assert p.get_error_string()=='' ,p.get_error_string()
               pathlib.Path(database+'.pqi').write_text(text)
               p.run_string(text)
               rows=p.get_selected_output_array()
