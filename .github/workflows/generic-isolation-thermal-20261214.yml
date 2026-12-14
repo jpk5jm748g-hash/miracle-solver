@@ -1,0 +1,116 @@
+name: Generic bilateral isolation and toroidal heat FEM
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-isolation-thermal-20261214.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install free solvers
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice python3-venv
+          python3 -m venv /tmp/fem
+          /tmp/fem/bin/pip install 'scikit-fem==11.0.0' numpy scipy
+          mkdir -p results
+          ngspice --version > results/ngspice-version.txt
+          /tmp/fem/bin/pip freeze > results/fem-versions.txt
+      - name: Generic switching and passive clamp tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          for polarity in 1 -1; do
+            cat > "results/switch_${polarity}.cir" <<EOF
+          Generic bilateral switch, illustrative models only
+          Vdrive vin 0 DC $((2*polarity))
+          Vgate gate src PULSE(10 0 20m 1u 1u 100m 200m)
+          M1 vin gate src src NM W=1u L=1u
+          M2 out gate src src NM W=1u L=1u
+          .model NM NMOS LEVEL=1 VTO=2 KP=5 RD=.01 RS=.01 LAMBDA=.001 IS=1e-12 CBD=30p CBS=30p CGSO=.001 CGDO=.001
+          Lcoil out coil 10m
+          Rcoil coil 0 2
+          Cout out 0 1n
+          Rdump out clamp 1
+          D1 clamp mid DZ
+          D2 0 mid DZ
+          .model DZ D IS=1e-12 N=1.2 BV=5.6 IBV=.001 RS=.08 CJO=100p TT=10n
+          .tran 2u 50m 0 2u
+          .control
+          set filetype=ascii
+          run
+          wrdata results/switch_${polarity}.dat time i(Lcoil) v(out) v(clamp) v(vin) v(src)
+          quit
+          .endc
+          .end
+          EOF
+            ngspice -b "results/switch_${polarity}.cir" > "results/switch_${polarity}.log" 2>&1
+          done
+          /tmp/fem/bin/python - <<'PY' | tee results/switch-check.json
+          import numpy as np,json
+          out={}
+          for p in [1,-1]:
+              a=np.loadtxt(f'results/switch_{p}.dat')
+              t,i,v,b,vin,vs=a[:,0],a[:,3],a[:,5],a[:,7],a[:,9],a[:,11]
+              j=np.searchsorted(t,.020002)
+              n=np.searchsorted(t,.035)
+              before=np.searchsorted(t,.019)
+              assert len(t)>1000 and .8<p*i[before]<1.05
+              assert np.max(np.abs(v[j:]))<15 and np.max(np.abs(i[n:]))<.002
+              assert np.min(p*v[j:])<-4
+              E=.005*i[j]**2
+              dissip=float(np.trapezoid((2*i[j:]**2+v[j:]*(v[j:]-b[j:])),t[j:]))
+              assert abs(dissip-E)<max(.00005,.025*E),(dissip,E)
+              out[str(p)]={'samples':len(t),'initial_A':float(i[before]),'peak_output_abs_V':float(np.max(abs(v[j:]))),'residual_abs_A_after_35ms':float(np.max(abs(i[n:]))),'energy_at_20_002ms_J':float(E),'integrated_coil_plus_clamp_J':dissip}
+          print(json.dumps({'status':'PASS illustrative MOS and Zener model; not vendor-qualified hardware', 'results':out},indent=2))
+          PY
+      - name: Axisymmetric annular slab FEM with exact solution
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > results/axisymmetric_fem.py <<'PY'
+          import json,numpy as np
+          from skfem import MeshTri,Basis,FacetBasis,ElementTriP1,BilinearForm,LinearForm,asm,solve
+          from skfem.helpers import dot,grad
+          # Normalized independent annular slab benchmark: R=5, x,z in [-1,1].
+          # Unit conductivity/source, h=2 on z=+-1, radial faces adiabatic.
+          # T(z)=(1-z*z)/2+1/2, with zero ambient.
+          @BilinearForm
+          def diffusion(u,v,w): return (5+w.x[0])*dot(grad(u),grad(v))
+          @BilinearForm
+          def robin(u,v,w): return 2*(5+w.x[0])*u*v
+          @LinearForm
+          def source(v,w): return (5+w.x[0])*v
+          rows=[]
+          for n in [9,17,33,65]:
+              m=MeshTri.init_tensor(np.linspace(-1,1,n),np.linspace(-1,1,n))
+              b=Basis(m,ElementTriP1())
+              f=FacetBasis(m,ElementTriP1(),facets=m.facets_satisfying(lambda x:np.isclose(np.abs(x[1]),1)))
+              A=asm(diffusion,b)+asm(robin,f)
+              rhs=asm(source,b)
+              u=solve(A,rhs)
+              exact=1-.5*m.p[1]**2
+              err=float(np.max(abs(u-exact)))
+              rows.append({'n':n,'vertices':len(u),'max_nodal_error':err,'max_temperature':float(u.max()),'residual_inf':float(np.max(abs(A@u-rhs)))})
+              np.savez_compressed(f'results/fem_{n}.npz',vertices=m.p,triangles=m.t,temperature=u,exact=exact)
+          assert rows[-1]['max_nodal_error']<.002
+          assert rows[-1]['max_nodal_error']<rows[0]['max_nodal_error']/10
+          print(json.dumps({'status':'PASS generic manufactured annular slab; not actual coil thermal FEM', 'meshes':rows},indent=2))
+          PY
+          /tmp/fem/bin/python results/axisymmetric_fem.py | tee results/fem-check.json
+          find results -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          cat results/ngspice-version.txt results/fem-versions.txt SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-isolation-thermal
+          path: |
+            results/
+            SHA256SUMS.txt
+          retention-days: 90
