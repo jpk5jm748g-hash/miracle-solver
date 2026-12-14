@@ -13,17 +13,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - phase: B19p
-            level: 2
-          - phase: B19p
-            level: 3
+          - phase: B33
+            level: 0
+          - phase: B33
+            level: 1
     steps:
       - name: Install public Quantum ESPRESSO package and PAW datasets
         run: |
           curl --fail --location --retry 2 --max-time 60 https://micro.mamba.pm/api/micromamba/linux-64/latest -o /tmp/mamba.tar.bz2
           tar -xjf /tmp/mamba.tar.bz2 -C /tmp bin/micromamba
           /tmp/bin/micromamba create -y -p "$RUNNER_TEMP/qe" -c conda-forge 'qe=7.6=mpi_mpich_he3edec4_4'
-          /tmp/bin/micromamba list -p "$RUNNER_TEMP/qe" | grep -E 'qe |mpich'
+          /tmp/bin/micromamba list -p "$RUNNER_TEMP/qe" > environment.txt
+          grep -E 'qe |mpich' environment.txt
           mkdir -p pseudo scratch
           for el in Ni Ti; do
             p="$el.pbe-spn-kjpaw_psl.1.0.0.UPF"
@@ -49,6 +50,18 @@ jobs:
               cell=[(a,0,0),(0,a,0),(0,0,a)]
               atoms=[('Ni',0,0,0),('Ti',.5,.5,.5)]
               k=[(8,8,8),(12,12,12),(12,12,12),(8,8,8)][lev]
+          elif phase=='B33':
+              # Public four-atom monoclinic setting of B33, Golesorkhtabar thesis
+              # (2013), Tables 5.1-5.2, length in Bohr, x/y axes interchanged
+              # from tabulated long/short lattice convention to short/long.
+              bohr=0.529177210903
+              a,b,c=[v*bohr for v in (5.537,9.320,7.592)]
+              gam=math.radians(107.27)
+              cell=[(a,0,0),(b*math.cos(gam),b*math.sin(gam),0),(0,0,c)]
+              atoms=[]
+              for el,x,y in [('Ni',.0849,.6699),('Ti',.3569,.2137)]:
+                  atoms.extend([(el,x,y,.25),(el,(-x)%1,(-y)%1,.75)])
+              k=[(8,6,6),(12,8,8)][lev]
           else:
               a,b,c=2.898,4.646,4.108
               gam=math.radians(97.78)
@@ -86,5 +99,7 @@ jobs:
           path: |
             scf.in
             scf.out
+            pseudo/*.UPF
+            environment.txt
           if-no-files-found: warn
           retention-days: 90
