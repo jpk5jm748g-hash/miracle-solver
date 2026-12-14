@@ -1,0 +1,41 @@
+name: Public indoor PV dataset integrity benchmark
+on:
+  push:
+    branches: [solver-public-ipv-data-20261214]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  data:
+    if: github.head_ref == 'solver-public-ipv-data-20261214' || github.ref == 'refs/heads/solver-public-ipv-data-20261214'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download public CC BY 4.0 archive and check publisher MD5
+        run: |
+          mkdir -p evidence
+          curl -fL --retry 1 --connect-timeout 10 --max-time 60 'https://zenodo.org/records/3697105/files/IPV_LowLight_DataSets.zip?download=1' -o evidence/IPV_LowLight_DataSets.zip
+          echo '20758aa90c587cfdc2bff15fdb808929  evidence/IPV_LowLight_DataSets.zip' | md5sum -c -
+          sha256sum evidence/IPV_LowLight_DataSets.zip
+          python3 - <<'PY'
+          import zipfile,json,pathlib
+          with zipfile.ZipFile("evidence/IPV_LowLight_DataSets.zip") as z:
+              names=z.namelist()
+              csvs=[n for n in names if n.lower().endswith('.csv')]
+              vi=[n for n in csvs if 'vi' in pathlib.PurePosixPath(n).stem.lower()]
+              d={'archive_members':len(names),'csv_count':len(csvs),'vi_candidates':len(vi),'example_names':csvs[:12],'example_vi':vi[:6]}
+              if vi:
+                  d['first_vi_preview']=z.read(vi[0]).decode('utf-8-sig',errors='replace').splitlines()[:5]
+              print(json.dumps(d))
+              pathlib.Path('evidence/inventory.json').write_text(json.dumps(d,indent=2))
+          PY
+          printf '%s\n' 'Mojtaba Masoudinejad (2020), DOI 10.5281/zenodo.3697105; archive CC BY 4.0 per repository.' > evidence/ATTRIBUTION.txt
+          (cd evidence && sha256sum IPV_LowLight_DataSets.zip inventory.json ATTRIBUTION.txt > SHA256SUMS.txt)
+      - name: Archive original open research data
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-ipv-source
+          path: evidence/
+          retention-days: 90
