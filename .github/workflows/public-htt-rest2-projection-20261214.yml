@@ -1,0 +1,77 @@
+name: Public HTTex1 REST2 projected ensemble audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/public-htt-rest2-projection-20261214.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install remotezip==0.12.3 numpy==1.26.4 scipy==1.11.4 pymbar==4.0.3
+      - name: Extract original state-zero collective variables and convergence diagnostics
+        run: |
+          mkdir -p results
+          set -o pipefail
+          python - <<'PY' | tee results/analysis.log
+          import hashlib,json,urllib.request,remotezip,sys,re
+          from pathlib import Path
+          import numpy as np, scipy, pymbar
+          from pymbar import timeseries
+          print('VERSIONS',sys.version,np.__version__,scipy.__version__,pymbar.__version__)
+          u='https://zenodo.org/records/19513198/files/datafiles_for_analysis.zip?download=1'
+          with urllib.request.urlopen(urllib.request.Request(u,headers={'Range':'bytes=0-0'}),timeout=30) as r:
+              assert r.status==206 and len(r.read(2))==1
+          base='datafiles_for_analysis/REST2/HTTex1_16Q/PROD_REST2/'
+          files=['dir0/CVS_DATA','dir0/dssp.dat','calc_CVs.dat','create_replicas.sh']
+          root=Path('results')
+          with remotezip.RemoteZip(u,timeout=60) as z:
+              for name in files:
+                  raw=z.read(base+name)
+                  (root/name.replace('/','_')).write_bytes(raw)
+                  print('SOURCE',name,len(raw),hashlib.sha256(raw).hexdigest(),repr(raw[:500]))
+          p=root/'dir0_CVS_DATA'; a=np.loadtxt(p,comments='#')
+          assert a.ndim==2 and len(a)>1000 and np.isfinite(a).all()
+          fields=p.read_text().splitlines()[0].split()
+          print('FIELDS',fields,'SHAPE',a.shape,'FIRST',a[0].tolist(),'LAST',a[-1].tolist())
+          # All numerical columns: report the original field labels and diagnostics.
+          assert fields[:2]==['#!','FIELDS'] and len(fields[2:])==a.shape[1]
+          names=fields[2:]
+          assert names[0]=='time' and np.all(np.diff(a[:,0])>0)
+          data=a[len(a)//5:] # fixed 20% discard, sensitivity documented below
+          summary={}
+          for j,name in enumerate(names[1:],1):
+              x=data[:,j]
+              g=float(timeseries.statistical_inefficiency_fft(x))
+              h=len(x)//2
+              summary[name]=dict(mean=float(x.mean()),std=float(x.std()),g=g,ess=len(x)/g,first_mean=float(x[:h].mean()),last_mean=float(x[h:].mean()),range=[float(x.min()),float(x.max())],mean_all=float(a[:,j].mean()),block_means=[float(b.mean()) for b in np.array_split(x,8)])
+          # Source convention: do not substitute a guessed coordinate name.
+          rg=[j for j,name in enumerate(names) if re.search(r'gyr|^rg$|^rg\.',name,re.I)]
+          hel=[j for j,name in enumerate(names) if re.search(r'alpha|hel|^aRMSD$',name,re.I)]
+          if len(rg)==1:
+              j=rg[0]
+              # Use the common fixed grid defined from the complete observed range;
+              # equal-width bins; no pseudocount or unobserved-bin interpolation.
+              edges=np.linspace(a[:,j].min(),a[:,j].max(),21)
+              count=np.histogram(data[:,j],edges)[0]; h=len(data)//2
+              c1=np.histogram(data[:h,j],edges)[0]; c2=np.histogram(data[h:,j],edges)[0]
+              q1=c1/c1.sum();q2=c2/c2.sum();tv=float(abs(q1-q2).sum()/2)
+              F=np.full(len(count),np.nan);ok=count>0;F[ok]=-np.log(count[ok]/max(count))
+              np.savetxt(root/'rg_projection.csv',np.column_stack((edges[:-1],edges[1:],count,c1,c2,F)),delimiter=',',header='left,right,count,first_half,last_half,apparent_F_over_kT',comments='')
+              summary['rg_projection']=dict(field=names[j],tv=tv,unvisited=int(sum(~ok)),counts=count.tolist(),edges=edges.tolist())
+          else: print('NO_UNIQUE_RG',rg)
+          (root/'summary.json').write_text(json.dumps(dict(rows=len(a),fields=names,discard=len(a)//5,summary=summary),indent=2))
+          print('SUMMARY',(root/'summary.json').read_text())
+          PY
+          cd results
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-htt-rest2-projection
+          retention-days: 90
+          path: results/
