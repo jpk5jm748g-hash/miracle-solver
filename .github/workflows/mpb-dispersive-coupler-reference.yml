@@ -1,0 +1,61 @@
+name: Public dispersive straight directional-coupler reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/mpb-dispersive-coupler-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-test
+          create-args: >-
+            python=3.11
+            pymeep=1.35.1
+            numpy
+            -c conda-forge
+          cache-environment: true
+      - name: Public generic dispersive straight pair
+        run: |
+          set -o pipefail
+          mkdir -p results
+          python - <<'PY' | tee results/solver.log
+          import meep as mp
+          from meep import mpb
+          import numpy as np,json,platform
+          def eps(lam,A,B):
+              return 1+sum(a*lam**2/(lam**2-b*b) for a,b in zip(A,B))
+          out=[]
+          for res in (24,32):
+              for lam in (1.50,1.55,1.60):
+                  f=1/lam
+                  e1=eps(lam,[3.0249,40314],[.1353406,1239.842])
+                  e2=eps(lam,[.6961663,.4079426,.8974794],[.06840408,.1162414,9.896161])
+                  for gap in (.4,.7,1.0):
+                      geo=[mp.Block(center=mp.Vector3(y=sgn*(1.5+gap)/2),size=mp.Vector3(mp.inf,1.5,.8),material=mp.Medium(epsilon=e1)) for sgn in (-1,1)]
+                      ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(0,9,6)),geometry=geo,default_material=mp.Medium(epsilon=e2),resolution=res,num_bands=1,tolerance=1e-10)
+                      k=[float(ms.find_k(p,f,1,1,mp.Vector3(1),1e-9,1.83*f,1.445*f,2.05*f)[0]) for p in (mp.EVEN_Z|mp.EVEN_Y,mp.EVEN_Z|mp.ODD_Y)]
+                      dk=abs(k[0]-k[1])
+                      assert np.isfinite(dk) and dk>0
+                      rec=dict(resolution=res,lambda_um=lam,gap_um=gap,k=k,delta_k_cycles_per_um=dk)
+                      out.append(rec)
+                      print("MPB_DISPERSIVE_PAIR",json.dumps(rec),flush=True)
+          with open("results/coupler.json","w") as fp:json.dump(out,fp,indent=2)
+          print("MPB_VERSION",mp.__version__,platform.python_version())
+          PY
+          micromamba list > results/environment.txt
+          sha256sum results/coupler.json results/solver.log results/environment.txt > results/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-dispersive-pair-reference
+          path: results/
+          retention-days: 90
