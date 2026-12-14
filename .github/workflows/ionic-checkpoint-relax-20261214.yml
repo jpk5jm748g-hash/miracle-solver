@@ -1,0 +1,83 @@
+name: Public CP2K checkpoint continuation and geometry optimization
+on:
+  push:
+    branches: ['solver/ionic-checkpoint-relax-20261214']
+    paths: ['.github/workflows/ionic-checkpoint-relax-20261214.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reference:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        record: ['mtn','122']
+    env:
+      OMP_NUM_THREADS: '4'
+      OPENBLAS_NUM_THREADS: '1'
+      RECORD: ${{ matrix.record }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: restart-${{ matrix.record }}
+          path: previous
+          run-id: 49062835995
+          github-token: ${{ github.token }}
+      - name: Install CP2K
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cp2k cp2k-data
+          cp2k --version
+          dpkg-query -W cp2k cp2k-data
+      - name: Continue checkpoint and relax fixed cell
+        shell: bash
+        run: |
+          mkdir -p results
+          cp previous/geometry.json previous/source.cif results/
+          cd results
+          sha256sum /usr/share/cp2k/BASIS_MOLOPT /usr/share/cp2k/GTH_POTENTIALS > data_sha256.txt
+          python3 - <<'PY'
+          import os,pathlib,hashlib
+          p=pathlib.Path('../previous'); r=os.environ['RECORD']
+          src=p/('low.inp' if r=='mtn' else 'high.inp')
+          w=p/('public_mtn_400-RESTART.wfn' if r=='mtn' else 'high_122_400-RESTART.wfn')
+          assert w.is_file(),list(p.iterdir())
+          s=src.read_text()
+          if r=='mtn':
+              s=s.replace('SCF_GUESS ATOMIC','SCF_GUESS RESTART')
+              s=s.replace('BASIS_SET_FILE_NAME /usr/share/cp2k/BASIS_MOLOPT','BASIS_SET_FILE_NAME /usr/share/cp2k/BASIS_MOLOPT\n    WFN_RESTART_FILE_NAME '+str(w))
+          else:
+              s=s.replace('WFN_RESTART_FILE_NAME public_122_400-RESTART.wfn','WFN_RESTART_FILE_NAME '+str(w))
+          s=s.replace('PROJECT public_mtn_400','PROJECT continue_mtn').replace('PROJECT high_122_400','PROJECT relax_122')
+          pathlib.Path('checkpoint_sha256.txt').write_text(hashlib.sha256(w.read_bytes()).hexdigest()+'  '+str(w)+'\n')
+          if r=='122':
+              s=s.replace('RUN_TYPE ENERGY_FORCE','RUN_TYPE GEO_OPT')
+              s+='''
+          &MOTION
+            &GEO_OPT
+              OPTIMIZER BFGS
+              MAX_ITER 8
+              MAX_FORCE 0.00045
+              RMS_FORCE 0.00030
+            &END GEO_OPT
+          &END MOTION
+          '''
+          pathlib.Path('reference.inp').write_text(s)
+          PY
+          set +e
+          timeout 2100 cp2k -i reference.inp -o reference.out
+          rc=$?
+          set -e
+          echo "$rc" > exit_code.txt
+          tail -60 reference.out
+          exit "$rc"
+      - name: Preserve raw outputs and restart files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint-${{ matrix.record }}
+          path: results/
+          retention-days: 90
