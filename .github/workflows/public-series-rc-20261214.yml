@@ -1,0 +1,103 @@
+name: Public series RC controlled branch regression
+on:
+  push:
+    branches: [public-series-rc-20261214]
+    paths: ['.github/workflows/public-series-rc-20261214.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ngspice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ngspice
+          ngspice --version
+      - name: Generic PWL-driven series RC circuit benchmarks
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          cat > results/verify.py <<'PY'
+          import pathlib, subprocess, math, json, sys
+          P=pathlib.Path(__file__).resolve().parent
+          def integrate(t,y):
+              return math.fsum((t[k+1]-t[k])*(y[k]+y[k+1])*.5 for k in range(len(t)-1))
+          out=[]
+          for k,(c1,c2,g1,g2,Q,h) in enumerate([(2,5,.001,.002,.8,1.),(5,2,.003,0.,.9,2.),(3,3,0.,.005,1.,.8),(1,4,.002,.0025,.5,1.5)]):
+              vh=2.;c=[c1,c2];g=[g1,g2];vl=[vh-Q/x for x in c];eps=h*1e-8
+              def vals(t,side):
+                  # Analytic prescribed branch currents. Positive current charges.
+                  u=t/h if side==0 else 2-t/h
+                  v=[a+(vh-a)*u for a in vl]
+                  i=[(1 if side==0 else -1)*Q/h+gg*vv for gg,vv in zip(g,v)]
+                  j=max(i)
+                  return j,j-i[0],j-i[1]
+              nodes=[]
+              for side,(a,b) in enumerate([(0,h-eps),(h+eps,2*h)]):
+                  # Include the exact break of max of two affine functions.
+                  cand=[a,b]
+                  def diff(t):
+                      u=t/h if side==0 else 2-t/h
+                      return g1*(vl[0]+(vh-vl[0])*u)-g2*(vl[1]+(vh-vl[1])*u)
+                  fa,fb=diff(a),diff(b)
+                  if fa*fb<0:cand.append(a+(b-a)*(-fa)/(fb-fa))
+                  for t in sorted(cand):nodes.append((t,*vals(t,side)))
+              def pwl(j):return 'PWL('+' '.join(f'{r[0]:.15g} {r[j]:.15g}' for r in nodes)+')'
+              # R_leak omitted when g=0. Prescribed current sources are ideal.
+              net=f"""* Generic series RC branch-current regression
+          C1 top mid {c1} IC={vl[0]}
+          C2 mid 0 {c2} IC={vl[1]}
+          Idrive 0 top {pwl(1)}
+          Itrim1 top mid {pwl(2)}
+          Itrim2 mid 0 {pwl(3)}
+          """
+              for j,(a,b,gg) in enumerate([('top','mid',g1),('mid','0',g2)]):
+                  if gg>0:net+=f'Rleak{j} {a} {b} {1/gg:.15g}\n'
+              net+=f""".options reltol=1e-9 abstol=1e-12
+          .tran {h/2000} {2*h} 0 {h/2000} UIC
+          .control
+          run
+          set wr_vecnames
+          set wr_singlescale
+          wrdata case{k}.dat v(top,mid) v(mid)
+          quit
+          .endc
+          .end
+          """
+              path=P/f'case{k}.cir';path.write_text(net)
+              r=subprocess.run(['ngspice','-b',path.name],cwd=P,capture_output=True,text=True,check=True)
+              (P/f'case{k}.log').write_text(r.stdout+'\n'+r.stderr)
+              rows=[list(map(float,l.split())) for l in (P/f'case{k}.dat').read_text().splitlines()[1:] if l.strip()]
+              t=[0.]+[a[0] for a in rows];v=[[vl[j]]+[a[j+1] for a in rows] for j in range(2)]
+              err=max(abs(x-(vl[j]+(vh-vl[j])*(tt/h if tt<=h else 2-tt/h))) for j in range(2) for tt,x in zip(t,v[j]))
+              def interp(tt,k):
+                  for a,b in zip(nodes,nodes[1:]):
+                      if a[0]<=tt<=b[0]:
+                          x=(tt-a[0])/(b[0]-a[0]);return a[k]*(1-x)+b[k]*x
+                  return nodes[0 if tt<0 else -1][k]
+              ext=integrate(t,[(a+b)*interp(tt,1) for tt,a,b in zip(t,*v)])
+              leak=sum(integrate(t,[gg*x*x for x in vv]) for gg,vv in zip(g,v))
+              trim=sum(integrate(t,[x*interp(tt,j+2) for tt,x in zip(t,vv)]) for j,vv in enumerate(v))
+              de=sum(cc*(vv[-1]**2-vv[0]**2)/2 for cc,vv in zip(c,v))
+              residual=abs(ext-leak-trim-de)
+              # The trapezoid rule across current reversal has finite quadrature error.
+              assert err<2e-6,(k,err)
+              assert residual<.003,(k,residual)
+              item=dict(case=k,capacitances_F=c,leak_S=g,Q_C=Q,half_s=h,max_voltage_error_V=err,external_net_J=ext,leak_J=leak,trim_J=trim,storage_change_J=de,ledger_abs_J=residual,trace_rows=len(rows))
+              out.append(item);print('SERIES_RESULT',json.dumps(item))
+          (P/'summary.json').write_text(json.dumps(out,indent=2))
+          print(sys.version)
+          PY
+          python3 results/verify.py
+          ngspice --version > results/solver_version.txt
+          cp /etc/os-release results/os-release.txt
+          (cd results; sha256sum * > /tmp/series-checksums; cp /tmp/series-checksums CHECKSUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-series-rc
+          path: results/
+          retention-days: 90
