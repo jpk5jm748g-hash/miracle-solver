@@ -1,0 +1,64 @@
+name: Generic coupled parallel RL current-constraint benchmark
+on:
+  push:
+    paths:
+      - '.github/workflows/generic-coupled-parallel-rl.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          mkdir -p output
+          ngspice --version | tee output/version.txt
+      - name: Generate and check independent generic coupled circuits
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import math,json,pathlib
+          cases=[(1.,2.,.002,.003,.4),(2.,1.,.003,.002,-.4),(1.5,2.5,.005,.004,.8)]
+          times=[.0005,.000999,.0015,.004,.015]
+          net=['Generic coupled parallel branches with constrained total current']; expected={}
+          for i,(r1,r2,l1,l2,k) in enumerate(cases):
+              m=k*math.sqrt(l1*l2); d=l1+l2-2*m; lam=(r1+r2)/d
+              b=1000*r2/(r1+r2); c=(1000*(l2-m)-d*b)/(r1+r2)
+              at=lambda t:b*t+c*(-math.expm1(-lam*t))
+              for j,t in enumerate(times):
+                  val=at(t) if t<=.001 else r2/(r1+r2)+(at(.001)-r2/(r1+r2))*math.exp(-lam*(t-.001))
+                  expected[f'a{i}t{j}']=val
+                  expected[f'b{i}t{j}']=min(1000*t,1)-val
+              net += [f'I{i} 0 n{i} PWL(0 0 1m 1 20m 1)',f'R{i}a n{i} a{i} {r1}',f'R{i}b n{i} b{i} {r2}',f'L{i}a a{i} 0 {l1} IC=0',f'L{i}b b{i} 0 {l2} IC=0',f'K{i} L{i}a L{i}b {k}']
+              for j,t in enumerate(times):
+                  net += [f'.meas tran a{i}t{j} FIND i(L{i}a) AT={t}',f'.meas tran b{i}t{j} FIND i(L{i}b) AT={t}']
+          net+=['.options reltol=1e-8 abstol=1e-12','.tran 1u 20m UIC','.end']
+          pathlib.Path('output/coupled.cir').write_text('\n'.join(net)+'\n')
+          pathlib.Path('output/expected.json').write_text(json.dumps(expected,indent=2))
+          PY
+          ngspice -b output/coupled.cir | tee output/coupled.log
+          python3 - <<'PY'
+          import json,re,pathlib,hashlib
+          p=pathlib.Path('output')
+          s=(p/'coupled.log').read_text(); ex=json.loads((p/'expected.json').read_text())
+          errors={}
+          for k,v in ex.items():
+              m=re.search(r'^'+k+r'\s*=\s*([+\-\d.eE]+)',s,re.M|re.I)
+              assert m,k
+              errors[k]=abs(float(m.group(1))-v)
+          result={'cases':3,'measurements':len(errors),'max_abs_error_A':max(errors.values()),'tolerance_A':1e-4,'errors_A':errors}
+          (p/'result.json').write_text(json.dumps(result,indent=2))
+          print(json.dumps(result))
+          assert max(errors.values())<1e-4
+          (p/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name+'\n' for f in sorted(p.iterdir())))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-coupled-parallel-rl
+          path: output/
+          retention-days: 90
