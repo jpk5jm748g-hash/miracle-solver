@@ -13,12 +13,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install remotezip==0.12.3 numpy==1.26.4 scipy==1.11.4 pymbar==4.0.3
+      - run: pip install remotezip==0.12.3 numpy==1.26.4 scipy==1.11.4 pymbar==4.0.3 statsmodels==0.14.4
       - name: Extract original state-zero collective variables and convergence diagnostics
         run: |
           mkdir -p results
           set -o pipefail
-          python - <<'PY' | tee results/analysis.log
+          python - <<'PY' 2>&1 | tee results/analysis.log
           import hashlib,json,urllib.request,remotezip,sys,re
           from pathlib import Path
           import numpy as np, scipy, pymbar
@@ -64,6 +64,13 @@ jobs:
               F=np.full(len(count),np.nan);ok=count>0;F[ok]=-np.log(count[ok]/max(count))
               np.savetxt(root/'rg_projection.csv',np.column_stack((edges[:-1],edges[1:],count,c1,c2,F)),delimiter=',',header='left,right,count,first_half,last_half,apparent_F_over_kT',comments='')
               summary['rg_projection']=dict(field=names[j],tv=tv,unvisited=int(sum(~ok)),counts=count.tolist(),edges=edges.tolist())
+              if len(hel)==1:
+                  k=hel[0]; ee=np.linspace(a[:,k].min(),a[:,k].max(),21)
+                  counts,_,_=np.histogram2d(data[:,j],data[:,k],bins=(edges,ee))
+                  p1=np.histogram2d(data[:h,j],data[:h,k],bins=(edges,ee))[0]/h
+                  p2=np.histogram2d(data[h:,j],data[h:,k],bins=(edges,ee))[0]/(len(data)-h)
+                  np.savetxt(root/'projection_2d_counts.csv',counts,fmt='%d',delimiter=',')
+                  summary['projection_2d']=dict(helicity_field=names[k],helicity_edges=ee.tolist(),rg_edges=edges.tolist(),tv=float(abs(p1-p2).sum()/2),unvisited=int((counts==0).sum()),occupied=int((counts>0).sum()))
           else: print('NO_UNIQUE_RG',rg)
           (root/'summary.json').write_text(json.dumps(dict(rows=len(a),fields=names,discard=len(a)//5,summary=summary),indent=2))
           print('SUMMARY',(root/'summary.json').read_text())
@@ -71,6 +78,7 @@ jobs:
           cd results
           find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: public-htt-rest2-projection
           retention-days: 90
