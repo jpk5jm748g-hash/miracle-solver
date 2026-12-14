@@ -1,0 +1,71 @@
+name: Guided-mode port normalization benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/generic-guided-port.yml'
+permissions:
+  contents: read
+jobs:
+  guided:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - name: Install standard Meep and MPB libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-meep
+          dpkg-query -W python3-meep | tee version.txt
+      - name: Three-dimensional finite coupling-region guided-port benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          cat > guided.py <<'PY'
+          import meep as mp, numpy as np, json, platform
+          # Public generic rectangular high-index guides. Vacuum wavelength = 1.
+          # Two identical leads centered x=+-1.05, 0.50 x 0.30 cross section.
+          # A dielectric bridge couples the cores over a length 1.5.
+          # Discrete finite-window MPB overlaps, NOT a certified continuum S matrix.
+          mp.verbosity(0)
+          f=1.; n=2.8; left=-1.05
+          mat=mp.Medium(index=n)
+          def calc(res, bridge):
+              g=[mp.Block(center=mp.Vector3(x,0,0),size=mp.Vector3(.5,.30,mp.inf),material=mat) for x in (-1.05,1.05)]
+              if bridge:
+                  g.append(mp.Block(center=mp.Vector3(),size=mp.Vector3(1.6,.30,1.5),material=mat))
+              src=mp.EigenModeSource(src=mp.GaussianSource(f,fwidth=.22),center=mp.Vector3(left,0,-2.4),size=mp.Vector3(1.8,2.2,0),direction=mp.Z,eig_band=1,eig_match_freq=True)
+              sim=mp.Simulation(cell_size=mp.Vector3(5.2,3.6,8),geometry=g,boundary_layers=[mp.PML(.6)],sources=[src],resolution=res)
+              def monitor(x,z):
+                  return sim.add_mode_monitor(f,0,1,mp.ModeRegion(center=mp.Vector3(x,0,z),size=mp.Vector3(1.8,2.2,0),direction=mp.Z))
+              mons=[monitor(left,-1.6),monitor(left,1.8),monitor(-left,1.8)]
+              sim.run(until_after_sources=40)
+              a=[]; raw=[]
+              for m in mons:
+                  b=sim.get_eigenmode_coefficients(m,[1])
+                  a.append(np.asarray(b.alpha[0,0,:],complex))
+                  raw.append(float(mp.get_fluxes(m)[0]))
+              sim.reset_meep()
+              return np.array(a),raw
+          rows=[]
+          for res in (10,14,18):
+              a,ref_flux=calc(res,False)
+              b,flux=calc(res,True)
+              scale=abs(a[0,0])**2
+              assert np.isfinite(scale) and scale>0
+              vals=dict(resolution=res,reference_incident_power=float(scale),reference_forward=float(abs(a[1,0])**2/scale),reference_cross=float(abs(a[2,0])**2/scale),reference_backward=float(abs(a[0,1])**2/scale),through=float(abs(b[1,0])**2/scale),cross=float(abs(b[2,0])**2/scale),backward=float(abs(b[0,1]-a[0,1])**2/scale),reference_flux=ref_flux,bridge_flux=flux,reference_coefficients=[[[float(c.real),float(c.imag)] for c in row] for row in a],bridge_coefficients=[[[float(c.real),float(c.imag)] for c in row] for row in b])
+              rows.append(vals)
+              print('PORT_ROW='+json.dumps(vals),flush=True)
+          out=dict(scope='generic 3D finite bridge, discrete finite-window first-band modal overlaps; no full multi-mode matrix, no continuum certificate',meep=mp.__version__,numpy=np.__version__,python=platform.python_version(),rows=rows)
+          with open('guided.json','w') as f: json.dump(out,f,indent=2)
+          PY
+          /usr/bin/python3 guided.py 2>&1 | tee guided.log
+      - name: Preserve original inputs and outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guided-port-raw
+          path: |
+            guided.py
+            guided.json
+            guided.log
+            version.txt
+          retention-days: 90
