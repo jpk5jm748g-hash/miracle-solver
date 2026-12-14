@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install remotezip==0.12.3 numpy==1.26.4 scipy==1.11.4 pymbar==4.0.3 statsmodels==0.14.4
+      - run: pip install remotezip==0.12.3 numpy==1.26.4 scipy==1.11.4 pymbar==4.0.3
       - name: Extract original state-zero collective variables and convergence diagnostics
         run: |
           mkdir -p results
@@ -47,7 +47,7 @@ jobs:
           summary={}
           for j,name in enumerate(names[1:],1):
               x=data[:,j]
-              g=float(timeseries.statistical_inefficiency_fft(x))
+              g=float(timeseries.statistical_inefficiency(x,fast=True))
               h=len(x)//2
               summary[name]=dict(mean=float(x.mean()),std=float(x.std()),g=g,ess=len(x)/g,first_mean=float(x[:h].mean()),last_mean=float(x[h:].mean()),range=[float(x.min()),float(x.max())],mean_all=float(a[:,j].mean()),block_means=[float(b.mean()) for b in np.array_split(x,8)])
           # Source convention: do not substitute a guessed coordinate name.
@@ -75,6 +75,7 @@ jobs:
           (root/'summary.json').write_text(json.dumps(dict(rows=len(a),fields=names,discard=len(a)//5,summary=summary),indent=2))
           print('SUMMARY',(root/'summary.json').read_text())
           PY
+          pip freeze > results/environment.txt
           cd results
           find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
