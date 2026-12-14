@@ -1,0 +1,94 @@
+name: Generic 3D square-coax tee scattering
+on:
+  push:
+    paths: ['.github/workflows/generic-square-coax-tee.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tee:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install pinned FEM
+        run: python -m pip install 'numpy==2.2.6' 'scipy==1.15.3' 'scikit-fem==11.0.0'
+      - name: Solve a standard dimensionless PEC tee
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark
+          cat > benchmark/solve.py <<'PY'
+          import numpy as np, scipy, skfem, json, sys, platform
+          from skfem import MeshTet, Basis, FacetBasis, ElementTetN1, BilinearForm, LinearForm, asm
+          from skfem.helpers import dot, curl
+          from scipy.sparse.linalg import splu
+          # Generic geometry, no commercial or private dimensions:
+          # union of orthogonal square coax arms, PEC walls, scalar absorbing ports.
+          # Dimensionless k=0.3, electric loss=0.002, port admittance=1.
+          k=.3; sigma=.002
+          @BilinearForm
+          def stiff(u,v,w): return dot(curl(u),curl(v))
+          @BilinearForm
+          def mass(u,v,w): return dot(u,v)
+          @BilinearForm
+          def port(u,v,w): return dot(u,v)-dot(u,w.n)*dot(v,w.n)
+          def drive(axis):
+              transverse=[i for i in range(3) if i!=axis]
+              @LinearForm
+              def rhs(v,w):
+                  a,b=transverse
+                  x,y=w.x[a],w.x[b]
+                  mask=np.abs(x)>=np.abs(y)
+                  # L2-normalized outward piecewise-constant transverse field
+                  # grad(max(abs(x),abs(y))) / sqrt(12)
+                  return (np.where(mask,np.sign(x)*v[a],np.sign(y)*v[b]))/np.sqrt(12)
+              return rhs
+          rows=[]
+          for n in (1,2):
+              mesh=MeshTet.init_tensor(np.linspace(-6,6,12*n+1),np.linspace(-2,6,8*n+1),np.linspace(-2,2,4*n+1))
+              x,y,z=mesh.p[:,mesh.t].mean(axis=1)
+              outer=(np.abs(z)<2)&((np.abs(y)<2)|((np.abs(x)<2)&(y>0)))
+              inner=(np.abs(z)<1)&((np.abs(y)<1)|((np.abs(x)<1)&(y>0)))
+              mesh=mesh.remove_elements(np.flatnonzero(~(outer&~inner)))
+              basis=Basis(mesh,ElementTetN1(),intorder=4)
+              bf=mesh.boundary_facets(); p=mesh.p[:,mesh.facets[:,bf]].mean(axis=1)
+              faces=[bf[np.isclose(p[0],-6)],bf[np.isclose(p[0],6)],bf[np.isclose(p[1],6)]]
+              assert all(len(f)>0 for f in faces)
+              pec=np.setdiff1d(bf,np.concatenate(faces))
+              D=basis.get_dofs(facets=pec).all(); I=basis.complement_dofs(D)
+              K=asm(stiff,basis); M=asm(mass,basis)
+              fbs=[FacetBasis(mesh,ElementTetN1(),facets=f,intorder=4) for f in faces]
+              mats=[asm(port,b) for b in fbs]; g=np.stack([asm(drive(ax),b) for ax,b in zip([0,0,1],fbs)],axis=1)
+              A=K-(k*k+1j*k*sigma)*M-1j*k*sum(mats)
+              rhs=-2j*k*g
+              solver=splu(A[I][:,I].tocsc())
+              U=np.zeros((basis.N,3),complex);U[I]=solver.solve(rhs[I])
+              S=g.T@U-np.eye(3)
+              L=[];P=[];R=[]
+              for j in range(3):
+                  u=U[:,j];powers=np.array([np.vdot(u,m@u).real for m in mats])
+                  powers[j]+=1-2*(g[:,j]@u).real
+                  loss=sigma*np.vdot(u,M@u).real
+                  L.append(float(loss));P.append(powers.tolist())
+                  R.append(float(np.linalg.norm((A@u-rhs[:,j])[I])/np.linalg.norm(rhs[I,j])))
+                  assert abs(powers.sum()+loss-1)<1e-8,(powers,loss)
+                  assert np.min(powers)>-1e-9
+              assert max(R)<1e-8 and np.max(np.abs(S-S.T))<1e-8
+              assert np.linalg.svd(S,compute_uv=False)[0]<1+1e-8
+              row=dict(refinement=n,tets=mesh.nelements,dofs=basis.N,free_dofs=len(I),S_real=S.real.tolist(),S_imag=S.imag.tolist(),modal_power=np.abs(S).astype(float).__pow__(2).tolist(),port_total_power=P,loss=L,relative_residual=R,reciprocity_error=float(np.max(np.abs(S-S.T))))
+              rows.append(row);print(json.dumps(row,default=int),flush=True)
+              np.savez_compressed(f'benchmark/fields_n{n}.npz',points=mesh.p,tets=mesh.t,solutions=U,free_dofs=I,ports0=faces[0],ports1=faces[1],ports2=faces[2])
+          with open('benchmark/result.json','w') as f:
+              json.dump(dict(scope='Generic explicit square-coax PEC tee, scalar impedance ports, prescribed non-TEM drive; numerical, not supplier hardware or continuum certificate',k=k,sigma=sigma,versions=[sys.version,platform.platform(),np.__version__,scipy.__version__,skfem.__version__],rows=rows),f,indent=2,default=int)
+          PY
+          python benchmark/solve.py | tee benchmark/stdout.txt
+          python -m pip freeze > benchmark/environment.txt
+          printf '%s\n' "$GITHUB_SHA" > benchmark/commit.txt
+          sha256sum benchmark/*.py benchmark/*.json benchmark/*.txt benchmark/*.npz > benchmark/SHA256SUMS
+      - name: Preserve original fields and outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-square-coax-tee-raw
+          path: benchmark/
+          retention-days: 90
