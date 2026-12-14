@@ -1,0 +1,54 @@
+name: Public STEM representative archives
+on:
+  push:
+    branches: [public-stem-seven-group-samples-20261214]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve six published archives, verify checksums
+        shell: bash
+        run: |
+          mkdir -p output/raw
+          cd output
+          python --version > environment.txt
+          python - <<'PY' | tee retrieval.log
+          import urllib.request, pathlib, hashlib, zipfile, json, concurrent.futures
+          files=[
+            (3578658,6407148,26475970,'5501960b7e7f88771d014c2ed91a7c81','20150825_161804_ser2.zip'),
+            (3582078,6406854,1861270,'22219a46b6c30e936d8eff885701688a','20150723_173901_ser25.zip'),
+            (3582090,6406578,2697644,'165e1af1728758928cc49c93a0994f19','20151207_165139_spot54.zip'),
+            (3582093,6406437,3083757,'1a2eea0222366156e6f1877237eac6c7','20151222_135357_ser5.zip'),
+            (3582102,6405147,2081754,'d14fd4df3b0cfeb317a7a6b7efc6a4e1','20151001_152436_ser11.zip'),
+            (3582117,6404832,2995527,'fd9e9aa392f5ca64a03e41a0f61886e8','20150903_162352_ser70.zip')]
+          def get(x):
+              article,i,size,md5,name=x
+              r={'article':article,'id':i,'name':name,'expected_bytes':size,'expected_md5':md5}
+              try:
+                  url=f'https://ndownloader.figshare.com/files/{i}'
+                  with urllib.request.urlopen(url,timeout=40) as f: b=f.read(size+1)
+                  assert len(b)==size and hashlib.md5(b).hexdigest()==md5
+                  p=pathlib.Path('raw')/(str(i)+'_'+name)
+                  p.write_bytes(b)
+                  with zipfile.ZipFile(p) as z:
+                      assert z.testzip() is None
+                      r['members']=[{'name':v.filename,'size':v.file_size} for v in z.infolist()]
+                  r.update(status='PASS',sha256=hashlib.sha256(b).hexdigest(),bytes=len(b))
+              except Exception as e: r.update(status='FAIL',error=repr(e))
+              return r
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+              result=list(ex.map(get,files))
+          pathlib.Path('retrieval.json').write_text(json.dumps(result,indent=2))
+          for r in result: print(r['id'],r['status'],r.get('error',''),flush=True)
+          PY
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-stem-seven-group-samples
+          path: output/
+          retention-days: 90
