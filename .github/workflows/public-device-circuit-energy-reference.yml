@@ -1,0 +1,199 @@
+name: Public device and circuit energy reference
+on:
+  push:
+    paths:
+      - '.github/workflows/public-device-circuit-energy-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  electrostatics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned DEVSIM
+        run: |
+          mkdir -p device-raw
+          python -m pip install devsim==2.13.0 | tee device-raw/install.log
+          python -m pip freeze > device-raw/environment.txt
+      - name: Equilibrium normalized Poisson-Boltzmann junction reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > device-raw/junction.py <<'PY'
+          import devsim as d
+          import math,json,bisect
+          # Normalized 1D equilibrium: -phi''+2*sinh(phi)=2*tanh(20*(x-.5)).
+          # Contact values are +/-asinh(1), not a calibrated foundry device.
+          out=[]
+          for n in [32,64,128,256]:
+              mesh=f'm{n}'; dev=f'd{n}'; reg='Si'
+              d.create_1d_mesh(mesh=mesh)
+              d.add_1d_mesh_line(mesh=mesh,pos=0.,ps=1/n,tag='left')
+              d.add_1d_mesh_line(mesh=mesh,pos=1.,ps=1/n,tag='right')
+              for c in ['left','right']: d.add_1d_contact(mesh=mesh,name=c,tag=c,material='metal')
+              d.add_1d_region(mesh=mesh,material='Si',region=reg,tag1='left',tag2='right')
+              d.finalize_mesh(mesh=mesh);d.create_device(mesh=mesh,device=dev)
+              kw=dict(device=dev,region=reg)
+              d.node_solution(**kw,name='Potential')
+              d.edge_from_node_model(**kw,node_model='Potential')
+              d.edge_model(**kw,name='Flux',equation='(Potential@n0-Potential@n1)*EdgeInverseLength')
+              d.edge_model(**kw,name='Flux:Potential@n0',equation='EdgeInverseLength')
+              d.edge_model(**kw,name='Flux:Potential@n1',equation='-EdgeInverseLength')
+              # Exponentials rather than hyperbolic function dependencies.
+              d.node_model(**kw,name='Reaction',equation='exp(Potential)-exp(-Potential)-2*(exp(40*(x-0.5))-1)/(exp(40*(x-0.5))+1)')
+              d.node_model(**kw,name='Reaction:Potential',equation='exp(Potential)+exp(-Potential)')
+              d.equation(**kw,name='PotentialEquation',variable_name='Potential',node_model='Reaction',edge_model='Flux',variable_update='default')
+              b=math.asinh(1)
+              for c,v in [('left',-b),('right',b)]:
+                  d.set_parameter(**kw,name=c+'_bias',value=v)
+                  d.contact_node_model(device=dev,contact=c,name=c+'_bc',equation='Potential-'+c+'_bias')
+                  d.contact_node_model(device=dev,contact=c,name=c+'_bc:Potential',equation='1')
+                  d.contact_equation(device=dev,contact=c,name='PotentialEquation',node_model=c+'_bc')
+              d.solve(type='dc',absolute_error=1e-11,relative_error=1e-10,maximum_iterations=50)
+              xs=list(d.get_node_model_values(**kw,name='x'));ys=list(d.get_node_model_values(**kw,name='Potential'))
+              xy=sorted(zip(xs,ys))
+              assert all(math.isfinite(v) for v in ys)
+              symmetry=max(abs(v+w) for (x,v),(z,w) in zip(xy,reversed(xy)))
+              bound=max(abs(y) for y in ys)
+              row=dict(n=n,nodes=len(xs),symmetry=symmetry,max_abs_phi=bound,points=xy)
+              assert symmetry<1e-8 and bound<=b+1e-8
+              out.append(row)
+              d.write_devices(file=f'device-raw/mesh_{n}.dat',type='tecplot')
+              print('DEVICE_MESH',n,len(xs),symmetry,bound,flush=True)
+          def interp(x,xy):
+              i=bisect.bisect_left([a for a,b in xy],x)
+              if i==0:return xy[0][1]
+              if i==len(xy):return xy[-1][1]
+              a,u=xy[i-1];b,v=xy[i];return u+(v-u)*(x-a)/(b-a)
+          diffs=[max(abs(v-interp(x,b['points'])) for x,v in a['points']) for a,b in zip(out,out[1:])]
+          assert diffs[-1]<1e-3 and diffs[-1]<diffs[0]
+          print('PUBLIC_DEVICE_RESULT',json.dumps(dict(mesh_differences=diffs,nodes=[x['nodes'] for x in out])))
+          open('device-raw/results.json','w').write(json.dumps(dict(meshes=out,differences=diffs),indent=2))
+          PY
+          python device-raw/junction.py 2>&1 | tee device-raw/solver.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-device-equilibrium
+          path: device-raw
+          retention-days: 90
+  circuits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install Ngspice and Icarus Verilog
+        run: |
+          mkdir -p circuit-raw
+          sudo apt-get update
+          sudo apt-get install -y ngspice iverilog
+          { ngspice --version; dpkg-query -W ngspice iverilog; } | tee circuit-raw/environment.txt
+      - name: Textbook transistor comparator, oscillator, and pass supply
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > circuit-raw/run.py <<'PY'
+          import pathlib,subprocess,re,json,math
+          root=pathlib.Path('circuit-raw')
+          model='.model NM NMOS(LEVEL=1 VTO=0.35 KP=200u LAMBDA=0.02)\n.model PM PMOS(LEVEL=1 VTO=-0.35 KP=100u LAMBDA=0.02)\n'
+          inv='.subckt inv a y dd ss\nMN y a ss ss NM W=2u L=1u\nMP y a dd dd PM W=4u L=1u\n.ends inv\n'
+          decks={}
+          decks['comparator']=f"""Textbook static CMOS differential mirror comparator with CMOS buffer and MOS tail
+          {model}
+          {inv}
+          VDD dd 0 1.8
+          VP p 0 PWL(0 .8 10n .8 10.1n 1 30n 1)
+          VM m 0 .9
+          VB b 0 .65
+          M1 a p e 0 NM W=8u L=1u
+          M2 z m e 0 NM W=8u L=1u
+          M3 a a dd dd PM W=16u L=1u
+          M4 z a dd dd PM W=16u L=1u
+          MT e b 0 0 NM W=2u L=1u
+          X1 z y dd 0 inv
+          X2 y out dd 0 inv
+          CL out 0 20f
+          .options method=gear reltol=1e-6
+          .tran 20p 30n
+          .meas tran vo0 FIND v(out) AT=8n
+          .meas tran vo1 FIND v(out) AT=28n
+          .meas tran qdd INTEG i(VDD) FROM=0 TO=30n
+          .meas tran qp INTEG i(VP) FROM=0 TO=30n
+          .meas tran qm INTEG i(VM) FROM=0 TO=30n
+          .meas tran qb INTEG i(VB) FROM=0 TO=30n
+          .end
+          """
+          decks['ring']=f"""Textbook five-stage CMOS ring
+          {model}
+          {inv}
+          VDD dd 0 1.8
+          X0 n4 n0 dd 0 inv
+          X1 n0 n1 dd 0 inv
+          X2 n1 n2 dd 0 inv
+          X3 n2 n3 dd 0 inv
+          X4 n3 n4 dd 0 inv
+          C0 n0 0 20f IC=0
+          C1 n1 0 20f IC=1.8
+          C2 n2 0 20f IC=0
+          C3 n3 0 20f IC=1.8
+          C4 n4 0 20f IC=0
+          .options method=gear reltol=1e-6
+          .tran 5p 100n UIC
+          .meas tran period TRIG v(n0) VAL=.9 RISE=5 TARG v(n0) VAL=.9 RISE=6
+          .meas tran high MAX v(n0) FROM=10n TO=80n
+          .meas tran low MIN v(n0) FROM=10n TO=80n
+          .meas tran qdd INTEG i(VDD) FROM=10n TO=80n
+          .end
+          """
+          decks['pass']= """Textbook nonrecovering linear supply RC charge
+          VDD dd 0 1.8
+          R1 dd y 1k
+          C1 y 0 320f IC=0
+          RL y 0 1Meg
+          .options reltol=1e-8 abstol=1e-14
+          .tran .1p 2n UIC
+          .meas tran vfin FIND v(y) AT=.352n
+          .meas tran qdd INTEG i(VDD) FROM=0 TO=.352n
+          .end
+          """
+          keys={'comparator':['vo0','vo1','qdd','qp','qm','qb'],'ring':['period','high','low','qdd'],'pass':['vfin','qdd']}
+          records=[]
+          for name,deck in decks.items():
+              p=root/(name+'.cir');p.write_text(deck)
+              try:
+                  run=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,timeout=40)
+                  log=run.stdout+run.stderr
+              except subprocess.TimeoutExpired as e:
+                  run=subprocess.CompletedProcess(e.cmd,124)
+                  log=str(e)
+              (root/(name+'.log')).write_text(log)
+              vals={}
+              for k in keys[name]:
+                  m=re.search(r'(?im)^\s*'+k+r'\s*=\s*([-+.0-9eE]+)',log)
+                  if m:vals[k]=float(m[1])
+              ok=run.returncode==0 and len(vals)==len(keys[name]) and all(math.isfinite(v) for v in vals.values())
+              good=False
+              if ok and name=='comparator':good=vals['vo0']<.18 and vals['vo1']>1.62 and vals['qdd']<0
+              if ok and name=='ring':good=vals['period']>0 and vals['high']>1.62 and vals['low']<.18 and vals['qdd']<0
+              if ok and name=='pass':
+                  a=1001/1000/(1000*320e-15); vinf=1.8/1.001; t=.352e-9
+                  v=vinf*(-math.expm1(-a*t))
+                  integ=vinf*(t+math.expm1(-a*t)/a)
+                  q=320e-15*v+1e-6*integ
+                  good=abs(vals['vfin']-v)<1e-5 and abs(vals['qdd']+q)<1e-16
+              rec=dict(case=name,executed=ok,pass_test=good,values=vals)
+              print('PUBLIC_CIRCUIT_CASE',json.dumps(rec),flush=True)
+              records.append(rec)
+          (root/'results.json').write_text(json.dumps(records,indent=2))
+          assert all(x['pass_test'] for x in records)
+          PY
+          python circuit-raw/run.py | tee circuit-raw/summary.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-transistor-circuits
+          path: circuit-raw
+          retention-days: 90
