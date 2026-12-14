@@ -47,9 +47,9 @@ jobs:
           meta=dict(n=n,case=case,atoms=atoms,cell_angstrom=cell.a.tolist(),spin=cell.spin,mesh=list(cell.mesh),nelec=list(cell.nelec),version=pyscf.__version__,numpy_version=np.__version__,basis_hash=hashlib.sha256(repr(cell._basis).encode()).hexdigest(),pseudo_hash=hashlib.sha256(repr(cell._pseudo).encode()).hexdigest())
           pathlib.Path("metadata.json").write_text(json.dumps(meta,indent=2))
           dm=None;results=[]
-          for j,(sigma,damp,shift,tol,cycles) in enumerate(((.12,.6,.15,1e-6,70),(.06,.5,.05,1e-7,80),(.03,.4,0.,1e-7,120))):
+          for j,(sigma,damp,shift,tol,cycles) in enumerate(((.12,0.,0.,1e-6,80),(.06,0.,0.,1e-7,90),(.03,0.,0.,1e-7,120))):
               mf=dft.KUKS(cell,cell.make_kpts([1,1,1]));mf.xc="PBE";mf.exxdiv=None
-              mf.conv_tol=tol;mf.max_cycle=cycles;mf.diis_start_cycle=6;mf.diis_space=12;mf.damp=damp;mf.level_shift=shift
+              mf.conv_tol=tol;mf.max_cycle=cycles;mf.diis_start_cycle=1;mf.diis_space=12;mf.damp=damp;mf.level_shift=shift
               mf.init_guess="atom";mf.chkfile=f"stage{j}.chk"
               mf=addons.smearing_(mf,sigma=sigma,method="fermi",fix_spin=True)
               energy=mf.kernel(dm0=dm);dm=mf.make_rdm1()
