@@ -1,0 +1,78 @@
+name: Public MMS FGM mission CDF archive check
+on:
+  push:
+    paths:
+      - '.github/workflows/public-mms-mission-20261214.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve bounded public science files and inspect CDF metadata
+        shell: bash
+        run: |
+          set -e
+          mkdir -p results
+          python3 -m venv /tmp/cdf
+          /tmp/cdf/bin/pip install cdflib numpy
+          /tmp/cdf/bin/pip freeze > results/versions.txt
+          cat > results/retrieve.py <<'PY'
+          import pathlib,urllib.request,urllib.parse,re,json,hashlib,datetime,concurrent.futures
+          import cdflib,numpy as np
+          P=pathlib.Path('results')
+          api='https://lasp.colorado.edu/mms/sdc/public/files/api/v1/'
+          day='2015-09-19'
+          target='20150919074243'
+          pattern=r'mms[1-4]_fgm_brst_l2_(\d{14})_v\d+\.\d+\.\d+\.cdf'
+          def get(url,limit,timeout=22):
+              req=urllib.request.Request(url,headers={'User-Agent':'public-science-cdf-archive-check/1.0'})
+              with urllib.request.urlopen(req,timeout=timeout) as r:
+                  data=r.read(limit+1)
+                  if len(data)>limit:raise ValueError('bounded download limit exceeded')
+                  return data
+          def fetch(i):
+              sc=f'mms{i}';out={'spacecraft':sc,'requests':[]}
+              params=urllib.parse.urlencode({'start_date':day,'end_date':'2015-09-20','sc_id':sc,'instrument_id':'fgm','data_rate_mode':'brst','data_level':'l2'})
+              base=f'https://spdf.gsfc.nasa.gov/pub/data/mms/{sc}/fgm/brst/l2/2015/09/'
+              urls=[api+'file_names/science?'+params,base,base+'19/']
+              found=[]
+              for k,url in enumerate(urls):
+                  try:
+                      d=get(url,2_000_000);(P/f'{sc}-listing-{k}.txt').write_bytes(d)
+                      found=[m.group(0) for m in re.finditer(pattern,d.decode('utf-8','replace')) if m.group(0).startswith(sc) and m.group(1).startswith('20150919')]
+                      out['requests'].append({'url':url,'bytes':len(d),'matching_names':len(found)})
+                      if found:break
+                  except Exception as e:out['requests'].append({'url':url,'error':repr(e)})
+              prior=sorted(set(n for n in found if re.search(pattern,n).group(1)<=target),key=lambda n:re.search(pattern,n).group(1))
+              if not prior:return out
+              name=prior[-1];out['selected']=name
+              for url in [api+'download/science?'+urllib.parse.urlencode({'file':name}),base+name,base+'19/'+name]:
+                  try:
+                      d=get(url,12_000_000,35);path=P/name;path.write_bytes(d)
+                      c=cdflib.CDF(path);info=c.cdf_info();vs=list(info.zVariables)
+                      e=c.varget('Epoch');t=cdflib.cdfepoch.to_datetime(np.array([e[0],e[-1]]))
+                      out.update({'cdf':name,'bytes':len(d),'sha256':hashlib.sha256(d).hexdigest(),'epoch_records':len(e),'start':str(t[0]),'end':str(t[1]),'variables':vs,'global_TEXT':str(c.globalattsget().get('TEXT',''))})
+                      for var in vs:
+                          if ('_flag_' in var or '_b_gse_' in var or '_b_gsm_' in var or '_r_gse_' in var or '_r_gsm_' in var or var=='Epoch_state'):
+                              out.setdefault('variable_metadata',{})[var]=str(c.varattsget(var))
+                      out['requests'].append({'url':url,'bytes':len(d),'parsed_CDF':True});return out
+                  except Exception as e:out['requests'].append({'url':url,'error':repr(e)})
+              return out
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:res=list(ex.map(fetch,range(1,5)))
+          data={'date':day,'target_utc':target,'note':'Public mission Level-2 files; selected nearest prior burst; time overlap not presumed; raw instrument telemetry not requested','responses':res}
+          (P/'mission_retrieval.json').write_text(json.dumps(data,indent=2))
+          print(json.dumps([{k:v for k,v in x.items() if k not in ('variables','global_TEXT','variable_metadata')} for x in res],indent=2))
+          PY
+          /tmp/cdf/bin/python results/retrieve.py
+          find results -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-mms-mission-cdf
+          path: |
+            results/
+            SHA256SUMS.txt
+          retention-days: 90
