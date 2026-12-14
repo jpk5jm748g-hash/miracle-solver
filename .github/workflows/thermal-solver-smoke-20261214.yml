@@ -1,0 +1,59 @@
+name: Generic thermal solver smoke check
+on:
+  push:
+    branches: [solver-smoke-thermal-20261214]
+    paths: ['.github/workflows/thermal-solver-smoke-20261214.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install specialist solvers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          python -m pip install z3-solver
+      - name: Verify generic passive-network identities
+        run: |
+          mkdir -p out
+          cat > out/check.py <<'PY'
+          import z3
+          print(z3.get_version_string())
+          a,b=z3.Reals('a b')
+          s=z3.Solver()
+          s.add(a>0,b>0,(a+b)**2<4*a*b)
+          print(s.check())
+          assert s.check()==z3.unsat
+          PY
+          python out/check.py | tee out/z3.log
+          cat > out/rc.cir <<'NET'
+          Generic thermal-electrical RC analogy
+          V1 in 0 1
+          R1 in node 2
+          R2 node 0 2
+          C1 node 0 1
+          .control
+          op
+          print v(node)
+          quit
+          .endc
+          .end
+          NET
+          ngspice --version > out/ngspice-version.txt
+          ngspice -b out/rc.cir > out/ngspice.log
+          cat out/ngspice.log
+          python - <<'PY'
+          import re
+          s=open('out/ngspice.log').read()
+          m=re.search(r'v\(node\)\s*=\s*([\d.eE+-]+)',s)
+          assert m and abs(float(m.group(1))-.5)<1e-9
+          PY
+      - name: Preserve raw outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-thermal-smoke
+          path: out/
+          retention-days: 90
