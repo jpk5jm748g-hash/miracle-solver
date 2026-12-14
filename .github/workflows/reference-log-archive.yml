@@ -1,0 +1,33 @@
+name: Public reference solver log preservation
+on:
+  pull_request:
+    paths: ['.github/workflows/reference-log-archive.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Retrieve original public reference job logs
+        run: |
+          mkdir -p recovered
+          for j in 141726307540 142433792444 142435785133 142437614924 142543371447 142544665029 143393218289 143393218235 145455022480 145455022595 145456132724 145456722162 150961093244 151492300121 151492299868; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$j/logs" > "recovered/job-$j.log" 2> "recovered/job-$j.stderr" && test -s "recovered/job-$j.log"; then
+              echo "$j RECOVERED $(wc -c < "recovered/job-$j.log") bytes" | tee -a recovered/inventory.txt
+            else
+              echo "$j UNAVAILABLE" | tee -a recovered/inventory.txt
+            fi
+          done
+          (cd recovered && sha256sum *.log *.stderr inventory.txt > SHA256SUMS.txt)
+          cat recovered/inventory.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-reference-original-logs
+          path: recovered/
+          retention-days: 90
