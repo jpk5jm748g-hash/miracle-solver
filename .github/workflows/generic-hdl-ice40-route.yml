@@ -1,0 +1,61 @@
+name: Generic serial arithmetic FPGA timing
+on:
+  push:
+    branches: [generic-hdl-serial-arithmetic-20261213]
+    paths: ['.github/workflows/generic-hdl-ice40-route.yml']
+permissions:
+  contents: read
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install open HDL and routing tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y yosys iverilog nextpnr-ice40 fpga-icestorm
+      - name: Route exact prior RTL with serial pin wrapper
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p out
+          curl -fsSL https://raw.githubusercontent.com/jpk5jm748g-hash/miracle-solver/47d734b16861185e507e37bfe37b05a2eee62d85/.github/workflows/generic-hdl-serial-arithmetic.yml > out/prior.yml
+          sed -n '/cat > out\/serial.v <<.EOF./,/^          EOF$/p' out/prior.yml | sed '1d;$d;s/^          //' > out/serial.v
+          test -s out/serial.v
+          cat > out/top.v <<'EOF'
+          module top(input clk, reset, shift, launch, serial_in, output serial_out, busy, done);
+            reg [320:0] inword;
+            reg [127:0] outword;
+            wire [127:0] result;
+            always @(posedge clk) begin
+              if(reset) begin inword<=0;outword<=0;end
+              else begin
+                if(shift) inword<={inword[319:0],serial_in};
+                if(done) outword<=result;
+                else if(shift) outword<={outword[126:0],1'b0};
+              end
+            end
+            assign serial_out=outword[127];
+            serial core(clk,reset,launch,inword[320],inword[319:256],inword[255:192],inword[191:128],inword[127:0],busy,done,result);
+          endmodule
+          EOF
+          yosys -V > out/yosys-version.txt
+          nextpnr-ice40 --version > out/nextpnr-version.txt 2>&1
+          dpkg-query -W yosys iverilog nextpnr-ice40 fpga-icestorm > out/packages.txt
+          uname -a > out/environment.txt
+          yosys -p 'read_verilog out/serial.v out/top.v; synth_ice40 -top top -json out/top.json; check; stat' 2>&1 | tee out/synth.log
+          for seed in 1 2 3; do
+            set +e
+            nextpnr-ice40 --hx8k --package ct256 --json out/top.json --asc out/seed_${seed}.asc --report out/seed_${seed}.json --freq 50 --seed "$seed" --pcf-allow-unconstrained --timing-allow-fail > out/seed_${seed}.log 2>&1
+            rc=$?
+            set -e
+            printf '%s\n' "$rc" > out/seed_${seed}.exit
+            tail -n 30 out/seed_${seed}.log
+          done
+          find out -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > out/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-ice40-route
+          path: out/
+          retention-days: 90
