@@ -1,4 +1,4 @@
-name: Public waveguide and thermal RC benchmarks
+name: Public coupled waveguide eigenmode benchmark
 on:
   pull_request:
     branches: ["main"]
@@ -8,82 +8,49 @@ permissions:
 jobs:
   mpb:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: Install public eigenmode solver
+      - uses: actions/checkout@v4
+      - name: Install public solver
         run: |
+          set -o pipefail
           sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update -qq
           sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 install -y --no-install-recommends python3-meep python3-scipy python3-h5py mpb
-          dpkg-query -W python3-meep mpb python3-scipy | tee versions.txt
-      - name: Vector eigenmodes of generic rectangular guides (public material indices)
+          dpkg-query -W python3-meep python3-scipy python3-h5py mpb | tee versions.txt
+      - name: Generic straight symmetric dielectric guide pair
         run: |
           set -o pipefail
-          /usr/bin/python3 - <<'PY' 2>&1 | tee vector_modes.txt
+          /usr/bin/python3 - <<'PY' 2>&1 | tee coupled_modes.txt
           import meep as mp
           from meep import mpb
-          import json
+          import json, math, platform
+          print("ENV",platform.platform(),mp.__version__,flush=True)
           mp.verbosity(0)
-          medium=mp.Medium(epsilon_diag=mp.Vector3(2.2111**2,2.1376**2,2.2111**2))
-          # Generic infinite straight guides. Coordinates x,y transverse; z propagation.
-          # Public widths 1.2 and 3.5 um from roughness-limit cavity literature.
-          for width in [1.2,3.5]:
-              for res in [12,20]:
-                  ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(8,5,0)),geometry=[mp.Block(size=mp.Vector3(width,.6,mp.inf),material=medium)],default_material=mp.Medium(index=1.44),resolution=res,num_bands=4,tolerance=1e-8)
-                  f=1/1.55
-                  ks=ms.find_k(mp.NO_PARITY,f,1,4,mp.Vector3(0,0,1),1e-6,1.9*f,1.4*f,2.22*f)
-                  print("VECTOR",json.dumps({"width_um":width,"resolution":res,"n_eff":[float(x/f) for x in ks]}),flush=True)
+          f=1/1.55
+          mat=mp.Medium(epsilon_diag=mp.Vector3(2.2111**2,2.1376**2,2.2111**2))
+          rows=[]
+          # Public generic geometry; not an unpublished device layout.
+          for w in [1.2,3.5]:
+              for gap in [.4,.8,1.2]:
+                  for res in [16,24]:
+                      geom=[mp.Block(center=mp.Vector3(s*(w+gap)/2,0,0),size=mp.Vector3(w,.6,mp.inf),material=mat) for s in [-1,1]]
+                      ms=mpb.ModeSolver(geometry_lattice=mp.Lattice(size=mp.Vector3(2*w+gap+5,5,0)),geometry=geom,default_material=mp.Medium(index=1.44),resolution=res,num_bands=2,tolerance=1e-9)
+                      k=ms.find_k(mp.NO_PARITY,f,1,2,mp.Vector3(0,0,1),1e-8,2.0*f,1.4*f,2.22*f)
+                      n=[float(x/f) for x in k]
+                      assert len(n)==2 and all(math.isfinite(x) and 1.44<x<2.22 for x in n)
+                      row=dict(w_um=w,gap_um=gap,res=res,n_eff=n,delta_n=abs(n[0]-n[1]))
+                      rows.append(row)
+                      print("PAIR",json.dumps(row),flush=True)
+          with open("coupled_modes.json","w") as out: json.dump(rows,out,indent=2)
+          assert len(rows)==12
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: public-vector-modes
+          name: public-coupled-mode-benchmark
           path: |
             versions.txt
-            vector_modes.txt
-          retention-days: 90
-  spice:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 4
-    steps:
-      - run: |
-          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update -qq
-          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 install -y --no-install-recommends ngspice
-          ngspice --version | tee versions.txt
-      - name: Standard periodic thermal RC analogue
-        run: |
-          cat > benchmark.cir <<'EOF'
-          Generic first-order thermal RC analogue, normalized units
-          Iheat 0 u PULSE(0 2 0 1n 1n 0.2 1)
-          Rth u 0 1
-          Cth u 0 0.3
-          .control
-          tran 0.00005 10
-          meas tran peak MAX v(u) FROM=9 TO=10
-          meas tran trough MIN v(u) FROM=9 TO=10
-          wrdata rc_waveform.txt v(u)
-          quit
-          .endc
-          .end
-          EOF
-          set -o pipefail
-          ngspice -b benchmark.cir | tee spice.log
-          python - <<'PY'
-          import math,re
-          s=open("spice.log").read()
-          p=float(re.search(r"peak\s*=\s*([0-9.eE+-]+)",s).group(1))
-          t=float(re.search(r"trough\s*=\s*([0-9.eE+-]+)",s).group(1))
-          e=2*(-math.expm1(-.2/.3))/(-math.expm1(-1/.3))
-          q=e*math.exp(-.8/.3)
-          print("RC_RESULT",p,t,e,q,abs(p-e),abs(t-q))
-          assert abs(p-e)<1e-3 and abs(t-q)<1e-3
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: public-rc-benchmark
-          path: |
-            versions.txt
-            benchmark.cir
-            rc_waveform.txt
-            spice.log
+            coupled_modes.txt
+            coupled_modes.json
+            .github/workflows/public-source-qutip-20261130.yml
           retention-days: 90
