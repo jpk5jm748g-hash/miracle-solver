@@ -1,0 +1,111 @@
+name: Public square annulus and aromatic interaction benchmarks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-annular-interaction-reference.yml'
+permissions:
+  contents: read
+jobs:
+  annulus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install pinned FEM
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+          .venv/bin/pip freeze > environment.txt
+      - name: Fully developed unit square annular Stokes flow
+        run: |
+          set -euo pipefail
+          OPENBLAS_NUM_THREADS=1 .venv/bin/python - <<'PY' | tee annulus.log
+          import numpy as np, skfem
+          from skfem import MeshTri,Basis,ElementTriP1,BilinearForm,LinearForm,asm,condense,solve
+          from skfem.helpers import dot,grad
+          @BilinearForm
+          def a(u,v,w):return dot(grad(u),grad(v))
+          @LinearForm
+          def l(v,w):return v
+          print("VERSION",skfem.__version__)
+          for r in (.5,.75,.875,.9375):
+              last=0.
+              for n in (32,64,128):
+                  g=np.linspace(-.5,.5,n+1)
+                  m=MeshTri.init_tensor(g,g)
+                  centers=m.p[:,m.t].mean(axis=1)
+                  m=m.remove_elements(np.flatnonzero(np.max(np.abs(centers),axis=0)<r/2))
+                  b=Basis(m,ElementTriP1(),intorder=4)
+                  A=asm(a,b); f=asm(l,b); D=b.get_dofs().all()
+                  u=solve(*condense(A,f,D=D))
+                  q=f@u; e=u@(A@u)
+                  interior=np.setdiff1d(np.arange(b.N),D)
+                  residual=np.max(np.abs((A@u-f)[interior]))
+                  h=(1-r)/2; lower=4*(5/72)*r**3*h**3/(r*r+h*h)
+                  # Exact domain-monotone lower bound (trial on four rectangles),
+                  # full unit-square upper bound from a parallel-plate supersolution.
+                  print("ANNULUS",r,n,b.N,"Q",repr(q),"energy",repr(e),"trial_lower",repr(lower),"residual",repr(residual))
+                  assert abs(q-e)<1e-10 and residual<1e-9 and q>0 and q<1/12
+                  assert q>=last-1e-12
+                  last=q
+              assert q>=lower-1e-12
+          print("PASS generic fully-developed Stokes annulus, FEM convergence not interval certification")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: annulus-reference
+          path: |
+            annulus.log
+            environment.txt
+          retention-days: 90
+  interaction:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install pinned quantum chemistry solver
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+          .venv/bin/pip freeze > environment.txt
+      - name: Fixed geometry aromatic fragment interactions with water and formaldehyde
+        run: |
+          set -euo pipefail
+          OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python - <<'PY' | tee interaction.log
+          import math,pyscf
+          from pyscf import gto,scf,mp,lib
+          lib.num_threads(2)
+          A=[(s,(r*math.cos(i*math.pi/3),r*math.sin(i*math.pi/3),0.)) for s,r in (("C",1.397),("H",2.479)) for i in range(6)]
+          guests={"H2O":[("O",(0.,0.,0.)),("H",(.756,.586,0.)),("H",(-.756,.586,0.))],
+                  "H2CO":[("C",(0.,0.,0.)),("O",(1.21,0.,0.)),("H",(-.56,.96,0.)),("H",(-.56,-.96,0.))]}
+          def ghost(a):return [("ghost-"+s,x) for s,x in a]
+          def calc(a):
+              m=gto.M(atom=a,basis="def2-svp",unit="Angstrom",verbose=0)
+              hf=scf.RHF(m);hf.conv_tol=1e-10;eh=hf.kernel()
+              assert hf.converged
+              ec,_=mp.MP2(hf).kernel()
+              assert math.isfinite(ec)
+              return eh,eh+ec
+          print("VERSION",pyscf.__version__)
+          ea=calc(A)
+          for name,guest in guests.items():
+              eb=calc(guest)
+              for z in (3.2,3.8):
+                  B=[(s,(x,y,w+z)) for s,(x,y,w) in guest]
+                  eab=calc(A+B); eag=calc(A+ghost(B)); ebg=calc(ghost(A)+B)
+                  for i,method in enumerate(("HF","MP2")):
+                      un=(eab[i]-ea[i]-eb[i])*2625.49964
+                      cp=(eab[i]-eag[i]-ebg[i])*2625.49964
+                      print("INTERACTION",name,z,method,"raw_kJmol",un,"CP_kJmol",cp,"BSSE",cp-un,"energies_Ha",eab[i],ea[i],eb[i],eag[i],ebg[i])
+          print("PASS fixed geometry benzene fragment only; no adsorption free energy or surface kinetics")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: interaction-reference
+          path: |
+            interaction.log
+            environment.txt
+          retention-days: 90
