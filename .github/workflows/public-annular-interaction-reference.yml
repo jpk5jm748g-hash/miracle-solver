@@ -20,7 +20,7 @@ jobs:
       - name: Fully developed unit square annular Stokes flow
         run: |
           set -euo pipefail
-          OPENBLAS_NUM_THREADS=1 .venv/bin/python - <<'PY' | tee annulus.log
+          OPENBLAS_NUM_THREADS=1 .venv/bin/python - <<'PY' 2>&1 | tee annulus.log
           import numpy as np, skfem
           from skfem import MeshTri,Basis,ElementTriP1,BilinearForm,LinearForm,asm,condense,solve
           from skfem.helpers import dot,grad
@@ -31,7 +31,7 @@ jobs:
           print("VERSION",skfem.__version__)
           for r in (.5,.75,.875,.9375):
               last=0.
-              for n in (32,64,128):
+              for n in ((64,128,256) if r==.9375 else (32,64,128)):
                   g=np.linspace(-.5,.5,n+1)
                   m=MeshTri.init_tensor(g,g)
                   centers=m.p[:,m.t].mean(axis=1)
@@ -73,7 +73,7 @@ jobs:
       - name: Fixed geometry aromatic fragment interactions with water and formaldehyde
         run: |
           set -euo pipefail
-          OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python - <<'PY' | tee interaction.log
+          OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python - <<'PY' 2>&1 | tee interaction.log
           import math,pyscf
           from pyscf import gto,scf,mp,lib
           lib.num_threads(2)
