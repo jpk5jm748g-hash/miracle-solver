@@ -14,9 +14,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install pinned DEVSIM
+      - uses: actions/checkout@v4
+      - name: Install pinned DEVSIM and required BLAS
         run: |
+          set -euo pipefail
           mkdir -p device-raw
+          cp .github/workflows/public-device-circuit-energy-reference.yml device-raw/workflow.yml
+          sudo apt-get update
+          sudo apt-get install -y libopenblas-dev liblapack-dev
+          dpkg-query -W libopenblas-dev liblapack-dev > device-raw/blas.txt
+          echo 'DEVSIM_MATH_LIBS=libopenblas.so:liblapack.so:libblas.so' >> "$GITHUB_ENV"
           python -m pip install devsim==2.13.0 | tee device-raw/install.log
           python -m pip freeze > device-raw/environment.txt
       - name: Equilibrium normalized Poisson-Boltzmann junction reference
