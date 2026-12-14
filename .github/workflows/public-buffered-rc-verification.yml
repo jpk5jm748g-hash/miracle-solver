@@ -1,0 +1,69 @@
+name: Generic buffered RC transfer verification
+on:
+  push:
+    branches: [solver-buffered-rc-20261214]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rc-transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install ngspice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+      - name: Verify public generic two-pole reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd evidence
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > provenance.txt
+          ngspice --version > version.txt
+          dpkg-query -W ngspice >> version.txt
+          cat > rc.cir <<'EOF'
+          * Generic ideal two identical buffered RC stages; no proprietary geometry
+          Vin in 0 AC 1
+          R1 in n1 1000
+          C1 n1 0 1u
+          E1 b1 0 n1 0 1
+          R2 b1 out 1000
+          C2 out 0 1u
+          .control
+          set numdgt=15
+          set wr_singlescale
+          ac lin 2 10 20
+          let re_out=real(v(out))
+          let im_out=imag(v(out))
+          wrdata ac.tsv re_out im_out
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b rc.cir > ngspice.log 2>&1
+          cat > verify.py <<'PY'
+          import cmath, math, pathlib
+          lines=pathlib.Path("ac.tsv").read_text().splitlines()
+          rows=[list(map(float,line.split())) for line in lines if line.strip()]
+          assert len(rows)==2
+          for (f,re,im),expected in zip(rows,(10.,20.)):
+              assert abs(f-expected)<1e-8
+              ref=(1+2j*math.pi*f*.001)**-2
+              err=abs(complex(re,im)-ref)
+              print(f"f={f:.1f} Hz re={re:.15g} im={im:.15g} complex_abs_error={err:.12g}")
+              assert err<1e-8
+          print("PASS: generic ideal RC complex transfer")
+          PY
+          python3 verify.py | tee verification.txt
+          cat version.txt ac.tsv ngspice.log
+          sha256sum rc.cir verify.py ac.tsv ngspice.log verification.txt provenance.txt version.txt > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generic-buffered-rc-evidence
+          path: evidence/
+          retention-days: 90
