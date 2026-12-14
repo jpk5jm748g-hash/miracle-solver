@@ -1,0 +1,79 @@
+name: Public nonlinear Josephson cosine fixture
+on:
+  push:
+    branches: [public-josephson-cosine-20261214]
+permissions:
+  contents: read
+jobs:
+  spice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Install standard open-source circuit solver
+        run: |
+          mkdir -p output
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ngspice
+          ngspice --version | tee output/version.txt
+          dpkg-query -W ngspice | tee -a output/version.txt
+      - name: Nonlinear unforced cosine oscillator
+        run: |
+          python3 - <<'PY'
+          import math, pathlib, subprocess, json, platform
+          p=pathlib.Path('output')
+          f=5e9; w=2*math.pi*f; L=2e-9; C=1/(w*w*L)
+          phi=6.62607015e-34/(4*math.pi*1.602176634e-19)
+          ic=phi/L
+          result=[]
+          # theta = integrated voltage / phi; scaled 1-pF integrator for conditioning.
+          for a in (.2,.6,1.):
+              name='cosine_'+str(int(a*10))
+              deck=f'''Standard Josephson pendulum test
+          C0 v 0 {C:.17g} IC=0
+          Bjj v 0 I={ic:.17g}*sin(v(theta))
+          Ci theta 0 1p IC={a:.17g}
+          Bi 0 theta I={1e-12/phi:.17g}*v(v)
+          .options reltol=1e-9 abstol=1e-16 vntol=1e-11 method=trap
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          tran 0.1p 1.2n uic
+          wrdata {name}.dat v(theta) v(v)
+          quit
+          .endc
+          .end
+          '''
+              net=p/(name+'.cir'); net.write_text(deck)
+              r=subprocess.run(['ngspice','-b',str(net.resolve())],cwd=p,text=True,capture_output=True)
+              (p/(name+'.log')).write_text(r.stdout+r.stderr)
+              assert r.returncode==0,r.stderr
+              rows=[]
+              for line in (p/(name+'.dat')).read_text().splitlines():
+                  try: z=list(map(float,line.split()))
+                  except ValueError: continue
+                  if len(z)==3: rows.append(z)
+              assert len(rows)>1000
+              crosses=[]
+              for (t,x,v),(u,y,b) in zip(rows,rows[1:]):
+                  if x>0 and y<=0: crosses.append(t+(u-t)*x/(x-y))
+              assert len(crosses)>=3
+              measured=(crosses[-1]-crosses[0])/(len(crosses)-1)
+              ag,bg=1.,math.cos(a/2)
+              for _ in range(20): ag,bg=(ag+bg)/2,math.sqrt(ag*bg)
+              exact=1/(f*ag)
+              E0=1-math.cos(a)
+              energy=max(abs(.5*C*v*v/(ic*phi)+1-math.cos(x)-E0)/E0 for t,x,v in rows)
+              err=abs(measured/exact-1)
+              assert err<1e-4 and energy<1e-4,(a,err,energy)
+              result.append(dict(amplitude_rad=a,points=len(rows),period_s=measured,analytic_s=exact,relative_period_error=err,max_relative_energy_error=energy))
+          obj=dict(results=result,python=platform.python_version(),L=L,C=C,Ic=ic)
+          (p/'results.json').write_text(json.dumps(obj,indent=2))
+          print(json.dumps(obj))
+          PY
+      - name: Preserve raw decks and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-cosine-raw
+          path: output/
+          retention-days: 90
