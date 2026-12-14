@@ -1,0 +1,79 @@
+name: Public 8-Fe H-bearing SCF continuation diagnostic
+on:
+  push:
+    branches: ['benchmark-feh-v13-scf-20261214']
+    paths: ['.github/workflows/feh-v13-scf.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [bulkH, vacH]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - name: Install reproducible public electronic solver
+        run: |
+          python3 -m venv /tmp/feh
+          /tmp/feh/bin/pip install 'numpy==1.26.4' 'scipy==1.14.1' 'pyscf==2.11.0'
+          /tmp/feh/bin/pip freeze > environment.txt
+      - name: Smearing continuation at identical V12 finite-cell geometry
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          cat > diagnostic.py <<'PY'
+          import os,itertools,json,hashlib,pathlib
+          import numpy as np
+          import pyscf
+          from pyscf.pbc import gto,dft
+          from pyscf.pbc.scf import addons
+          from pyscf import lib
+          lib.num_threads(2)
+          case=os.environ["CASE"];vac=case.startswith("vac");n=8
+          a=2.8553;dims=(2,2,1)
+          fe=[tuple(a*(x+s) for x in c) for c in itertools.product(*(range(d) for d in dims)) for s in (0,.5)]
+          atoms=[("Fe",p) for p in (fe[1:] if vac else fe)]+[("H",(a*.5,a*.25,0))]
+          cell=gto.Cell();cell.atom=atoms;cell.a=np.diag(np.array(dims)*a);cell.unit="Angstrom"
+          cell.basis={"Fe":"gth-szv-molopt-sr","H":"gth-szv-molopt-sr"};cell.pseudo="gth-pbe"
+          cell.spin=2*(n-int(vac))+1;cell.precision=1e-5
+          cell.mesh=[37,37,21];cell.verbose=4;cell.max_memory=5000;cell.build()
+          meta=dict(n=n,case=case,atoms=atoms,cell_angstrom=cell.a.tolist(),spin=cell.spin,mesh=list(cell.mesh),nelec=list(cell.nelec),version=pyscf.__version__,numpy_version=np.__version__,basis_hash=hashlib.sha256(repr(cell._basis).encode()).hexdigest(),pseudo_hash=hashlib.sha256(repr(cell._pseudo).encode()).hexdigest())
+          pathlib.Path("metadata.json").write_text(json.dumps(meta,indent=2))
+          dm=None;results=[]
+          for j,(sigma,damp,shift,tol,cycles) in enumerate(((.12,.6,.15,1e-6,70),(.06,.5,.05,1e-7,80),(.03,.4,0.,1e-7,120))):
+              mf=dft.KUKS(cell,cell.make_kpts([1,1,1]));mf.xc="PBE";mf.exxdiv=None
+              mf.conv_tol=tol;mf.max_cycle=cycles;mf.diis_start_cycle=6;mf.diis_space=12;mf.damp=damp;mf.level_shift=shift
+              mf.init_guess="atom";mf.chkfile=f"stage{j}.chk"
+              mf=addons.smearing_(mf,sigma=sigma,method="fermi",fix_spin=True)
+              energy=mf.kernel(dm0=dm);dm=mf.make_rdm1()
+              np.savez_compressed(f"stage{j}.npz",dm=np.asarray(dm),mo_occ=np.asarray(mf.mo_occ),mo_energy=np.asarray(mf.mo_energy),mo_coeff=np.asarray(mf.mo_coeff))
+              row=dict(stage=j,sigma_Ha=sigma,shift_Ha=shift,converged=bool(mf.converged),energy_Ha=float(energy),free_energy_Ha=float(mf.e_free))
+              results.append(row)
+              pathlib.Path("results.json").write_text(json.dumps(dict(meta=meta,stages=results),indent=2))
+              print("CONTINUATION",json.dumps(row),flush=True)
+          print("FINAL_PBE",json.dumps(dict(meta=meta,stages=results)),flush=True)
+          assert results[-1]["converged"], "Final target smearing failed SCF convergence"
+          PY
+          set -o pipefail
+          /tmp/feh/bin/python -u diagnostic.py 2>&1 | tee scf.log
+      - name: Preserve successful and failed public diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scf-v13-${{ matrix.case }}
+          retention-days: 90
+          path: |
+            diagnostic.py
+            environment.txt
+            metadata.json
+            results.json
+            scf.log
+            stage*.npz
+            stage*.chk
