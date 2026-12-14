@@ -1,0 +1,106 @@
+name: Public canonical modular multiplier technology mapping
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/public-canonical-modular-mapping-20261214.yml'
+permissions:
+  contents: read
+jobs:
+  map:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Install standard free-runner tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends yosys iverilog z3
+          if apt-cache show opensta >/dev/null 2>&1; then sudo apt-get install -y --no-install-recommends opensta; fi
+      - name: Verify standard public arithmetic and map to pinned open library
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir results
+          cd results
+          { yosys -V; z3 --version; iverilog -V 2>/dev/null | sed -n '1,2p'; if command -v sta >/dev/null; then sta -version; fi; } | tee versions.txt
+          curl --fail --retry 2 -sSL https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow-scripts/4106cd30ffc33f2bd89ecbbbb95437864e625f5d/flow/platforms/nangate45/lib/NangateOpenCellLibrary_typical.lib -o nangate.lib
+          test "$(git hash-object nangate.lib)" = 90e4afb274cfc6514c587c434c77903d554117d1
+          sha256sum nangate.lib > lib.sha256
+          cat > digit.smt2 <<'EOF'
+          (set-logic QF_LIA)
+          (declare-const r Int)
+          (declare-const b Int)
+          (assert (and (<= 0 r) (< r 3329) (<= 0 b) (<= b 1)))
+          (define-fun v () Int (+ (* 2 r) b))
+          (define-fun w () Int (ite (>= v 3329) (- v 3329) v))
+          (assert (or (< w 0) (>= w 3329) (not (= w (mod v 3329)))))
+          (check-sat)
+          EOF
+          z3 digit.smt2 | tee digit.log
+          test "$(cat digit.log)" = unsat
+          cat > mul.v <<'EOF'
+          module direct(input [11:0] a,b,output [11:0] y);
+          wire [23:0] x=a*b;
+          assign y=x%24'd3329;
+          endmodule
+          module truncated(input [11:0] a,b,output [11:0] y);
+          wire [23:0] x=a*b;
+          wire [24:0] p=x[23:12]*13'd5039;
+          wire [12:0] t=p[24:12];
+          wire [23:0] r=x-t*24'd3329;
+          wire [23:0] z=(r >= 24'd6658) ? (r-24'd6658) : ((r >= 24'd3329) ? (r-24'd3329) : r);
+          assign y=z[11:0];
+          endmodule
+          module restoring(input [11:0] a,b,output [11:0] y);
+          wire [23:0] x=a*b;
+          wire [299:0] rs;
+          assign rs[11:0]=12'd0;
+          genvar i;
+          generate for (i=0;i<24;i=i+1) begin: g
+            wire [12:0] v={rs[12*i +:12],x[23-i]};
+            assign rs[12*(i+1) +:12]=(v >= 13'd3329) ? (v-13'd3329) : v;
+          end endgenerate
+          assign y=rs[288 +:12];
+          endmodule
+          EOF
+          cat > tb.v <<'EOF'
+          module tb;
+          reg [11:0] a,b;
+          wire [11:0] yr,yt,yd;
+          direct d(a,b,yd);
+          truncated t(a,b,yt);
+          restoring r(a,b,yr);
+          integer i;
+          reg [31:0] state=32'h13579bdf;
+          initial begin
+            for(i=0;i<65536;i=i+1) begin
+              state=1664525*state+1013904223; a=state%3329;
+              state=1664525*state+1013904223; b=state%3329;
+              #1;
+              if(yd!==((a*b)%3329) || yt!==yd || yr!==yd) $fatal(1,"mismatch");
+            end
+            a=3328;b=3328;#1;if(yr!==12'd1||yt!==12'd1||yd!==12'd1)$fatal(1,"boundary");
+            $display("65536 sampled canonical pairs plus maximal pair PASS");
+            $finish;
+          end
+          endmodule
+          EOF
+          iverilog -g2012 -s tb -o /tmp/sim mul.v tb.v
+          vvp /tmp/sim | tee sim.log
+          for top in direct truncated restoring; do
+            yosys -Q -p "read_verilog mul.v; synth -flatten -noabc -top $top; abc -liberty nangate.lib; clean; stat -liberty nangate.lib; write_verilog -noattr -noexpr $top.mapped.v" > "$top.map.log"
+            echo "MAPPED $top"
+            tail -n 35 "$top.map.log"
+            if command -v sta >/dev/null; then
+              printf '%s\n' 'read_liberty nangate.lib' "read_verilog $top.mapped.v" "link_design $top" 'create_clock -name virtual -period 10' 'set_input_delay -clock virtual 0 [all_inputs]' 'set_output_delay -clock virtual 0 [all_outputs]' 'set_input_transition 0.05 [all_inputs]' 'set_load 5 [all_outputs]' 'report_checks -path_delay max -format full_clock_expanded -digits 5' 'exit' > "$top.sta.tcl"
+              sta -exit "$top.sta.tcl" > "$top.sta.log" 2>&1
+              tail -n 18 "$top.sta.log"
+            fi
+          done
+          sha256sum *.v *.smt2 *.log *.txt *.lib > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-canonical-modular-mapping
+          path: results/
+          retention-days: 90
