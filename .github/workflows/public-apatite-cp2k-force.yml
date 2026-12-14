@@ -1,0 +1,146 @@
+name: Public ordered apatite force and cutoff audit
+on:
+  push:
+    branches: [public-apatite-pbe-20261201]
+    paths: ['.github/workflows/public-apatite-cp2k-force.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gpw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cutoff: [600, 800]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      CUTOFF: ${{ matrix.cutoff }}
+    steps:
+      - name: Install distribution CP2K and record dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cp2k
+          dpkg-query -W 'cp2k*' > solver_versions.txt
+          cat solver_versions.txt
+          cp2k --version | tee cp2k_version.txt
+      - name: Generate public fixed stoichiometric crystal input
+        run: |
+          python3 - <<'PY'
+          import os,math,json,pathlib,subprocess
+          from collections import Counter
+          a,c=9.4234,6.8869
+          def orbit(f):
+              out=set()
+              for _ in range(6):
+                  x,y,z=f
+                  for w in [(x,y,z),(x,y,.5-z)]:
+                      out.add(tuple(round(v%1,9)%1 for v in w))
+                  f=(x-y,x,z+.5)
+              return sorted(out)
+          seeds=[('Ca',(1/3,2/3,0)),('Ca',(.25,-.0055,.25)),('P',(.3984,.3695,.25)),('O',(.3285,.4885,.25)),('O',(.5851,.4600,.25)),('O',(.3432,.2570,.068))]
+          sites=[(s,f) for s,p in seeds for f in orbit(p)]
+          for z in [.193,.693]: sites.extend([('O',(0,0,z)),('H',(0,0,z+.97/c))])
+          assert Counter(s for s,f in sites)=={'Ca':10,'P':6,'O':26,'H':2}
+          files=subprocess.check_output(['dpkg','-L','cp2k-data'],text=True).splitlines()
+          basis=next(f for f in files if f.endswith('/BASIS_MOLOPT'))
+          pseudo=next(f for f in files if f.endswith('/GTH_POTENTIALS'))
+          coord='\n'.join(f'      {s} {x:.10f} {y:.10f} {z:.10f}' for s,(x,y,z) in sites)
+          kinds='\n'.join(f'    &KIND {s}\n      BASIS_SET DZVP-MOLOPT-SR-GTH\n      POTENTIAL GTH-PBE-q{q}\n    &END KIND' for s,q in [('Ca',10),('P',5),('O',6),('H',1)])
+          cutoff=int(os.environ['CUTOFF'])
+          inp=f"""&GLOBAL
+            PROJECT apatite
+            RUN_TYPE ENERGY_FORCE
+            PRINT_LEVEL MEDIUM
+          &END GLOBAL
+          &FORCE_EVAL
+            METHOD QUICKSTEP
+            &DFT
+              BASIS_SET_FILE_NAME {basis}
+              POTENTIAL_FILE_NAME {pseudo}
+              CHARGE 0
+              MULTIPLICITY 1
+              &MGRID
+                CUTOFF {cutoff}
+                REL_CUTOFF 60
+                NGRIDS 4
+              &END MGRID
+              &QS
+                METHOD GPW
+                EPS_DEFAULT 1.0E-10
+              &END QS
+              &SCF
+                SCF_GUESS ATOMIC
+                EPS_SCF 1.0E-7
+                MAX_SCF 150
+                &OT
+                  MINIMIZER DIIS
+                  PRECONDITIONER FULL_ALL
+                  ENERGY_GAP 0.1
+                &END OT
+                &OUTER_SCF
+                  MAX_SCF 3
+                  EPS_SCF 1.0E-7
+                &END OUTER_SCF
+              &END SCF
+              &XC
+                &XC_FUNCTIONAL PBE
+                &END XC_FUNCTIONAL
+              &END XC
+            &END DFT
+            &SUBSYS
+              &CELL
+                A {a} 0 0
+                B {-a/2} {a*math.sqrt(3)/2} 0
+                C 0 0 {c}
+                PERIODIC XYZ
+              &END CELL
+              &COORD
+                SCALED T
+          {coord}
+              &END COORD
+          {kinds}
+            &END SUBSYS
+          &END FORCE_EVAL
+          """
+          pathlib.Path('apatite.inp').write_text(inp)
+          pathlib.Path('geometry.json').write_text(json.dumps(dict(scope='public fixed ideal ordered hydroxyl reference, Gamma-only GPW PBE, no structural or k-point convergence claim',source='10.18280/acsm.450106',cell_A=[[a,0,0],[-a/2,a*math.sqrt(3)/2,0],[0,0,c]],sites=sites,cutoff_Ry=cutoff,basis=basis,pseudopotentials=pseudo),indent=2))
+          PY
+      - name: Run CP2K
+        run: |
+          set +e
+          timeout 1200s cp2k -i apatite.inp -o apatite.out
+          rc=$?
+          echo "$rc" > exitcode.txt
+          tail -n 100 apatite.out || true
+          python3 - <<'PY'
+          import json,re,pathlib,os
+          p=pathlib.Path('apatite.out')
+          s=p.read_text(errors='replace') if p.exists() else ''
+          e=re.findall(r'ENERGY\|.*?([-+]?\d+\.\d+(?:[Ee][-+]?\d+)?)\s*$',s,re.M)
+          converged='SCF run converged' in s and 'SCF run NOT converged' not in s
+          rc=int(pathlib.Path('exitcode.txt').read_text())
+          row=dict(cutoff_Ry=int(os.environ['CUTOFF']),exitcode=rc,scf_converged=converged,energy_Ha=float(e[-1]) if e and converged and rc==0 else None,scope='finite fixed Gamma GPW reference; no independent global minimizer or continuum certificate')
+          print('RESULT_JSON='+json.dumps(row))
+          pathlib.Path('result.json').write_text(json.dumps(row,indent=2))
+          assert rc==0 and converged and row['energy_Ha'] is not None
+          assert 'ATOMIC FORCES in [a.u.]' in s, 'missing atomic-force table'
+          PY
+      - name: Archive all inputs and outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-apatite-force-${{ matrix.cutoff }}
+          path: |
+            apatite-frc-1.xyz
+            apatite.inp
+            apatite.out
+            geometry.json
+            solver_versions.txt
+            cp2k_version.txt
+            exitcode.txt
+            result.json
+          retention-days: 90
