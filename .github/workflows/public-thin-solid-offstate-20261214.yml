@@ -1,0 +1,101 @@
+name: Public thin-solid and open-port admittance regression
+on:
+  push:
+    branches: ['public-thin-solid-offstate-20261214']
+    paths: ['.github/workflows/public-thin-solid-offstate-20261214.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        run: |
+          mkdir -p evidence
+          python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-fem==11.0.0
+          python -m pip freeze > evidence/environment.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          ngspice --version > evidence/ngspice_version.txt
+      - name: Vector elasticity and residual
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > evidence/thin.py <<'PY'
+          import json, numpy as np, skfem, os
+          from skfem import MeshTet, Basis, ElementVector, ElementTetP2, asm, condense, solve
+          from skfem.models.elasticity import linear_elasticity, lame_parameters
+          E,nu,delta=1.,.3,1e-5
+          lam,G=lame_parameters(E,nu)
+          rows=[]
+          for length,thick in [(3.,.2),(6.,.1)]:
+              I=thick**3/12; area=thick
+              lower=1/(length**3/(12*E*I)+1.2*length/(G*area))
+              upper=12*(lam+2*G)*I/length**3
+              for nx in [24,48]:
+                  mesh=MeshTet.init_tensor(np.linspace(0,length,nx+1),np.linspace(-.5,.5,5),np.linspace(-thick/2,thick/2,3))
+                  b=Basis(mesh,ElementVector(ElementTetP2()))
+                  K=asm(linear_elasticity(lam,G),b)
+                  left=b.get_dofs(lambda x:np.isclose(x[0],0))
+                  right=b.get_dofs(lambda x:np.isclose(x[0],length))
+                  D=np.union1d(left.all(),right.all())
+                  v=np.zeros(b.N);v[right.all(['u^3'])]=delta
+                  u=solve(*condense(K,np.zeros(b.N),x=v,D=D))
+                  r=K@u;k=float(u@r/delta**2)
+                  free=np.setdiff1d(np.arange(b.N),D)
+                  res=float(np.linalg.norm(r[free],np.inf))
+                  row=dict(length=length,thickness=thick,nx=nx,dofs=int(b.N),k=k,lower=lower,upper=upper,residual=res,in_bracket=bool(lower*.999999<=k<=upper*1.000001))
+                  rows.append(row);print(row,flush=True)
+                  assert res<1e-9 and k>=lower*.999999
+          # An upper-bracket violation by a discrete solution is a mesh/locking diagnostic,
+          # not a contradiction of the continuum trial bound; report without suppressing it.
+          with open('evidence/thin.json','w') as f:json.dump(dict(commit=os.environ['GITHUB_SHA'],version=skfem.__version__,rows=rows),f,indent=2)
+          PY
+          python evidence/thin.py | tee evidence/thin.log
+      - name: Open switch with capacitive leakage
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > evidence/off.cir <<'EOF'
+          Generic open-port leakage benchmark
+          Vemf a 0 AC 1
+          Rcoil a b 3
+          Lcoil b c 10m
+          Roff c 0 1meg
+          Coff c 0 1n
+          .control
+          set wr_singlescale
+          ac dec 20 10 10000
+          wrdata evidence/off.dat i(Vemf)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b evidence/off.cir | tee evidence/off.log
+          python - <<'PY'
+          import numpy as np,json
+          arr=np.loadtxt('evidence/off.dat'); f=arr[:,0]; w=2*np.pi*f
+          Y=1/(3+1j*w*.01+1/(1e-6+1j*w*1e-9))
+          got=-(arr[:,1]+1j*arr[:,2])
+          err=float(np.max(abs(got-Y)/abs(Y)))
+          out=dict(points=len(f),max_relative_complex_error=err,min_real_Y=float(Y.real.min()),max_real_Y=float(Y.real.max()))
+          assert err<1e-6 and Y.real.min()>0
+          print(out)
+          with open('evidence/off.json','w') as f:json.dump(out,f,indent=2)
+          PY
+          cd evidence
+          sha256sum * > SHA256SUMS.tmp
+          mv SHA256SUMS.tmp SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-thin-off-evidence
+          path: evidence/
+          retention-days: 90
