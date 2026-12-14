@@ -1,0 +1,93 @@
+name: Public gravitational memory posterior archive audit
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['.github/workflows/public-memory-posterior-audit-20261214.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '2'
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reproduce descriptive statistics from published posterior draws
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pip install requests numpy h5py scipy xarray h5netcdf arviz
+          mkdir -p audit
+          python -m pip freeze > audit/requirements-run.txt
+          python - <<'PY' 2>&1 | tee audit/run.log
+          import pathlib, requests, hashlib, zipfile, json, io, os, platform
+          import numpy as np, h5py, xarray as xr
+          from scipy.stats import norm
+          import arviz as az
+          p=pathlib.Path('audit')
+          result={'source':'https://zenodo.org/records/20734696','scope':'descriptive reprocessing of published draws; not a new inference from strain','python':platform.python_version(),'numpy':np.__version__,'arviz':az.__version__}
+          def download(url,filename,md5,cap):
+              f=p/filename; n=0
+              with requests.get(url,stream=True,timeout=(20,90)) as r:
+                  r.raise_for_status()
+                  with f.open('wb') as out:
+                      for b in r.iter_content(1024**2):
+                          n+=len(b)
+                          if n>cap:raise RuntimeError('size cap')
+                          out.write(b)
+              actual=hashlib.file_digest(f.open('rb'),'md5').hexdigest()
+              assert actual==md5,(filename,actual)
+              return f,hashlib.file_digest(f.open('rb'),'sha256').hexdigest()
+          f,sha=download('https://zenodo.org/records/20734696/files/hierarchical_results.zip?download=1','hierarchical_results.zip','5f030d91d63ea41bba7f8f664a4ebfdf',40_000_000)
+          result['archive_sha256']=sha
+          code,cs=download('https://zenodo.org/records/20734873/files/farr%2FMemory-v1.1.0.zip?download=1','upstream-code-v1.1.0.zip','75257c937ec0f4d0ca820afb41f2507e',10_000_000)
+          result['upstream_code_sha256']=cs
+          result['posterior_files']={}
+          result['forecast_csv_files']={}
+          with zipfile.ZipFile(f) as z:
+              for name in z.namelist():
+                  if name.endswith('forecast_A_parametric.csv'):
+                      lines=z.read(name).decode(errors='replace').splitlines()
+                      result['forecast_csv_files'][name]={'rows':len(lines),'header':lines[:2],'tail':lines[-2:]}
+                  if not name.endswith('.nc'):continue
+                  data=z.read(name); q=p/'inspect.nc';q.write_bytes(data)
+                  row={}
+                  with h5py.File(q) as h:
+                      row['root_groups']=list(h.keys())
+                  try:
+                      with xr.open_dataset(q,engine='h5netcdf',group='posterior') as ds:
+                          row['variables']={}
+                          for k,v in ds.data_vars.items():
+                              arr=np.asarray(v.values)
+                              entry={'shape':list(arr.shape),'dims':list(v.dims),'attrs':{key:str(val) for key,val in v.attrs.items()}}
+                              if arr.ndim==2 and set(v.dims)=={'chain','draw'} and np.issubdtype(arr.dtype,np.number) and np.isfinite(arr).all():
+                                  a=np.asarray(v.transpose('chain','draw').values,float)
+                                  flat=a.ravel()
+                                  entry.update({'n':len(flat),'mean':float(flat.mean()),'std':float(flat.std(ddof=1)),'quantiles_2p5_16_50_84_97p5':np.quantile(flat,[.025,.16,.5,.84,.975]).tolist(),'fraction_gt0':float(np.mean(flat>0)),'fraction_gt1':float(np.mean(flat>1))})
+                                  if a.shape[0]>1 and a.shape[1]>7:
+                                      entry['rhat']=float(az.rhat(a))
+                                      entry['ess_bulk']=float(az.ess(a,method='bulk'))
+                                      entry['ess_tail']=float(az.ess(a,method='tail'))
+                              row['variables'][k]=entry
+                  except Exception as e:row['error']=repr(e)
+                  result['posterior_files'][name]=row
+                  q.unlink()
+          result['workflow_sha']=os.environ['SOURCE_SHA']
+          url='https://raw.githubusercontent.com/jpk5jm748g-hash/miracle-solver/'+os.environ['SOURCE_SHA']+'/.github/workflows/public-memory-posterior-audit-20261214.yml'
+          rr=requests.get(url,timeout=30);rr.raise_for_status();(p/'workflow.yml').write_bytes(rr.content)
+          (p/'results.json').write_text(json.dumps(result,indent=2,allow_nan=False))
+          print('POSTERIOR_AUDIT',json.dumps(result),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-memory-posterior-audit
+          path: audit/
+          retention-days: 90
+          if-no-files-found: error
