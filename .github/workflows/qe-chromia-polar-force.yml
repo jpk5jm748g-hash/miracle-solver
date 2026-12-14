@@ -1,0 +1,123 @@
+name: Public chromia finite displacement force probes
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qe-chromia-polar-force.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  force:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        axis: [x, z]
+        step: ['-0.02', '-0.01', '0.01', '0.02']
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: >-
+            qe=7.6=mpi_openmpi_hdb26816_104
+            python=3.12
+          init-shell: bash
+      - name: Scalar fixed-cell chromia polar displacement diagnostic
+        env:
+          OMP_NUM_THREADS: 1
+          AXIS: ${{ matrix.axis }}
+          STEP: ${{ matrix.step }}
+          OMPI_MCA_pml: ob1
+          OMPI_MCA_btl: self,sm,tcp
+        run: |
+          micromamba list > environment.txt
+          mkdir -p pseudo scratch
+          base=https://pseudopotentials.quantum-espresso.org/upf_files
+          curl -fL --retry 2 "$base/Cr.pbe-spn-kjpaw_psl.1.0.0.UPF" -o pseudo/Cr.UPF
+          curl -fL --retry 2 "$base/O.pbe-n-kjpaw_psl.1.0.0.UPF" -o pseudo/O.UPF
+          sha256sum pseudo/*.UPF > pseudo.sha256
+          cat > scf.in <<'EOF'
+          &CONTROL
+           calculation='scf', prefix='chromia', pseudo_dir='./pseudo', outdir='./scratch', tstress=.true., tprnfor=.true.
+          /
+          &SYSTEM
+           ibrav=0, nat=10, ntyp=3, ecutwfc=50, ecutrho=500,
+           nspin=2, starting_magnetization(1)=0.25, starting_magnetization(2)=-0.25, tot_magnetization=0,
+           occupations='fixed', nosym=.false.
+          /
+          &ELECTRONS
+           conv_thr=1.0d-9, mixing_beta=0.25, electron_maxstep=100
+          /
+          ATOMIC_SPECIES
+          CrA 51.9961 Cr.UPF
+          CrB 51.9961 Cr.UPF
+          O 15.999 O.UPF
+          CELL_PARAMETERS bohr
+           4.669301425 -2.695838549 8.691732254
+           0.000000000 5.391677097 8.691732254
+          -4.669301425 -2.695838549 8.691732254
+          ATOMIC_POSITIONS crystal
+          CrA .1546822 .1546822 .1546822
+          CrB .3453195 .3453195 .3453195
+          CrA .6546804 .6546804 .6546804
+          CrB .8453178 .8453178 .8453178
+          O .5616358 .9383645 .25
+          O .9383645 .25 .5616358
+          O .25 .5616358 .9383645
+          O .4383642 .0616355 .75
+          O .0616355 .75 .4383642
+          O .75 .4383642 .0616355
+          K_POINTS automatic
+          1 1 1 0 0 0
+          EOF
+          python3 - <<'PY'
+          import os, math, pathlib
+          from decimal import Decimal
+          p=pathlib.Path("scf.in"); s=p.read_text()
+          a=s.split("CELL_PARAMETERS bohr\n")[1].split("ATOMIC_POSITIONS crystal\n")[0].strip().splitlines()
+          cell=[list(map(float,row.split())) for row in a]
+          head,rest=s.split("ATOMIC_POSITIONS crystal\n")
+          atoms=rest.split("K_POINTS automatic")[0].strip().splitlines()
+          axis={"x":0,"z":2}[os.environ["AXIS"]]
+          h=float(Decimal(os.environ["STEP"]))/0.529177210903
+          assert abs(Decimal(os.environ['STEP'])) in (Decimal('0.01'),Decimal('0.02'))
+          out=[]
+          for row in atoms:
+              label,*f=row.split(); f=list(map(float,f))
+              xyz=[sum(f[i]*cell[i][j] for i in range(3)) for j in range(3)]
+              # Zero unweighted translation: 4 Cr*(1) + 6 O*(-2/3) = 0.
+              xyz[axis]+=h*(1.0 if label.startswith("Cr") else -2.0/3.0)
+              out.append(label+" "+" ".join(f"{x:.12f}" for x in xyz))
+          assert len(out)==10
+          p.write_text(head.replace("nosym=.false.","nosym=.true.")+"ATOMIC_POSITIONS bohr\n"+"\n".join(out)+"\nK_POINTS automatic\n2 2 2 0 0 0\n")
+          PY
+          cat scf.in
+          set +e
+          timeout 720 mpirun -np 2 pw.x -in scf.in > scf.out 2> scf.stderr
+          rc=$?
+          set -e
+          echo "$rc" > exit-code.txt
+          tail -n 150 scf.out
+          tail -n 30 scf.stderr
+          test "$rc" = 0
+          grep -q 'convergence has been achieved' scf.out
+          grep -q 'JOB DONE' scf.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qe-r09-polar-${{ matrix.axis }}-${{ matrix.step }}
+          retention-days: 90
+          path: |
+            *.in
+            *.out
+            *.stderr
+            *exit-code.txt
+            environment.txt
+            pseudo.sha256
+            chromia.dyn*
+            scratch/chromia.save/data-file-schema.xml
+          if-no-files-found: warn
