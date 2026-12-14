@@ -1,0 +1,86 @@
+name: Generic compact-domain width exchange and central-slow profile
+on:
+  push:
+    branches: ['benchmark/adiabatic-width-swap-20261212']
+    paths: ['.github/workflows/stacked-guide-profile-r10.yml']
+permissions:
+  contents: read
+jobs:
+  fdtd:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {L: 32, res: 16, gap: 0.25, profile: cubic}
+          - {L: 24, res: 10, gap: 0.25, profile: slow}
+          - {L: 24, res: 12, gap: 0.25, profile: slow}
+          - {L: 24, res: 12, gap: 0.27, profile: slow}
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-meep python3-numpy
+      - name: Normalized scattering with time-window comparison
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          dpkg-query -W python3-meep python3-numpy > results/versions.txt
+          cat > results/profile.py <<'PY'
+          import meep as mp
+          import math,json,sys
+          L=float(sys.argv[1]); res=int(sys.argv[2]); gap=float(sys.argv[3]); profile=sys.argv[4]
+          f=1/1.55; core=mp.Medium(index=2.0); h=(.4+gap)/2
+          left=-L/2; right=L/2; sx=L+10; sy=4.8; sz=4.4; pml=.8
+          wide=1.05; narrow=.28; nx=math.ceil(L/.2)
+          def s(t):
+              if profile=='cubic': return t*t*(3-2*t)
+              return t-.15*math.sin(2*math.pi*t)/(2*math.pi)-.85*math.sin(4*math.pi*t)/(4*math.pi)
+          def widths(t): return wide-(wide-narrow)*s(t),narrow+(wide-narrow)*s(t)
+          def geom(coupled):
+              a=[]
+              for j,sign in enumerate((-1,1)):
+                  wi=widths(0)[j]; wo=widths(1)[j] if coupled else wi
+                  for x0,x1,w in [(-sx/2-1,left,wi),(right,sx/2+1,wo)]:
+                      a.append(mp.Block(center=mp.Vector3((x0+x1)/2,sign*h,0),size=mp.Vector3(x1-x0,.4,w),material=core))
+                  n=nx if coupled else 1
+                  for i in range(n):
+                      x0=left+L*i/n; x1=left+L*(i+1)/n
+                      w=widths((i+.5)/n)[j] if coupled else wi
+                      a.append(mp.Block(center=mp.Vector3((x0+x1)/2,sign*h,0),size=mp.Vector3(x1-x0,.4,w),material=core))
+              return a
+          def run(coupled,minus=None):
+              sim=mp.Simulation(cell_size=mp.Vector3(sx,sy,sz),boundary_layers=[mp.PML(pml)],geometry=geom(coupled),
+                   default_material=mp.Medium(index=1.444),resolution=res,
+                   sources=[mp.EigenModeSource(src=mp.GaussianSource(f,fwidth=.24),center=mp.Vector3(left-3.4,0,0),size=mp.Vector3(0,3,2.6),direction=mp.X,eig_band=1,eig_parity=mp.ODD_Z,eig_kpoint=mp.Vector3(1,0,0),eig_match_freq=True,eig_resolution=32)],
+                   symmetries=[mp.Mirror(mp.Z,phase=-1)])
+              def flux(x,y=0,w=3): return sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(x,y,0),size=mp.Vector3(0,w,2.6),direction=mp.X))
+              mi=flux(left-1.6); mo=flux(right+1.6); up=flux(right+1.6,.75,1.5); dn=flux(right+1.6,-.75,1.5)
+              if minus is not None: sim.load_minus_flux_data(mi,minus)
+              def vals():return [float(mp.get_fluxes(m)[0]) for m in (mi,mo,up,dn)]
+              sim.run(until_after_sources=2.1*L+55)
+              early=vals()
+              sim.run(until=20)
+              final=vals(); data=sim.get_flux_data(mi); coeff=[]; ks=[]
+              for m in (mi,mo):
+                  a=sim.get_eigenmode_coefficients(m,[1],eig_parity=mp.ODD_Z,eig_resolution=32)
+                  coeff.append([float(abs(v)**2) for v in a.alpha[0,0,:]])
+                  ks.append([float(a.kpoints[0].x),float(a.kpoints[0].y),float(a.kpoints[0].z)])
+              sim.reset_meep()
+              return early,final,coeff,ks,data
+          e0,v0,a0,k0,d=run(False); e1,v1,a1,k1,_=run(True,d)
+          P=a0[0][0]; assert P>0 and v0[0]>0 and e0[0]>0
+          r=dict(length_um=L,resolution=res,gap_um=gap,profile=profile,domain_um=[sx,sy,sz],pml_um=pml,reference_early=e0,reference_flux=v0,reference_modes=a0,reference_k=k0,coupled_early=e1,coupled_flux=v1,coupled_modes=a1,coupled_k=k1,modal_power=a1[1][0]/P,reference_modal_power=a0[1][0]/P,reflected_mode=a1[0][1]/P,net_flux=v1[1]/v0[0],upper_flux=v1[2]/v0[0],lower_flux=v1[3]/v0[0],flux_reflection=-v1[0]/v0[0],late_net_flux_change=abs(v1[1]/v0[0]-e1[1]/e0[0]),note="Changed numerical domain and window; numerical evidence only. No continuum bound.")
+          open('results/result.json','w').write(json.dumps(r,indent=2))
+          print('PROFILE_RESULT',json.dumps(r),flush=True)
+          PY
+          /usr/bin/python3 results/profile.py ${{ matrix.L }} ${{ matrix.res }} ${{ matrix.gap }} ${{ matrix.profile }} | tee results/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-${{ matrix.L }}-${{ matrix.res }}-${{ matrix.gap }}-${{ matrix.profile }}
+          path: results/
+          retention-days: 90
