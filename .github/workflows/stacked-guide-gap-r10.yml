@@ -1,0 +1,60 @@
+name: Stacked dielectric crossover modal-gap benchmark
+on:
+  push:
+    branches: ['benchmark/adiabatic-width-swap-20261212']
+    paths: ['.github/workflows/stacked-guide-gap-r10.yml']
+permissions:
+  contents: read
+jobs:
+  mpb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        gap: [0.20, 0.25, 0.30]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mpb
+      - name: Equal-width crossover, vector parity branches
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          dpkg-query -W mpb > results/versions.txt
+          cat > results/gap.ctl <<'CTL'
+          (define-param res 24)
+          (define-param gap 0.25)
+          (define-param lambda0 1.55)
+          (define-param w 0.665)
+          (define-param span 5)
+          (set! geometry-lattice (make lattice (size no-size span span)))
+          (set! resolution res)
+          (set! num-bands 1)
+          (set! tolerance 1e-9)
+          (set! default-material (make dielectric (index 1.444)))
+          (define h (/ (+ .4 gap) 2))
+          (set! geometry (list
+            (make block (center 0 (- h) 0) (size infinity .4 w) (material (make dielectric (index 2))))
+            (make block (center 0 h 0) (size infinity .4 w) (material (make dielectric (index 2))))))
+          (define ke (find-k (+ ODD-Z EVEN-Y) (/ 1 lambda0) 1 1 (vector3 1 0 0) 1e-7 1.02 .75 1.4))
+          (define ko (find-k (+ ODD-Z ODD-Y) (/ 1 lambda0) 1 1 (vector3 1 0 0) 1e-7 1.02 .75 1.4))
+          (display "CROSSOVER ") (display res) (display " ") (display gap) (display " ") (display lambda0) (display " ") (display w) (display " ") (display span) (display " ") (display ke) (display " ") (display ko) (newline)
+          CTL
+          for r in 24 40; do
+            for lam in 1.53 1.55 1.57; do
+              mpb res=$r gap=${{ matrix.gap }} lambda0=$lam results/gap.ctl | tee results/gap-$r-$lam.log
+              grep '^CROSSOVER ' results/gap-$r-$lam.log
+            done
+          done
+          mpb res=40 gap=${{ matrix.gap }} lambda0=1.55 span=6 results/gap.ctl | tee results/gap-40-1.55-span6.log
+          grep '^CROSSOVER ' results/gap-40-1.55-span6.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crossover-gap-${{ matrix.gap }}
+          path: results/
+          retention-days: 90
