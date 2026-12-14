@@ -1,0 +1,115 @@
+name: Generic 3D shell and switching regression
+on:
+  push:
+    branches: [solver-generic-shell-r09-20261214]
+    paths: ['.github/workflows/generic-shell-r09.yml']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: g4
+          create-args: >-
+            geant4=11.3.2
+            cmake
+            cxx-compiler
+          cache-environment: false
+      - name: Build generic shell transport
+        shell: micromamba-shell {0}
+        run: |
+          cd generic/r09
+          cat > CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.16)
+          project(shell LANGUAGES CXX)
+          find_package(Geant4 REQUIRED)
+          include(${Geant4_USE_FILE})
+          add_executable(shell shell.cc)
+          target_link_libraries(shell PRIVATE ${Geant4_LIBRARIES})
+          EOF
+          cmake -S . -B build
+          cmake --build build -j2
+          micromamba list > packages.txt
+          i=0
+          for mode in '0 0' '5 0' '5 2'; do
+            for e in 50 100; do
+              for a in 0 45; do
+                for cut in 1 .1; do
+                  ./build/shell $mode $e $a $cut $i 500 > case_$i.log 2>&1
+                  i=$((i+1))
+                done
+              done
+            done
+          done
+          python - <<'PY'
+          import csv,glob,json,statistics
+          out=[]
+          for f in sorted(glob.glob('events_*.csv')):
+              a=list(csv.DictReader(open(f)));assert len(a)==500
+              ed=[sum(float(x['e'+str(i)]) for i in range(3)) for x in a]
+              assert all(0<=v<=float(a[0]['E_MeV'])+1e-6 for v in ed)
+              for x in a:
+                  assert all(0<=float(x['s'+str(i)])<=float(x['e'+str(i)])+1e-9 for i in range(3))
+              out.append(dict(case=int(a[0]['case']),wall=float(a[0]['wall_mm']),bore=float(a[0]['bore_mm']),energy=float(a[0]['E_MeV']),angle=float(a[0]['angle_deg']),cut=float(a[0]['cut_mm']),n=len(a),mean=statistics.mean(ed),se=statistics.stdev(ed)/len(a)**.5,neutrons=sum(int(x['neutrons']) for x in a)))
+          out.sort(key=lambda x:x['case']);assert len(out)==24
+          json.dump(out,open('summary.json','w'),indent=2)
+          print(json.dumps(out))
+          PY
+      - name: Generic switching benchmark
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          cd generic/r09
+          ngspice --version > spice_version.txt
+          python3 - <<'PY'
+          import subprocess,math,itertools,pathlib,re,json
+          out=[]
+          for i,(r,c,i0) in enumerate(itertools.product([50,100],[1e-6,1e-5],[0,1e-3])):
+              tau=r*c;t=4*tau
+              p=pathlib.Path('rc_%d.cir'%i)
+              p.write_text(f'Generic leaky RC recovery\nIleak 0 out DC {i0}\nR1 out 0 {r}\nC1 out 0 {c} IC=1\n.tran {tau/1000} {5*tau} UIC\n.measure tran endv FIND v(out) AT={t}\n.end\n')
+              a=subprocess.run(['ngspice','-b',str(p)],capture_output=True,text=True,check=True)
+              pathlib.Path('rc_%d.log'%i).write_text(a.stdout+a.stderr)
+              val=float(re.search(r'^endv\s*=\s*([-+0-9.eE]+)',a.stdout,re.M).group(1))
+              ref=i0*r+(1-i0*r)*math.exp(-4)
+              assert abs(val-ref)<1e-5
+              out.append(dict(r=r,c=c,leak=i0,voltage=val,reference=ref,error=abs(val-ref)))
+          json.dump(out,open('spice_summary.json','w'),indent=2);print(out)
+          PY
+      - name: Retrieve public OMNI observation slice (separate from simulation)
+        continue-on-error: true
+        run: |
+          cd generic/r09
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, json
+          base='https://cdaweb.gsfc.nasa.gov/hapi'
+          def get(endpoint,params,name):
+              url=base+endpoint+'?'+urllib.parse.urlencode(params)
+              print(url)
+              with urllib.request.urlopen(url,timeout=30) as r: b=r.read()
+              open(name,'wb').write(b);return b
+          try:
+              meta=json.loads(get('/info',{'id':'OMNI2_H0_MRG1HR'},'omni_info.json'))
+              names=[p['name'] for p in meta['parameters']];print(names)
+              get('/data',{'id':'OMNI2_H0_MRG1HR','time.min':'2024-05-09T00:00:00Z','time.max':'2024-05-14T00:00:00Z','format':'csv'},'omni_may2024.csv')
+              print('OMNI bytes saved')
+          except Exception as e:
+              open('omni_error.txt','w').write(repr(e));print(repr(e))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-r09-raw
+          path: |
+            generic/r09/*.csv
+            generic/r09/*.log
+            generic/r09/*.json
+            generic/r09/*.txt
+            generic/r09/*.cir
+            generic/r09/*.cc
+            .github/workflows/generic-shell-r09.yml
+          retention-days: 90
