@@ -1,0 +1,75 @@
+\section{R08: certified archived-matrix response and an active-space obstruction}
+\subsection{Recovered external data and distinct model definitions}
+The two R07 expansion artifacts are recovered from GitHub Actions run 48934285188, with original ZIP digests checked against the provider records. The larger contracted basis with two virtual $p$ multiplets completed. The smaller basis with four virtual $p$ multiplets did not complete the original solver's final response step: it exceeded the prescribed same-parity dipole-leakage threshold of $10^{-8}$. Its saved Hamiltonian, dipole, weak and active-integral matrices are nevertheless available. We retain the failed run and do not change its historical status. A separate, mathematically defined parity projection and independent local matrix audit are performed below. Neither constitutes a new integration of the physical Dirac--Coulomb operator. All three models retain three active electrons and freeze 52 electrons.
+
+Let $J=\operatorname{diag}(p_i)$ be the determinant parity grading, $p_i=\pm1$. Define the Hermitian part $S(K)=(K+K^\dagger)/2$ and the parity projection $T_s(K)=(K+sJKJ)/2$ for $s=\pm1$.
+\begin{theorem}[Orthogonal symmetry repair of an archived matrix]
+On the real Hilbert space of complex matrices with inner product $\operatorname{Re}\Tr(A^\dagger B)$, $ST_s$ is the orthogonal projection onto Hermitian matrices satisfying $JKJ=sK$. In particular it is the unique Frobenius-nearest matrix with those two symmetries.
+\end{theorem}
+\begin{proof}
+Adjunction and conjugation by the Hermitian involution $J$ are commuting orthogonal involutions on this real space. Their signed averages are commuting self-adjoint idempotents. Their product is a self-adjoint idempotent with range equal to the intersection of the two ranges. Orthogonal decomposition gives the unique least-distance assertion.
+\end{proof}
+We define the certified finite models by the actual binary64 entries obtained by these block symmetrizations: $H_+$ and $H_-$ are the symmetrized diagonal parity blocks; $D=P_+S(D_{\rm raw})P_-$ and $W=P_-S(W_{\rm raw})P_+$. The binary64 projected matrices, not unrounded real-valued integrals, are the exact input to the subsequent certificate. The real-matrix projection theorem explains the operation but does not bound the difference between the archived integrals and the exact physical integrals. The original small four-multiplet matrix has numerical maximum Hamiltonian cross-parity entry $7.20\times10^{-11}\Eh$, and even- and odd-block dipole leakage maxima $1.4182\times10^{-8}$ and $1.4657\times10^{-8}$ a.u.; its two same-parity dipole blocks have combined Frobenius norm $2.927\times10^{-7}$ a.u. These are diagnostics, not interval bounds. The corresponding combined norm in the larger two-multiplet model is $4.929\times10^{-8}$ a.u. No leakage is silently treated as physical parity violation.
+
+\subsection{Integer-certified spectral and transition enclosure}
+\begin{theorem}[Full spectral enclosure from an approximate square eigenbasis]\label{thm:r08polar}
+Let $A$ be a finite Hermitian matrix, $V$ a square candidate eigenvector matrix and $\Lambda$ a real diagonal matrix. If $\|V^\dagger V-I\|_F\le h<1$ and $\|AV-V\Lambda\|_F\le r$, then every ordered eigenvalue of $A$ differs from the corresponding ordered diagonal entry of $\Lambda$ by at most
+\[
+ \epsilon=r+(\|A\|+\|\Lambda\|)h.
+\]
+The analogous residual bound holds for the orthonormal polar factor of a rectangular full-column-rank $V$.
+\end{theorem}
+\begin{proof}
+In the polar decomposition $V=U(V^\dagger V)^{1/2}$ the columns of $U$ are orthonormal. Every singular value $s_i$ of $V$ is positive and $|s_i-1|=|s_i^2-1|/(s_i+1)\le |s_i^2-1|$, so $\|V-U\|_F\le h$. The triangle inequality gives $\|AU-U\Lambda\|_F\le\epsilon$. In the square case, $U$ is unitary, hence $\|A-U\Lambda U^\dagger\|\le\epsilon$; Weyl's eigenvalue inequality proves the claim. The residual statement uses the same triangle inequality without squareness.
+\end{proof}
+The implementation uses NumPy eigensolvers only to supply trial columns and eigenvalues. All norm and residual inequalities for the certificate are checked on integer/fraction arithmetic. With $Q=2^{44}$, round each real and imaginary part of a binary64 input to its nearest multiple of $Q^{-1}$. A matrix of $n$ complex entries differs from the rounded matrix by at most $\lceil\sqrt n\rceil/Q$ in Frobenius norm. For rounded factors $A_q,B_q$ and respective errors $e_A,e_B$, multiplication errors obey
+\[
+ \|AB-A_qB_q\|_F\le\|A_q\|_F e_B+\|B_q\|_F e_A+e_Ae_B.
+\]
+Integer products are evaluated in base $2^{22}$ limbs with an explicit signed-64-bit overflow guard on every limb matrix product, followed by arbitrary-precision integer recombination. Norm upper bounds use integer ceiling square roots. The weak matrix is first multiplied by $2^{40}$ exactly in the binary representation and the final response interval is divided by that factor. This avoids an ineffective absolute quantization scale for a weak amplitude. The full even and odd eigenvalue bounds from Theorem~\ref{thm:r08polar} certify target-cluster separations. The proof of Theorem~\ref{thm:block-r06} uses only a Hermitian trial matrix and the full residual, so it also applies when the trial diagonal matrix is not exactly the Ritz matrix. We use the polar correction, the resulting spectral gaps, and the two full Sylvester residuals in that proof. For $\eta<1/2$, the safe rational replacements $\sqrt2\eta\le2\eta$, $1/\gamma\le2$, and $1-\gamma\le\eta^2$ avoid unverified square roots. Product and final sum residuals are checked separately. The two singular values of the candidate transition matrix are enclosed via exact Gershgorin bounds on its rounded Gram matrix and a norm bound for the Gram perturbation. Singular-value perturbation then yields the final two common enclosures. The rational endpoints are retained in the JSON, not just the printed decimal values.
+
+\begin{table}[ht]
+\centering\caption{Archived finite-model response audit. Each displayed interval encloses both singular values of the exact specified projected finite-matrix response; endpoints are rounded outward. Excitations are numerical diagnostics.}
+\label{tab:r08cert}
+\small\begin{tabularx}{\linewidth}{@{}lrrX@{}}\toprule
+Model & Dimension & Excitation ($\Eh$) & Certified interval ($10^{-12}$ a.u.)\\\midrule
+Large, two $p$ multiplets & 220 & 0.07506552 & $[6.2200098,6.2206905]$\\
+Small, two $p$ (nested) & 220 & 0.07478435 & $[6.8818705,6.8824666]$\\
+Small, four $p$ multiplets & 816 & 0.07480353 & $[17.5258641,17.5373043]$\\\bottomrule
+\end{tabularx}
+\end{table}
+The 220-dimensional larger model has 116 even and 104 odd determinants. The 816-dimensional model has 368 even and 448 odd determinants. The certified lower bounds on the smaller target-to-opposite-parity gap are respectively $0.02756546$, $0.02771481$ and $0.01406920\Eh$ in the order of Table~\ref{tab:r08cert}. The width divided by the lower endpoint is below $0.0110\%$, $0.00867\%$ and $0.06528\%$, respectively. These bounds certify the finite-matrix response, not the physical uncertainty due to omitted basis functions, core, quadrature, Breit or QED.
+
+The two-multiplet subspace is extracted from the same archived small-basis four-multiplet determinant matrix, by retaining determinants supported on the first 12 active spinors. This is a genuine nested projection, not an inter-basis comparison. It reproduces the previous small-basis response scale. The exact positive endpoint ratios give
+\[
+ 2.5464510\le \frac{\sigma_i(M_{p4})}{\sigma_i(M_{p2})}\le2.5483340,\qquad i=1,2.
+\]
+Thus the two retained-space response intervals are disjoint although their excitation changes by only about $0.02565\%$. This is a verified counterexample, within the specified matrices, to inferring response convergence from excitation convergence. Numerically the odd-state pair near $-2.27746645\Eh$ in the four-multiplet model contributes a transition-block Frobenius norm of approximately $3.468\times10^{-11}$ a.u., before cancellation with other contributions. Its proximity to the upper target is consistent with enhanced sensitivity; this decomposition is diagnostic, not itself a certified bound on physical continuum contributions. Separately, changing the contracted basis at fixed two virtual multiplets changes the finite response by approximately $9.62\%$ relative to the nested small basis. Neither comparison supplies a convergent sequence to the all-electron limit. The partial core and virtual response must be expanded jointly, and model and integral errors must be controlled independently.
+
+\subsection{Finite matching remainder and sharp covariance-robust bound}
+\begin{theorem}[Finite resolvent matching remainder]\label{thm:r08matching}
+Let $R=A^{-1}$, $\|R\|\le a$, $\|B\|\le b$, and let real $t$ satisfy $|t|ab<1$. For $f(t)=(d+td_1)^\dagger(A+tB)^{-1}(w+tw_1)$, define $f_0=d^\dagger Rw$ and $f_1=d_1^\dagger Rw+d^\dagger Rw_1-d^\dagger RBRw$. Then
+\begin{align*}
+|f(t)-f_0-tf_1|\le t^2\bigg[&a\|d_1\|\|w_1\|\\
+ &+a^2b\big(\|d_1\|\|w\|+\|d\|\|w_1\|+|t|\|d_1\|\|w_1\|\big)\\
+ &+\frac{a^3b^2(\|d\|+|t|\|d_1\|)(\|w\|+|t|\|w_1\|)}{1-|t|ab}\bigg].
+\end{align*}
+\end{theorem}
+\begin{proof}
+The Neumann inverse bound is $\|(A+tB)^{-1}\|\le a/(1-|t|ab)$. Two applications of the resolvent identity give $(A+tB)^{-1}=R-tRBR+t^2RBRB(A+tB)^{-1}$. Substitute into $f(t)$, collect the constant and linear terms, and bound all other terms by the vector and operator norm product inequalities. This yields the stated expression, including the cubic term from the product of both source changes with $-tRBR$.
+\end{proof}
+This gives a finite, non-asymptotic error budget for jointly specified shifts of the reduced Hamiltonian, weak source and dipole functional, including energy shifts within $B$. The two APV resolvent terms can be bounded separately and added. It does not calculate finite Wilson coefficients or replace a correlated nuclear and electroweak matching calculation; nonlinear target-state changes require their own bound.
+
+\begin{theorem}[Sharp worst-case covariance with known marginal uncertainties]\label{thm:r08cov}
+Let the centered real perturbation vector have positive semidefinite covariance $C$ with known marginal standard deviations $s_i\ge0$. For any real sensitivity vector $a$,
+\[
+ \sup_{C\succeq0,\ C_{ii}=s_i^2}a^TCa=\left(\sum_i|a_i|s_i\right)^2.
+\]
+\end{theorem}
+\begin{proof}
+Positive semidefiniteness of every two-dimensional principal block gives $|C_{ij}|\le s_i s_j$. Bounding the quadratic form term by term gives the upper bound. Choose $v_i=s_i\operatorname{sgn}(a_i)$ with sign $+1$ at zero; $C=vv^T$ has exactly the prescribed diagonal and attains equality. Thus no uniformly smaller bound follows from the marginal standard deviations alone.
+\end{proof}
+This closes the sharp linearized worst-correlation uncertainty formula for known marginal uncertainties, including nuclear, matching and calibration sensitivity components if their marginals are supplied. It is not an empirical covariance estimate, and it does not certify nonlinear errors without independent remainder bounds. The exact rational regression script checks 128 scalar matching cases and 81 rank-one covariance witnesses. The established finite-window optical optimum and R06 functional blueprint are retained: no new hardware or measured calibration data are introduced.
+
+\subsection{Next physical calculation and exact remaining boundary}
+A new public standard-runner benchmark explicitly projects spinor coefficients into Dirac parity blocks and metric-orthonormalizes them there before constructing active and frozen-core operators. It requests two separate core choices (five active electrons with the upper occupied $p$ quartet and seven active electrons with the full occupied $p$ shell); the virtual spaces are deliberately restricted to keep determinant sizes tractable. It archives the spinor coefficients and molecular specification needed for a later independent weak-integral audit. The run number is 49104913282; its full commit hash is recorded in the provenance ledger. Both jobs were observed in progress at the status snapshot; no returned result from them is included or counted. The code and workflow are preserved byte-for-byte. The closed claims in R08 are the three specified finite-matrix certificates, the nested-response obstruction and the local algebraic uncertainty bounds. Complete all-electron spinorial correlation and physical continuum/basis truncation, signed experimental-convention amplitude, independent finite matched corrections, physical nuclear marginals/covariance, and apparatus calibration remain open. The Gaussian nuclear and $T^3$ Fourier constructions, involutive M\"obius grading and solid-torus optical circuit roles remain distinct; this proof does not identify an atomic spatial topology with a ring.

@@ -1,0 +1,28 @@
+\section{R06: reproducibility and execution boundary}
+The R05 ZIP and its internal manifest passed SHA-256 verification before this revision. The new regression script uses NumPy and SciPy in the local Python environment, not an external professional solver. It tests 100 parameter instances per family (including equal-rate capture cases), and gives the diagnostics in Table~\ref{tab:r06local}. No claim of an interval certificate follows from these floating-point diagnostics; the displayed theorems have independent analytic proofs.
+\begin{table}[htbp]\centering\small
+\caption{R06 local regression results, seed 20261202. Errors are observed differences, not verified global numerical tolerances.}\label{tab:r06local}
+\begin{tabular}{lr}\toprule
+Quantity & Maximum observed difference or violation\\\midrule
+Finite-clock capture probability & $2.675\times10^{-15}$\\
+Full-packet purity quadrature & $1.963\times10^{-11}$\\
+Finite-window purity double-integral check & $2.221\times10^{-16}$\\
+Optimal decay-rate relative difference & $1.777\times10^{-15}$\\
+Unequal capture-time factor & $2.141\times10^{-13}$\\
+Passive-distance singular-value check & $3.997\times10^{-15}$\\
+Local relaxation, heat barrier, Poisson tail & no positive violation observed\\\bottomrule
+\end{tabular}
+\end{table}
+\paragraph{External solver workflow.} The public standard-runner workflow was committed to the public \texttt{miracle-solver} repository on branch \texttt{public-optics-closure-checks-20261202}. The local source is identical to the fetched Git blob, and all four embedded Python programs passed syntax parsing. The experiment uses generic public reference geometries and benchmark rate models, not the private research seeds. It is designed to check charged boron vacancy PBE along a breathing coordinate (PySCF), incident-field-subtracted annulus/bus scattering (Meep), a three-state pump and dark-state rate model (QuTiP), and a hierarchical reference-array GDS round trip (KLayout). The charged boron vacancy has a known spin-triplet ground state in published literature~\cite{gottscholl,vbcorrelation}; a constrained spin-PBE calculation on seven atoms is not a proof of the correct electronic multiplet, relaxed structure or optical transition. The array check is not a foundry PDK or connected QPIC verification.
+\begin{table}[htbp]\centering\small
+\caption{New public solver submission and final observed job status. Execution success does not imply physical certification.}\label{tab:r06jobs}
+\begin{tabular}{lll}\toprule
+Job & Job ID & State\\\midrule
+vacancy & 143158971564 & success\\
+optical & 143158972069 & success\\
+quantum & 143158972078 & success\\
+layout & 143158971821 & success\\\bottomrule
+\end{tabular}
+\end{table}
+The run is \href{https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/46792729693}{GitHub Actions 46792729693}, with commit \texttt{46dbf222a6cb2f23189341c79a5907c81ea26b12}. The full workflow source and Git identity are bundled. The four completed jobs have returned numerical results. QuTiP 5.2.1 reproduces the three-state stationary populations for three pump values with maximum observed absolute discrepancy $5.5512\times10^{-17}$. This is a rate-model check, not a measured electrical injection characteristic. KLayout 0.30.4-1 generated and reread the $100\times100$ hierarchy (10,000 instances), with zero selected unit-cell width and spacing violations, and verified array separation. The GDS artifact was downloaded; its local SHA-256 matches the runner output. The actual file is bundled. Its 7 by 5.65 micrometre unit bounding box and geometric array are not a connected, fabricated or PDK-qualified photonic circuit. PySCF 2.8.0 returned three converged fixed-spin, smeared PBE SCFs for charged $V_B^-$ in the seven-atom periodic reference, with 16/14 spin-valence counts. Along the specified breathing coordinate the central free-energy slope and curvature are $-0.118628$ Ha/\AA{} and $3.745462$ Ha/\AA$^2$. These are finite-difference diagnostics at one displacement magnitude, not a full force/Hessian certificate, a ground-state multiplet proof or a relaxed optical transition. Meep 1.25.0 returned the incident-field-subtracted 3D annulus/bus diagnostics at resolutions 16 and 20. The maximum modal power sum $T+R$ at resolution 20 is 1.004683814, and the maximum direct-flux sum is 1.007403638. The largest between-resolution modal power-sum discrepancy is approximately 0.01083125. Both excess powers are retained without clipping. The different reference geometry prevents interpreting the smaller modal excess than in R05 as a controlled convergence improvement. Physical passivity, source extraction and discretization error are NOT CERTIFIED. R04--R05 successful executions and unsuccessful physical diagnostics remain preserved as historical evidence.\par
+\paragraph{Physical acceptance ledger.} The force and Hessian certificate must be supplied for all targeted charge/spin-resolved ground and excited surfaces. A converged PBE reference does not provide a GW/BSE or correlated excitation error budget. For phonon-assisted capture, physically derived coupling weights and bath spectra, thermal occupations and broadening error remain necessary. For electromagnetic design, the full dispersive geometry, material loss, all incident modes, and independently bounded mesh, aperture, source-normalization, time and PML errors are needed. For manufacturing, actual process distributions, heater and Stark responses, package cooling, and an independent wafer sample remain absent. A foundry PDK, full routing and control layout, LVS/DRC and calibrated quantum-channel map remain unverified. No new experiment, fabricated input, or 100\% physical success claim is made.

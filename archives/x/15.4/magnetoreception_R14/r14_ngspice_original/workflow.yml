@@ -1,0 +1,105 @@
+name: Public coupled-RL SPICE smoke test
+on:
+  push:
+    paths:
+      - '.github/workflows/public-coupled-rl-spice.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ngspice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install free solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+      - name: Generic coupled-current-loop regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p solver-output
+          ngspice --version > solver-output/version.txt 2>&1
+          git rev-parse HEAD > solver-output/commit.txt
+          printf '%s\n' "$GITHUB_RUN_ID" > solver-output/run-id.txt
+          uname -a > solver-output/environment.txt
+          cp .github/workflows/public-coupled-rl-spice.yml solver-output/workflow.yml
+          cat > solver-output/generic.cir <<'EOF'
+          * Generic public benchmark, not a project-specific device
+          Vcmd cmd 0 PWL(0 0 1m 0 2m 0.1 500m 0.1)
+          Berr1 e1 0 V=V(cmd)-V(y1)
+          Berr2 e2 0 V=V(cmd)-V(y2)
+          Berr3 e3 0 V=V(cmd)-V(y3)
+          Bint1 0 z1 I=500*V(e1)
+          Bint2 0 z2 I=500*V(e2)
+          Bint3 0 z3 I=500*V(e3)
+          Cz1 z1 0 1
+          Cz2 z2 0 1
+          Cz3 z3 0 1
+          Braw1 u1 0 V=V(z1)+2*V(e1)
+          Braw2 u2 0 V=V(z2)+2*V(e2)
+          Braw3 u3 0 V=V(z3)+2*V(e3)
+          Ra1 u1 a1 1
+          Ra2 u2 a2 1
+          Ra3 u3 a3 1
+          Ca1 a1 0 10u
+          Ca2 a2 0 10u
+          Ca3 a3 0 10u
+          E1 d1 0 a1 0 1
+          E2 d2 0 a2 0 1
+          E3 d3 0 a3 0 1
+          R1 d1 l1 9
+          R2 d2 l2 11
+          R3 d3 l3 13
+          L1 l1 sh1 10m
+          L2 l2 sh2 15m
+          L3 l3 sh3 20m
+          K12 L1 L2 0.3
+          K13 L1 L3 -0.2
+          K23 L2 L3 0.1
+          Rs1 sh1 0 1
+          Rs2 sh2 0 1
+          Rs3 sh3 0 1
+          Es1 s1 0 sh1 0 1
+          Es2 s2 0 sh2 0 1
+          Es3 s3 0 sh3 0 1
+          Ry1 s1 y1 1
+          Ry2 s2 y2 1
+          Ry3 s3 y3 1
+          Cy1 y1 0 20u
+          Cy2 y2 0 20u
+          Cy3 y3 0 20u
+          .tran 0.1m 500m
+          .meas tran ifinal1 FIND i(L1) AT=500m
+          .meas tran ifinal2 FIND i(L2) AT=500m
+          .meas tran ifinal3 FIND i(L3) AT=500m
+          .control
+          run
+          set wr_singlescale
+          set wr_vecnames
+          wrdata solver-output/transient.txt i(L1) i(L2) i(L3)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b solver-output/generic.cir > solver-output/ngspice.log 2>&1
+          python3 - <<'PY'
+          import re, pathlib, json
+          p=pathlib.Path('solver-output')
+          t=(p/'ngspice.log').read_text()
+          vals=[float(re.search(r'ifinal'+str(i)+r'\s*=\s*([-+0-9.eE]+)',t).group(1)) for i in range(1,4)]
+          result={'currents_A':vals,'max_error_A':max(abs(x-.1) for x in vals)}
+          (p/'result.json').write_text(json.dumps(result))
+          print(result)
+          assert result['max_error_A']<1e-6
+          PY
+          (cd solver-output && sha256sum * > SHA256SUMS.txt)
+      - name: Preserve solver logs and data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-coupled-rl-spice
+          path: solver-output/
+          retention-days: 90

@@ -1,0 +1,252 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,amsthm,mathtools,booktabs,array}
+\usepackage[a4paper,margin=24mm]{geometry}
+\usepackage{xcolor,tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!45!black,citecolor=blue!45!black]{hyperref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\E}{\mathbb E}
+\newcommand{\TV}{d_{\mathrm{TV}}}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\HH}{\mathcal H}
+\newcommand{\op}{\mathrm{op}}
+\newcommand{\HS}{\mathrm{HS}}
+\title{Structural Resolution of the Fermion Sign Problem: R21\\\large Boundary-Localized Poisson Amplitudes, Positive Thermal Boundary Laws, and Subexponential Relative Counting}
+\author{Han Jae Jun\\Chungnam National University}
+\date{3 December 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+We replace the central canonical reference of R20 by a spatially decoupled, exactly interacting block reference. No dilution of either spin population, small chemical potential, weak local repulsion, or weak retained hopping is required. A continuous-time Poisson--Duhamel expansion across the cut bonds produces unbiased random half-Gibbs amplitudes. Schatten H\"older bounds their Hilbert--Schmidt second moments by the reference trace times an exponential of the cut hopping only. Squaring the sample-averaged amplitude yields positive finite approximants of the exact thermal two-boundary law. Their total-variation error and relative partition error are controlled without evaluating the full Fock matrix: block tensor contractions with exact canonical count convolution suffice. We obtain a randomized relative counting and independent approximate sampling cost of $\exp(O(N^{3/4}))$ times polynomial factors on a three-dimensional periodic lattice at fixed intensive strengths, for arbitrary fixed doping and both mobile species. The same estimate holds at every resolution of a specified block-symmetric Trotter split, and the R18 positive two-coordinate coupling representation now has an explicit subexponential sampling algorithm rather than only an oracle reduction. The proofs require no imported counting FPRAS. Independent CAR and numerical sampling tests validate the finite-instance identities. This is a subexponential upper bound, not a polynomial-time solution of the ordinary-density sign problem.
+\end{abstract}
+
+\section{Model, scope, and actual geometric cost}
+Let $\Lambda=\prod_{a=1}^3\mathbb Z/L_a\mathbb Z$ contain $N$ sites. Consider any spin-conserving Hermitian nearest-neighbor hopping and real diagonal site energies, with the local interaction $U_x(n_{x\uparrow}-1/2)(n_{x\downarrow}-1/2)$. The proof permits $U_x$ of either sign, in particular positive strong repulsion. We work on a nonempty sector $\HH_{p,q}$ of fixed spin counts or on the entire Fock space. All traces, operator norms when appropriate, and Hilbert--Schmidt norms below are on that space. There is no restriction on $p,q$ beyond $0\le p,q\le N$. Chemical potentials may be included in site energies. No assertion of fast local HS mixing or of original HS positivity is used.
+
+Cut each periodic coordinate into consecutive intervals of length at most $\ell$ and use Cartesian products as blocks $C$. Directions of length at most $\ell$ are left uncut. The number of blocks is at most $N$, each contains at most $\ell^3$ sites, and its full Fock dimension is at most $4^{\ell^3}$. Decompose
+\begin{equation}
+ H=H_0+T,\qquad H_0=\sum_C H_C,\qquad
+ T=\sum_{j=1}^J h_j O_j,\qquad S=\sum_j |h_j|,\quad B=\beta S.\label{eq:cut}
+\end{equation}
+All intra-block terms remain in $H_C$. Use one directed monomial $O_j=c_{x\sigma}^{\dagger}c_{y\sigma}$ per directed cross-block spin hop, with its complex coefficient $h_j$; the adjoint hop appears separately. Then $\|O_j\|\le1$, $\|T\|\le S$, and each $O_j$ preserves the total spin counts. If the modulus of every directed hopping is at most $t$, the number of cut undirected bonds is at most $6N/\ell$ (including seams, for the usual nearest-neighbor torus). Two spins and two directions per cut give
+\begin{equation} B\le 24\beta tN/\ell.\label{eq:boundary}\end{equation}
+For the size-two simple periodic test graph the same inequality is a conservative upper bound. Define $Z_0=\Tr e^{-\beta H_0}$ and $Z(s)=\Tr e^{-\beta(H_0+sT)}$, $Z=Z(1)$. Both include the chosen sector restriction.
+
+\begin{lemma}[A positive reference at arbitrary canonical density]\label{lem:z}
+For $0\le s\le1$, $Z_0\le Z(s)\le e^{sB}Z_0$ and $Z'(0)=0$.
+\end{lemma}
+\begin{proof}
+The reference commutes with all block spin counts, so the trace of each cross-block monomial against it is zero. The Gibbs variational principle with reference density $e^{-\beta H_0}/Z_0$ gives the lower bound. The upper bound follows from the eigenvalue perturbation inequality and $\beta s\|T\|\le sB$. Duhamel differentiation gives $Z'(0)=-\beta\Tr(Te^{-\beta H_0})=0$. The reference trace is exactly the coefficient of $z^pw^q$ in $\prod_C\sum_{a,b}Z_C(a,b)z^aw^b$, by the block Fock factorization for even number-preserving operators. A grand-canonical trace uses the sum of all coefficients instead.
+\end{proof}
+
+\section{Boundary-localized random amplitudes}
+For a time interval $b\ge0$ and coupling $s\in[0,1]$, take $k\sim\operatorname{Pois}(bsS)$, independent labels $j_1,\ldots,j_k$ with probabilities $|h_j|/S$, and sorted independent uniform event times $0<u_1<\cdots<u_k<b$. Define $u_0=0,u_{k+1}=b$ and
+\begin{align}
+ R_b(s)&=e^{bsS}\left(\prod_{i=1}^k \frac{-h_{j_i}}{|h_{j_i}|}\right)
+ e^{-(b-u_k)H_0}O_{j_k}e^{-(u_k-u_{k-1})H_0}\notag\\
+ &\hspace{35mm}\cdots O_{j_1}e^{-u_1 H_0}.\label{eq:path}
+\end{align}
+For zero rate take the deterministic reference propagator. All products act on the chosen sector. The Dyson series with bounded finite matrices is absolutely convergent; the Poisson and sorted-time densities reproduce its simplex weights including the signs and phases. Hence
+\begin{equation}
+ \E R_b(s)=e^{-b(H_0+sT)}.\label{eq:mean}
+\end{equation}
+The series uses the true CAR monomials, not distinguishable-particle unsigned hopping.
+
+\begin{theorem}[Half-amplitude estimate]\label{thm:amp}
+Let $A=e^{-\beta H/2}$, $\mathcal A=R_{\beta/2}(1)$, and $A_h=h^{-1}\sum_{i=1}^h\mathcal A_i$ for independent paths. Then
+\begin{equation}
+ \boxed{\E\mathcal A=A,\qquad \|\mathcal A\|_{\HS}^2\le e^B Z_0,\qquad
+ \E\|A_h-A\|_{\HS}^2\le(e^B Z_0-Z)/h.}\label{eq:amp}
+\end{equation}
+Consequently the centered error relative to $Z$ is at most $e^B/h$.
+\end{theorem}
+\begin{proof}
+For time gaps $d_i\ge0$ summing to $\beta/2$, apply Schatten H\"older with exponents $\beta/d_i$ on the positive reference exponentials and $\infty$ on the monomials. The sum of inverse exponents is $1/2$. A zero gap is omitted. Each reference exponential contributes $\|e^{-d_iH_0}\|_{\beta/d_i}=Z_0^{d_i/\beta}$, and each monomial contributes at most one. Multiplication by the scalar in \eqref{eq:path} gives the second bound. The first bound is \eqref{eq:mean}. Independence and the Hilbert-space variance identity yield $h^{-1}(\E\|\mathcal A\|_{\HS}^2-\|A\|_{\HS}^2)$. Since $\|A\|_{\HS}^2=Z$ and Lemma~\ref{lem:z} holds, all claims follow.
+\end{proof}
+For $\beta=0$ all quantities are directly computable by binomial dimensions. For $\beta>0$ the preceding proof has no restriction on $\beta U_x$; these energies only enter the exact block exponentials.
+
+\begin{theorem}[Positive boundary law and relative estimator]\label{thm:pos}
+In the occupation basis of the chosen sector,
+\begin{equation}
+ Z=\sum_{x,y}|A_{xy}|^2,\qquad \pi(x,y)=|A_{xy}|^2/Z.
+ \label{eq:law}
+\end{equation}
+Take $Z_h=\|A_h\|_{\HS}^2$ and, whenever $Z_h>0$, draw a pair with probability $|(A_h)_{xy}|^2/Z_h$. When $Z_h=0$, use any fixed pair in the sector. The resulting unconditional law $\widehat\pi_h$ satisfies
+\begin{equation}
+ \boxed{\TV(\widehat\pi_h,\pi)\le2\sqrt{e^B/h}+e^B/h.}\label{eq:tv}
+\end{equation}
+Also
+\begin{equation}
+ 0\le \E Z_h-Z\le e^BZ_0/h,\qquad
+ \E|Z_h/Z-1|\le2\sqrt{e^B/h}+e^B/h.\label{eq:bias}
+\end{equation}
+The first marginal of $\pi$ is the exact Gibbs occupation law. The approximate law and marginal have independent draws when a fresh batch and independent sampling randomness are used on each invocation.
+\end{theorem}
+\begin{proof}
+The first identity is the Frobenius norm of the Hermitian half-Gibbs operator. The marginal equals $(AA^\dagger)_{xx}/Z$. For any realized batch put $D=\|A_h-A\|_{\HS}$ and $d=D/\sqrt Z$. Entrywise Cauchy--Schwarz gives
+\[
+ \sum_{x,y}\big|| (A_h)_{xy}|^2-|A_{xy}|^2\big|
+ \le (\|A_h\|_{\HS}+\|A\|_{\HS})D\le Z(2d+d^2).
+\]
+For two nonnegative unnormalized arrays $w_h,w$ with $\sum w=Z>0$, the TV distance after normalization is at most $\|w_h-w\|_1/Z$; this also bounds the zero-mass fallback. Average the inequality and use \eqref{eq:amp}, Jensen, and Lemma~\ref{lem:z}. The same inequality bounds the absolute normalizer error. The nonnegative mean bias is the exact Hilbert-space variance identity. These arguments control an entire law at once, not individual relative errors at exponentially small probabilities.
+\end{proof}
+For a relative partition approximation with failure probability at most $1/4$, use $0<\eps\le1$ and $h\ge36e^B/\eps^2$. Markov's inequality implies $D/\sqrt Z\le\eps/3$ with probability at least $3/4$; on this event $2d+d^2\le7\eps/9<\eps$. Independent median amplification uses $O(\log(1/\delta))$ batches. For a TV tolerance $\eps$, $h\ge 36e^B/\eps^2$ also suffices directly by \eqref{eq:tv}. Constants can be enlarged for finite-precision implementation. The sampled batches are nonnegative after squaring but their constituent paths may be signed or complex; replacing them by absolute values before averaging would change the answer.
+
+\section{Evaluation without a global Fock matrix}
+Order modes by block and then within block. On the ordinary tensor product of block Fock spaces the global annihilator at site-spin mode $m$ in block $C$ has the Jordan--Wigner form
+\begin{equation}
+ c_m=\left(\bigotimes_{D<C}(-1)^{\hat N_D}\right)\otimes c_m^{(C)}\otimes\left(\bigotimes_{D>C}I_D\right).\label{eq:jw}
+\end{equation}
+Thus a cross-block $c_m^\dagger c_n$ is a tensor product of local factors, including all parity strings. The even block Hamiltonians satisfy $e^{-aH_0}=\bigotimes_C e^{-aH_C}$. Each realized path on the full Fock space is consequently $\zeta_i\bigotimes_C M_{i,C}$, with the restriction to the chosen conserved sector understood. The scalar contains the Poisson factor and every hopping phase. No parity string is discarded. This is the algorithmic benefit of block separation: arbitrary interactions inside a block are diagonalized or exponentiated only in that block.
+
+\begin{theorem}[Exact conditional contractions]\label{thm:contract}
+Let $Q_x,Q_y$ be products of local diagonal projectors pinning any subset of the output and input occupation variables, respectively. Put $W_h(Q_x,Q_y)=\|Q_x A_h Q_y\|_{\HS}^2$. For a fixed batch this nonnegative weight equals
+\begin{align}
+ W_h(Q_x,Q_y)&=\frac1{h^2}\sum_{i,j}\zeta_i\bar\zeta_j
+ [z^pw^q]\prod_C F_C^{ij}(z,w),\label{eq:pair}\\
+ F_C^{ij}(z,w)&=\sum_{a,b}z^aw^b\Tr_{C;a,b}\left(Q_{x,C} M_{i,C}Q_{y,C} M_{j,C}^\dagger\right).\notag
+\end{align}
+For grand canonical weights set $z=w=1$. Every pair of boundary occupations can be sampled by $2N$ sequential four-way conditional choices using these contractions; zero branches have zero probability.
+\end{theorem}
+\begin{proof}
+Expanding the squared norm gives $\Tr(Q_x A_i Q_y A_j^\dagger)$ on the conserved global sector. $Q_x,Q_y$ commute with the sector projector, and the global paths preserve total spin numbers, though an individual block factor need not preserve block number. Consequently tracing over a fixed output count requires no additional projection inside a local propagator. The global sector projector is the sum of the tensor products of block count projectors with total counts $(p,q)$. Taking the trace of a product tensor after multiplying by these projectors yields the coefficient in \eqref{eq:pair}. In particular the individual coefficient factors can be complex or signed while their final sum is nonnegative. A truncated two-dimensional coefficient convolution computes the desired coefficient with at most $(N+1)^2$ entries per step. The exact parent weight equals the sum of its four child weights. Sequential sampling of all output sites and then all input sites gives the normalized law, by telescoping of the conditional probabilities. This uses only $O(N)$ weight evaluations, each with $h^2$ pair contractions.
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=9mm and 8mm,>=Latex, every node/.style={font=\small},bx/.style={draw,rounded corners=2pt,minimum height=10mm,align=center,text width=36mm,fill=blue!3}]
+\node[bx] (a) {Periodic lattice\\block partition};
+\node[bx,right=of a] (b) {Exact interacting\\block propagators};
+\node[bx,right=of b] (c) {Poisson paths\\on cut bonds};
+\node[bx,below=of c] (d) {Independent\\amplitude average};
+\node[bx,left=of d] (e) {Pair contraction\\and count DP};
+\node[bx,left=of e] (f) {Positive boundary\\law and $Z_h$};
+\draw[->] (a)--(b);\draw[->](b)--(c);\draw[->](c)--(d);\draw[->](d)--(e);\draw[->](e)--(f);
+\end{tikzpicture}
+\caption{Computational architecture. All physical hoppings are retained: cut hops enter a continuous-time expansion rather than being set to zero. Fermionic parity strings remain in each path and are contracted before the nonnegative square is formed.}
+\end{figure}
+
+\section{Full cost and finite precision}
+\begin{theorem}[Relative counting and sampling on a three-torus]\label{thm:cost}
+With the preceding nearest-neighbor model and arbitrary $p,q$, a randomized relative approximation to $Z$ and an independent approximate sample of \eqref{eq:law} can be computed with resource bound
+\begin{equation}
+ \boxed{\exp\{O(\ell^3+B)\}\operatorname{poly}(N,A_{\rm in},\eps^{-1},\log(1/\delta)).}\label{eq:cost}
+\end{equation}
+Here $A_{\rm in}$ includes an upper bound for the numerical dimensionless energy scales (not merely their logarithms), the rational input bit length, and any requested time-slice count for the block split below. For sampling, $\delta$ is a truncation or arithmetic failure allowance included in the total TV tolerance. In particular at fixed intensive parameters one may choose $\ell=\lceil N^{1/4}\rceil$ to give an $\exp(O(N^{3/4}))$ upper bound, up to polynomial accuracy factors. If the maximum block volume and $B$ are both $O(\log N)$ the same construction is polynomial time.
+\end{theorem}
+\begin{proof}
+Choose $h$ as above; increasing constants absorbs rounding tolerances. Each block has dimension $D_C\le4^{\ell^3}$ and its dense matrix multiplication or exponentiation at prescribed precision costs $D_C^{O(1)}$ times polynomial scalar work. Each path contains on average $B/2$ events. More importantly, for a Poisson variable of mean $\lambda$ the exponential Markov bound is $\Pr(k\ge K)\le\exp((e-1)\lambda-K)$. Choosing $K=\lceil2\lambda+\log(h/\delta')+2\rceil$ and aborting batches with larger counts makes the probability of any discarded path at most $\delta'$ per batch. In the median algorithm amplify or union-bound this allowance across batches. Since $\log h=O(B+\log(1/\eps))$, the capped number of matrix factors is polynomial in the numerical strengths and log tolerances. Each of the $h^2$ contractions costs $N D_C^{O(1)}\operatorname{poly}(N)$; sampling requires $O(N)$ such computations. The factors $h^2$ and the cutoff and amplification together give \eqref{eq:cost}.
+
+For clarity, finite arithmetic need not estimate each tiny conditional mass to relative accuracy. Let $L$ be a known upper bound for $\sum_C\|H_C\|+S$, obtainable by summing local term norms. Then $Z_0\ge e^{-\beta L}$ in any nonempty sector. Every block exponential has norm at most $e^{\beta\|H_C\|}$ and each exact monomial factor has norm at most one. There are polynomially many factors in each capped path; all rational input magnitudes and coefficients have logarithms bounded by a polynomial in input length and numerical scales. Truncating the elementary scalar exponentials, matrix exponentials, complex phases and normalized label probabilities to sufficiently many bits gives a product-telescoping error bounded by $\eta\exp(\operatorname{poly}(N,K,A_{\rm in}))$ when each elementary error is at most $\eta$. For matrix exponentials this follows by summing the norm-bounded Taylor tail, or by scaling and squaring with the same telescoping argument. Rounded uniform times can be coupled to the exact times with maximum time difference at most one dyadic mesh unit; sorting is nonexpansive in this metric. Continuity of the block propagators with derivative $-H_Ce^{-aH_C}$ gives the same bound for rounded time inputs. Poisson and categorical probabilities on the capped finite support can be approximated by rational arithmetic to sufficiently small TV error (sum of absolute rounding errors); a failed or tail sample is counted in $\delta'$. Factors $4^N$ bounding absolute traces, and the number of pair terms and coefficients, contribute only polynomially many additional bits to the required precision. Thus any prescribed absolute accuracy $\eta_0$ of a conditional contraction is achievable in cost polynomial in $\log(1/\eta_0)$, numerical strength and matrix dimensions, times the path and pair counts already displayed. The numerical test code uses ordinary floating point, not these certified bit-arithmetic routines.
+
+For sampling, on the event $\|A_h-A\|_{\HS}\le\sqrt Z/4$ the batch mass is at least $Z_0/2$; the complement has probability at most $16 e^B/h$. We may abort if a certified approximate mass is below $Z_0/4$, with a threshold slack. Enlarge $h$ by a constant times $\eps^{-2}e^B$ to make this error less than the desired allowance. Approximate each child mass to absolute accuracy $\eta_0$ and clip negative numerical values to zero. At an exact prefix with mass $m>0$, the conditional TV error is at most $4\eta_0/m$ (or one), because normalization changes nonnegative weights by at most the sum of absolute child errors divided by their true total. Weighting by the exact prefix probability $m/Z_h$ and summing over the at most $4^k$ prefixes at step $k$ bounds the accumulated TV error by $4\eta_0\sum_{k=0}^{2N-1}4^k/Z_h$. Choosing, for example, $\eta_0=\eps e^{-\beta L}/(100\,4^{2N})$ is sufficient. It requires polynomial bit length; only visited prefixes are actually evaluated. Finite-bit choices can likewise be rounded in TV by inverse-polynomial tolerances per step. The relative partition estimator requires absolute accuracy only on scale $\eps e^{-\beta L}$. All aborts and rounding errors can be included by reducing the ideal-model tolerances by fixed factors. An ordinary binary output is of polynomial bit length in $N$ and $\beta L$.
+
+Combining \eqref{eq:boundary} and \eqref{eq:cost} balances $\ell^3$ with $N/\ell$. For fixed intensive parameters and $\ell=\lceil N^{1/4}\rceil$ both are $O(N^{3/4})$; smaller coordinate lengths only reduce block and cut costs. This proves the theorem. No bound polynomial in the bit length alone is claimed when numerical temperature or energy grows exponentially with that bit length.
+\end{proof}
+The construction is useful as a reduction from volume-exponential to subvolume-exponential worst-case cost, not a practical performance prediction. Constants in the bound can be large. It does not use a low-density, high-temperature, or small total interaction assumption. Neither this upper bound nor the sign-problem hardness theorem proves an exponential lower bound for the specified homogeneous doped Hubbard family.
+
+\section{Uniformity over a block-symmetric time discretization}
+\begin{theorem}[All resolutions of the block split]\label{thm:slices}
+Let $\tau=\beta/M$, $S_\tau=e^{-\tau H_0/2}e^{-\tau T}e^{-\tau H_0/2}$, and $Z_M^{\rm block}=\Tr S_\tau^M$. The estimates and algorithms above apply to the squared-amplitude boundary law of $S_\tau^M$, for every integer $M\ge1$, with the same $B$ and polynomial additional overhead in $M$. This is a block split, not the original kinetic/interacting HS split.
+\end{theorem}
+\begin{proof}
+For $M=2k$ set $A_M=S_\tau^k$; for $M=2k+1$ set $A_M=S_\tau^k e^{-\tau H_0/2}e^{-\tau T/2}$. Then in both cases $A_M A_M^\dagger=S_\tau^M$. The total time of reference factors in $A_M$ is $\beta/2$, and the total time of $T$ factors is $\beta/2$. Independently expand each $e^{-aT}$ by a Poisson count of mean $aS$ and independent labels, with the scalar and phases of \eqref{eq:path} and no reference gaps. The expectation of their ordered product is $A_M$. The product of Poisson scalars is $e^{B/2}$ and Schatten H\"older bounds the Frobenius norm as before. A joint eigenbasis of $H_0$ and all block counts has $\langle a|T|a\rangle=0$. Scalar Jensen for $e^{-\tau T}$ gives $\langle a|S_\tau|a\rangle\ge e^{-\tau E_a}$. Scalar Jensen for $x\mapsto x^M$ on the positive spectrum of $S_\tau$ gives $\langle a|S_\tau^M|a\rangle\ge e^{-\beta E_a}$. Summing yields $Z_M^{\rm block}\ge Z_0$. The total Poisson event count still has mean $B/2$. All bounds and factorization now follow with $A_M,Z_M^{\rm block}$ in place of $A,Z$; $M$ extra deterministic factors contribute polynomial overhead. For odd $M$ the input marginal need not be the same as the output marginal, but the latter is exactly the occupation law of $S_\tau^M$. At $M\to\infty$ the symmetric product converges to the Gibbs operator in finite dimension; our continuous-time algorithm already targets it without any discretization error.
+\end{proof}
+
+\section{R18 positive Kubo representation: an explicit inner evaluator}
+The R18 exact positive identity was
+\begin{equation}
+ Z(1)=Z_0+\beta^2\int_0^1\!\int_0^1(1-s)G(s,u)Z_0\,du\,ds,
+ \quad G(s,u)=\frac{\Tr(e^{-\beta(1-u)H_s}T e^{-\beta uH_s}T)}{Z_0}\ge0,
+ \label{eq:kubo}
+\end{equation}
+where $H_s=H_0+sT$. Indeed $Z'(0)=0$ and twice differentiating the trace gives the Kubo integral; positivity follows by writing the trace as the squared norm of $e^{-\beta(1-u)H_s/2}Te^{-\beta uH_s/2}$. Taylor's integral remainder then proves the identity. In R19 the pointwise relative oracle for this inner kernel was related to counting on an enlarged class. We now give an actual bounded additive estimator and a positive-law sampler without such an oracle.
+
+\begin{theorem}[Joint Kubo-law sampler]\label{thm:kubo}
+The full two-coordinate positive law in \eqref{eq:kubo}, including the atom of mass $Z_0/Z(1)$, admits an independent approximate sampler of cost $\exp(O(B+\ell^3))\operatorname{poly}(N,A_{\rm in},\eps^{-1},\log(1/\delta))$. This is a TV approximation in the ideal continuous randomness model, or a TV approximation of the bin-index pushforward at prescribed finite resolution. Pointwise relative approximation of arbitrarily small Kubo weights is not asserted.
+\end{theorem}
+\begin{proof}
+Independently draw $R_{\beta(1-u)}(s), R_{\beta u}(s)$ from \eqref{eq:path}. Draw two further independent labels $j,k$ with probabilities $|h_j|/S,|h_k|/S$. The real part of
+\begin{equation}
+ Y_{s,u}=\frac{S^2}{Z_0}\frac{h_jh_k}{|h_jh_k|}\Tr\big(R_{\beta(1-u)}(s)O_jR_{\beta u}(s)O_k\big)
+\end{equation}
+is unbiased for $G(s,u)$. When $S=0$, the Kubo law is entirely the atom. For $S>0$, use trace H\"older with exponents $\beta/d_i$ (sum of reciprocals one, since total reference time is $\beta$) to get $|Y_{s,u}|\le S^2e^{sB}$. The trace in each realization is evaluated by the same tensor-product coefficient convolution as in \eqref{eq:pair}, now for a single product.
+
+Use a reference probability measure $\mu$ giving probability $1/2$ to the atom and $1/2$ to uniform $(s,u)\in[0,1]^2$. The exact nonnegative density relative to $\mu$ before normalization is $g(\star)=2$, $g(s,u)=2\beta^2(1-s)G(s,u)$, with total mass $W=Z(1)/Z_0\ge1$. Let $C=\max(2,2B^2e^B)$. At the atom use its exact value. Else average $h$ independent real estimators of $g$ obtained above and clip the average below at zero, yielding a random $\tilde g\in[0,C]$. Its conditional mean $g_h$ obeys $g_h\ge g$ and $|g_h-g|\le C/\sqrt h$, because the unclipped average is unbiased with standard deviation at most $C/\sqrt h$ and clipping is a contraction about any nonnegative target. Draw a new proposal and inner paths at each attempt and accept with probability $\tilde g/C$. Conditional on acceptance the proposal has density proportional to $g_h$; the acceptance probability is at least $1/C$. Normalization gives $\TV(g_h\mu/\int g_h,g\mu/W)\le C/\sqrt h$. Take $h\ge (3C/\eps)^2$ and cap attempts at $\lceil C\log(3/\eps)\rceil$, with any fallback on failure. The ideal-law TV error is at most $2\eps/3$. Additional numerical error and path cutoffs are handled by the same absolute precision and tail bounds as Theorem~\ref{thm:cost}. The number of inner paths is at most $\exp(O(B))\operatorname{poly}(\eps^{-1})$, and block contraction cost is $\exp(O(\ell^3))\operatorname{poly}(N,A_{\rm in})$. This proves the resource bound.
+
+For finite precision one can specify rational bins for $(s,u)$, use an ideal uniform proposal within each bin in the mathematical definition, and approximate the integrals of the bounded smooth target by rounded-time uniform proposals. The exact unnormalized Kubo density has a derivative bound in both coordinates of size $\operatorname{poly}(B,\beta L)e^{\beta L+O(N)}$ on the compact square: differentiate the finite matrix exponentials by Duhamel and use operator norm bounds, $Z_0\ge e^{-\beta L}$ and dimension at most $4^N$. The corresponding Riemann approximation thus requires only polynomial bit length of the mesh width. One may use the same mesh on the stochastic path construction via rounding times and label probabilities. Clipping changes mean density by at most the absolute error already controlled. On the continuous model, uniform jitter inside accepted bins can define the approximating piecewise-constant law. A finite-bit output without jitter is only compared with the bin-index law, not with an absolutely continuous target in TV.
+\end{proof}
+Theorem~\ref{thm:kubo} reduces the earlier inner-evaluation barrier from a generic full-volume oracle to a cut-sensitive actual algorithm. It does not prove a polynomial-time relative oracle for every point of the kernel. The numerical program checks the real unbiased kernel estimator (two independent paths per realization) at one specified interior point, not a full large-scale rejection implementation.
+
+\section{Four-geometry interpretation and limitations}
+The Gaussian tool remains the exact Hubbard--Stratonovich identity and the earlier paired-symmetry results; the new algorithm uses Poisson event variables instead of imposing positivity on a Gaussian configuration that may be signed. $T^3$ is used quantitatively through cut planes, periodic seam counts, and the bound $6N/\ell$. A flat $\mathbb Z_2$ holonomy (the M\"obius line-bundle interpretation) is retained in the Peierls amplitudes: each winding contributes its original product of phases, including the sign $(-1)^{\alpha\cdot w}$. A worldline within a tubular solid-torus neighborhood may have nontrivial winding or exchange. The Jordan--Wigner strings in \eqref{eq:jw} implement exactly the CAR signs even when the path crosses a block boundary or seam. The block argument neither treats the spatial three-torus as nonorientable nor uses its topology to declare a negative path positive. The new exact positive identity is the norm square after amplitude integration, not a sign-free rewriting of every individual worldline. In particular no physical device or circuit is needed for this mathematical algorithm.
+
+\section{Independent numerical verification}\label{sec:num}
+The executable \texttt{verify\_r21.py} constructs local annihilators and parity strings, and independently constructs the full finite-sector Hamiltonian by bitwise CAR action. All numbers below are floating-point tests, not interval or formal proof certificates. The seed is 20261203; the actual environment was Python 3.13.5, NumPy 2.3.5 and SciPy 1.17.0 with single-threaded BLAS. The four-site ring has sector $(2,1)$, $\beta=0.85$, $U=(8,7,9,6)$, complex hopping and two interacting two-site blocks. The cut norm proxy is $B=0.748$. Its independent sector dimension is 24 and $Z=473.77939168773173$, $Z_0=471.0997611272599$. The larger test is a size-two simple periodic three-torus, with hops on all three axes, $(p,q)=(3,2)$, $U=8$, $\beta=0.72$, and four two-site blocks. The sector dimension is 1568; $Z=18113.421648080533$ and $Z/Z_0=1.0288312987$. The tests use relatively small cut strengths for feasible sampling, not an empirical scaling demonstration at large $B$.
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lrrr}
+\toprule
+Batch size $h$ & Mean rel. HS error squared & Analytic upper bound & Mean TV, occupation\\
+\midrule
+8   & 0.0746721 & 0.2640963 & 0.0145220\\
+32  & 0.0177204 & 0.0660241 & 0.0042699\\
+128 & 0.0040783 & 0.0165060 & 0.0021964\\
+\bottomrule
+\end{tabular}
+\caption{100 independent batches at each size, 16,800 half-amplitude paths in total. The relative HS error is $\|A_h-A\|_F^2/Z$. Reported TV is the exact finite-instance occupation marginal distance for each batch, averaged across batches; it is not a confidence guarantee for the thermodynamic limit.}
+\end{table}
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lp{55mm}}
+\toprule
+Check & Recorded result\\
+\midrule
+Four-site full and pinned pair contractions & PASS, see JSON for maximum errors\\
+Joint boundary weights, 45 tested pairs & $4.87\times10^{-17}$ normalized absolute error\\
+One batch, 4,000 conditional occupation draws & empirical TV from that batch $0.0206702$\\
+Same batch vs exact Gibbs marginal & TV $0.00988288$\\
+Kubo point $(s,u)=(0.6,0.31)$ & exact $0.01299011$; 5,000-estimator mean $0.01362810$\\
+Kubo empirical standard error & $0.000668395$\\
+8-site reference convolution & relative error $4.44\times10^{-15}$\\
+8-site nonzero boundary-path self-pair & relative error $1.29\times10^{-16}$\\
+Block-Trotter even/odd factorization, 6 cases & max relative norm error $1.26\times10^{-15}$\\
+\bottomrule
+\end{tabular}
+\caption{Actual independent checks. The 4,000 draws reuse one batch, hence are independent conditional on that batch, not independent draws from the exact Gibbs ensemble. The analytic sampler regenerates its batch for each independent draw.}
+\end{table}
+For $M=1,2,3,4,8,16$ the symmetric block splitting has $Z_M^{\rm block}/Z_0>1$ in the tested ring and the relative error to the exact trace decreases from $4.3165\times10^{-3}$ to $2.6311\times10^{-5}$. These finite tests do not validate the original Gaussian HS mixing theorem, nor do they implement a full certified rational or interval arithmetic engine. No external solver is necessary for these numerical checks; prior GitHub records are retained in the cumulative archive. Deepnote was not used.
+
+\section{Final proof ledger}
+\begin{center}
+\small
+\begin{tabular}{p{84mm}p{58mm}}
+\toprule
+Claim & R21 status\\\midrule
+Poisson amplitude identity and cut-only second moment & CLOSED (Theorem 2.1)\\
+Exact positive two-boundary law and TV estimator & CLOSED (Theorem 2.2)\\
+Canonical conditional contractions with CAR strings & CLOSED (Theorem 3.1)\\
+General density relative counting and positive-law sampling & CLOSED at subexponential cost, Theorem 4.1\\
+All block-symmetric time resolutions & CLOSED (Theorem 5.1)\\
+R18 positive joint law, actual algorithm & CLOSED at subexponential cost, Theorem 6.1\\
+Unrestricted ordinary-density polynomial-time counting & OPEN\\
+Polynomial-time pointwise inner relative evaluation & OPEN\\
+Original doped HS sign removal and global polynomial mixing & Not established; signed law is not a probability measure\\
+\bottomrule
+\end{tabular}
+\end{center}
+The input class contains ordinary fixed nonzero doping with both species extensively mobile. The resource guarantee is a new upper bound within the internal research sequence; no priority claim over all literature is made. The remaining demand for polynomial time would require a new mechanism beyond simply balancing exact block volume and cut-event variance. The general worst-case hardness result of Troyer and Wiese \cite{troyer} does not independently prove hardness of the specific fixed homogeneous 3D model. No general sign-problem solution is asserted.
+
+The R20 parent archive SHA-256 (prefix \texttt{899c6e322a07}) and all 266 internal manifest entries matched. The 154 historical pages are retained, not independently re-proved. The new proof is self-contained; it does not use the imported complementary-coefficient algorithm. Full hashes and numerical artifacts are in the archive.
+
+\begin{thebibliography}{9}
+\bibitem{troyer} M. Troyer and U.-J. Wiese, Computational complexity and fundamental limitations to fermionic quantum Monte Carlo simulations, \emph{Phys. Rev. Lett.} \textbf{94}, 170201 (2005). \url{https://doi.org/10.1103/PhysRevLett.94.170201}.
+\bibitem{mann} R. L. Mann and T. Helmuth, Efficient algorithms for approximating quantum partition functions, \emph{J. Math. Phys.} \textbf{62}, 022201 (2021). \url{https://doi.org/10.1063/5.0013689}. High-temperature context; not used as a premise of the R21 proof.
+\bibitem{r18} Han Jae Jun, Structural Resolution of the Fermion Sign Problem, R18, internal cumulative research record, 1 December 2026. Positive coupling identity and block reference.
+\bibitem{r20} Han Jae Jun, Structural Resolution of the Fermion Sign Problem, R20, internal cumulative research record, 3 December 2026. Canonical projection and prior gate ledger.
+\end{thebibliography}
+\end{document}

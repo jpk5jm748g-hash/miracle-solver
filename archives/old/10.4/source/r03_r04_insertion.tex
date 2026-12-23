@@ -1,0 +1,182 @@
+\section{R03: Nondeterministic swapping and finite-life encoded memories}
+\label{sec:r03}
+The previous sections use an ideal local entanglement-swapping primitive. Here we remove \emph{deterministic} swap success and \emph{infinite} unencoded quantum-memory coherence, while stating separately the assumptions that remain ideal. This is a mathematical repeater protocol and a proposed wiring topology, not a laboratory-validated link or a composable-QKD security reduction.
+
+\subsection{Real non-superconducting hardware modules versus missing interfaces}
+Figure~\ref{fig:r03wire} explicitly routes optical and classical controls among three SiN microring resonators, a passive two-rail swap, fiber, an InGaAs single-photon avalanche detector, and trapped-ion quantum-memory modules. An atomic-frequency-to-telecom entangling interface and fault-tolerant local logic are \emph{required targets}, not demonstrated components of this document. The diagram is at module/wiring level and is not an executable GDS photonic mask, RF trap electrode fabrication layout, or complete electrical schematic.
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{figures/hardware_wiring_r03.png}
+\caption{R03 non-superconducting module and control wiring, including the actual interfaces required by the mathematical model. \emph{Concept diagram only:} the complete integrated hardware has not been fabricated or tested. Dashed classical-control paths are distinct from quantum optical or ion-photon paths.}\label{fig:r03wire}
+\end{figure}
+\begin{figure}[htbp]
+\centering\includegraphics[width=.84\linewidth]{figures/photorealistic_concept_r03.png}
+\caption{\textbf{Synthetic photorealistic visualization, not a photograph of a built experiment.} A possible optical breadboard, three-ring chip carrier, fiber routing, electronics and ion-vacuum module. Dimensions and mounting clearances have not been certified; this image is an illustration only.}\label{fig:r03photo}
+\end{figure}
+
+\subsection{Exact expected-time recurrence for lossy Bell measurements}
+\begin{theorem}[Nested retry expectation for $0<q\le1$]\label{thm:r03retry}
+Let $M=2^k$ elementary links have independent positive single-mode herald probability $p$ and $m$ independent modes per link per elementary cycle of duration $\tau_\mathrm e$. The elementary cycle succeeds with $p_\mathrm e=1-(1-p)^m>0$. At each successive level $j\in\{1,\ldots,k\}$, two independently and freshly generated level-$(j-1)$ pairs are subjected to a local entanglement-swap attempt with \emph{heralded}, history-independent success probability $0<q\le1$. A failed swap discards its two inputs, and the sublinks are rebuilt. Suppose each attempt additionally incurs at most $t_j=2^j\ell/v$ seconds of classical notification. Then the completion time $T_k$ has finite expectation satisfying
+\begin{equation}\label{eq:r03time}
+ u_0=\frac{\tau_\mathrm e}{p_\mathrm e},\qquad
+ u_j=\frac{2u_{j-1}+t_j}{q},\qquad
+ \boxed{\E T_k\le u_k}. 
+\end{equation}
+For fixed $p_\mathrm e,q,\ell,v$ the bound is polynomial in $M$:
+$u_k=O(M^{\log_2(2/q)}(1+\log M))$ for $0<q\le1$, and more sharply $u_k=O(M^{\log_2(2/q)})$ when $q<1$.
+\end{theorem}
+\begin{proof}
+The elementary completion time is geometric in cycles, yielding $\E T_0=\tau_\mathrm e/p_\mathrm e$. At level $j$, if two lower-level completion times are $X,Y\ge0$, acquisition of both pairs takes $\max\{X,Y\}\le X+Y$, hence has mean at most $2\E T_{j-1}$. The Bell measurement succeeds after a geometric number of independent complete attempts, of mean $1/q$. Since the success bit is independent of all attempt durations, renewal conditioning gives
+$\E T_j=(\E\max\{X,Y\}+t_j)/q\le(2\E T_{j-1}+t_j)/q$. Induction proves \eqref{eq:r03time}. To obtain the order bound, unwind the recurrence:
+\begin{equation}
+ u_k=(2/q)^ku_0+\frac{\ell}{qv}\sum_{j=1}^k (2/q)^{k-j}2^j.
+\end{equation}
+The sum is at most $(2/q)^k\sum_{j\ge1}(q)^j\ell/(qv)$ if $q<1$, and for $q=1$ it is $k(2/q)^k\ell/(qv)$: hence the safe general statement is $u_k=O((2/q)^k(1+k)\ell/v)$, and for the intended fixed $q=1/2$ the sharper displayed polynomial bound holds. A Markov deadline $D=u_k/\delta_t$ gives $\Pr\{T_k>D\}\le\delta_t$; this is very conservative and not a claim about experimentally achievable speed.
+\end{proof}
+\textbf{Quantitative correction at $q=1$.} For $q=1$ the classical-delay sum is $k2^k\ell/v$, so any all-$q$ statement omitting the $k$ factor is too strong. Every numerical R03/R04 run here uses $q=1/2$; the exact recurrence \eqref{eq:r03time} works throughout $0<q\le1$.
+
+\subsection{General independent Pauli noise and finite physical coherence}
+A finite-memory stochastic Pauli master equation may be written
+\begin{equation}\label{eq:r03lindblad}
+ \frac{d\rho}{dt}=\sum_{P\in\{X,Y,Z\}}\gamma_P(P\rho P-\rho),\qquad \gamma_P\ge0,\quad\sum_P\gamma_P\le\Gamma.
+\end{equation}
+The noise produces random Pauli jumps at total rate at most $\Gamma$, so the probability that a physical qubit experiences one or more jumps in any idle correction interval of length $\Delta$ is bounded by
+\begin{equation}\label{eq:r03p0}
+ p_0=1-e^{-\Gamma\Delta}.
+\end{equation}
+The resulting coherence times are \emph{finite} whenever an appropriate Pauli component has nonzero rate; they are not all identically $1/\Gamma$ for arbitrary bias. This avoids equating an arbitrary phenomenological $T_2$ with a specific three-axis microscopic Lindblad rate.
+
+\begin{theorem}[Concatenated five-qubit control of general independent Pauli storage faults]\label{thm:r03five}
+Suppose physical storage qubits have mutually independent Pauli jump processes governed by \eqref{eq:r03lindblad}, with independence across disjoint physical blocks and correction cycles. At intervals of duration $\Delta$ all levels of a concatenated $[[5,1,3]]$ code undergo instantaneous, \emph{perfect}, fault-free syndrome extraction and recovery; all successful logical swapping operations, encoding and feedforward are likewise fault-free. For $p_0<1/10$, a concatenation depth $h\ge0$ uses $5^h$ physical memory qubits per logical qubit and has one-cycle logical failure probability satisfying
+\begin{equation}\label{eq:r03qh}
+ \boxed{p_h\le \frac{(10p_0)^{2^h}}{10}}\qquad(h\ge1),\qquad p_{0,\mathrm{logical}}\le p_0.
+\end{equation}
+For at most $B$ simultaneously occupied logical memory blocks over a deterministic duration at most $D$, write $C=B\lceil D/\Delta\rceil$. Then
+\begin{equation}\label{eq:r03memerror}
+ \Pr\{\text{at least one uncorrected logical storage fault}\}\le Cp_h.
+\end{equation}
+Consequently any $\delta_\mathrm M>0$ is met by choosing $h$ so that $(10p_0)^{2^h}\le10\delta_\mathrm M/C$. In particular, if $C$ grows polynomially with the number $M$ of elementary links, the physical qubits per logical memory scale at most as $O((\log M)^{\log_2 5})$, for fixed $\Gamma\Delta$ below threshold and fixed target budgets.
+\end{theorem}
+\begin{proof}
+The five-qubit code \cite{fivecode} corrects an arbitrary one-qubit error, and therefore corrects all stochastic Pauli error types $X,Y,Z$ of weight at most one. For five \emph{independent} child blocks, failure at the next concatenation level is contained in the union of the $\binom{5}{2}=10$ events that two specified children both fail. Thus $p_{j+1}\le 10p_j^2$. By induction, $p_h\le(10p_0)^{2^h}/10$. There are at most $C$ block--cycle failure opportunities, so the union bound gives \eqref{eq:r03memerror} without any false inference from an average error to a particular realized error. The $h$ condition is obtained by taking logarithms, noting that $\log(10p_0)<0$. For polynomial $C(M)$, one needs $2^h=O(\log M)$, whence $5^h=O((\log M)^{\log_2 5})$ up to fixed multiplicative factors.
+\end{proof}
+\begin{remark}[Exact physical boundary]
+The assumption of perfect syndrome extraction and perfect successful encoded Bell swaps is \emph{not} a statement that an ion--telecom device has already satisfied a fault-tolerance threshold. Independent stochastic Pauli \emph{storage} noise is corrected here; arbitrary coherent correlations, leakage, photon--ion conversion noise, finite-time faulty syndrome gates, false heralds, adversarial channels and full gate-level fault tolerance are not proved by Theorem~\ref{thm:r03five}. In particular, merely labeling a device `Gaussian', `$\T^3$', `solid torus' or `M\"obius' does not supply a fault-tolerant physical gate.
+\end{remark}
+
+\begin{proposition}[Explicit failure of an independence-free memory certificate]\label{prop:r04corr}
+For a $[[5,1,3]]$ stabilizer memory there is a correlated Pauli-noise channel whose probability of a nontrivial logical memory error per interval is exactly $r>0$, while each of the three constituent physical errors occurs only with marginal probability $r$. Consequently no universal $O(r^2)$ logical-error conclusion follows merely from the individual physical marginal bounds when independence is absent.
+\end{proposition}
+\begin{proof}
+The distance-three five-qubit stabilizer code has a Pauli normalizer element $L$ of weight exactly three that acts as a nonidentity logical Pauli. Define the valid CPTP channel $\mathcal{N}_r(\rho)=(1-r)\rho+rL\rho L^\dagger$. Its nonidentity action has probability $r$. Because $L$ commutes with all stabilizers, the usual syndrome is identical to that of the identity; noiseless recovery cannot distinguish these outcomes and returns the logically flipped state with probability $r$. The three affected physical qubits each have error marginal probability $r$, but the combined event is correlated and occurs with probability $r$, not order $r^3$. Thus the independence hypothesis in Theorem~\ref{thm:r03five} is essential for its $10p^2$ step.
+\end{proof}
+
+\section{R04: Polynomial-mode parallel pooling with finite coherence and nondeterministic swaps}
+\label{sec:r04}
+\subsection{A fast one-batch constructive theorem}
+\begin{theorem}[Certified one-batch endpoint entanglement with imperfect Bell measurement]\label{thm:r04pool}
+Let $M=2^k$ adjacent segments of length at most $\ell$ connect two end users. In \emph{each} elementary quantum-mode use, a heralded exact elementary Bell pair is independently produced with probability at least $p>0$. Conditional on their availability, each local pairwise Bell swap is independently successful with probability at least $q>0$ and returns the correct heralded Bell pair up to a known Pauli frame; on failure its two consumed input pairs are discarded. There are no false heralds, and simultaneous operations do not reduce these probabilities. Fix $0<\delta_\mathrm H<1$ and an arbitrary rational $s>1$. Define
+\begin{equation}\label{eq:r04allocation}
+ c_s=\frac{(s-1)^2}{2s},\qquad
+ K_k=\Big\lceil \frac{\ln(2M/\delta_\mathrm H)}{c_s}\Big\rceil,\quad
+ K_{j-1}=\Big\lceil\frac{sK_j}{q}\Big\rceil\ (1\le j\le k),\quad
+ m=\Big\lceil\frac{sK_0}{p}\Big\rceil.
+\end{equation}
+Run $m$ elementary attempts on each segment concurrently and perform all available Bell swaps in $k$ synchronized binary-tree levels, continuing only if each node holds at least its required $K_j$ pairs. The final node delivers at least one Bell pair with probability
+\begin{equation}\label{eq:r04succ}
+ \boxed{\Pr\{\mathrm{endpoint\ entanglement}\}\ge1-\delta_\mathrm H}.
+\end{equation}
+The total number of elementary optical mode uses is $Mm=O(M^{1+\log_2(s/q)}\ln(M/\delta_\mathrm H))$ for any \emph{fixed} $s>1$ and fixed $p,q>0$.
+If an elementary herald cycle lasts at most $\tau_\mathrm e$, a complete swap stage $j$ takes at most $2^j\ell/v+\tau_\mathrm g$ with feedforward signal speed $v$, and stages run concurrently within their level, then the completion deadline is
+\begin{equation}\label{eq:r04time}
+ \boxed{D_\mathrm{fast}=\tau_\mathrm e+\frac{(2M-2)\ell}{v}+k\tau_\mathrm g.}
+\end{equation}
+The limit $M\to\infty$ demands unbounded optics, memories and classical propagation time; it is not a finite-resource channel to a spatial point at literal infinite separation.
+\end{theorem}
+\begin{proof}
+For any $X\sim\operatorname{Bin}(n,u)$ with mean $\mu=nu\ge sK$, the multiplicative Chernoff inequality gives
+\begin{equation}\label{eq:r04chernoff}
+ \Pr\{X<K\}\le \exp\bigg[-\frac{\mu}{2}(1-K/\mu)^2\bigg]
+ \le\exp\Big[-\frac{(s-1)^2}{2s}K\Big]=e^{-c_sK}.
+\end{equation}
+The second inequality holds since $(\mu-K)^2/\mu$ is nondecreasing in $\mu\ge K$. At each elementary segment $mp\ge sK_0$, so the initial $K_0$-pair target fails with probability at most $e^{-c_sK_0}$. At an internal tree node at level $j$, upon having at least $K_{j-1}$ pairs on both child links, one can carry out $K_{j-1}$ \emph{disjoint} Bell swap trials in parallel. Their successful output count stochastically dominates $\operatorname{Bin}(K_{j-1},q)$, whose mean is at least $sK_j$. Thus that node falls below $K_j$ with conditional probability at most $e^{-c_sK_j}$. Since $K_0\ge K_1\ge\dots\ge K_k$, all these bounds are at most $e^{-c_sK_k}\le\delta_\mathrm H/(2M)$. There are $M$ elementary nodes and $M-1$ swap nodes. Exposing failures in the actual chronological stage order and union-bounding their \emph{conditional} failure probabilities yields
+\begin{equation}
+ \Pr\{\mathrm{any\ node\ fails}\}\le(2M-1)\frac{\delta_\mathrm H}{2M}<\delta_\mathrm H,
+\end{equation}
+proving \eqref{eq:r04succ}. The ceiling recurrence obeys $K_{j-1}\le(s/q)K_j+1$, hence $K_0=O((s/q)^k\ln(M/\delta_\mathrm H))$ at fixed $s,q$, and $m=O(K_0/p)$. Using $M=2^k$ gives the resource exponent. Finally add $k$ simultaneous-stage classical notification and local processing times, and use $\sum_{j=1}^k 2^j=2M-2$ to establish \eqref{eq:r04time}. These are genuine finite-speed signals, not instantaneous nonlocal corrections.
+\end{proof}
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{figures/parallel_pooling_r04.pdf}
+\caption{R04 pool-and-swap tree for $M=8$. Numbers are the computed \emph{synthetic} integer Bell-pair targets at each stage, not observed photon counts. Failure probability $q$ is treated explicitly through pooling rather than set to zero.}\label{fig:r04pool}
+\end{figure}
+
+\subsection{A unified four-geometry, memory-protected endpoint certificate}
+The preceding theorem's raw optical attempts use the R01 Gaussian-spectrum, $\T^3$ three-phase, solid-torus resonator and M\"obius-type crossed-rail transfer as an elementary photonic module, but the theorem does \emph{not} infer $p$ from those geometrical labels alone. The assumed elementary probability $p$ includes source brightness, conversion to and from a memory, both optical channels, detectors, temporal spectral matching and herald fidelity. A successful rail-echo event remains conditional on survival by $DSD=abS$ and cannot resurrect a lost photon.
+
+\begin{theorem}[Distance-uniform conditional Bell fidelity with \emph{ideal} local error correction]\label{thm:r04compose}
+In addition to the hypotheses of Theorems~\ref{thm:r03five} and \ref{thm:r04pool}, suppose the successful-photon and Bell-swap operations are error-free in the absence of memory faults. Count \emph{every attempted elementary memory--photon interface}, not merely successes, by the conservative storage bound $B=2Mm$. All such memory blocks undergo full fault-free concatenated-code recovery at intervals $\Delta$ for the full time $D_\mathrm{fast}$. Set
+\begin{equation}\label{eq:r04C}
+ C=2Mm\Big\lceil\frac{D_\mathrm{fast}}{\Delta}\Big\rceil,
+ \qquad Cp_h\le\delta_\mathrm M.
+\end{equation}
+Finally assume independent, stationary, \emph{unwrapped} Gaussian pilot readout noise of variance $v_G$ per component of a three-vector, with $P$ independent simultaneous pilot vectors per segment, and a character $\bm k\in\mathbb Z^3$ of squared norm $\|\bm k\|^2$. Pilot errors are independent of heralding, memory noise and quantum operations. Choose
+\begin{equation}\label{eq:r04P}
+ P\ge\Big\lceil\frac{M v_G\|\bm k\|^2}{\gamma}\Big\rceil.
+\end{equation}
+Then for every \emph{finite} $M$ the protocol accepts a Bell pair with probability at least $1-\delta_\mathrm H$, and its conditional endpoint Bell fidelity obeys
+\begin{equation}\label{eq:r04F}
+ \boxed{F_{\mathrm{accepted}}\ge
+ \left(1-\frac{\delta_\mathrm M}{1-\delta_\mathrm H}\right)
+ \frac{1+\exp[-Mv_G\|\bm k\|^2/(2P)]}{2}
+ \ge\left(1-\frac{\delta_\mathrm M}{1-\delta_\mathrm H}\right)
+ \frac{1+e^{-\gamma/2}}{2}.}
+\end{equation}
+In particular the stated fidelity lower bound is independent of $M$ \emph{at the expense of unbounded total resources and classical latency as $M\to\infty$}.
+\end{theorem}
+\begin{proof}
+Theorem~\ref{thm:r04pool} gives probability of heralded acceptance at least $1-\delta_\mathrm H$. Theorem~\ref{thm:r03five} with $B=2Mm$ and \eqref{eq:r04C} bounds the unconditional probability of \emph{any} logical storage fault before the synchronized deadline by $\delta_\mathrm M$. Conditioning on an event with probability at least $1-\delta_\mathrm H$ increases this bad-event bound by no more than $1/(1-\delta_\mathrm H)$. On the no-fault outcome, ideal swapping and the R01 conditional rail operation generate the desired Bell state up to an endpoint phase $\epsilon_\phi$. The R02 independent pilot proof (Theorem~\ref{thm:r02gauss}) gives exact Gaussian residual variance $\sigma_\phi^2=Mv_G\|\bm k\|^2/P$, so the averaged no-fault conditional Bell fidelity is $(1+\E\cos\epsilon_\phi)/2=(1+e^{-\sigma_\phi^2/2})/2$. Independence of pilot errors from every accept/fault flag makes the no-fault phase fidelity unchanged under conditioning. The fidelity on fault outcomes is nonnegative, hence multiplying by the no-fault conditional probability gives the first inequality in \eqref{eq:r04F}. The second follows from \eqref{eq:r04P}.
+\end{proof}
+\begin{remark}[Strong assumptions that are not proof of fabricated hardware]
+The error correction in Theorem~\ref{thm:r04compose} is mathematically explicit but presupposes fault-free active control and fault-free \emph{successful} logical Bell operations for arbitrary code depth. The probability $q$ models \emph{heralded failure/erasure}, not unheralded faulty Bell outcomes. Photon--memory conversion, false heralds, leakage, correlated Pauli faults, non-Gaussian pilot slips and inaccurate threshold gadgets remain outside the theorem. General Pauli \emph{storage} noise is handled, not general Pauli errors on arbitrary \emph{gates}. A physical FT gadget threshold estimate has not been constructed here. No QKD secrecy follows from Bell fidelity alone.
+\end{remark}
+
+\subsection{Certified synthetic integer examples and the engineering bottleneck}
+We use \emph{assumed} bounds $p=0.099$, $q=0.5$, $\delta_\mathrm H=0.01$, $\delta_\mathrm M=0.005$, $\ell=25$ km, $v=2\cdot10^5$ km/s, $\tau_\mathrm e=0.25$ ms, $\tau_\mathrm g=10$ $\mu$s, $\Gamma=5$ s$^{-1}$ and $\Delta=1$ ms. The storage model has finite Pauli jump time scale $\Gamma^{-1}=0.2$ s; this is \emph{not} a measured or universally identical $T_2$ for the three Pauli directions. The optical probability $p$ is a declared engineering assumption and \emph{not} a demonstrated $25$-km ion--telecom source efficiency. We optimize \eqref{eq:r04allocation} over the finite rational grid $s\in\{1.05,1.06,\ldots,2.50\}$ and choose the minimum $Mm$; this is not a continuous global optimization proof.
+
+For $\bm k=(1,-1,1)$, $v_G=0.04$ rad$^2$ and $\gamma=0.2$ rad$^2$, Table~\ref{tab:r04} gives the resulting integer resource certificates. For distances where $M>\lceil L/\ell\rceil$, redistribute the \emph{same} total physical length $L$ into $M$ segments of length at most $\ell$; the envelope $M\ell$ is a conservative bound used only for latency and elementary probability. No extra unphysical fiber distance is secretly required.
+\begin{table}[htbp]
+\centering\small
+\caption{R04 synthetic one-batch design, non-superconducting in proposed components but requiring unrealistically massive ideal-code resources. Optical uses omit separate pilot light and syndrome ancillae. Fidelity values are rigorous \emph{within the assumed noise model}, not measured performance.}\label{tab:r04}
+\begin{tabular}{@{}rrrrrrr@{}}\toprule
+$L$ (km)&$M$&$s$&Optical uses $Mm$&$D_\mathrm{fast}$ (s)&$h$&$F_{\rm acc}^{\rm lb}$\\\midrule
+200&8&1.67&$2.83128\cdot10^5$&$2.03\cdot10^{-3}$&3&0.9494\\
+1000&64&1.32&$7.08463\cdot10^7$&$1.606\cdot10^{-2}$&4&0.9483\\
+10000&512&1.22&$1.12844\cdot10^{10}$&0.12809&4&0.9477\\
+1000000&65536&1.13&$7.59947\cdot10^{14}$&16.38416&4&0.9476\\\bottomrule
+\end{tabular}
+\end{table}
+The full numerical ledger in \texttt{data/results\_r04.json} includes the \emph{physical memory-qubit cost}: from approximately $7.08\times10^7$ qubits for 200 km to $9.50\times10^{17}$ qubits for the formal million-kilometer case, even before syndrome ancillas, detector saturation, power and loss are accounted for. These numbers preclude describing the scheme as a ready-to-build solution. In exchange, the conservative retry-on-failure expectation upper bounds of Theorem~\ref{thm:r03retry} are about 0.030, 2.032, 130.95 and $2.15\times10^6$ seconds at the displayed distances, using low-parallelism elementary attempts. The two protocols represent opposite points on a resource--latency tradeoff, \emph{not} a claim of optimal physical cost.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=.87\linewidth]{figures/resource_r04.pdf}
+\caption{Single-batch optical-mode requirements as a function of distance for the selected rational-grid optimizer. Values represent an assumed independent-photon/memory interface and should not be interpreted as readily deployable hardware counts.}\label{fig:r04resource}
+\end{figure}
+\begin{figure}[htbp]
+\centering\includegraphics[width=.87\linewidth]{figures/latency_r04.pdf}
+\caption{Fast pooled protocol deadline versus a rigorous expectation upper bound for sequential heralded retry, together with the one-way causal propagation time. The short fast deadline costs immense parallelism.}\label{fig:r04latency}
+\end{figure}
+
+\subsection{Claim-strength audit and an exact remaining proof obligation}
+The R03/R04 statements are constructive probabilistic theorems \emph{conditional on explicitly declared} independent-primitive and perfect-recovery operations, not a newly established physical quantum-repeater threshold. The missing microscopic interface is the simultaneous uniform lower bound
+\begin{equation}\label{eq:r04missing}
+\inf_{M\ge1}\inf_{1\le j\le Mm}
+\Pr(\text{heralded, high-fidelity memory--memory Bell pair on attempt }j\mid\text{all past attempts})\ge p>0,
+\end{equation}
+\emph{together with} a uniform encoded-swap and QEC gadget certification
+\begin{align}\label{eq:r04missing2}
+\Pr(\text{correct logical swap}\mid\text{past, valid inputs})&\ge q>0,\\
+\Pr(\text{uncorrected error/gadget})&\le A e^{-a d}.\nonumber
+\end{align}
+for a specified, noisy, non-superconducting hardware stack with nonzero gate noise, finite bandwidth, nonideal photon--matter conversion, finite duty cycle and correlated environmental noise. The use of ideal instantaneous syndrome operations in the present proof does \emph{not} establish \eqref{eq:r04missing2}. A distinct protocol-specific finite-key and composable security proof is also necessary before calling any output a secret-key rate.
+
+\textbf{Physical limit.} For a single finite device, $M$, $Mm$, $B$, $P$ and $D_\mathrm{fast}$ are finite. Taking $L\to\infty$ with fixed resources violates the theorem's resource requirements; taking those resources to infinity leaves unbounded propagation time $D_\mathrm{fast}=\Omega(L/v)$ and does not define communication to an endpoint literally at spatial infinity in finite time. Conversely, the all-finite-$L$ quantified statements above are genuine theorems for the declared model, and they do not contradict repeaterless capacity bounds \cite{plob,briegel1998,duer1999}.

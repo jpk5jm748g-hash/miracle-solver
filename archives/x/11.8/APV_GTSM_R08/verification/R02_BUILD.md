@@ -1,0 +1,1 @@
+R02 manuscript built twice with pdflatex. A4 portrait. PDF rendered page-by-page for layout verification. Long mathematical expressions moved to display equations to resolve overfull boxes. See SHA256SUMS.txt for final package manifest.

@@ -1,0 +1,121 @@
+\section{R61: Removing the repeated propagation penalty by exact principal-angle soundness}\label{sec:r61}
+\noindent\textbf{Scope and provenance.} The positive at-most-five-local unary-clock effects $H_{\rm c},H_{\rm p},H_{\rm in},H_{\rm out}$ and the complete clean-ancilla rejection compression are those of R60 (Lemmas~\ref{lem:r60local}--\ref{lem:r60boundary}). The circuit-to-Hamiltonian construction, geometric lemma for positive operators, and Marriott--Watrous strong QMA amplification are established results. The contribution of R61 is a fully explicit and independently checkable \emph{unit-weight and balanced-weight resource ledger}, including exact physical-state bounds, an adaptive uniform amplification interface, and rational output precision. It does not prove constant-density Quantum PCP.
+
+\begin{lemma}[Two projector angle inequality]\label{lem:r61angle}
+Let $P,R$ be orthogonal projections on a finite-dimensional Hilbert space, let $c=\|PR\|$, and suppose $0<\gamma\le1$. Then
+\begin{equation}\label{eq:r61angle}
+\gamma(I-P)+(I-R)\succeq\gamma(1-c)I.
+\end{equation}
+If $P(I-R)P\succeq sP$ for $s\in[0,1]$, then $c\le\sqrt{1-s}$ and therefore
+\begin{equation}\label{eq:r61anglemargin}
+\gamma(I-P)+(I-R)\succeq\gamma\bigl(1-\sqrt{1-s}\bigr)I\succeq\frac{\gamma s}{2}I.
+\end{equation}
+\end{lemma}
+\begin{proof}
+The operator $x\mapsto(Px,Rx)$ has squared norm $\|P+R\|$. Its Gram matrix on the orthogonal sum of the two ranges has diagonal operator norms at most one and off-diagonal norm at most $c$. The elementary block quadratic estimate hence gives $P+R\preceq(1+c)I$. Consequently $(I-P)+(I-R)\succeq(1-c)I$, and $\gamma(I-P)+(I-R)\succeq\gamma[(I-P)+(I-R)]$. Next, $\|PR\|^2=\|PRP\|\le1-s$ because $PRP=P-P(I-R)P\preceq(1-s)P$. Finally $1-\sqrt{1-s}=s/(1+\sqrt{1-s})\ge s/2$. These are full-space operator inequalities, with no commutation assumption on $P$ and $R$.
+\end{proof}
+
+\begin{lemma}[Legal and illegal clock certificate at arbitrary positive weight]\label{lem:r61generic}
+For the $T\ge2$ unary-clock verifier of R60 with $a\ge1$ zero-initialized ancillas, $b=a+1$, and a NO rejection probability at least $1/2$ for \emph{every} valid witness, define for any positive integer $J$
+\begin{equation}\label{eq:r61family}
+H_J=J(H_{\rm c}+H_{\rm p})+B,\quad B=H_{\rm in}+H_{\rm out},\quad M_J=J(2T-1)+a+1.
+\end{equation}
+Then, with $\gamma_T=1-\cos(\pi/(T+1))$ and $v=1/[8(T+1)]$,
+\begin{equation}\label{eq:r61genericbound}
+\boxed{H_J\succeq\frac{v}{2b}\min\{J\gamma_T,1\}\,I.}
+\end{equation}
+Every term in the $M_J$-term list is a positive contraction supported on at most five physical qubits.
+\end{lemma}
+\begin{proof}
+The legal and illegal clock subspaces reduce each summand (R60). On the illegal subspace, $H_{\rm c}\succeq I$ and $H_J\succeq JI$. On the legal subspace put $P$ for the complete propagation-history kernel. The legal path Laplacian gives $JH_{\rm p}\succeq J\gamma_T(I-P)$. At time $t=0$, $B$ is the integer-valued ancilla excitation-count operator; at $t=T$ it is a single output rejection projector; at intermediate legal times it vanishes. These time sectors are mutually orthogonal. Thus, denoting by $R$ the projection onto $\ker B$ \emph{within the legal clock subspace},
+\begin{equation}\label{eq:r61boundarygap}
+I-R\preceq B\preceq b(I-R).
+\end{equation}
+The R60 NO compression lemma gives $PBP\succeq vP$. Combining with the upper bound in \eqref{eq:r61boundarygap} gives $P(I-R)P\succeq(v/b)P$. Let $\sigma=\min\{J\gamma_T,1\}\le1$. Positivity then yields
+\[
+H_J\succeq J\gamma_T(I-P)+(I-R)
+\succeq\sigma[(I-P)+(I-R)]
+\succeq\frac{\sigma v}{2b}I
+\]
+by Lemma~\ref{lem:r61angle}. Since $v/(2b)\le1/16$ and $J\ge1$, the same bound holds in the illegal block. The local list consists of $J$ repetitions of the $T-1$ positive clock terms and $T$ positive propagation terms, followed by $a$ initialization and one output projector, giving exactly $M_J$ terms.
+\end{proof}
+
+\begin{theorem}[Uniform one-copy five-local QMA compiler]\label{thm:r61one}
+There is a uniform deterministic polynomial-time reduction from an arbitrary QMA verification promise to a list of exactly
+\begin{equation}\label{eq:r61onecount}
+\boxed{M_1=2T+a}
+\end{equation}
+positive at-most-five-local projectors, each occurring only once. Here $T$ and $a$ are the parameters of an explicitly strongly amplified verifier, selected so that its YES rejection probability obeys
+\begin{equation}\label{eq:r61amp}
+q_{\rm YES}\le\frac{1}{16b(T+1)^2},\qquad b=a+1,
+\end{equation}
+while its NO rejection probability is at least $1/2$ for every witness. With $\overline H_1=(H_{\rm c}+H_{\rm p}+H_{\rm in}+H_{\rm out})/M_1$, the exact promises are
+\begin{equation}\label{eq:r61onepromise}
+\boxed{\begin{array}{ll}
+\mathrm{YES}:&\lambda_{\min}(\overline H_1)\le\dfrac{1}{16b(T+1)^3M_1},\\[5pt]
+\mathrm{NO}:&\lambda_{\min}(\overline H_1)\ge\dfrac{1}{8b(T+1)^3M_1},
+\end{array}}
+\end{equation}
+and hence the guaranteed normalized promise gap is
+\begin{equation}\label{eq:r61onedelta}
+\boxed{\Delta_{61,1}=\frac{1}{16b(T+1)^3(2T+a)}.}
+\end{equation}
+\end{theorem}
+\begin{proof}
+For NO take $J=1$ in Lemma~\ref{lem:r61generic} and use $\gamma_T\ge2/(T+1)^2$ from R60. Then $H_1\succeq v\gamma_T I/(2b)\succeq I/[8b(T+1)^3]$. For YES a unit-normalized clean-input uniform history state has exactly zero clock, propagation, and initialization energy. Its output energy is $q_{\rm YES}/(T+1)\le1/[16b(T+1)^3]$. Divide by $M_1$.
+
+For the uniform amplification schedule, apply the established strong QMA amplification to the original verifier with error upper bound $2^{-r}$ and soundness error at most $2^{-r}$, using standard one-/two-qubit compilation. For each integer $r\ge1$ the amplified circuit has explicitly countable $T_r,a_r$, bounded by a fixed polynomial in the input circuit length $L$ and $r$. Construct the circuits for $r=1,2,4,8,\ldots$ until
+\[
+2^{-r}\le[16(a_r+1)(T_r+1)^2]^{-1}.
+\]
+The exponential $2^r$ eventually dominates the fixed polynomial $16(a_r+1)(T_r+1)^2$, so the first accepted $r$ is $O(\log(L+2))$, and the number of trials and total construction time are polynomial. NO rejection is at least $1-2^{-r}\ge1/2$. This schedule does not use, assume, or test the QMA instance's YES/NO answer.
+\end{proof}
+
+\begin{theorem}[Balanced-penalty QMA compiler with weaker amplification]\label{thm:r61balanced}
+On the same local support sets take the positive integer
+\begin{equation}\label{eq:r61balanceJ}
+J_{\rm bal}=\left\lceil\frac{(T+1)^2}{2}\right\rceil,\qquad
+M_{\rm bal}=J_{\rm bal}(2T-1)+a+1.
+\end{equation}
+If standard QMA amplification is selected so that $q_{\rm YES}\le1/(32b)$, then
+\begin{equation}\label{eq:r61balprom}
+\boxed{\begin{array}{ll}
+\mathrm{YES}:&\lambda_{\min}(H_{J_{\rm bal}}/M_{\rm bal})\le\dfrac{1}{32b(T+1)M_{\rm bal}},\\[5pt]
+\mathrm{NO}:&\lambda_{\min}(H_{J_{\rm bal}}/M_{\rm bal})\ge\dfrac{1}{16b(T+1)M_{\rm bal}}.
+\end{array}}
+\end{equation}
+In particular the normalized separation is at least $1/[32b(T+1)M_{\rm bal}]$ with $M_{\rm bal}=O(T^3+a)$, compared with R60's $J=16b^2(T+1)^3$ and $M=\Theta(b^2T^4+a)$.
+\end{theorem}
+\begin{proof}
+The R60 path estimate $\gamma_T\ge2/(T+1)^2$ gives $J_{\rm bal}\gamma_T\ge1$. Lemma~\ref{lem:r61generic} yields $H_{J_{\rm bal}}\succeq vI/(2b)=I/[16b(T+1)]$. The uniform accepting history has energy at most $q_{\rm YES}/(T+1)\le1/[32b(T+1)]$. The amplification threshold $2^{-r}\le1/[32(a_r+1)]$ is achieved in polynomial time by the same doubling schedule. Normalization gives the result.
+\end{proof}
+
+\begin{corollary}[Polynomial-bit rational local matrix output]\label{cor:r61rat}
+For either R61 variant, let $\Delta$ be its displayed normalized YES--NO separation, and approximate each at-most-five-local ideal projector $e_j$ by a rational Hermitian $C_j$ with certified $\|C_j-e_j\|\le\eta=\Delta/64$. The exact affine repair $d_j=(C_j+\eta I)/(1+2\eta)$ satisfies $0\preceq d_j\preceq I$ on the \emph{same} support and $\|d_j-e_j\|\le2\eta$. The normalized ground-energy perturbation in either promise sector is at most $2\eta$, so the rational output promise gap remains at least
+\begin{equation}\label{eq:r61ratmargin}
+\boxed{\Delta-4\eta=\frac{15}{16}\Delta>0.}
+\end{equation}
+Under the conventional fixed universal algebraic gate set this conversion is deterministic polynomial time and uses only polynomial-bit rational matrix entries.
+\end{corollary}
+\begin{proof}
+The affine Loewner estimate is the R58 positive-contraction repair, and $\|M^{-1}\sum_j(d_j-e_j)\|\le2\eta$. The variational eigenvalue bound applies to YES and NO separately. All local matrices have dimension at most $2^5=32$, so $O(\log(1/\eta))$ bits suffice for certified rational operator-norm approximants under the stated gate encoding.
+\end{proof}
+
+\begin{proposition}[Five-qubit noncommuting full-space witness]\label{prop:r61finite}
+Consider the same $w=1,a=2,T=2$ NO verifier and YES comparator from R60. The one-copy Hamiltonians have $M_1=6$ actual positive local projectors, physical dimension $2^5=32$, and exact a priori NO and YES bounds $1/3888$ and $1/7776$ after normalization; the comparator has exact zero ground energy. The numerical NO ground energy is approximately $0.0340741737109315$ unnormalized, or $0.005679028951822$ normalized. The balanced variant uses $J_{\rm bal}=5$ and $M_{\rm bal}=18$. These finite matrices are independently constructed from the physical $T$-qubit clock (not from a history-only restriction). Numerical spectra check, but do not prove, the dimension-uniform operator inequalities above.
+\end{proposition}
+
+\begin{remark}[Strict geometric and complexity scope]\label{rem:r61scope}
+The R61 clock and work qubits may be labeled on a periodic $T^3$ grid or solid-torus cell. A prescribed M\"obius $\mathbb Z_2$ seam permutation conjugates the Hamiltonian and preserves its 5-locality and spectrum. Gaussian regularization may separately approximate bounded-support effects subject to the above rational error budget. None of these relabelings makes distant FK gate-clock couplings nearest-neighbor. The exact sine-clock upper bound from R60 remains valid with $J=1$ or $J_{\rm bal}$; the normalized promise gaps derived here still decay polynomially and do not prove the uniform constant-relative-gap Quantum PCP conjecture.
+\end{remark}
+
+\subsection*{R61 local proof ledger}
+\begin{center}\small\begin{tabular}{p{.71\linewidth}p{.19\linewidth}}\toprule
+Proof obligation & Status\\\midrule
+Two-projector angle inequality and complete physical NO bound & CLOSED\\
+One-copy positive five-local uniform QMA inverse-polynomial promise & CLOSED\\
+Balanced-penalty variant and adaptive standard amplification & CLOSED\\
+Exact rational contraction repair with polynomial bit length & CLOSED\\
+Uniform constant-relative-gap fixed-locality QMA hardness & NOT CLOSED\\
+General Quantum PCP conjecture & NOT CLOSED\\\bottomrule
+\end{tabular}\end{center}

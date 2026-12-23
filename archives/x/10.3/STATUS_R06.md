@@ -1,0 +1,18 @@
+# R06 cumulative verification ledger — 2026-12-03 KST
+
+Authority: QOT_GTSM_R05_20261202_SLIM_CUMULATIVE.zip. All 26 manifest entries matched before edits. R01–R05 proof extension files and verifiers retained; previous ledger archived as STATUS_R05.md. Main manuscript abstract consolidated, date/header updated, and R06 sections added to the same paper. No priority or empirical-performance claim.
+
+## CLOSED in the explicit mathematical models
+- Exact global real-frequency even-part response and vacuum-output noise Sturm certificates at R02 loading and R05 cold bath preparation. Finite 2 ms same-envelope gates. Parity-sensitive Stinespring fidelity lower bound valid for the 0/1-photon input subspace, including reference entanglement, without assuming phase insensitivity or strict frequency support. Same-model nonlinear comparison combines via purified-distance triangle: squared target fidelity >=0.99457790 forward, >=0.99442314 reverse. Not a fabricated-device result.
+- Conservative common vacuum-field cutoff construction for optical-number-preserving cubic four-mode local-Markov Hamiltonian with linear thermal/vacuum jumps, coherent pump, and finite one-photon source. Weighted number moments and common-dilation overlap estimate establish compact-time convergence. No claim about unrelated unbounded extensions, non-Markov reservoirs or nonlinear steady-state preparation.
+- Exact scalar reduction for pointwise passive arbitrary-topology transfer with simultaneous positive internal loss floors, individual port norm caps, and cut norm/absolute trace or Frobenius coupling caps. Convex log-domain KKT certificate for designated R02 caps; exact attained pointwise optimum 0.99617375318298. No direct bypass, cross-partition damping or active terms.
+- FKG degradable-extension, PLOB and pure-loss bottleneck upper bounds plus coherent-information witness, exact rational scalar enclosure of mediator-only network capacity [8.11497356, 8.11766724] qubits/mode. General capacity not exactly determined.
+- Finite-chip heat-flow acceptance inequality and certificate-parameter pump power tradeoff; functional blueprint included. Thermal and LC numerical values are engineering evaluations of assigned targets, not validated physical material data.
+
+## OPEN / not certified
+1. Actual finite open 3D chip with shared Maxwell–piezoelectric–elastic modes, isolation, interfaces, losses, fabrication and cryogenic thermal behavior. No validated common layer stack or constitutive intervals; no FEM execution or measurement. The blueprint combines separate reference components, not a verified common physical geometry.
+2. Microscopic full optical carrier-sum interactions, additional modes, physical reservoir derivation, non-Markov bath spectra, pump-induced nonequilibrium noise and nonlinear steady-state preparation. The retained finite-time local-Markov cutoff model is now constructed, but this does not establish the full microscopic model.
+3. Arbitrary topology joint absolute-cap finite-band minimax: 10 kHz optimum in (0.99540756, 0.99617376], not exact; the pointwise upper cap cannot be attained across a positive-width band by a finite strictly proper network. Full geometric/material/pump constraints and active models are not covered.
+4. Exact regularized capacity of general thermal attenuators, and general nonlinear or correlated multi-use pulse channels. Improved interval width remains positive.
+
+Overall NOT CLOSED. All R06 numerical mathematical certificates use local exact rational/symbolic arithmetic. No external specialized solver run, GitHub commit, paid compute, Deepnote, FEM or physical measurement. The physical input blockers and selected model assumptions are documented in DEVICE_ACCEPTANCE.md.

@@ -1,0 +1,152 @@
+\clearpage
+\section{A finite, noisy flagged verifier without a perfect terminal syndrome oracle}
+\label{sec:r18}
+
+R17 completed its 846-label recovery table, but required a \emph{perfect post-fault quantum syndrome instrument}. This section replaces that instrument with two additional rounds of the already specified six-entangling-gate flag gadget and the destructive five-pair logical Bell analyzer from R15. The resulting theorem concerns the \emph{correct accepted logical Bell measurement}, not an error-free unmeasured encoded quantum state. The distinction is essential: a single last-round data fault can be invisible to a terminal measurement and nevertheless be corrected by the ensuing logical Bell analyzer. The general context of repeated flag extraction and syndrome-history decoding is well established \cite{flag2018,flag2020,lowdepthflag2023}; the numerical census below certifies the stated particular finite circuit, not fabricated hardware.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{figures/r18_noisy_verifier_circuit.pdf}
+\caption{R18 complete declared circuit, following the same Gaussian--$T^3$--solid-torus--M\"obius optical input as R01--R17. A faulty verifier is explicitly represented by primitive flags and gates. Its \emph{two} measurement records must match, and any verifier flag triggers a discarded attempt. The final Bell measurement is destructive. Optical input loss, environmental leakage and noise in classical processing remain outside the 270-site certificate.}\label{fig:r18flow}
+\end{figure}
+
+\subsection{Operational definition and exact fault domain}
+
+Let $\ket{\Omega_5}=\ket{\Phi^+}^{\otimes5}$ denote the initial physical five-pair resource, and let $S_1=XZZXI$, $S_2=IXZZX$, $S_3=XIXZZ$, $S_4=ZXIXZ$ denote the same five-qubit-code stabilizers as in R16--R17. A complete bilateral \emph{check round} means measuring all four stabilizers on both blocks with the ordered flagged gadget
+\begin{equation}\label{eq:r18six}
+ C(P_1),\;\mathrm{CX}_{af},\;C(P_2),\;C(P_3),\;\mathrm{CX}_{af},\;C(P_4).
+\end{equation}
+Denote the two four-bit syndrome strings from verifier rounds $V_1,V_2$ by $y_A^{(u)},y_B^{(u)}$, $u=1,2$. The implemented classical rule is
+\begin{equation}\label{eq:r18accept}
+ \boxed{\mathsf{Acc}=\{f_{V_1}=f_{V_2}=0\}\cap
+ \{(y_A^{(1)},y_B^{(1)})=(y_A^{(2)},y_B^{(2)})\}.}
+\end{equation}
+The original preparation-round flag is \emph{not} part of this rejection condition: a preparation flag is retained and decoded using the R17 exact $(i,f,s)$ lookup after the two consistent verification rounds. No quantum correction gates are required: all known Pauli corrections may be kept in a classical frame and folded into the final R15 measurement processing. This rule specifies the entire finite protocol without an oracle.
+
+The enumerated physical-location inventory is
+\begin{align}\label{eq:r18inventory}
+ L&=\underbrace{[8(6+4)+10]}_{90\ \mathrm{preparation}}+
+    \underbrace{8(6+4)}_{80\ V_1}+
+    \underbrace{8(6+4)}_{80\ V_2}+
+    \underbrace{5(1+1+2)}_{20\ \mathrm{Bell\ analyzer}}=\boxed{270}.
+\end{align}
+Here each flag check has six two-qubit gates and four syndrome/flag ancilla preparation or readout boundaries. The ten initial data-storage boundaries occur once, at preparation. The logical Bell analyzer acts transversally on the five physical pairs, with five CNOTs, five Hadamards and ten output bit measurements. The explicit elementary nonidentity Pauli-label inventory is
+\begin{equation}\label{eq:r18labelcount}
+\boxed{846_{\mathrm{prep}}+816_{V_1}+816_{V_2}+100_{\mathrm{Bell}}=2578.}
+\end{equation}
+The gate-level noise model permits at most one of these $270$ locations to suffer a Pauli fault, including either a one-qubit Pauli or an arbitrary two-qubit Pauli at a faulty CNOT/CZ. Each nonfaulty listed operation, ancilla preparation, and readout is ideal; there is no unlisted crosstalk, leakage, optical erasure, or classical-decoder fault. The source resource is ideal for the exact theorem, then relaxed quantitatively in Proposition~\ref{prop:r18input}. Every limitation is explicit rather than hidden in the word ``hardware.''
+
+\begin{theorem}[Single-local-fault correctness of the accepted \emph{logical Bell outcome}]\label{thm:r18single}
+For the fixed finite circuit above, with at most one elementary Pauli-location fault in its 270 declared sites, every accepted attempt produces the two \emph{correct logical Bell measurement bits} under R15's syndrome decoder. All 2578 nonidentity Pauli fault labels have been enumerated, and no accepted outcome has an incorrect logical Bell value. The statement does \emph{not} assert acceptance probability one, zero residual error in the unmeasured state, or error-free real hardware.
+\end{theorem}
+\begin{proof}
+We partition the single fault by its actual time segment. First, if it occurs in preparation, both verification rounds are fault-free. Repeated ideal projective stabilizer checks measure the \emph{true} terminal syndrome identically in both rounds. The R17 complete flagged and unflagged lookup, already checked for all 846 preparation faults, corrects its Pauli coset exactly, after which the fault-free R15 Bell analyzer returns the correct logical bits.
+
+Second, if it occurs in $V_1$, a nonzero verification flag causes rejection. Otherwise the R16 single-gadget flag calculation implies the terminal data Pauli $D$ is equivalent modulo the measured stabilizer, hence modulo the full stabilizer, to the unique zero- or one-weight representative $R_{s(D)}$ of its true syndrome. Round $V_2$ is perfect, so $y^{(2)}$ is the true post-fault syndrome. An accepted run requires $y^{(1)}=y^{(2)}$ and thereby supplies the correct syndrome difference, and the ordinary R17 unflagged correction returns the ideal logical Bell resource before the analyzer.
+
+Third, if the sole fault occurs in $V_2$, round $V_1$ and the preparation are perfect. Any $V_2$ flag or record mismatch causes rejection. Every surviving unflagged data Pauli is equivalent modulo a code stabilizer to a \emph{single-site} Pauli, even when its observed $V_2$ syndrome differs from its \emph{actual final} syndrome. Such a single-site Pauli acts on only one of the five physical Bell pairs. R15's transversal destructive analyzer uses the complete five-pair stabilizer parity and corrects \emph{any} one-pair two-bit Bell record error, hence returns the correct two logical bits without requiring a further ideal verifier.
+
+Finally, if the sole fault occurs in the R15 physical Bell analyzer, all preceding stages are perfect. A two-qubit Pauli inserted after a particular physical CNOT, a one-qubit Pauli inserted after its Hadamard, or one classical measurement-bit flip can alter only the two Bell readout bits of \emph{that same physical pair}. The R15 exhaustive $[[5,1,3]]$ single-pair decoder corrects all these cases. These four mutually exclusive cases exhaust the 270 declared locations. The reproducible exact-Pauli propagation and classical record tests give the census in Table~\ref{tab:r18census}. This proves the theorem.
+\end{proof}
+
+\begin{center}\small
+\begin{tabular}{lrrr}\toprule
+Single fault stage&Accepted / logical correct&Rejected&All labels\\\midrule
+Original flagged preparation&846&0&846\\
+First noisy verification $V_1$&150&666&816\\
+Second noisy verification $V_2$&144&672&816\\
+Transversal logical Bell analyzer&100&0&100\\\midrule
+\textbf{Total}&\textbf{1240}&\textbf{1338}&\textbf{2578}\\\bottomrule
+\end{tabular}
+\captionof{table}{R18 exact elementary Pauli-label census. The label counts are not observed physical probabilities: two-qubit sites have 15 labels and one-qubit sites have three, while detector bit flips have one. All accepted single-fault cases give the correct logical Bell outcome.}\label{tab:r18census}
+\end{center}
+
+\begin{corollary}[Non-Pauli local noise at one faulty location]\label{cor:r18cptp}
+The accepted logical-readout correctness in Theorem~\ref{thm:r18single} also holds if the \emph{single} faulty physical location undergoes an arbitrary completely positive, trace-preserving noise map on its explicitly declared one- or two-qubit Hilbert space, with all other locations exact. In particular, no Pauli-twirling or Gaussian assumption is needed for this one-location statement. Leakage out of those spaces and coherent noise spanning multiple physical locations are excluded.
+\end{corollary}
+\begin{proof}
+For a fixed classical accepted measurement record and an incorrect logical Bell output, each Kraus amplitude is linear in the operator inserted at the faulty location. The one- and two-qubit Pauli matrices span every corresponding operator space. Theorem~\ref{thm:r18single} establishes that the incorrect-output amplitude vanishes for each Pauli basis operator, for \emph{every} accepted branch. It therefore vanishes for any linear combination and hence for every Kraus operator of any localized CPTP map. Summing Kraus branches does not change the zero-probability conclusion.\end{proof}
+
+The $V_1$ rejections split into 288 flag events and 378 syndrome-record disagreements; the $V_2$ rejections split into 288 flags and 384 disagreements. Among the 144 accepted $V_2$ faults, \emph{80} leave a nonzero \emph{true} data syndrome. These facts are checked by the complete class-by-class computer-assisted certificate in \texttt{source/r18\_noisy\_verifier.py}. The check is exact on the finite Pauli-group classes; it is not a statistical simulation of an experimental machine.
+
+\begin{proposition}[Last-check obstruction to an exact raw Bell resource]\label{prop:r18late}
+The accepted-resource \emph{state} need not equal the ideal logical Bell state, even with at most one physical fault. An explicit accepted final-verifier fault leaves the first data block with Pauli $IXIII$, has visible verifier record $0000$, and has \emph{true} post-verification syndrome $1000$. The ideal subsequent logical Bell analyzer still returns the correct logical Bell values.
+\end{proposition}
+\begin{proof}
+Insert the indicated single Pauli after the specified $S_1$-gadget gate in the final round on node $A$. Exact Clifford propagation gives no flag and leaves the readout of this round equal to that of the earlier fault-free round, but $s(IXIII)=1000$. Hence Eq.~\eqref{eq:r18accept} accepts. Because the final state has nonzero stabilizer syndrome, it is orthogonal to the perfectly encoded no-error target sector. It is nevertheless a single-qubit Pauli on one physical pair and is corrected by R15. The literal propagated word, first-pass classical record, and logical readout appear in \texttt{data/R18\_RESULTS.json}.\end{proof}
+
+\subsection{Correlated two-fault bound and a sharper, uniform-label synthetic certificate}
+
+Let $F_j$ be the classical event that physical location $j$, $1\le j\le270$, is faulty, and $W$ the event that an accepted attempt has the wrong logical Bell output. The single-fault theorem implies the unconditional event inclusion
+\begin{equation}\label{eq:r18pair}
+\boxed{W\subseteq\bigcup_{j<k}(F_j\cap F_k),\quad
+\Pr(W)\le\sum_{j<k}\Pr(F_j\cap F_k).}
+\end{equation}
+There is \emph{no assumption of independent fault locations} in this inequality. If the fault indicators are independent and identically distributed with probability $r$, the exact number-of-fault tail is
+\begin{equation}\label{eq:r18p2}
+ p_{\ge2}(r)=1-(1-r)^{270}-270r(1-r)^{269}
+ \le {270\choose2}r^2=\boxed{36315r^2}.
+\end{equation}
+The probability of an accepted outcome is at least $(1-r)^{270}$ because fault-free operation is always accepted on the ideal five-pair input. An even better \emph{declared-model} bound follows if the $15$ nonidentity Paulis at each faulty two-qubit site, and the $3$ at each faulty one-qubit site, are selected uniformly: the exact location-weighted single-fault acceptance coefficient is
+\begin{equation}\label{eq:r18weight}
+ A_{\rm accept}=90+20+\frac{278}{15}+\frac{272}{15}
+ =\boxed{\frac{440}{3}}.
+\end{equation}
+Thus
+\begin{equation}\label{eq:r18fid}
+\boxed{\begin{aligned}
+ \Pr(\mathsf{Acc})&\ge (1-r)^{270}+\frac{440}{3}r(1-r)^{269}=:a_*(r),\\
+ \Pr(\mathrm{wrong}\mid\mathsf{Acc})&\le
+ \min\!\left\{1,\frac{1-(1-r)^{270}-270r(1-r)^{269}}{a_*(r)}\right\}.
+\end{aligned}}
+\end{equation}
+These are \emph{lower and upper bounds}; the probability of accepted multiple faults is not modeled as automatically failing, and the denominator is never replaced by an unjustified equality.
+
+For the illustrative rate $r=10^{-4}$, the exact binomial tail is
+$p_{\ge2}=3.56726225625\times10^{-4}$, the lower bound on accepted and logically correct probability is $a_*=0.987637300739$, and the \emph{conditional logical measurement correctness} is at least
+\begin{equation}\label{eq:r18num}
+\boxed{\Pr(\mathrm{correct}\mid\mathsf{Acc})\ge0.999638808472.}
+\end{equation}
+This numerical result does not equal the physical Bell-state fidelity, device acceptance throughput after optical heralding, or a composably secure key fraction.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.83\linewidth]{figures/r18_noise_certificate.pdf}
+\caption{R18 exact independent-site binomial upper bounds on incorrect logical Bell output before and after acceptance, against the physical location fault probability. These are computed from 270 declared sites and the finite one-fault census. The curve is not a measured trapped-ion device curve.}\label{fig:r18noise}
+\end{figure}
+
+\subsection{Input-state perturbation without a Pauli or Gaussian model}
+
+\begin{proposition}[Input-fidelity-to-accepted-error transfer]\label{prop:r18input}
+Let $P_\Omega=\ket{\Omega_5}\bra{\Omega_5}$, and consider any ten-qubit input state with overlap $F_{\rm in}=\operatorname{Tr}(P_\Omega\rho_{\rm in})$. Allow arbitrary dependence \emph{between the input state and a classical distribution of fault patterns}, provided the physical conditional processes are valid quantum instruments with the declared site-local single-fault property. Then
+\begin{equation}\label{eq:r18input}
+\boxed{\Pr(\mathsf{Acc}\ \&\ \mathrm{wrong})\le
+ (1-F_{\rm in})+\Pr(\hbox{at least 2 faulty sites}).}
+\end{equation}
+No Pauli or Gaussian assumption is imposed on the input state. The bound refers to a state in the declared ten-qubit Hilbert space: photonic vacuum, unheralded loss, out-of-manifold ion leakage, and unknown optical conversion channels are \emph{not} certified by this formula.
+\end{proposition}
+\begin{proof}
+For every branch $\omega$ having at most one listed faulty location, let $E_{\omega}$ be the positive measurement effect for ``accepted and logically wrong,'' pulled backward to the input register. By Theorem~\ref{thm:r18single} and linearity of its Pauli propagation, $\langle\Omega_5|E_\omega|\Omega_5\rangle=0$, while $0\preceq E_\omega\preceq I$. Thus $E_\omega P_\Omega=P_\Omega E_\omega=0$, and necessarily $E_\omega\preceq I-P_\Omega$. It follows that $\operatorname{Tr}(E_\omega\rho_\omega)\le1-\operatorname{Tr}(P_\Omega\rho_\omega)$. Average over the classical fault pattern. The bad event on branches containing at least two faulty sites has probability at most their total probability; on all other branches sum the complementary input overlaps, which is at most $1-F_{\rm in}$. This proves the bound.\end{proof}
+
+The final theorem connects the R01--R14 \emph{same optical input channel} to the present physical Bell analyzer via an \emph{explicit input-infidelity penalty}, rather than assuming the optical interface literally perfect. An actual certified numerical $F_{\rm in}$ still demands a measured or theoretically validated complete ion--telecom quantum channel. In particular, optical erasure cannot be silently assigned $F_{\rm in}=1$ by conditioning on undetected losses.
+
+\subsection{Distance propagation and certification boundary}
+
+For $N$ independent, identically bounded \emph{factory blocks}, with arbitrary intra-block pairwise-correlated faults satisfying $\Pr(F_j\cap F_k)\le r^2$, the union bound and $\Pr(\mathsf{Acc})\ge1-270r$ yield the sufficient per-block conditional logical error bound
+\begin{equation}\label{eq:r18network}
+ \Pr(W\mid\mathsf{Acc})\le\frac{36315r^2}{1-270r},\qquad 270r<1.
+\end{equation}
+If \emph{independent accepted factory blocks} are then combined by otherwise ideal deterministic encoded Bell swaps, the sum of $N$ block-conditional errors bounds the final logical readout error. For a total target $\epsilon=10^{-3}$, a convenient sufficient choice, using the denominator at least $1/2$, is
+\begin{equation}\label{eq:r18required}
+\boxed{r\le\sqrt{\frac{10^{-3}}{2\cdot36315\,N}},\qquad270r\le\tfrac12.}
+\end{equation}
+This does \emph{not} prove an experimentally valid physical threshold or a secret-key rate. Correlations \emph{across} the accepted blocks invalidate a naive product-of-conditional-distributions argument; without block independence the correct joint probability bound must account explicitly for global postselection.
+
+\begin{center}\small
+\begin{tabular}{rrr}\toprule
+$N$ / length at 25 km per link & sufficient $r$ for the above \emph{logical} target&acceptance floor per block\\\midrule
+8 / 200 km&$4.149\times10^{-5}$&$0.98880$\\
+40 / 1,000 km&$1.855\times10^{-5}$&$0.99499$\\
+400 / 10,000 km&$5.867\times10^{-6}$&$0.99842$\\
+40,000 / $10^6$ km&$5.867\times10^{-7}$&$0.99984$\\\bottomrule
+\end{tabular}
+\end{center}
+The tabulated acceptance floors are $1-270r$ (not physical successful photon transmission). The physical device still has nonzero rail absorption, optical fiber attenuation, frequency-conversion noise, finite memories, incomplete entanglement-heralding success, photon detector loss, correlated leakage, and finite propagation speed. No mathematically exact 100\% \emph{real-device} photon survival or arbitrary-noise immunity follows. The meaningful R18 advance is the precise finite-circuit removal of the \emph{ideal terminal syndrome-oracle} assumption for the \emph{accepted destructive logical Bell readout}, and the classification of the last-round residual-error obstruction.

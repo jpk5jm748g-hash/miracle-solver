@@ -1,0 +1,113 @@
+name: Public SiC (110) slab Gamma dynamical matrix benchmark
+on:
+  push:
+    branches: [qe-bulk-sic-benchmark-20261202]
+    paths: [.github/workflows/qe-sic-110-slab-gamma-20261214.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bulk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        cells: [3, 4]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - name: Install pinned conda-forge Quantum ESPRESSO
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe-benchmark
+          create-args: >-
+            qe=7.6=mpi_openmpi_hdb26816_104
+            -c conda-forge
+          init-shell: bash
+      - name: Record solver environment
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/pseudo
+          micromamba list --explicit > evidence/environment.txt
+          command -v pw.x ph.x mpirun > evidence/version.txt
+          uname -a >> evidence/version.txt
+          echo "$GITHUB_SHA" >> evidence/version.txt
+      - name: Download versioned PBE ultrasoft pseudopotentials
+        run: |
+          set -euo pipefail
+          cd evidence/pseudo
+          curl --fail --location --retry 3 -o Si.UPF https://pseudopotentials.quantum-espresso.org/upf_files/Si.pbe-n-rrkjus_psl.1.0.0.UPF
+          curl --fail --location --retry 3 -o C.UPF https://pseudopotentials.quantum-espresso.org/upf_files/C.pbe-n-rrkjus_psl.1.0.0.UPF
+          grep -q 'element="Si"' Si.UPF
+          grep -Eq 'element="[[:space:]]*C[[:space:]]*"' C.UPF
+          sha256sum *.UPF > ../pseudo-SHA256.txt
+          echo 'f3538158e59976e2d05079f4b7bdf890ee0c40d3bc3f4c49198762049cc80037  C.UPF' | sha256sum -c -
+          echo '669fb75395a9d26973b0ea1ce8223bbcb30d3396c5d48bf5e794d1243c52375a  Si.UPF' | sha256sum -c -
+      - name: Recover public relaxed slab inputs
+        uses: actions/download-artifact@v4
+        with:
+          name: public-sic110-slab-${{ matrix.cells }}
+          run-id: 49106725867
+          github-token: ${{ github.token }}
+          path: prior
+      - name: Fixed relaxed geometry SCF and Gamma DFPT
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('prior')
+          source=(p/'relax.in').read_text()
+          output=(p/'relax.out').read_text()
+          assert 'bfgs converged' in output and 'JOB DONE' in output
+          final=output.split('Begin final coordinates')[-1].split('End final coordinates')[0]
+          atoms=[a.strip() for a in final.splitlines() if a.split() and a.split()[0] in ('Si','C')]
+          assert len(atoms) in (12,16)
+          source=source.replace("calculation='relax'","calculation='scf'").replace(", nstep=40, forc_conv_thr=5.0d-4, etot_conv_thr=1.0d-5","")
+          source=re.sub(r'&IONS[\s\S]*?\n\s*/','',source)
+          source=re.sub(r'ATOMIC_POSITIONS angstrom[\s\S]*?K_POINTS automatic',lambda m:'ATOMIC_POSITIONS angstrom\n'+'\n'.join(atoms)+'\nK_POINTS automatic',source)
+          Path('evidence/scf.in').write_text(source)
+          Path('evidence/prior_relax.in').write_text((p/'relax.in').read_text())
+          Path('evidence/prior_relax.out').write_text(output)
+          PY
+          cd evidence
+          cat > ph.in <<EOF
+          &INPUTPH
+            prefix='sic110', outdir='./tmp', tr2_ph=1.0d-12,
+            ldisp=.false., epsil=.true., fildyn='slab.dyn',
+          /
+          0.0 0.0 0.0
+          EOF
+          mpirun --mca pml ob1 --mca btl self,tcp -np 2 pw.x -in scf.in > scf.out 2>&1 || { tail -80 scf.out; exit 1; }
+          grep 'JOB DONE' scf.out
+          mpirun --mca pml ob1 --mca btl self,tcp -np 2 ph.x -in ph.in > ph.out 2>&1 || { tail -80 ph.out; exit 1; }
+          grep 'JOB DONE' ph.out
+          test -s slab.dyn
+          cat > dynmat.in <<EOF
+          &INPUT
+            fildyn='slab.dyn', asr='crystal', filout='slab.modes',
+          /
+          EOF
+          dynmat.x -in dynmat.in > dynmat.out 2>&1 || { tail -80 dynmat.out; exit 1; }
+          grep 'JOB DONE' dynmat.out
+          test -s slab.modes
+      - name: Preserve inputs and solver logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-sic110-gamma-${{ matrix.cells }}
+          path: |
+            evidence/version.txt
+            evidence/environment.txt
+            evidence/pseudo-SHA256.txt
+            evidence/*.in
+            evidence/*.out
+            evidence/*.dyn
+            evidence/*.modes
+          retention-days: 90

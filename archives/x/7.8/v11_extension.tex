@@ -1,0 +1,143 @@
+\clearpage
+\section{V11: finite-slab evidence, exact autonomous dressed transport and thermo-mechanical feedback}
+\paragraph{Scope.} This extension resolves three restricted mathematical obligations that remained in V10: an algebraic sheet-response extraction preserving passivity; an autonomous, unbounded, nonquadratic transport example with local convergence; and uniqueness for a temperature-dependent gap in the stipulated plate/contact model. It also recovers the second completed surface relaxation. It does not assert generic interacting field mixing, a measured linewidth, or a certified real three-dimensional device. The model Hamiltonian and the thermal/mechanical constitutive laws below are explicit choices, not inferred real-material parameters.
+\subsection{Completed finite-slab comparison and response extraction}
+Both public QE 7.6 (110) relaxation jobs from run 49106725867 have completed. The newly recovered 12-atom archive (artifact 16673298737) and the previously archived 16-atom result (artifact 16673024483) were checked byte-for-byte against their published SHA-256 digests. The pseudopotential bytes also agree with the earlier bulk calculation digests. Both jobs report BFGS convergence and JOB DONE. The in-plane cell area is $a^2/\sqrt 2$, $a=4.3596$ Angstrom; the cell heights are $3a/\sqrt 2+14$ and $4a/\sqrt 2+14$ Angstrom, respectively. Both calculations use 40 Ry cutoff, 320 Ry charge cutoff and a $4\times4\times1$ mesh. The comparison retains the original coordinates and logs, not only extracted values.
+\begin{table}[H]\centering\small
+\caption{Direct finite-slab comparison. Energies are those printed by QE, not rigorous energy enclosures. Outward rumpling is the carbon height minus silicon height with respect to the outward surface normal.}
+\begin{tabular}{lrr}\toprule
+Atoms&12&16\\\midrule
+BFGS steps&15&13\\
+Final energy (Ry)&$-142.8927619814$&$-190.6439882267$\\
+Final gradient error (Ry/bohr)&0.00043&0.00041\\
+Bottom outward rumpling (Angstrom)&0.2444401430&0.2457987522\\
+Top outward rumpling (Angstrom)&0.2443881352&0.2455876905\\
+Apparent surface excess (J/m$^2$)&2.57961&2.46379\\\bottomrule
+\end{tabular}
+\end{table}
+The rumpling differences are below 0.0014 Angstrom. The apparent surface excess is $(E_N-N E_b)/(2A)$, where $N$ counts SiC pairs and $E_b=-23.86847300$ Ry is the 40 Ry bulk energy from V6. The bulk mesh shape is different from the slab mesh. The two excess values are a diagnostic, not a surface-energy convergence certificate. Two finite slabs cannot bound thickness, vacuum, exchange-correlation, sampling or force-convergence errors without additional estimates. In particular, static relaxation does not determine a frequency-dependent linewidth. We submitted Gamma DFPT of both relaxed slabs using the archived public coordinates. The first workflow had a malformed YAML string replacement (no jobs executed); the corrected workflow and its status are recorded in the V11 evidence ledger. Do not infer any completed response from submission alone.
+
+\paragraph{Mixed-port sheet response.} A slab supercell dielectric tensor contains vacuum dilution. A local effective averaged constitutive law can nevertheless be converted exactly to mixed electric/displacement variables before taking a vacuum-separation limit. For a given real positive frequency let the dimensionless permittivity be
+\[
+\epsilon=\begin{pmatrix} A&b\\ c&d\end{pmatrix},\quad d\ne0,
+\qquad \begin{pmatrix}D_t/\epsilon_0\\ D_n/\epsilon_0\end{pmatrix}
+=\epsilon\begin{pmatrix}E_t\\E_n\end{pmatrix}.
+\]
+Here $A$ is $2\times2$, $d$ is scalar and the other blocks have compatible sizes. This statement applies to averaged fields satisfying the stated linear law; it does not assume a local microscopic interface. Put $u=(E_t,D_n/\epsilon_0)^T$. A sheet dipole density $p_s=L_z\bar P$ satisfies
+\begin{equation}
+\frac{p_s}{\epsilon_0}=L_z M u,\qquad
+M=\begin{pmatrix}
+ A-I-bd^{-1}c & bd^{-1}\\
+ d^{-1}c & 1-d^{-1}
+\end{pmatrix}.
+\label{eq:v11mixed}
+\end{equation}
+For block-diagonal response this gives $L_z(\epsilon_{tt}-I)$ and $L_z(1-1/\epsilon_{nn})$, not the same vacuum scaling in all directions. Such vacuum corrections are standard in slab calculations \cite{slabv11}; the following mixed-port identity also covers off-diagonal blocks.
+\begin{theorem}[Mixed-port passivity and sensitivity]
+If $\im\epsilon\succeq0$ and $d\ne0$, then $\im M\succeq0$. If a second dielectric tensor $\widehat\epsilon$ satisfies $\|\widehat\epsilon-\epsilon\|\le\delta$, $|d|,|\widehat d|\ge d_0>0$ and the norms of both $b,c$ blocks and their hatted versions are at most $B$, then
+\[
+\|\widehat M-M\|\le\delta\left(1+\frac{2B+2}{d_0}+\frac{(B+1)^2}{d_0^2}\right).
+\]
+Multiply by $L_z$ to bound the normalized sheet-response error for the same cell height.
+\end{theorem}
+\begin{proof}
+Elimination gives $E=Qu$ with $Q=\left(\begin{smallmatrix}I&0\\-d^{-1}c&d^{-1}\end{smallmatrix}\right)$. The polarization components are $P_t/\epsilon_0=D_t/\epsilon_0-E_t$ and $P_n/\epsilon_0=D_n/\epsilon_0-E_n$. Consequently
+\[
+\operatorname{Im}(u^\dagger Mu)=\operatorname{Im}(E_t^\dagger D_t/\epsilon_0+E_n^*D_n/\epsilon_0)
+=u^\dagger Q^\dagger(\im\epsilon)Qu.
+\]
+This proves the identity $\im M=Q^\dagger(\im\epsilon)Q$. For sensitivity, each block perturbation has norm at most $\delta$, and $|\widehat d^{-1}-d^{-1}|\le\delta/d_0^2$. A telescoping product bounds the top-left difference by $\delta(1+2B/d_0+B^2/d_0^2)$; each off-diagonal difference is at most $\delta(1/d_0+B/d_0^2)$; the bottom-right difference is at most $\delta/d_0^2$. The norm of the full block matrix is no larger than the sum of block norms. Adding the four estimates gives the stated bound.
+\end{proof}
+This transformation is algebraic, not a proof that a finite supercell models an isolated semi-infinite material. The in-plane wavevector, slab-vacuum separation, and surface termination must still be resolved. The harmonic ionic spectral weight can be reconstructed from a stable mass-weighted force matrix $K$ and Born coupling $C$ as $C^\dagger(K-\omega^2I-i0)^{-1}C$ on the translation-free subspace; a finite lifetime requires a separate retarded self-energy. A finite set of harmonic frequencies and static force values cannot supply that self-energy. Neither the sheet theorem nor a Gamma calculation establishes a finite-$q$ optical tensor at operating temperature.
+\subsection{Autonomous strong local dressing of continuous-band channels}
+Consider three independent bilateral lattice species on $\mathbb Z$: a spinless fermionic species $c$, a bosonic vibrational species $b$, and a bosonic radiation surrogate $a$. The last is a one-dimensional band model, not the Maxwell field. For species $s$, take a positive one-particle Jacobi operator $h_s$ whose symbol is
+\[
+ e_s(k)=E_0\left(\frac{A_s+B_s}{2}-\frac{B_s-A_s}{2}\cos k\right),\quad -\pi<k\le\pi,
+\]
+with $(A_c,B_c)=(A_b,B_b)=(1,2)$ and $(A_a,B_a)=(2,3)$. The gap $A_s E_0>0$ makes the Bose covariances bounded at finite temperature. The one-particle spectrum is purely absolutely continuous: Fourier transform diagonalizes $h_s$ and the inverse image of a zero-measure energy set has zero measure, by local monotonicity outside the two band edges. The full quadratic energy is $H_0=\sum_s d\Gamma(h_s)$ in each finite-volume realization. Work on the tensor product of the CAR and two Weyl observable algebras in the infinite lattice. Let $n_0=c_0^\dagger c_0$ and
+\[
+ U=(1-n_0)+n_0 W_b(g_b)W_a(g_a),\qquad
+ W_b(g)=\exp[g(b_0^\dagger-b_0)],
+\]
+with the analogous definition for $W_a$. For any real finite $g_b,g_a$, $U$ is a bounded local unitary in this algebra. Define the physical dynamics by conjugating the quadratic dynamics, so that its finite-volume Hamiltonian is $H=UH_0U^\dagger$ with its domain $U\mathcal D(H_0)$. This is a nonperturbative definition; it does not assume weak coupling. For instance $Ub_0U^\dagger=b_0-g_bn_0$ and $Uc_0U^\dagger=c_0W_b(-g_b)W_a(-g_a)$. Substitution shows a density-displacement interaction, boson-assisted electron hopping and the compensating terms demanded by exact unitary equivalence. The local electron occupation is not conserved: it has the same nonzero commutator with the hopping energy, conjugated by $U$. The interaction is confined to site 0 and its incident bonds. This is a special exactly dressed model; the compensating couplings are necessary and cannot be omitted or inferred for an arbitrary electron--phonon Hamiltonian. Lang--Firsov transformations and the resulting dressed hopping are established constructions \cite{langv11}.
+
+\begin{theorem}[Attracting partitioning steady state for the dressed model]
+Initially cut the two bonds adjacent to site 0 for each species. Prepare the left and right half-line reservoirs in their gauge-invariant quasifree thermal states at $T_h>T_c>0$ (fermion chemical potentials both zero). Take a product with an arbitrary normal central-site state with finite bosonic second moments. At time zero connect the uniform chains and evolve autonomously under the conjugated dynamics. Every local bounded CAR/Weyl observable converges in expectation to a stationary state independent of the central preparation. Far-lead heat currents converge and equal
+\begin{equation}
+ J_s=\frac1h\int_{A_sE_0}^{B_sE_0} E\,[f_s(E,T_h)-f_s(E,T_c)]\,\dd E,
+ \label{eq:v11current}
+\end{equation}
+where $f_s(E,T)=1/(e^{E/(\kb T)}-1)$ for bosons and $1/(e^{E/(\kb T)}+1)$ for fermions, and $h=2\pi\hc$ in this equation. The two-terminal entropy production is $\sum_s J_s(1/T_c-1/T_h)>0$.
+\end{theorem}
+\begin{proof}
+First use the undressed dynamics. Write the cut one-particle operator $h_{s,0}$ as the direct sum of two half-line operators and an isolated site. The difference $h_s-h_{s,0}$ has finite rank. The trace-class scattering theorem (Kato--Rosenblum) gives complete incoming wave operators
+\[
+ W_-^{(s)}=\operatorname*{s-lim}_{t\to+\infty}
+ e^{-it h_s/\hc}e^{it h_{s,0}/\hc}P_{\rm ac}(h_{s,0}).
+\]
+The range is the whole one-particle Hilbert space, since $h_s$ has only absolutely continuous spectrum. The reservoir covariance commutes with $h_{s,0}$ and is bounded on the two reservoir subspaces. The time-evolved covariance contributed by these subspaces is $W_t S_{s,0}W_t^\dagger$, with $W_t$ the finite-time operator above. It converges strongly to $W_-^{(s)}S_{s,0}W_-^{(s)\dagger}$: the isometries on the fixed initial ac subspace converge strongly, and their adjoints converge strongly on the final space by completeness. Any initially localized covariance contribution tends weakly to zero because matrix elements of $e^{it h_s/\hc}$ between fixed vectors vanish by absolute continuity and the Riemann--Lebesgue lemma.
+
+The same decay removes arbitrary central preparation, not just Gaussian central states. A finite product of time-evolved local CAR generators expands into terms with lead and central one-particle projections. Each term containing a central projection is bounded by a factor that tends to zero. Weyl operators split into commuting lead and central factors, up to the explicit Weyl phase in products; the norm of the central test vector tends to zero, so its expectation tends to one by normal-state strong continuity of the finite-mode Weyl representation. The lead expectations converge by their quasifree covariance formulas, including products of the two bosonic species. Finite sums of products are norm dense in the indicated algebra, and the uniform bound of states extends the limit to all local bounded observables. The limit is stationary by the time-shift property. Finite second moments of the central state and bounded lead covariances also give convergence of the quadratic far-bond current expectations. These are pointwise state limits, not trace-norm mixing of a global infinite-volume density operator. No uniqueness among states with other incoming distributions is asserted. This scattering construction is in the spirit of the two-reservoir quasifree results in \cite{aschv11}.
+
+To identify the covariance, diagonalize each cut half-line by its sine waves. An incoming packet supported on $0<k<\pi$ on the left has rightward group velocity $e'_s(k)/\hc>0$; at negative time its reflected left-moving component leaves the left half-line. The right half-line gives the opposite sign. More explicitly, for smooth wave packets supported away from the two band edges, integration by parts in $k$ makes the packet norm in the wrong half-line tend to zero (outside a velocity cone, the phase derivative is bounded below by a positive multiple of $|t|+|x|$). Such packets are dense. Matching the connected uniform lattice across site 0 gives zero reflection and unit transmission; both the site equation and the incident-bond equations are solved by the same plane wave, and the nonzero group velocity fixes its flux. Thus the incoming covariance multiplier is $f_s(e_s(k),T_h)$ for $e'_s(k)>0$, and $f_s(e_s(k),T_c)$ for $e'_s(k)<0$. The energy flux per bond of a plane-wave mode is $e_s(k)e'_s(k)/\hc$ per unit mode density $\dd k/(2\pi)$. This follows either from the bond energy continuity equation or the translation velocity operator; changing variables on $0<k<\pi$ gives \eqref{eq:v11current}. Each integrand is positive for $E>0$ when $T_h>T_c$.
+
+Finally, for the dressed dynamics, $\tau_t(A)=U\tau_t^0(U^\dagger A U)U^\dagger$. The initial state composed with the local conjugation changes only the central preparation, so the undressed convergence applies to $U^\dagger A U$. The dressed limit is its conjugated stationary state. Far-lead energy currents are unchanged by the local dressing. Stationary far currents are therefore exactly the three incoming-channel integrals; they do not count the same interaction energy twice. The entropy production follows by the equal and opposite energy balance of the two reservoirs.
+\end{proof}
+This model demonstrates genuine time-independent nonquadratic local terms and arbitrary dressing amplitudes with a constructed attracting steady state for specified preparations. It is unitarily equivalent to noninteracting channels: it does not establish irreversible interspecies conversion or a solution of arbitrary physical strong electron--photon--phonon interactions. Additional interactions not of this form may generate bound states, inelastic scattering or memory. The result is not a substitute for the actual material problem.
+
+\paragraph{Exact rational certificate for the heat currents.} Choose $E_0=1200\kb\ln2$, $T_h=400$ K and $T_c=300$ K. With $x=E/E_0$, the inverse-temperature factors are $3\ln2$ and $4\ln2$. Use the geometric or alternating series of $f_s$; for integers $A,B\in\{1,2,3\}$ with $A<B$,
+\[
+\int_A^B x2^{-jmx}\dd x
+=\frac{A2^{-jmA}-B2^{-jmB}}{jm\ln2}
++\frac{2^{-jmA}-2^{-jmB}}{(jm\ln2)^2}.
+\]
+All coefficients on the right are positive for these bands and $j=3,4$. A 50-term rational expansion $\ln2=2\sum_{r\ge0}3^{-2r-1}/(2r+1)$ bounds the denominator; the tail is bounded by $2\cdot3^{-101}/(101(1-1/9))$. Truncating each occupation series at 32 terms leaves an absolute integrated error at most $(B^2-A^2)q^{33}/[2(1-q)]$ where $q=2^{-jA}$. The code preserves exact rational endpoints before decimal display. The physical constants $h$ and $k_B$ are exact SI defining values. For the selected bands this gives:
+\begin{table}[H]\centering\small
+\caption{Certified currents in the autonomous locally dressed model. The decimal values are rounded; the rational endpoints in v11\_results.json are authoritative.}
+\begin{tabular}{lrr}\toprule
+Channel&Energy band (eV)&Current (nW)\\\midrule
+Fermion&0.071677--0.143354&7.887511050\\
+Vibrational surrogate&0.071677--0.143354&9.374317918\\
+Radiation surrogate&0.143354--0.215031&2.481144264\\\midrule
+Total&&19.742973232\\\bottomrule
+\end{tabular}
+\end{table}
+The total exact interval has width less than $1.62\times10^{-36}$ W and entropy production is approximately $1.64525\times10^{-11}$ W/K. The narrow interval concerns only integration of this exact model; it says nothing about model error or a real device's power density.
+\subsection{Thermo-mechanical feedback at the V10 geometry}
+We now remove the fixed-gap restriction from the V10 contact uniqueness result within the stipulated Navier/proximity model. Retain the V10 witness: $d_0=30.095$ nm, $d_-=23.095$ nm, $d_+=37.095$ nm, $L=18.476$ micrometers, four 100 nm square posts of length $\ell=1530$ nm, stipulated expansion coefficient $\alpha=3\times10^{-6}$ K$^{-1}$, and fixed bias 0.225 V. Let $e(x)$ be a fixed manufacturing error with $\|e\|_\infty\le1$ nm. On the active square let the effective gap be the solution of
+\begin{equation}
+ g=d_0+e+\sigma\alpha\ell(T_h-T_c)-\mathcal C[p(g)],\qquad |\sigma|\le1.
+ \label{eq:v11gap}
+\end{equation}
+Here $\sigma$ is a fixed signed expansion orientation, $p(g)=C_p/g^4+\epsilon_0 V_{\rm patch}^2/(2g^2)+p_0$ is the V10 stipulated pressure envelope used as a constitutive law, and $\mathcal C$ is the linear normal-displacement operator comprising the Navier plate inverse and the uniform axial compression of four identical ideal posts. Its norm from pressure sup norm to displacement sup norm is at most $L^4/(180D)+\ell L^2/(4Ew^2)$. This is not an independently verified constitutive law for the actual frame. The existing conservative mechanical bounds in V10 give $K_m=\|\mathcal C\|\sup|p'|<0.072$ throughout the gap box. They also bound the combined motion by $1+1+0.286+3.213=5.499$ nm, including manufacturing error and full 700 K thermal drift. Thus the mechanical map is a self-map in the prescribed 7 nm half-width gap box, with slack 1.501 nm.
+\begin{theorem}[Simultaneous gap and temperature uniqueness]
+Suppose the V10 fixed-gap contact bounds hold uniformly in the gap box, the pressure/displacement operator has the stated sup-norm contraction $K_m<1$, and the optical scale is the local proximity expression
+\[
+ s(g)=f\frac1{L^2}\int_{[0,L]^2}(20\,\mathrm{nm}/g(x))^2\,\dd x.
+\]
+Set $L_g=2\alpha\ell/(1-K_m)$, $K_0$ the fixed-gap thermal contraction bound on the internal temperature rectangle, and $\delta=\max(\delta_h,\delta_c)$ the contact temperature budget. If
+\[
+ K_{\rm coupled}=K_0+\frac{2\delta L_g}{d_-}<1,
+\]
+then the simultaneous mechanical and thermal equilibrium in the product of the gap and temperature boxes is unique. Nested mechanical and thermal fixed-point iteration converges from every point of the respective boxes. The V10 signed efficiency bound applies at this equilibrium.
+\end{theorem}
+\begin{proof}
+For each temperature pair, the mechanical map is a contraction on the closed gap box in the complete sup-norm space (one may use $L^\infty$ with equalities a.e.). The self-map property follows from the motion bound above. Denote its unique fixed point by $g(T)$. Comparing the equations for $T,T'$ and moving the contractive term to the left gives
+\[
+\|g(T)-g(T')\|_\infty\le L_g\|T-T'\|_\infty.
+\]
+The derivative of $g\mapsto g^{-2}$ has magnitude at most $2d_-^{-3}$. If $s_{\max}=f(20\,\mathrm{nm}/d_-)^2$, it follows that $|s(g(T))-s(g(T'))|\le (2s_{\max} L_g/d_-)\|T-T'\|_\infty$. At fixed temperatures each of the hot and cold contact heat flows is affine in $s$ with a nonnegative optical coefficient; multiplying that coefficient by $s_{\max}$ is bounded by the respective heat-flow upper bound from V10 because the other terms (support conduction, and for the cold side recombination and auxiliary loss) are nonnegative on the rectangle. Therefore the additional row Lipschitz constant of each contact map is at most $2 R_j Q_{j,U}L_g/d_-\le2\delta L_g/d_-$. Combining with the fixed-gap row bounds gives the contraction. The thermal map is a self-map because the uniform V10 heat-flow bounds cover every possible gap. Banach's theorem gives the unique equilibrium and nested iteration; the mechanical solution is unique for its equilibrium temperatures. The signed residual in V10 was uniform in the gap scale and thus remains valid when the scale is a function of temperature. This proves equilibrium uniqueness, not stability of an unspecified time-dependent electrothermomechanical system.
+\end{proof}
+
+Using outward-rounded input bounds from V10, $K_m\le0.072$, $K_0\le0.029367$, $\delta=5$ K, the exact rational evaluation in advance\_v11.py yields
+\[
+ L_g\le0.009892242\ \mathrm{nm/K},\quad
+ K_{\rm coupled}\le\frac{4507489017}{133951000000}<0.033651.
+\]
+Choose $R_h\le1.5584\times10^{-5}$ and $R_c\le2.1474\times10^{-5}$ m$^2$K/W, rounded down from V10. For these fixed-bias, temperature-independent material inputs, the 14\% signed target remains positive by at least 691 W/m$^2$ before additional attenuation. Because the external Carnot factor is 0.7, that target is 20\% exergy efficiency. This extends existence to uniqueness for the stated coupled gap law; it is not a new global efficiency optimization or a new real material.
+
+\paragraph{Joint spectral and geometry tolerance.} The conservative V10 signed optical attenuation allowance is 2.837\%. A further nonnegative gap increase bounded by 0.53 nm (e.g. omitted expansion) can consume part of that same allowance, since the lower optical scale at worst gap changes by $(d_+/(d_++0.53\,\mathrm{nm}))^2$ and the reduction is less than 2.798\%. This comparison only protects the signed performance bound if the heat bypass, diode, and auxiliary laws are unchanged and the other contact/mechanical conditions are still valid. For example, an independent material attenuation $\varepsilon_m$ must satisfy $(1-\varepsilon_m)(d_+/(d_++0.53\,\mathrm{nm}))^2\ge1-0.02837$, giving only about 0.0407\% remaining material attenuation. This is a common budget, not two independent permissions to spend 2.837\%. An arbitrary new gap law or contact guide is not certified by this calculation. The blueprint states these acceptance constraints.
+\subsection{Four-geometry applicability and residual closure ledger}
+Gaussian regularization is appropriate for tested lattice polarization operators, with the earlier explicit tail estimates; the rational transport integration here needs no Gaussian approximation. The bulk $T^3$ describes reciprocal periodicity, not the surface-normal vacuum direction. The slab's in-plane periodicity is two-dimensional, and its finite normal response must be deembedded and checked before a semi-infinite limit. The left--right reflection involution interchanges incoming channel labels and reverses the sign of the net current when reservoir temperatures are exchanged; the local dressing commutes with reflection about site 0. This is the exact $\mathbb Z_2$ role of the M\"obius-type operation, not an identification of the physical slab with a M\"obius strip. The solid-torus recovery circuit can be downstream of the cold rejection boundary, but no closed-loop thermal recovery geometry or material is assumed here.
+
+\noindent\textbf{Completed in V11:} both specified static slab calculations and raw preservation; mixed-port passive sheet-response and sensitivity theorem; an exact nonquadratic autonomous model with attracting partitioning steady state and certified channel currents; uniqueness for the V10 reduced feedback model with temperature-dependent gap; a combined optical tolerance budget. \textbf{Remaining:} converged slab dynamical matrices and finite-in-plane-wavevector optical response, anharmonic self-energies at actual temperatures, genuinely inelastic interacting field steady-state/mixing estimates, actual guide, materials, contacts, electric conversion and full 3D Maxwell--thermoelastic coupled solution with a maximum-gap error certificate. The unrestricted atomistic-to-device optimization is NOT CLOSED.

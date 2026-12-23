@@ -1,0 +1,124 @@
+% R12 cumulative continuation, 2026-11-20 KST.
+\clearpage
+\section{R12: Sharp early-reset memory deadlines, first-passage laws, and physical-time throughput}\label{sec:r12}
+\subsection{Microscopic renewal protocol and its distinction from R11}
+The R11 acceptance window rejects \emph{completed} pairs without shortening their generation time. R12 instead imposes a \emph{causal early-reset deadline} after the first link herald; this changes the denominator of the throughput. Cutoff strategies for quantum repeater chains have substantial prior art \cite{LiCoopmansElkouss2021,Shchukin2019,Kamin2023,Goodenough2025}. The present theorems make the two-link phase-Bell resource, integer deadline comparison, and complete first-passage transform explicit; no historical priority is asserted for the general cutoff idea.
+
+The two links $A-R$ and $R-B$ generate heralded perfect Bell pairs independently, with slot-wise Bernoulli probabilities $q_A,q_B\in(0,1]$. One slot costs $\Delta>0$ seconds and includes propagation and heralding. Both start unsatisfied. Once the first herald arrives, the corresponding link ceases being attempted; the other link receives at most $K\in\mathbb N_0$ \emph{additional} attempts. On success, swap deterministically and spend a fixed post-success delay $t_c\ge0$ seconds for Pauli-frame delivery and reset. On failure at the deadline, discard both links and restart immediately at the next slot boundary. Reset after failure is defined to consume no extra slot. Outcomes are independent across attempts and fresh episodes. The earlier entangled link experiences the same microscopic phase-damping semigroup as R11, at total Lindblad rate $\Gamma\ge0$; the produced pair experiences output dephasing at rate $\Gamma_o\ge0$ during $t_c$. The waiting mismatch and its status are recorded as a classical flag. Completed pairs enter a noiseless archive with ideal, non-bottleneck asymptotic LOCC. These are explicit resource constraints, not properties of arbitrary quantum memories.
+
+Write $a=1-q_A$, $b=1-q_B$, $s=1-ab$, and let $T_A,T_B$ be the independent geometric waiting variables of Definition~\ref{def:r11renewal}. The per-episode success event is $\mathsf S_K=\{|T_A-T_B|\le K\}$; the per-episode attempt length (slots) is
+\begin{equation}\label{eq:r12length}
+E_K=\min(T_A,T_B)+\min\{|T_A-T_B|,K\}.
+\end{equation}
+This representation uses counterfactual geometric variables for both links only to enumerate independent attempt outcomes: after one success, actual physical attempts are made \emph{only} on the unsatisfied link. The two descriptions have exactly the same law.
+
+\begin{theorem}[Closed finite-deadline episode distribution and time ledger]\label{thm:r12episode}
+For each integer $K\ge0$, the probability $P_K$ of a successful episode and its expected physical slot length $L_K=\mathbb E E_K$ are
+\begin{align}
+P_K&=1-\frac{q_A b^{K+1}+q_B a^{K+1}}{s},\label{eq:r12P}\\
+L_K&=\frac1s\left[1+\frac{q_A b}{q_B}(1-b^K)+\frac{q_B a}{q_A}(1-a^K)\right].\label{eq:r12L}
+\end{align}
+The probability of successful mismatch $d$ \emph{per episode} is $\pi_0=q_Aq_B/s$ for $d=0$, and $\pi_d=q_Aq_B(a^d+b^d)/s$ for $1\le d\le K$. The number of failed episodes before successful production is geometric with parameter $P_K$, and the expected slot count to a delivered output is $L_K/P_K$. Its total mean time including post-success latency is $\Delta L_K/P_K+t_c$.
+\end{theorem}
+\begin{proof}
+Let $U=\min(T_A,T_B)$. The event $U=n$ and the first successful link are disjoint alternatives, with probabilities $(ab)^{n-1}q_Aq_B$, $(ab)^{n-1}q_Ab$, and $(ab)^{n-1}aq_B$ for simultaneous success, $A$ alone, and $B$ alone, respectively. In the $A$-alone case, the residual $B$ waiting time $G_B$ is geometric with probability $q_B$ and is independent of $n$; the $B$-alone case is symmetric. Therefore the probabilities of completion with waiting difference $d\ge1$ are $q_Aq_B b^d/s$ and $q_Aq_B a^d/s$. Summing $d\le K$ gives \eqref{eq:r12P} and $\pi_d$. The first herald takes $\mathbb E U=1/s$ slots. The extra residence time, conditional on $A$ alone, equals $\mathbb E\min(G_B,K)=\sum_{j=0}^{K-1}b^j=(1-b^K)/q_B$; similarly for $B$ alone. Multiplying by the conditional first-herald probabilities $q_Ab/s$ and $aq_B/s$ proves \eqref{eq:r12L}. Independent renewal after discarded attempts makes the failed-episode count geometric. The renewal identity for nonnegative i.i.d. episode lengths, including their success labels, gives expected consumed slots $L_K/P_K$. The additional latency is incurred exactly once, on the successful episode.
+\end{proof}
+
+\begin{theorem}[Exact flagged distillable throughput under causal early reset]\label{thm:r12rate}
+Put $c(v)=1-h_2((1+v)/2)$ as in \eqref{eq:r11c}, and $w_d=c(\exp[-\Gamma\Delta d-\Gamma_ot_c])$. The exact asymptotically achievable two-way distillable entanglement throughput of the defined early-reset protocol is
+\begin{equation}\boxed{\displaystyle
+R_K=\frac{\frac{q_Aq_B}{s}\left[w_0+\sum_{d=1}^{K}(a^d+b^d)w_d\right]}
+{\Delta L_K+t_cP_K}.}\label{eq:r12rate}
+\end{equation}
+It is optimal among distillation/LOCC postprocessing operations applied \emph{only} to the completed, flagged outputs of this fixed generation policy. In particular $R_\infty=R_{11}$ for identical microscopic parameters and the wait-until-both policy of Section~\ref{sec:r11}.
+\end{theorem}
+\begin{proof}
+Each successful mismatch $d\le K$ yields the Bell-diagonal phase state $\rho_{v_d}$ of \eqref{eq:r11state}, whose exact two-way distillable entanglement is $w_d$ by Lemma~\ref{lem:r11distill}. The expected distillable resource \emph{per episode}, including aborted episodes with zero reward, is $A_K=\sum_{d=0}^K\pi_dw_d$. The physical duration per episode is $B_K=\Delta L_K+t_cP_K$. For i.i.d. episodes the renewal-reward theorem and the strong law give the asymptotic resource per physical second $A_K/B_K$. Conditional-label hashing achieves it, whereas the product separable-reference bound used in Lemma~\ref{lem:r11distill} upper-bounds LOCC distillation from the same produced states. As $K\to\infty$, the probabilities \eqref{eq:r12P} tend to one, $L_K\to 1/q_A+1/q_B-1/s$, and the numerator tends to the entire R11 distribution by dominated convergence.
+\end{proof}
+
+\subsection{Exact switching certificate and global integer cutoff optimum}
+The full optimization over $K$ becomes a one-dimensional \emph{exact} stopping rule, without heuristic fitting or unrestricted numerical search.
+\begin{theorem}[Monotone marginal rate and sharp optimal-deadline certificate]\label{thm:r12opt}
+Assume $0<q_A,q_B<1$, $\Delta>0$, $t_c\ge0$, and finite nonnegative $\Gamma,\Gamma_o$. For $d=K+1$, define
+\begin{equation}\label{eq:r12marginal}
+\rho_d=\frac{b^d/q_B+a^d/q_A}{a^d+b^d},\qquad
+m_K=\frac{w_{K+1}}{t_c+\Delta\rho_{K+1}}.
+\end{equation}
+Then
+\begin{equation}\boxed{\displaystyle
+R_{K+1}\ge R_K\quad\Longleftrightarrow\quad m_K\ge R_K.}\label{eq:r12switch}
+\end{equation}
+Moreover $m_K$ is nonincreasing in $K$. Thus the sequence $(R_K)_{K\ge0}$ is unimodal (nondecreasing up to its maximum, then nonincreasing). Its \emph{first} $K$ satisfying $m_K\le R_K$ is a global maximizer. If $\Gamma>0$, this $K$ exists and is finite. The case $q_A=q_B=1$ is degenerate: success is simultaneous in the first slot and all $K$ give the same throughput $w_0/(\Delta+t_c)$. Other probability-one cases are obtained directly from \eqref{eq:r12rate} and its finite increments.
+\end{theorem}
+\begin{proof}
+Let $A_K$ and $B_K$ be the numerator and denominator of \eqref{eq:r12rate}. The first-herald decomposition above gives the \emph{exact increments}
+\begin{align}
+A_{K+1}-A_K&=\frac{q_Aq_B}{s}(a^{K+1}+b^{K+1})w_{K+1},\\
+B_{K+1}-B_K&=\frac1s\left[\Delta(q_A b^{K+1}+q_B a^{K+1})
++t_cq_Aq_B(a^{K+1}+b^{K+1})\right].\label{eq:r12deltas}
+\end{align}
+Their positive ratio is $m_K$. As $R_K=A_K/B_K$ and $B_K>0$, cross-multiplication proves \eqref{eq:r12switch}. For monotonicity, suppose without loss $q_A\ge q_B$, hence $a\le b$ and $1/q_A\le1/q_B$. The ratio $b^d/(a^d+b^d)$ is nondecreasing in $d$; consequently $\rho_d$ is nondecreasing because it is a weighted average of $1/q_B$ and $1/q_A$. The visibility and its distillable yield $w_d$ are nonincreasing, so $m_K$ is nonincreasing.
+
+More explicitly,
+\begin{equation}
+R_{K+1}=\frac{B_KR_K+(B_{K+1}-B_K)m_K}{B_{K+1}}.
+\end{equation}
+If $m_K<R_K$, then $m_K<R_{K+1}<R_K$, so $m_{K+1}\le m_K<R_{K+1}$ and all later rates strictly decrease. Equality creates a possible tie but no later increase. This proves the global switch certificate. If $\Gamma>0$, $w_d\to c(0)=0$ and $m_K\to0$; meanwhile $R_K\ge A_0/(\Delta\mathbb E\max(T_A,T_B)+t_c)>0$ for every $K$, so eventually $m_K<R_K$.
+\end{proof}
+
+\begin{corollary}[Exactly optimal no-dephasing policy]\label{cor:r12noiseless}
+If $\Gamma=0$ (with arbitrary finite $\Gamma_ot_c$), then $K=\infty$ maximizes throughput in the stated deadline-policy family:
+\begin{equation}\label{eq:r12nonoise}
+R_K\le R_\infty=\frac{w_0}{\Delta(1/q_A+1/q_B-1/s)+t_c}.
+\end{equation}
+\end{corollary}
+\begin{proof}
+For $\Gamma=0$, every accepted output has the same entanglement yield $w_0$. Let $L_\infty=1/q_A+1/q_B-1/s$. Direct subtraction of \eqref{eq:r12P}--\eqref{eq:r12L} yields the \emph{nonnegative exact identity}
+\begin{equation}
+L_K-P_KL_\infty=\frac{q_Ab^{K+1}(1/q_A-1/s)+q_Ba^{K+1}(1/q_B-1/s)}s\ge0.
+\end{equation}
+Since $s\ge q_A,q_B$, both parenthesized terms are nonnegative. Hence $L_K/P_K\ge L_\infty$, and $R_K=w_0/[\Delta L_K/P_K+t_c]\le R_\infty$.
+\end{proof}
+
+\subsection{Full generating function of the random completion time}
+An exact mean throughput does not imply a guarantee of delivery by a fixed time; the actual first-passage distribution can also be written in closed form.
+\begin{theorem}[Exact total-slot probability generating function and tails]\label{thm:r12pgf}
+Let $W_K$ be the total number of slots consumed until the first successful completed entangled pair, including any failed episodes, and let $z$ lie in a neighborhood of $1$. Define the two disjoint episode generating functions
+\begin{align}
+S_K(z)&=\frac{zq_Aq_B}{1-abz}\left[1+\sum_{d=1}^K(a^d+b^d)z^d\right],\label{eq:r12pgfsucc}\\
+F_K(z)&=\frac{z^{K+1}(q_Ab^{K+1}+q_Ba^{K+1})}{1-abz}.\label{eq:r12pgffail}
+\end{align}
+Then the exact completion-time generating function and mean are
+\begin{equation}\boxed{\displaystyle
+\mathbb E[z^{W_K}]=\frac{S_K(z)}{1-F_K(z)},\qquad
+\mathbb E[W_K]=\frac{L_K}{P_K}.}\label{eq:r12pgf}
+\end{equation}
+For any $z>1$ satisfying $abz<1$ and $F_K(z)<1$, one obtains the fully explicit finite-deadline tail certificate
+\begin{equation}\boxed{\displaystyle
+\Pr(W_K\ge n)\le z^{-n}\frac{S_K(z)}{1-F_K(z)}.}\label{eq:r12tail}
+\end{equation}
+\end{theorem}
+\begin{proof}
+The first-herald time has generating factor $\sum_{n\ge1}(ab)^{n-1}z^n=z/(1-abz)$. Simultaneous success has coefficient $q_Aq_B$. Success with $A$ first and $B$ after $d\in\{1,\dots,K\}$ gives $q_Aq_B b^dz^d$; the converse gives $q_Aq_B a^dz^d$. This yields $S_K$. For failure, either $A$ succeeds first and the $B$ link fails in the next $K$ slots (weight $q_Ab^{K+1}$), or conversely (weight $q_Ba^{K+1}$), giving $F_K$. A completed experiment consists of any number of independent failed episodes followed by one successful episode. Multiplying their generating functions and summing the geometric series gives \eqref{eq:r12pgf}; differentiating at $z=1$ and using $S_K(1)=P_K$, $F_K(1)=1-P_K$ gives $\mathbb E[W_K]=L_K/P_K$. Finally Markov's inequality on the nonnegative variable $z^{W_K}$ gives \eqref{eq:r12tail}. Existence of a permitted $z>1$ follows by continuity of $F_K$ around $1$ with $F_K(1)<1$.
+\end{proof}
+
+\subsection{Exact numerical optimization, four-geometric interfaces, and reproducibility}
+Use the same synthetic reference as R11, $q_A=q_B=0.2$, $\Delta=10^{-3}\,\mathrm s$, $t_c=4\times10^{-4}\,\mathrm s$, $\Gamma=200\,\mathrm s^{-1}$, and $\Gamma_o=80\,\mathrm s^{-1}$. The exact finite switching certificate gives $K_*=2$ slots and $R_{K_*}\approx52.19680711\,\mathrm{ebit/s}$. In contrast, $K=\infty$ reproduces the R11 rate $37.96814234\,\mathrm{ebit/s}$; the ratio is about $1.374753$. These are theoretical resource rates for a \emph{specified} policy with noiseless output storage, rather than measured hardware throughput.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.79\linewidth]{figures/r12_cutoff_rates.pdf}
+\caption{Exact closed-form distillable resource rate \eqref{eq:r12rate} versus the causal early-reset deadline. Each curve changes only the dimensionless memory loss per slot. A policy's optimum is certified by Theorem~\ref{thm:r12opt}, not by plotting density.}\label{fig:r12rates}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.79\linewidth]{figures/r12_optimal_cutoff.pdf}
+\caption{Integer optimal deadline from the first monotone marginal-rate crossing. $q_A=q_B=0.2$, $\Delta=1\,\mathrm{ms}$, $t_c=0.4\,\mathrm{ms}$, $\Gamma_ot_c=0.032$.}\label{fig:r12optimal}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.79\linewidth]{figures/r12_renewal_ledger.pdf}
+\caption{Episode-success probability and expected resource-delivery waiting time including restart attempts. This ledger makes the early-reset advantage operational and prevents the R11 post-completion filtering denominator from being reused incorrectly.}\label{fig:r12ledger}
+\end{figure}
+
+Gaussian enters through the exact local phase diffusion that implements the $Z$-Lindblad generator. The $T^3$ periodic lattice, a $\mathbb Z_2$ internal-fiber exchange across a M\"obius-type seam, and a solid-torus backbone each define a \emph{finite physical graph} from which a selected two-edge subnetwork $A-R-B$ and its measured or specified $(q_A,q_B,\Delta,\Gamma,\Gamma_o,t_c)$ are read. These topological identifications affect the choice, lengths, and fidelity of the links; they do not modify the renewal law once the physical Bernoulli interfaces are fixed. The theorem does not replace the many-body Lieb--Robinson inequality or purport to optimize arbitrary correlated, multipath, quantum-error-corrected, or non-Markovian repeater systems.
+
+The reproducibility module \texttt{source/verify\_r12\_early\_restart.py} tests the episode laws independently in \emph{exact rational arithmetic}, the switch criterion and its global finite-parameter optimum, Bell yields and no-cutoff limits, and a separate fixed-seed Monte Carlo sanity test with a reported standard error. It generates CSV, JSON, and the three vector/raster figures. Exact symbolic equality tests and Monte Carlo comparisons are not described interchangeably.
+% END r12_early_restart.tex

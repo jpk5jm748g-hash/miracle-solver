@@ -1,0 +1,23 @@
+# TOPO-QPIC R7 — 3 December 2026 KST
+**Global semiconductor-device target: NOT CLOSED.**
+
+## New closed mathematical reference results
+- R6 baseline is the original cumulative ZIP, not a separately surfaced PDF. ZIP test PASS; 61/61 SHA-256 entries match. Baseline ZIP SHA-256: `7da55ddf0db53ad50528f628941029ea97c98d41bc09a2af95038c764d678f77`.
+- Exact spatial scalar Bloch Chern integer C=-1 in the convention A=-i<u,du>, orientation dk1 wedge dk2. Opposite bias C=+1; frozen dispersive relative-form homotopy preserves these integers. R6 infinite Fourier-tail and whole-cell second-band lower bound is the prerequisite, not an assertion about the full positive-frequency auxiliary Maxwell band bundle. 4096 cells, 8192 oriented triangles; all strict rational projection/angle conditions pass, all edge overlaps cancel exactly, branch carry sum 1, zero negative-real-axis directed edges. Replayed from archived integer trial vectors without using the floating eigensolver. Floating flux -1.0000000000000053 is diagnostic only. Min projection probability >0.10288; max squared neighboring sine angle <0.06040.
+- PEC parallel-plate 3D reference: design lambda=1550 nm, lattice period ~137.2501 nm, h=20 nm with uniform h<=21 nm, epsilon<=39 I, mu<=21 I. Full bulk vector gap in pole-free R6 interval with z-independent block tensors; all m>=1 sectors excluded. Exact cutoff r>1.66295, high-sector inverse coercivity beta>6/25. Under common-domain relative form error delta=0.001, high-sector energy-norm ratio <0.004185 and effective low form error <0.001004185; not a radiated-power or port efficiency measurement.
+- Ideal finite longitudinal section with identical infinite interface leads: unit-modulus guided-mode transmission at regular frequencies and exact port-fixed transformation covariance. Frozen index difference magnitude 2. Regular frequencies exist in the ideal interval by analytic isolated guided branches; no numeric group-velocity bound at nominal frequency, no free-space coupler or finite transverse termination certified. Real optical metals are not PEC.
+- Independent harmonic electric dipoles: exact stipulated epsilon_zz response and oscillator strength; m*=m_e gives illustrative density ~4.64e26 m^-3 at 1550 nm. Not an atomistic semiconductor derivation. Magnetic oscillator physical implementation and bias work remain open. Damping-to-tensor bound proven.
+- Five-qubit code for independent product local channels, including coherent errors: half-diamond upper polynomial q+20s^2+40s^3+40s^4+16s^5. Sufficient comparison q<1/92, s0<x_+, q=0.001 gives comparison floor ~0.001024123 and threshold ~0.042454138. Gate Hamiltonian/Lindblad hybrid error bound; correlated cross-block errors not certified. Exact normalized architecture resource optimization: 36 layouts, 3 feasible, unique (M,ell)=(1,0), normalized fidelity-weighted utility in (0.45121986624024,0.45121986624030). Inputs illustrative, not foundry data.
+
+## Reproduction
+- `verify_chern_R7.py 64`: integer trial proposal and proof; `verify_chern_R7.py 64 --read`: archived integer trial vectors replay. Both executed successfully. R6 whole-cell certificate inherited intact; its specialized computation was not rerun in this pass.
+- `verify_system_R7.py`: exact Fraction cutoff, mixing, threshold and resource comparisons, executed successfully.
+- `blueprint_R7.py`: reference schematic, no lithography mask or fabrication.
+- R1–R6 solver evidence retained, including actual GitHub Meep run 46995037035. No new GitHub, Deepnote or paid solver run in R7; exact local proofs and finite arithmetic did not require a specialist external solver. No new public research upload. No priority claim.
+- English integrated manuscript 62 pages (A4), 33 references. Two successful LaTeX passes, no undefined references or overfull boxes reported. All pages rendered and contact sheets inspected.
+
+## Remaining physical obligations
+1. Named material with measured or atomistically certified causal epsilon and mu, loss, nonlinearities, homogenization error, and bias work; actual foundry process tolerances.
+2. Full positive-frequency auxiliary vector band topology with static/material sectors and a finite transversely terminated radiatively open chip, real cladding/metal, actual port coupling, and certified outgoing resolvent. Reference PEC and ideal matched leads do not certify this.
+3. Actual gate, encoder, decoder and detector error propagation with cross-share correlations and measured component channel/power data.
+4. Global optimization over an explicitly physical feasible geometry/resource set. No real 100% hardware claim.

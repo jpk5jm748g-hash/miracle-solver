@@ -1,0 +1,380 @@
+\clearpage
+\section{Verified-syndrome recovery of flagged physical faults and an extended 90-location certificate}
+\label{sec:r17}
+
+R16 had proved a local flag-detection statement, but did not close the
+\emph{flagged} branch with a decoder. Here we retain its exact eight
+six-entangling-gate stabilizer gadgets and construct the missing recovery
+lookup. Crucially, the new result is not obtained by silently declaring an
+ordinary noisy stabilizer measurement correct: it requires a separate
+post-fault full-syndrome instrument and identifies why the first measurement
+record alone cannot replace it. These are finite circuit-level results
+under the existing flag-error-correction framework
+\cite{flag2018,flag2020}.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{figures/r17_verified_bell_factory.pdf}
+\caption{R17 complete classical/quantum information flow for the specified
+four-tool photonic input and bilateral five-qubit error-correcting factory.
+The box ``post-fault full syndrome'' is an additional ideal nondemolition
+verification instrument in the exact recovery theorem, \emph{not} a
+physically calibrated component. The counts enumerate locations in the
+explicit abstract circuit, not in a manufactured ion device.}
+\label{fig:r17factory}
+\end{figure}
+
+\subsection{Full-syndrome decoder: exact Pauli-coset certificate}
+
+Keep the real code stabilizers
+\begin{equation}\label{eq:r17stabilizers}
+S_1=XZZXI,\quad S_2=IXZZX,\quad S_3=XIXZZ,\quad S_4=ZXIXZ
+\end{equation}
+and the R16 six-entangling-gate ordered check
+\begin{equation}\label{eq:r17schedule}
+ C(P_1),\ \mathrm{CX}_{a f},\ C(P_2),\ C(P_3),\
+ \mathrm{CX}_{a f},\ C(P_4).
+\end{equation}
+There are eight checks on two five-ion blocks. A \emph{single faulty
+physical location} means either a two-qubit operation after which an arbitrary
+two-qubit Pauli may act, a one-qubit preparation/measurement boundary on
+an ancilla, or a one-qubit input data storage boundary. The latter two have
+all three nonidentity single-qubit Paulis as their elementary fault labels.
+The 90 declared locations are exactly
+\begin{equation}\label{eq:r17locations}
+ L=8(6+4)+10=90.
+\end{equation}
+The total number of distinct elementary nonidentity Pauli fault labels is
+\begin{equation}\label{eq:r17events}
+ 8\cdot6\cdot 15+8\cdot4\cdot3+10\cdot3
+ =720+96+30=\boxed{846}.
+\end{equation}
+The four one-qubit ancilla boundary locations for each check are
+initialization of the syndrome ancilla, initialization of the flag, the
+pre-measurement syndrome-ancilla boundary, and the pre-measurement
+flag-ancilla boundary. A noisy native decomposition of a controlled gate,
+coherent cross-check crosstalk, and imperfections of the additional
+verification instrument are \emph{not} among these 90 locations.
+
+For a five-site data Pauli $D$, let $s(D)\in\mathbb F_2^4$ be its stabilizer
+commutation syndrome. The 16-element Pauli stabilizer group modulo global
+phase is $\mathcal S$. Let $R_s$ be the unique weight-zero or weight-one
+representative of syndrome $s$; this is the same $R_s$ as in R16.
+For a flagged check $i$, let $\mathcal E_{i,f,s}$ be the set of all
+propagated data Paulis from the specified fault labels with flag bit
+$f\in\{0,1\}$ and true terminal syndrome $s$. The index $i$ of a
+\emph{flagged} check is known from its physical flag wire. In the unflagged
+branch no check index is needed.
+
+\begin{theorem}[R17 complete flagged single-location correction]
+\label{thm:r17decoder}
+In the circuit \eqref{eq:r17schedule}, suppose at most one of the 90
+listed fault locations undergoes a Pauli fault, the final full stabilizer
+syndrome on each block is measured exactly, and all Pauli co-frame updates
+are deferred until these terminal outcomes have been recorded. Then there
+is a deterministic recovery rule which returns the same encoded Bell pair
+as the fault-free bilateral R16 resource preparation, without discarding
+any fault branch. Specifically,
+\begin{enumerate}[nosep,label=(\roman*)]
+\item if no flag fires, correct by $R_s$ on the affected block, where
+$s$ is the two-block terminal syndrome difference;
+\item if flag $f=1$ fires on check $i$, correct by the unique
+syndrome-indexed coset representative $C_{i,1,s}$ specified in the
+reproducible R17 lookup table, then apply the R16 common Pauli co-frame.
+\end{enumerate}
+For \emph{all} 846 listed elementary Pauli faults the corrected residual is
+in $\mathcal S$, and there are zero incompatible recovery classes for a
+common full-syndrome-and-flag record. The assertion is a finite-circuit
+mathematical theorem and does not certify the assumed terminal syndrome
+instrument as noiseless in hardware.
+\end{theorem}
+\begin{proof}
+Encode a Pauli on syndrome ancilla $a$, flag $f$ and four active data
+positions by its binary symplectic vector $(x\mid z)\in\mathbb F_2^{12}$.
+A controlled-$X$ with control $c$ and target $t$ acts by
+\[
+ x_t\mapsto x_t\oplus x_c,\qquad z_c\mapsto z_c\oplus z_t,
+\]
+while controlled-$Z$ acts by
+\[
+ z_t\mapsto z_t\oplus x_c,\qquad z_c\mapsto z_c\oplus x_t.
+\]
+Propagate each elementary fault through the remaining Clifford gates,
+extract $x_f$ as the flag flip and $z_a$ as the first check-readout flip,
+and embed the four active data positions into the original five-qubit
+register. For the abstract ancilla preparation boundary propagate through
+all six gates; for the ancilla measurement boundary no gate remains to be
+propagated. The input data-site faults act directly on their specified
+physical sites. These rules produce precisely the 846 data strings in
+\texttt{source/r17\_flag\_recovery.py}.
+
+Calculate the complete order-16 stabilizer group using the four generators
+in \eqref{eq:r17stabilizers}, multiplying Pauli words modulo global phase.
+For each possible $s(D)$, in every unflagged case, directly check
+\[
+  D R_{s(D)}\in\mathcal S.
+\]
+For every flag-producing group with a fixed check $i$ and full syndrome
+$s$, select any recorded data error $C_{i,1,s}$ as representative and check
+\[
+ \boxed{D C_{i,1,s}\in\mathcal S
+       \quad\text{for every}\quad D\in\mathcal E_{i,1,s}.}
+\]
+The complete exhaustive group-membership calculation gives no violation
+in the 720 two-qubit, 96 ancilla-boundary, or 30 data-input fault labels.
+The verifier provides the \emph{actual post-fault} syndrome rather than
+using the possibly corrupted first ancilla bit. Consequently the correction
+makes the two blocks share the same syndrome sector, and the original R16
+paired co-frame maps the maximally entangled two-dimensional code sector
+to $|\Phi_L^+\rangle$. Each residual stabilizer acts as a scalar in that
+sector. The R16 unperturbed generator measurements commute, and delaying
+the classical Pauli corrections ensures the stated Clifford propagation
+applies without a feedback-induced alteration of the remaining checks.
+The finite enumeration covers every stated Pauli fault case, hence proves
+the theorem in its exact finite domain.
+\end{proof}
+
+The lookup requires only $168$ distinct (node, check, flag, syndrome) keys
+for the two-qubit-gate part of the audit; they have zero logical-coset
+collisions. For the unflagged case all check-specific keys can be replaced
+by the common single-error syndrome lookup. Applying the corrections to
+all 16 possible original common code-syndrome sectors gives another
+$720\times16=11{,}520$ exact frame checks. The table
+\texttt{data/R17\_FLAG\_RECOVERY\_LOOKUP.csv} records the physical
+correction words, while \texttt{data/R17\_RESULTS.json} states the scope
+of the 846-case extension. These counts must not be read as exhaustive
+enumeration of \emph{multiple} simultaneous fault combinations.
+
+\begin{corollary}[A localized general CPTP fault can be corrected]
+\label{cor:r17cptp}
+The same recovery remains exact for \emph{one arbitrary CPTP error map}
+acting on the support of one of the 90 fault locations, not necessarily a
+Pauli channel, provided its action is restricted to the indicated one- or
+two-qubit computational spaces, its environment introduces no other fault,
+and the remaining check and verification instruments are exact. The output
+encoded Bell resource equals the ideal one on every nonzero-probability
+classical recovery branch.
+\end{corollary}
+\begin{proof}
+Each Kraus operator at the faulty location is a complex linear
+combination of the one- or two-qubit Pauli basis. Clifford conjugation
+maps every summand to one of the audited propagated Pauli operators.
+After the measured full syndrome and flag are conditioned upon, any
+surviving summands are in the \emph{same} Pauli coset modulo
+$\mathcal S$ by Theorem~\ref{thm:r17decoder}. Upon applying the stated
+recovery, they act as scalar multiples of identity on the specified
+logical code sector. Hence every surviving Kraus combination produces
+the \emph{same} encoded Bell state, up to its branch amplitude. The state
+is unchanged by summing non-postselected classical outcomes and tracing
+any local Kraus environment. This is the standard linear-extension
+argument of exact quantum error correction; it does not extend to a
+CPTP map jointly attacking unbounded numbers of locations.
+\end{proof}
+
+\subsection{An explicit obstruction without the terminal verifier}
+
+\begin{proposition}[First-pass syndrome and flag are insufficient]
+\label{prop:r17incomplete}
+For the declared R16 order of four stabilizer measurements, the recorded
+first-pass flag and ancilla syndrome outcomes do \emph{not} uniquely
+determine a Pauli correction under one two-qubit fault. Exactly 16 distinct
+flag-producing first-pass classical record signatures per node exhibit
+more than one inequivalent logical recovery class among the 720
+fault cases. The obstruction already occurs for $S_1=XZZXI$.
+\end{proposition}
+\begin{proof}
+Take the ideal common syndrome of the two pristine Bell blocks as the
+reference. For a fault in check $i$ with propagated final data error $D$
+and a syndrome-ancilla readout flip $b$, the observed \emph{relative}
+syndrome in the first pass, in check order, is
+\begin{equation}\label{eq:r17firstpass}
+ y_j=\begin{cases}
+ 0,&j<i,\\ b,&j=i,\\ s_j(D),&j>i.
+ \end{cases}
+\end{equation}
+The first-pass flag is the propagated $X_f$ bit. For the first check of
+node $A$, one single post-gate Pauli error $I_aX_f$ after its second gate
+produces flag 1, $D=IIIII$, and visible relative syndrome $0000$.
+A different single post-gate Pauli $X_aY_f$ after its fourth gate also
+produces flag 1 and the \emph{same} first-pass relative syndrome $0000$,
+but leaves $D=IIYXI$ on the data. Its \emph{true terminal} syndrome is
+$1000$, while the first case has $0000$. A unique recovery based on the
+identical first-pass observation therefore cannot correct both cases.
+Applying the same test to all checks and both nodes gives 16 ambiguous
+signatures on each node (32 node-labelled signatures overall), all in
+flagged branches. The exact witnesses are saved in
+\texttt{data/R17\_SINGLE\_PASS\_AMBIGUITY.csv}.
+\end{proof}
+
+\subsection{Joint local-fault and verification-readout error budget}
+
+\begin{theorem}[R17 single-fault factory error certificate]
+\label{thm:r17budget}
+Assume an ideal initial five-EPR input, exact Clifford operations and
+terminal verifier \emph{except} for a random collection of faults at the
+90 explicitly counted local sites. Each trajectory with zero or one
+faulty site is corrected exactly according to
+Theorem~\ref{thm:r17decoder}. Let $F_j$ be the fault event at site $j$,
+and let $V$ be the event that the terminal verification record is wrong.
+No independence is needed for
+\begin{equation}\label{eq:r17correlated}
+ \boxed{1-F_{\rm out}\le
+ \sum_{1\le j<k\le90}\Pr(F_j\cap F_k)+\Pr(V).}
+\end{equation}
+If the 90 site-fault indicators are independent and each has probability
+$r$, the first term can be replaced by the exact binomial tail
+\begin{equation}\label{eq:r17binomial}
+ p_{\ge2}(r)=1-(1-r)^{90}-90r(1-r)^{89}
+ \le\binom{90}{2}r^2=4005r^2.
+\end{equation}
+If the terminal syndrome consists of \emph{ideal repeatable QND}
+projective measurements, with each of its eight classical outcome bits
+read three times and each individual classical readout flipped
+independently with probability $q$, then
+\begin{equation}\label{eq:r17majority}
+ \boxed{F_{\rm out}\ge\max\{0,
+  1-p_{\ge2}(r)-8(3q^2-2q^3)\}.}
+\end{equation}
+This is an explicit \emph{conditional} finite-apparatus fidelity bound;
+no measurement-device QND perfection or independent readout noise is
+claimed for real hardware.
+\end{theorem}
+\begin{proof}
+The exact recovery theorem applies on every trajectory on which
+at most one of the 90 sites fails and the terminal record is correct.
+A probability of a failed resource is thus bounded by the union of the
+complementary events $\{\text{at least two sites fail}\}\cup V$.
+Any outcome with at least two faulty sites contains at least one faulty
+unordered pair, so its probability is bounded by the pair-event union
+sum in Eq.~\eqref{eq:r17correlated}. The complement probability bound
+also lower-bounds the overlap with the pure logical Bell target, since
+all good trajectories output that target. For independent equal-rate
+faults the number of faulty locations is $\operatorname{Bin}(90,r)$,
+giving Eq.~\eqref{eq:r17binomial}. For each terminal bit, majority voting
+among three independent binary readouts fails on two or three errors,
+with exact probability $3q^2(1-q)+q^3=3q^2-2q^3$. A union bound on the
+eight syndrome bits gives $\Pr(V)\le8(3q^2-2q^3)$. These two union
+steps prove the result without assuming stochastic independence
+\emph{between} the gate-fault event and the terminal readout event.
+\end{proof}
+
+\begin{center}\small
+\begin{tabular}{rrrr}\toprule
+local fault $r$ & classical readout $q$ & $p_{\ge2}(r)$ & guaranteed $F_{\rm out}$ \\\midrule
+$10^{-5}$ & $10^{-4}$ & $4.00265117\times10^{-7}$ & $0.999999359751$ \\
+$10^{-4}$ & $10^{-4}$ & $3.98158048\times10^{-5}$ & $0.999959944211$ \\
+$10^{-4}$ & $10^{-3}$ & $3.98158048\times10^{-5}$ & $0.999936200195$ \\
+$10^{-4}$ & $10^{-2}$ & $3.98158048\times10^{-5}$ & $0.997576184195$ \\
+$10^{-3}$ & $10^{-3}$ & $0.003777532842$ & $0.996198483158$ \\\bottomrule
+\end{tabular}
+\end{center}
+All entries above are \emph{synthetic fault-model inputs}; no actual
+native ion-gate, optical conversion, detector or quantum-memory
+characterization is imported. The table counts 90 local sites and 24
+terminal classical readout values, but treats the QND quantum projection
+which generates those 24 values as exact. Its physical implementation
+would create additional noisy locations, which must be audited before
+interpreting the table as a device certificate.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.82\linewidth]{figures/r17_error_budget.pdf}
+\caption{R17 elementary and terminal-readout error certificate. The plotted
+quantity is a mathematical upper bound on resource infidelity for the
+explicit 90-location local fault model and three-fold classical readout
+of each terminal syndrome bit; the graph is not a laboratory fit.}
+\label{fig:r17budget}
+\end{figure}
+
+\subsection{Forward connection to the Gaussian--$\T^3$--solid-torus--M\"obius repeater}
+
+The exact logical chain is now
+\begin{align}
+ \mathcal O_{\rm G,\T^3,solid\ torus,M}(\rho_{\rm source})
+ &\longrightarrow \rho_{AB}^{(5)}\\
+ &\overset{\text{bilateral 8 checks}}{\longrightarrow}
+ \rho_{\rm flagged}\\
+ &\overset{\text{verified full syndrome}}{\longrightarrow}
+ \rho_{\rm recovered}\\
+ &\overset{\text{R15 encoded Bell readout}}{\longrightarrow}
+ \rho_{\rm swapped}.
+\end{align}
+The mathematical novelty here lies only in the \emph{middle two arrows}:
+known post-fault full syndrome makes the finite flagged decoder complete.
+It cannot improve the physical probability that the first arrow generated
+five available Bell pairs. In particular, R09's exact local dark-state
+trajectory does not suppress irreversible loss on its occupied rails, and
+a long optical fiber with positive attenuation still requires quantum
+repeater resources. The $90$-site certificate must also \emph{not} be
+mistaken for the fault-tolerant noisy-gate threshold of a network;
+terminal syndrome measurement, native gate decomposition, repeated
+multi-fault correction, memory errors, and adversarial or time-correlated
+channels remain separate obligations. The existence of established general
+flag-error-correction schemes \cite{flag2018,flag2020} provides context,
+not experimental validation for this particular non-superconducting device.
+
+\begin{corollary}[Network propagation of the certified factory error]
+\label{cor:r17network}
+Let $N$ encoded-link states be prepared by the R17 factory, with marginal
+overlap with each ideal encoded Bell pair at least $1-\varepsilon_i$;
+the joint state may have arbitrary correlations. If deterministic ideal
+encoded Bell swapping is performed, the final Bell-state fidelity obeys
+\begin{equation}\label{eq:r17network}
+ \boxed{F_{\rm end}\ge\max\{0,1-\sum_{i=1}^N\varepsilon_i\}.}
+\end{equation}
+More generally, if actual swap $j$ is within diamond distance $D_j$
+of its ideal trace-preserving deterministic operation, then
+\begin{equation}\label{eq:r17networkD}
+ \boxed{F_{\rm end}^{\rm actual}\ge
+ \max\{0,1-\sum_i\varepsilon_i-\frac12\sum_jD_j\}.}
+\end{equation}
+These equations make no independence assumption between different
+input links. However they do require experimentally certified $D_j$
+to become real-device bounds.
+\end{corollary}
+\begin{proof}
+Bell-projectors onto separate encoded links commute, and their
+simultaneous success projector satisfies
+$I-\prod_i\Pi_i\preceq\sum_i(I-\Pi_i)$.
+Taking expectation on an arbitrarily correlated joint input proves its
+ideal-product overlap is at least $1-\sum_i\varepsilon_i$. The ideal
+encoded Bell-swap channel maps that product target to the terminal
+encoded Bell target with certainty, so its adjoint final-target effect
+majorizes the joint product projector. This proves
+Eq.~\eqref{eq:r17network}. The diamond distance between compositions of
+trace-preserving operations is no greater than the sum of component
+diamond distances. The difference in a fixed final projector's Born
+probability is bounded by one-half that norm distance, proving
+Eq.~\eqref{eq:r17networkD}.
+\end{proof}
+
+For instance, the synthetic single-factory value at $r=10^{-4}$ and
+$q=10^{-3}$ is $\varepsilon=6.3799804802\times10^{-5}$. It yields
+ideal-swap terminal lower bounds at the following four finite distances:
+\begin{center}\small
+\begin{tabular}{rrrr}\toprule
+segments $N$& distance (km) & $F_{\rm end}$ lower bound & sufficient
+local $r$ for $99.9\%$\\\midrule
+8&200&0.999489602&$1.248\times10^{-4}$\\
+40&1,000&0.997448008&$5.587\times10^{-5}$\\
+400&10,000&0.974480078&$1.767\times10^{-5}$\\
+40,000&1,000,000&0&$1.767\times10^{-6}$\\\bottomrule
+\end{tabular}
+\end{center}
+The last two columns use different schemes: the fidelity is from the
+\emph{fixed} synthetic $r,q$, whereas the final column is a separate
+sufficient design budget for local faults, to be accompanied by the
+readout requirement below. Specifically, given a desired total terminal
+infidelity $\epsilon$, the elementary inequality
+$p_{\ge2}(r)\le4005r^2$ and the majority bound imply that
+\begin{equation}\label{eq:r17scaling}
+\boxed{
+ r\le\sqrt{\frac{\epsilon}{8010N}},\qquad
+ q\le\sqrt{\frac{\epsilon}{48N}}
+\quad\Longrightarrow\quad
+ F_{\rm end}\ge1-\epsilon
+}
+\end{equation}
+for ideal encoded swaps and all the specified factory assumptions. This
+is a physically demanding $N^{-1/2}$ requirement, not a
+length-independent fault-tolerance threshold. Concretely, the bound
+\emph{does not} allow claiming a physically certified positive quantum
+key rate or 100-percent success at literally infinite distance.

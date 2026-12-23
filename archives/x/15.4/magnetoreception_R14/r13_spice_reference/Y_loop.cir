@@ -1,0 +1,24 @@
+* R13 Y axis: behavioral verification deck, NOT a vendor macro-model.
+* Unexecuted in SPICE. SI units, hot R/high L corner, finite poles, +/-22 V clamp.
+.param RT=37.599 LL=0.046154 KP=4.53 KI=4166.66666667 KA=200 TA=20u TS=40u
+Vcmd cmd 0 PWL(0 -0.5 2 0.5 2.25 0.5)
+Berr err 0 V=V(cmd)-V(sense)
+Braw raw 0 V=V(z)+KP*V(err)
+Bclip clip 0 V=max(-22,min(22,V(raw)))
+Bint 0 z I=KI*V(err)+KA*(V(clip)-V(raw))
+Cint z 0 1 IC=-18.7995
+Ract clip act 1
+Cact act 0 {TA} IC=-18.7995
+Edrive out 0 act 0 1
+Rcoil out l {RT-1}
+Lcoil l sh {LL} IC=-0.5
+Rsh sh 0 1
+Esense sv 0 sh 0 1
+Rsense sv sense 1
+Csense sense 0 {TS} IC=-0.5
+.tran 0.0001 2.25 0 0.00001 uic
+.meas tran VMAX MAX v(act) FROM=0 TO=2.25
+.meas tran VMIN MIN v(act) FROM=0 TO=2.25
+.meas tran IFINAL FIND i(Lcoil) AT=2.25
+.print tran v(cmd) i(Lcoil) v(act)
+.end

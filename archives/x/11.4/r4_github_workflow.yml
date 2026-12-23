@@ -1,0 +1,82 @@
+name: Standard multi-monitor Maxwell ring-down benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/standard-ringdown.yml'
+permissions:
+  contents: read
+jobs:
+  ringdown:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: ringdown
+          create-args: >-
+            python=3.12
+            pymeep=1.35.1
+            numpy
+            scipy
+            -c conda-forge
+          init-shell: bash
+      - name: Multi-monitor common-pole diagnostic
+        shell: bash -el {0}
+        run: |
+          mkdir -p output
+          OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python - <<'PY'
+          import meep as mp
+          import numpy as np, scipy, json, platform
+          from scipy.linalg import svd
+          print("ENV",platform.python_version(),mp.__version__,np.__version__,scipy.__version__)
+          for res in (14,18,22):
+              geometry=[]
+              for xc,loss in ((-1.08,0.02),(1.08,0.0)):
+                  center=mp.Vector3(xc,0,0)
+                  geometry.extend([mp.Cylinder(radius=1,height=.5,center=center,
+                    material=mp.Medium(index=3.4,D_conductivity=loss)),
+                    mp.Cylinder(radius=.7,height=.5,center=center,material=mp.air)])
+              sim=mp.Simulation(cell_size=mp.Vector3(5.8,3.6,2.4),geometry=geometry,
+                  boundary_layers=[mp.PML(.6)], resolution=res,dimensions=3,
+                  sources=[mp.Source(mp.GaussianSource(.68,fwidth=.12),component=mp.Ey,
+                      center=mp.Vector3(-1.93,0,0),size=mp.Vector3(.12,.12,.12))])
+              probes=[(-1.08,.85,mp.Ex),(1.08,.85,mp.Ex),(-1.93,0,mp.Ey),(1.93,0,mp.Ey)]
+              times=[]; fields=[]
+              def sample(s):
+                  times.append(s.meep_time())
+                  fields.append([float(np.real(s.get_field_point(c,mp.Vector3(x,y,0)))) for x,y,c in probes])
+              sim.run(mp.after_sources(mp.at_every(.5,sample)),until_after_sources=150)
+              y=np.array(fields); t=np.array(times)
+              assert len(t)>250 and np.max(abs(np.diff(t)-.5))<1e-7 and np.isfinite(y).all()
+              np.savez_compressed(f"output/trace_{res}.npz",t=t,y=y)
+              # Fit common stable poles on the first 75%; reserve the remainder.
+              n=len(t); k=int(.75*n); L=40
+              scale=np.linalg.norm(y[:k],axis=0)
+              assert min(scale)>0
+              x=y/scale
+              H0=np.column_stack([x[i:i+L].ravel() for i in range(k-L)])
+              H1=np.column_stack([x[i+1:i+L+1].ravel() for i in range(k-L)])
+              U,s,Vh=svd(H0,full_matrices=False)
+              rows=[]
+              for rank in (8,12,16):
+                  Z=(U[:,:rank].T@H1@Vh[:rank].T)/s[:rank][None,:]
+                  z=np.linalg.eigvals(Z).astype(complex)
+                  z=z[(abs(z)>1e-9)&(abs(z)<1)]
+                  if len(z)==0: raise RuntimeError("no stable poles")
+                  powers=z[None,:]**np.arange(n)[:,None]
+                  coef=np.linalg.lstsq(powers[:k],x[:k],rcond=1e-11)[0]
+                  pred=(powers@coef).real
+                  poles=np.log(z)/.5/(2*np.pi)
+                  selected=sorted([[float(p.imag),float(p.real)] for p in poles if .58<p.imag<.80])
+                  rows.append(dict(rank=rank,stable_count=len(z),train=float(np.linalg.norm(pred[:k]-x[:k])/np.linalg.norm(x[:k])),test=float(np.linalg.norm(pred[k:]-x[k:])/np.linalg.norm(x[k:])),poles=selected))
+              result=dict(resolution=res,samples=n,train_samples=k,singular_values=(s[:20]/s[0]).tolist(),fits=rows)
+              print("RINGDOWN_RESULT",json.dumps(result,allow_nan=False),flush=True)
+              with open(f"output/fit_{res}.json","w") as f: json.dump(result,f,indent=2)
+              sim.reset_meep()
+          print("RINGDOWN_EXECUTION_PASS")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standard-ringdown-results
+          path: output/
+          retention-days: 14

@@ -1,0 +1,176 @@
+\clearpage
+\section{Constructive encoded Bell-resource preparation, arbitrary single-pair correction, and flagged microscopic extraction}
+\label{sec:r16}
+
+R15 specified and certified a destructive \emph{logical Bell analyzer}, but its input was an already encoded Bell state. The present section constructs that missing resource from five physical Bell pairs and proves exact correction of arbitrary quantum noise supported on one physical pair. The distinction between this \emph{ideal-gadget construction} and the performance of a noisy physical gadget is maintained throughout. In particular, all ideal projections below are implemented by concrete ancilla circuits only after their own fault propagation is analyzed. Our flag layout is an application of the established flag-error-correction paradigm \cite{flag2018,flag2020}, not a claim to invent flag qubits.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{figures/r16_bilateral_architecture.pdf}
+\caption{R16 interface to the already specified Gaussian--$\T^3$--solid-torus--M\"obius physical chain. The four optical components jointly determine a five-pair shared ion-memory state; two-sided stabilizer measurements and classically tracked Pauli frames produce one encoded Bell resource, subsequently consumed by the R15 logical Bell analyzer. This is a specified information-flow circuit, not an experimental photograph or an instrument-calibrated netlist.}
+\label{fig:r16architecture}
+\end{figure}
+
+\subsection{The two-sided five-pair resource circuit}
+
+Let $\mathcal H=(\C^2)^{\otimes5}$ and $d=2^5=32$. Define the maximally entangled state
+\begin{equation}\label{eq:r16omega}
+|\Omega_5\rangle=\frac1{\sqrt{32}}\sum_{x\in\{0,1\}^5}|x\rangle_A|x\rangle_B
+=|\Phi^+\rangle^{\otimes5}.
+\end{equation}
+Keep exactly the R15 code generators $S_1,\dots,S_4$ of Eq.~\eqref{eq:r15stabilizers}; their matrices are real, mutually commuting and independent. For $s\in\mathbb F_2^4$ put
+\begin{equation}\label{eq:r16projector}
+Q_s=\frac1{16}\prod_{j=1}^4\bigl(I+(-1)^{s_j}S_j\bigr),\qquad
+\operatorname{Tr}Q_s=2,\quad Q_s^T=Q_s.
+\end{equation}
+Let $\mathrm{syn}(E)\in\mathbb F_2^4$ denote the commutation syndrome of a five-qubit Pauli $E$: $S_j E=(-1)^{\mathrm{syn}(E)_j}ES_j$. By perfection of the five-qubit code, all 15 nonzero syndromes have a distinct single-site Pauli representative. Fix the unique such representative $R_s$ for $s\ne0$, and put $R_0=I$. Thus
+\begin{equation}\label{eq:r16frame}
+R_sQ_sR_s^\dagger=Q_0,\qquad
+|\Phi_L^+\rangle=\frac{\operatorname{vec}(Q_0)}{\sqrt2}
+=\frac{|0_L0_L\rangle+|1_L1_L\rangle}{\sqrt2},
+\end{equation}
+where the last equality uses a real orthonormal logical basis for this real stabilizer code.
+
+The \emph{bilateral preparation protocol} consists of measuring $S_1,\dots,S_4$ once on block $A$ and once on block $B$, recording the two syndrome words $s,t$, setting $e=s\oplus t$, and applying a pair-syndrome Pauli $R_e$ to $B$, followed by $R_s$ on $A$ and $R_s^*$ on $B$. Since all these operations are Pauli, their effect can be implemented as tracked Clifford frames when the downstream circuit remains Clifford and is measured in Pauli bases. No branch is discarded in the noiseless protocol.
+
+\begin{theorem}[Deterministic five-to-one encoded Bell preparation]\label{thm:r16det}
+For the input $|\Omega_5\rangle$ of Eq.~\eqref{eq:r16omega}, ideal bilateral stabilizer readout and the preceding outcome-dependent paired frame correction produce the \emph{same} pure state $|\Phi_L^+\rangle$ in every one of the 16 possible outcomes. The syndrome is uniform:
+\begin{equation}\label{eq:r16uniform}
+\Pr(s_A=s_B=s)=\frac{\operatorname{Tr} Q_s}{32}=\frac1{16},\qquad
+\Pr(\text{encoded Bell resource})=1.
+\end{equation}
+There is no conditional-on-success interpretation of this ideal resource-preparation probability.
+\end{theorem}
+\begin{proof}
+The maximally entangled vector satisfies $(M\otimes I)|\Omega_5\rangle=(I\otimes M^T)|\Omega_5\rangle$ for every $M$. Since $Q_s$ is real,
+\[
+(Q_s\otimes Q_t)|\Omega_5\rangle=\delta_{st}(Q_s\otimes I)|\Omega_5\rangle.
+\]
+The squared norm for $s=t$ is $\operatorname{Tr}(Q_s^2)/32=2/32=1/16$. Applying $R_s\otimes R_s^*$ maps the normalized vector to $\operatorname{vec}(Q_0)/\sqrt2$ by Eq.~\eqref{eq:r16frame}. This is independent of $s$ and completes the proof.
+\end{proof}
+
+\begin{theorem}[Exact arbitrary single-physical-pair quantum-error correction]\label{thm:r16arbitrary}
+Suppose \emph{any} trace-preserving completely positive quantum operation, including non-Pauli noise and coupling to an initially uncorrelated environment, acts on at most one corresponding \emph{physical pair} $(A_i,B_i)$ of $|\Omega_5\rangle$, with no leakage outside the ten-qubit computational Hilbert space. The rest of the five-pair resource is untouched. If the eight syndrome readouts, the classically controlled corrections and their associated quantum measurements are ideal, the R16 deterministic protocol still produces exactly $|\Phi_L^+\rangle$ on its output for every allowed input channel. No stochastic independence, Gaussianity, or Pauli-twirling assumption is required.
+\end{theorem}
+\begin{proof}
+Consider one Kraus operator $K$ of the arbitrary local operation. Its action on the two-qubit physical Bell state spans a four-dimensional vector space. Therefore, by the Choi/vectorization identity, there are complex numbers $c_P$ such that
+\[
+K|\Phi^+\rangle_{A_iB_i}=\sum_{P\in\{I,X,Y,Z\}}c_P(I\otimes P)|\Phi^+\rangle_{A_iB_i}.
+\]
+In the full resource these four alternatives have distinct \emph{relative bilateral syndromes} $e=\mathrm{syn}(P_i)$. The two-sided projective measurement therefore separates them into disjoint, orthogonal classical outcome sectors. For fixed $s,t$, at most one term survives; the selected $R_{s\oplus t}$ cancels its Pauli $P_i$ up to an irrelevant scalar phase. The subsequent $R_s\otimes R_s^*$ maps the shared syndrome subspace to $Q_0$ exactly as in Theorem~\ref{thm:r16det}. The corrected state of both output logical blocks is the same $|\Phi_L^+\rangle$ for all Kraus operators and all nonzero-probability measurement branches. Classical averaging and tracing any Kraus environment consequently retain the identical pure Bell state. The result is a one-pair quantum-error-correction theorem, not merely a classical bit-flip result.
+\end{proof}
+
+\subsection{What remains true for arbitrarily correlated five-pair input states}
+
+The physical Gaussian--$\T^3$--solid-torus--M\"obius interface need not generate independent Bell pairs. Write its actual joint output as
+\begin{equation}\label{eq:r16joint}
+\rho_{AB}^{(5)}=\mathcal O^{(5)}_{\mathrm{Gaussian},\T^3,\mathrm{solid\ torus},\mathrm{M\ddot obius}}(\rho_{\rm source}),
+\end{equation}
+where $\mathcal O^{(5)}$ is one global CPTP operation on the five physical pairs, with unrestricted inter-pair correlations. Let $\Lambda_{\rm twin}$ be the \emph{ideal deterministic} bilateral syndrome instrument with all classical branches corrected and forgotten. The preceding theorem establishes $\Lambda_{\rm twin}(|\Omega_5\rangle\langle\Omega_5|)=|\Phi_L^+\rangle\langle\Phi_L^+|$.
+
+\begin{theorem}[Distribution-free preparation-to-network fidelity transfer]\label{thm:r16contract}
+For any ten-qubit input state $\rho_{AB}^{(5)}$, including arbitrarily correlated or entangled five-pair noise,
+\begin{equation}\label{eq:r16data}\boxed{\langle\Phi_L^+|\Lambda_{\rm twin}(\rho_{AB}^{(5)})|\Phi_L^+\rangle\ge
+\langle\Omega_5|\rho_{AB}^{(5)}|\Omega_5\rangle.}\end{equation}
+If the complete experimentally implemented, trace-preserving preparation instrument $\widetilde\Lambda_{\rm twin}$ obeys $\|\widetilde\Lambda_{\rm twin}-\Lambda_{\rm twin}\|_\diamond\le D$, then
+\begin{equation}\label{eq:r16diamond}\boxed{F_{\rm prepared}^{\rm real}\ge\max\{0,F_{\rm input}-D/2\}.}\end{equation}
+These inequalities require no Gaussian/noise-independence hypothesis; the full multi-time instrument error $D$ must, however, be certified rather than assumed small.
+\end{theorem}
+\begin{proof}
+Monotonicity of the squared Uhlmann fidelity under the CPTP map $\Lambda_{\rm twin}$, together with its pure output on the ideal input, proves Eq.~\eqref{eq:r16data}. For the second claim, diamond domination bounds the output trace norm difference by $D$. Since both outputs are density operators, their difference is Hermitian and traceless; expectation against the rank-one Bell projector changes by at most $D/2$. The same proof applies to correlated and coherent physical input errors, provided $D$ describes the \emph{whole} real instrument. One may substitute $D\le\sum_jd_j$ from local gate certificates only when sequential CPTP gate composition is a justified description; no arbitrary environmental-memory factorization is silently assumed.
+\end{proof}
+
+\subsection{Exact Pauli-resource recursion and one complete encoded swap}
+
+For a \emph{specified} independent, symmetric Bell-diagonal resource model with physical-pair error probability $p$ (each of $X,Y,Z$ occurring with probability $p/3$), define $f(p)$ by Eq.~\eqref{eq:r15recursion}. The residual Pauli after the two-sided measurement has the exact form
+\begin{equation}\label{eq:r16resid}
+W(E)=R_{\mathrm{syn}(E)}E,
+\end{equation}
+which commutes with all four stabilizers. Its logical class is exactly that counted in R15's $1024$-pattern error enumeration. In particular, a single corrupt input pair is always repaired; the complete logical error probability, including multiple physical pair errors, is
+\begin{equation}\label{eq:r16f}\boxed{p_{\rm encoded}=f(p)
+=10p^2(1-p)^3+\frac{70}{9}p^3(1-p)^2+\frac{10}{3}p^4(1-p)+\frac{22}{27}p^5.}\end{equation}
+The three nonidentity logical Pauli classes have equal probabilities. With ideal higher-level syndrome instruments and independent identically distributed child resources the exact concatenated preparation recursion is $p_{h+1}=f(p_h)$, with the same sharp \emph{ideal decoder} threshold $(3-\sqrt6)/4$ from Theorem~\ref{thm:r15threshold}. This is not an experimentally verified noisy-gate threshold.
+
+\begin{proposition}[Exact link-preparation plus Bell-readout composition]\label{prop:r16composition}
+Prepare two logical Bell resources from independent groups of five physical noisy Bell pairs, each with physical-pair depolarizing-symbol error probability $p$. Perform the R15 destructive logical Bell analyzer whose physical outcome symbols have independent symmetric error probability $q$. Assuming all eight stabilizer readouts per prepared pair, feedforward frames, and intermediate encoded operations are otherwise ideal, the entire \emph{one-swap} logical Pauli error probability is
+\begin{equation}\label{eq:r16compose}
+\boxed{p_{\rm swap}=\frac34\left[1-\left(1-\frac43f(p)\right)^2\left(1-\frac43f(q)\right)\right].}
+\end{equation}
+\end{proposition}
+\begin{proof}
+The preparation and readout errors are three independent isotropic Pauli-class random variables in the group $\mathbb F_2^2$. Each nontrivial Fourier character of an isotropic Pauli error of probability $u$ equals $1-4u/3$. Convolution of two prepared-link error distributions and one analyzer-error distribution multiplies these eigenvalues. Inverting the four-character transform gives Eq.~\eqref{eq:r16compose}. No conditioning on a selected Bell outcome is used.
+\end{proof}
+
+For synthetic reference values $p=0.01$ and $q=0.001$, the exact calculations are $f(p)=0.0009779550814814815$, $f(q)=9.977795550814813\times10^{-6}$ and $p_{\rm swap}=0.001964586759727799$, yielding a \emph{conditional-model} one-swap Bell fidelity $F=0.9980354132402722$. With $N$ elementary links and $N-1$ swaps, an elementary union-bound target $10^{-3}$ is met whenever
+\begin{equation}\label{eq:r16budget}
+N f^{\circ h}(p)+(N-1)f^{\circ h}(q)\le10^{-3}.
+\end{equation}
+Here $f^{\circ h}$ is the $h$-fold composition and every higher-level preparation/readout circuit must be ideal for the numerical values below. The bound includes the number of prepared resources but \emph{does not include} fiber heralding failures, stored-state decoherence, optical detection inefficiency, native pulse errors, or faulty fault-tolerant encoders.
+\begin{center}\small
+\begin{tabular}{rrrrr}\toprule
+$N$ segments&Distance at 25 km/segment&Depth $h$&Physical pairs/resource&Union logical error\\\midrule
+8&200 km&2&25&$7.6353\times10^{-5}$\\
+40&1,000 km&2&25&$3.8177\times10^{-4}$\\
+400&10,000 km&3&125&$3.6428\times10^{-7}$\\
+40,000&1,000,000 km&3&125&$3.6428\times10^{-5}$\\\bottomrule
+\end{tabular}
+\end{center}
+These are only resource/readout noise budgets; resource creation probabilities and network time are not hidden in the table.
+
+\subsection{A microscopic flagged stabilizer-check circuit}
+
+To attack the now explicit weakness of \emph{noisy} syndrome extraction, select a stabilizer $G=P_1P_2P_3P_4$ of weight four with $P_j\in\{X,Z\}$. Let $a$ be a syndrome ancilla initialized in $|+\rangle$ and $f$ a flag ancilla initialized in $|0\rangle$. Write $C(P_j)$ for controlled-$P_j$ from $a$ to the indicated data qubit. Use the \emph{exact ordered six-gate schedule}
+\begin{equation}\label{eq:r16flagorder}
+\boxed{C(P_1),\;\mathrm{CX}_{a\to f},\;C(P_2),\;C(P_3),\;
+\mathrm{CX}_{a\to f},\;C(P_4),}
+\end{equation}
+with final $X_a$ and $Z_f$ measurements. The flag CNOTs commute with the other gates, which share the same control $a$ but use distinct targets; they exactly cancel in the absence of faults. Thus the ideal gadget measures $G$ and deterministically returns flag 0.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{figures/r16_single_flag_gadget.pdf}
+\caption{R16 explicitly enumerated single-flag measurement of a weight-four stabilizer. CX represents controlled $X$ and CZ represents controlled $Z$. Every nonidentity two-qubit Pauli inserted after each of its six primitive two-qubit operations is propagated through the remaining Clifford circuit. Faults in single-qubit initialization, ancilla measurement and native decomposition are \emph{not} included in the 720-case census.}
+\label{fig:r16flag}
+\end{figure}
+
+\begin{theorem}[Exact single-gadget flag certificate under one two-qubit Pauli fault]\label{thm:r16flag}
+For the schedule \eqref{eq:r16flagorder} applied to any of the four specified five-qubit stabilizers, an arbitrary single nonidentity two-qubit Pauli fault inserted immediately after any one of its six two-qubit gates has one of two outcomes: either the flag bit is 1, or the resulting data Pauli is equivalent \emph{modulo the measured stabilizer} to a Pauli of weight at most one. This holds for each of the eight checks (four on $A$, four on $B$), giving precisely $8\times6\times15=720$ checked elementary gate-fault instances. The exact census is
+\begin{center}\small
+\begin{tabular}{lrrr}\toprule
+Flag measurement&Weight 0 mod $G$&Weight 1 mod $G$&Weight 2 mod $G$\\\midrule
+Unflagged ($f=0$)&112&352&0\\
+Flagged ($f=1$)&64&96&96\\\bottomrule
+\end{tabular}
+\end{center}
+Hence every one of the 464 unflagged fault cases has correctable data support \emph{at the single-check level}. This is a local error-propagation certificate, not a proof that eight noisy checks plus classical feedforward form a fully fault-tolerant physical Bell-resource factory.
+\end{theorem}
+\begin{proof}
+Represent each Pauli on syndrome ancilla, flag and the four data supports by a twelve-bit symplectic vector $(x\mid z)\in\mathbb F_2^{12}$. For each controlled $X$ operation from $c$ to $t$, the exact Heisenberg propagation is $x_t\leftarrow x_t\oplus x_c$, $z_c\leftarrow z_c\oplus z_t$. For each controlled $Z$, it is $z_t\leftarrow z_t\oplus x_c$, $z_c\leftarrow z_c\oplus x_t$. Apply these transformations to all 15 nonidentity two-qubit Pauli errors after every one of the six gates, through the remaining gates. The measured flag bit flips precisely when the final $x_f=1$. The resulting data Pauli $D$ has $\min\{\operatorname{wt}(D),\operatorname{wt}(DG)\}\le1$ in all unflagged branches. The exhaustive calculation on all four generators and both blocks, recorded in \texttt{data/R16\_FLAG\_FAULT\_CENSUS.csv} and reproduced by \texttt{source/r16\_bell\_resource.py}, gives exactly the integer census stated above. Because the transformations are exact Clifford conjugations, the finite enumeration constitutes a complete proof for this finite six-gate Pauli-fault domain. The model does not assert that arbitrary coherent, time-correlated or leakage errors reduce to these Pauli faults.
+\end{proof}
+
+\begin{proposition}[Explicit unflagged hook-fault counterexample]\label{prop:r16hook}
+Omit the two flag CNOTs in the measurement of $S_1=X_1Z_2Z_3X_4$. A syndrome-ancilla $X_a$ fault immediately after the second data interaction propagates through the remaining interactions to $Z_3X_4$ on the data and is not detected by the ancilla $X$ measurement. Its syndrome is $(0,1,0,0)$, whose unique weight-one decoder representative is $Z_5$. The residual is
+\begin{equation}\label{eq:r16hook}
+(Z_3X_4)Z_5=Z_3X_4Z_5\in\mathcal N(\mathcal S)\setminus\mathcal S,
+\end{equation}
+which acts as a nontrivial logical Pauli. Thus unflagged preparation cannot inherit the R15 ideal one-pair correction theorem without a fault-propagation audit.
+\end{proposition}
+\begin{proof}
+The ancilla $X_a$ conjugates through each remaining controlled $Z$ or controlled $X$ to the corresponding Pauli on the target, producing $Z_3X_4$. Direct commutation with the four generator strings gives syndrome $(0,1,0,0)$, and the R15 single-pair lookup maps this to $Z_5$. The product $Z_3X_4Z_5$ commutes with all four code generators, but anticommutes with the logical $\overline Z=ZZZZZ$ because of its sole $X_4$ factor. It is therefore a nontrivial logical operator rather than a stabilizer. This witnesses the exact missing single-fault link in the unflagged circuit.
+\end{proof}
+
+\subsection{Rigorous forward chain and the still-unclosed physical step}
+
+The verified mathematical chain can now be written with the same objects throughout:
+\begin{align}
+&\text{four-tool physical optical map }\mathcal O^{(5)}
+\longrightarrow\rho_{AB}^{(5)}\nonumber\\
+&\overset{\text{ideal eight-check CPTP }\Lambda_{\rm twin}}{\longrightarrow}
+\rho_{\rm encoded},\quad
+F(\rho_{\rm encoded},\Phi_L^+)\ge F(\rho_{AB}^{(5)},\Omega_5)\nonumber\\
+&\overset{\text{R15 destructive Bell analyzer}}{\longrightarrow}
+\rho_{\rm swapped},\quad
+p_{\rm swap}=\frac34\bigl[1-(1-4f(p)/3)^2(1-4f(q)/3)\bigr]
+\label{eq:r16chain}
+\end{align}
+\emph{for the stated ideal circuit and symmetric error model in the last equality}. Equations~\eqref{eq:r16data}--\eqref{eq:r16diamond} remain valid without the last equality's noise-distribution restriction. Real-device certification additionally requires a full fault-tolerant \emph{eight-check} syndrome instrument (including flag decision branches, ancilla readout error, noisy resets, cross-block correlations, native CZ/CX decomposition, feedforward, and output syndrome consistency), as well as a measured optical-to-ion resource channel. No R16 theorem sets those errors or photon loss to zero. A finite number of runs cannot prove universal perfect 100\% hardware efficiency, and an arbitrary entanglement-breaking channel remains an explicit counterexample to all-noise immunity.
+
+The R16 reproducibility material contains $256$ exact five-qubit dense-matrix Pauli tests, $1600$ arbitrary non-Pauli local Kraus-branch tests, all $1024$ five-pair Pauli error strings, and $720$ elementary flagged-gadget gate-fault cases. The continuation uses the previous R01--R15 verified results rather than replacing them, and the three AI-generated laboratory concept pictures remain labeled as non-measured illustrations.

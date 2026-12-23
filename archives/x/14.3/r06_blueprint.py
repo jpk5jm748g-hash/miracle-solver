@@ -1,0 +1,11 @@
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle, FancyArrowPatch
+fig,ax=plt.subplots(figsize=(10,5.4));ax.set(xlim=(0,14),ylim=(0,8));ax.axis('off')
+def box(x,y,w,h,t,c='#eaf1f7'):
+ ax.add_patch(Rectangle((x,y),w,h,facecolor=c,edgecolor='#26475a'));ax.text(x+w/2,y+h/2,t,ha='center',va='center',fontsize=8)
+def ar(a,b,c='#aa4c24',ls='-'):
+ ax.add_patch(FancyArrowPatch(a,b,arrowstyle='-|>',mutation_scale=11,color=c,linestyle=ls,linewidth=1.4))
+ax.text(.3,7.55,'R06 | Symmetric imaging-relay alternative',fontsize=15,weight='bold')
+box(.3,6,1.7,.7,'1020.45 nm\n20 W laser');box(2.3,6,1.8,.7,'Isolator / AM-PM');box(4.4,6,1.5,.7,'1.2% coupler');ar((2,6.35),(2.3,6.35));ar((4.1,6.35),(4.4,6.35));ar((5.9,6.35),(6.5,6.35));box(6.5,6,2.7,.7,'24 x 24 x 5 mm slab\nimage plane / vacuum','#e0f3ed');ar((9.2,6.35),(10,6.35));box(10,6,3.3,.7,'Relay 1: f=250 mm\n4f path, ABCD = -I');ar((11.65,6),(11.65,5.2));box(10,4.5,3.3,.7,'Relay 2: f=250 mm\n4f path, ABCD = -I');ar((10,4.85),(5.15,4.85));ar((5.15,4.85),(5.15,6));ax.text(7.7,5.03,'Warm optics; folded 2 m equivalent path',fontsize=8,ha='center');box(6.65,4.0,2.4,.6,'Warm fluorescence dump','#fff0d6');ar((7.85,6),(7.85,4.6),'#a98129');box(.3,3.45,3.8,.7,'Reflection / transmission PDs\ncalibrated power and phase');ar((5.15,5.8),(3.9,4.15),'#63538d','--');box(.3,2,3.8,.8,'FPGA / PID / watchdog\nAM-PM command + hard 20 W limit');ar((2.2,3.45),(2.2,2.8),'#63538d');ar((2.2,2.8),(3.2,6),'#63538d','--');box(5,2,3.6,.8,'Independent thermometry\nfluorescence + calibrated reference');ar((7.85,4.0),(6.8,2.8),'#278080','--');ar((5,2.4),(4.1,2.4),'#63538d','--');box(9.3,2,4,.8,'RGA / vacuum / cold return\npower interlocks and enclosure');ar((9.3,2.4),(8.6,2.4),'#63538d','--');ax.text(.3,.95,'Optical targets: four ideal 250-mm focal elements; 50-mm clear aperture minimum design target;\nrelay image inversion twice, no claimed finite-aperture mode perfection. Crystal wedge is a separate qualification option.',fontsize=9);ax.text(.3,.35,'Functional architecture only. Not a component-qualified high-power laser build, PCB, or full Maxwell solution.',fontsize=8,color='#526271');fig.tight_layout();fig.savefig('r06_blueprint.pdf',bbox_inches='tight')

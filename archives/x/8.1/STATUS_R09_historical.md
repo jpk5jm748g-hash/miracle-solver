@@ -1,0 +1,29 @@
+# QPIC R09 cumulative status — 2026-12-12 KST
+**Original physical seven-family wafer-scale QPIC with simultaneous unit purity, extraction, indistinguishability and yield: NOT CLOSED.**
+
+## New mathematical results (CLOSED in the stated model classes)
+- Exact pure-pointer readiness ROC, explicit attaining POVMs, coherent probe zero-false-positive energy frontier and ideal Ramsey Z2 number measurement. Actual cross-Kerr or Ramsey hardware, mode uniformity, loss and noise are not certified.
+- Finite-temperature unequal-curvature/rotated harmonic overlap polynomial quadrature proof; positive broadened transition-rate tail bound and energy/overlap error transfers. Condon harmonic model only; no actual candidate's Hessians, rates, electronic coupling or broadened line are inferred.
+- Explicit coordinate-level two-layer routing of every R08 switch link, exact same-layer rectangle clearance checks, GDSII record round-trip and 100 tile hierarchy. A geometric abstraction with unverified transition/switch macro interiors, not a foundry DRC/LVS or physical optical design.
+- Exact minimum reserve allocation for independent fixed-output disjoint groups; 38,115 candidates for 99.5% availability, 28,115 ideal switches and two-stage depth. Exact integer comparisons certify that one fewer candidate fails. This is not a globally rearrangeable network or an unrestricted global optimum.
+- Exact pooled downstream-success rational bracket 0.99999917972028 < h_req < 0.99999917972029. All-output target loss ledger separates scalar loss from coherent crosstalk.
+
+## Executed local checks
+- 500 POVM examples, max observed arithmetic difference 4.45e-16; two-mode rotated finite-temperature harmonic example with four increasing cutoffs, largest quadrature comparison difference 5.28e-15; last evaluated normalized rate-tail width 1.22035e-6 (analytic tail formula, floating point evaluation, no interval enclosure of input coefficients).
+- All 1,536 routed links, 832 switch macro boxes and 3,072 transition markers encoded; abstract GDS round trip confirms 8,512 polygons and 100 instances; same-layer rectangular clearance >= 1000 nm for H/V/transition layers. Exact graph path length extrema 3.120–4.488 mm excluding switch/transition internals. No full optical geometry, actual PDK or transition electromagnetic validation. Source/generation scripts included.
+- 13-stage pooled 10,800-candidate and two-stage disjoint alternatives. The example strict all-10,000 joint target gives total post-flag budget ~3.56243e-6 dB; illustrative scalar losses do not satisfy it. These are specified design examples and not device measurements.
+
+## External professional solvers — actual execution
+- Repository `jpk5jm748g-hash/miracle-solver`, standard public runners, branch `public-bidirectional-port-20261212`; run 48934356103, commit `24518c8ae7f932626fb6d08156e9688cb08e3ce8`. Overall workflow CANCELLED, 1 job SUCCESS and 1 job CANCELLED. Public generic reference only; no unpublished candidate structures or new layout uploaded. No Deepnote.
+- Meep 1.25.0 (job 150503961348): explicit opposite outgoing wavevector axes and doubled eigensolver resolution. Five completed cases, maximum observed left/right independent outgoing power discrepancy 8.56242e-5 (relative); at resolution 24, 2.87954e-6. Pure guided-mode right-net calibration discrepancy 0.00121078. Dipole guided fractions within [0,1]. Refinement differences up to 0.00452850 in fraction across res 24 to 40. Correction of directional projection diagnostic for the public reference, NOT rigorous continuum or physical device efficiency certification. Direction/resolution changes not isolated individually.
+- PySCF 2.8.0 (job 150503961657): two 2x2 charged bare-hBN-vacancy constrained spin calculations converged, free-energy difference 0.02295129482451 Ha. 3x3 attempt cancelled at 10-minute job limit, no completed 3x3 row. No isolated defect convergence, physical multiplet or optical spectrum claimed.
+- Both original solver-output artifacts downloaded, archive digests verified against GitHub: 16599268731 and 16598714725; extracted raw stdout/JSON/version files retained. Retention requested and observed 90 days, expiration 2027-03-12 05:06:07 UTC. Source copied from connector result after raw download DNS failure and verified exact Git blob `a567c66c6e6e39bcde62516b66b6a762d65be4ea`. Full runner installation logs not stored locally; authoritative run and job URLs remain in evidence. No result asserted for the incomplete job.
+
+## Five remaining physical obligations
+1. Actual seven-family isolated and relaxed charge/spin-resolved structures, excited-state manifold and transition dipoles; candidate identity and actual composition/strain still need verification. Large supercell attempt incomplete.
+2. Material-specific ground/excited Hessians, electron-phonon/nonradiative coupling, electrical injection, actual QND coupling/noise and optical memory survival. R09 derives a controlled harmonic/measurement interface but does not supply these inputs.
+3. Actual dispersive Maxwell field/coupling convergence, physical ring, variable coupler, interlayer transition, crossing and switch design, quantitative error certification. Public port projection repaired; not a real component certification.
+4. Measured/joint manufacturing distribution, cooling/thermal stack, dissipated readout and control energy, actuator budgets and environmental uncertainty. No calibrated real process model.
+5. Actual foundry PDK, optical/electrical layout and connected macro implementations, production DRC/LVS, verified loss/crosstalk and full QPIC channel. Abstract coordinate/GDS and tree alternatives only.
+
+R08 historical status retained. All files from R08 except superseded manuscript/README/status and regenerated checksums are carried forward. Local code/data added without asserting fabrication. Actual scientific priority or full device closure not established.

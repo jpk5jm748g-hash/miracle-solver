@@ -1,0 +1,20 @@
+# UQS R04 audit — 2026-12-02 KST
+
+**PARTIAL / NOT GLOBALLY CLOSED.** R01–R03 mathematical corpus retained; R04 adds Sections 27–32. The following outcomes are scoped to the precisely stated models.
+
+| Obligation | R04 verified scope |
+|---|---|
+| Hamiltonian correspondence, digital/analog emulation | Earlier finite embedding, bounded residual, and explicit cutoff theorems retained. Physical analog calibration absent. |
+| Ring resource improvement | 52 signed nonuniform gates, t=1, exact ideal norm bound 861850209/10^11 and total 867050209/10^11 under hypothetical 1e-6 half-diamond error per primitive. Positive 84-gate alternative total 10572653/1600000000. Both pass 1%. Not unrestricted optimality. Signed absolute durations sum to 4.924590 versus 2 for positive pulses; no energy inference. R03 exact minimum remains valid only in its three uniform families. |
+| Full parameterized GQSP oracle | Degree-14 R02 polynomial instantiated on twisted four-spin ring with alpha=23/5 and t=5/46 (tau=1/2). 11 qubits, 16,640 one/two-qubit gates, no abstract walk call; exact total ideal isometry norm upper 766480219/10^12. Dense phase-aligned comparison 0.0006282602364 is floating-point only. |
+| Full fixed-alphabet GQSP | All 102 variable-angle gates replaced by exact accepted words for 31 distinct positive angle/axis pairs; 1,351,154 total gates; 97373317/125000000000 ideal isometry error upper. Exact quaternion fixed-point verification and complete stream recount PASS. No globally covering numerical net, minimum gate count or physical fault-tolerance claim. General polylogarithmic rotation synthesis follows from the established Solovay–Kitaev theorem for the dense inverse-closed rational alphabet. |
+| Interacting scalar field | Positive quartic oscillator lattice with arbitrary finite spatial graph, all mean-energy bounded inputs and reference systems: explicit Fourier box and reset-channel error theorem. Two-oscillator illustration: 84 data qubits for the sufficient <1% cutoff, 86 with reserved margin <0.008939; enormous finite dimension not simulated. No interacting spatial continuum or renormalization limit claimed. |
+| Spatial continuum bridge | Quantitative norm-resolvent to energy-constrained channel inequality on common Hilbert space, with uniform form-energy hypotheses. Does not establish a renormalized QFT or its convergence rates. |
+| Hardware noise, large-scale certification | Full gate counts permit explicit hypothetical noise budgets. Previous local-observable and memory-aware results retained. No measured calibration, SPAM, leakage, drift, routing, physical energy costs or device runs. |
+| Law reconstruction and ultimate efficiency | Prior local inference theorem and identifiability obstructions retained. No arbitrary-model identification or unrestricted universal resource optimum. |
+
+## Reproducibility and provenance
+- R03 ZIP manifest: all 33 entries matched before extension. Superseded manuscript PDF/source omitted from latest ZIP, original historical data and scripts retained. Historical README/STATUS snapshots preserved.
+- Local exact integer/Fraction calculations determine the new finite ring, field numerical bound, and parameter/fixed-word acceptance. NumPy/SciPy nearest-neighbor proposals, dense comparison and rotation proposals do not establish acceptance. `R04_REPLAY.log` records successful reruns, including exact checks of all stored words and expanded stream count. The sampled proposal search was actually executed to create the words; replay does not need it.
+- No new specialist remote solver required: calculations are local standard linear algebra and exact integer/rational arithmetic. No Deepnote connection, no new GitHub publication or external run. Historical R02 GitHub standard-identity smoke test is not independent verification of R04.
+- A4 42-page PDF, final compilation no undefined references or overfull boxes; all 42 pages rendered and montage inspected. No proof-assistant kernel certification, peer review or physical experiment.

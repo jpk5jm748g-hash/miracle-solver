@@ -1,0 +1,107 @@
+\section{R07: gated capture, coherent storage and deterministic-clock release}
+\label{sec:r07}
+The previous direct-emission models couple the emission time to the random capture time. We instead construct a staged protocol that prepares a single excitation before a fixed-clock release. Controlled optical waveforms and dynamic exciton--cavity coupling have prior physical precedents \cite{vasilev07,dyndot07,shaped07}; the following exact frontiers concern the specified scalar storage and controlled-port model, not a claim of universal priority. The optical blueprint in Fig.~\ref{fig:r07device} is a design hypothesis, separate from the public reference computations. A single passive memory mode, no repumping after capture, no unobserved excitation-dependent change of the release Hamiltonian, and a vacuum optical input are essential. Capture failures and all loss channels remain in the unconditional ledger. A herald is optional and is not assumed to be noiseless or nondestructive in an actual device.
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{blueprint_r07.pdf}
+\caption{Conceptual single-cell optical, vertical and electrical-control blueprint. Dimensions in panel A are proposed values; panel B is not to scale and has no foundry layer assignment. A controllable coupler and calibrated gate waveforms are required (Fig.~\ref{fig:r07coupler}). The depicted device was not the input of the public Meep reference job.}\label{fig:r07device}
+\end{figure}
+
+\begin{theorem}[Optimal gated loading window]
+Suppose the first and only capture is exponentially distributed at rate $r>0$ from an initially empty source. After capture the occupied state decays at a constant inaccessible loss rate $a>0$ and cannot be refilled. At the end of a fixed capture window $t$ the preparation probability is
+\begin{equation}
+L(t)=\int_0^t r e^{-rs-a(t-s)}\,\dd s=
+\begin{cases}r(e^{-at}-e^{-rt})/(r-a),&r\ne a,\\rt e^{-rt},&r=a.\end{cases}
+\end{equation}
+Its unique global maximum occurs at $t_c=\log(r/a)/(r-a)$ for unequal rates and at $t_c=1/r$ for equal rates. The optimum is $L(t_c)=e^{-a t_c}$.
+\end{theorem}
+\begin{proof}
+The capture-density integral already accounts for missed captures and loss before the deadline. It has the displayed form by integration. For unequal rates $L'(t)=r(re^{-rt}-ae^{-at})/(r-a)$; the ratio of the exponential terms is strictly monotone. The derivative starts positive and is negative at sufficiently late time. At the unique zero $re^{-rt}=ae^{-at}$, substitution gives $L=e^{-at}$. For equal rates differentiation gives the stated result. If $a=0$, the maximum over a finite allowed interval is at its last time, with $L=1-e^{-rt}$. No unit loading probability at finite $r,t$ is inferred.
+\end{proof}
+
+\begin{theorem}[Exact lossy resonant SWAP and its global stopping time]
+With initially excited emitter and empty memory, constant real $g>0$, emitter loss $G>0$, memory loss $k>0$, and no dephasing or detuning during the swap, set $D=(G+k)/2$ and $v^2=g^2-(G-k)^2/16$. The unconditional memory population at time $t$ is
+\begin{equation}
+P_m(t)=g^2e^{-Dt}\left|\frac{\sin(vt)}{v}\right|^2 .
+\end{equation}
+The global stopping time $t_s$ is $v^{-1}\arctan(2v/D)$ for $v>0$, $2/D$ for $v=0$, and $w^{-1}\operatorname{artanh}(2w/D)$ for $v=iw$, $w>0$.
+\end{theorem}
+\begin{proof}
+In the no-jump one-excitation sector the generator is
+$A=\left(\begin{smallmatrix}-G/2&-ig\\-ig&-k/2\end{smallmatrix}\right)$.
+All jumps land in the vacuum, so the unconditional memory probability equals the no-jump squared amplitude. The traceless part $A+D I/2$ squares to $-v^2 I$, yielding the formula by the exponential power series. For real $v$, the first lobe has its unique maximum when $2v\cot(vt)=D$, and each subsequent lobe is suppressed by $e^{-D\pi/v}$. At critical damping differentiate $t^2e^{-Dt}$. In the overdamped case the derivative condition is $2w\coth(wt)=D$; $D>2w$ follows from $D^2-4w^2=Gk+4g^2>0$, and the left side decreases strictly from infinity to $2w$. These are global maxima for fixed $g,G,k$. Perfect switching off of $g$ after the optimum is a model control; actual switching leakage must be included separately. Residual excitation in the emitter is discarded or isolated, not counted as a stored photon.
+\end{proof}
+
+\begin{theorem}[Exact finite-time shaped-release frontier]\label{th:r07shape}
+An initially occupied storage mode coupled to vacuum has constant inaccessible loss $\alpha\ge0$ and a measurable desired-port rate $0\le u(t)\le K<\infty$, $K>0$. Fix a nonnegative normalized temporal intensity $w(t)=|\psi(t)|^2$ on $[0,T]$, with $w$ essentially bounded, and assume a prescribed common optical phase can be realized. Define
+\begin{equation}
+W(t)=\int_0^t e^{\alpha s} w(s)\,\dd s,\qquad B(t)=W(t)+e^{\alpha t}w(t)/K.
+\end{equation}
+The exact maximum unconditional probability of the specified output shape is
+\begin{equation}\boxed{p_*=\big(\operatorname*{ess\,sup}_{[0,T]}B\big)^{-1}.}\end{equation}
+For every $0\le p\le p_*$ an attaining control is $u(t)=p e^{\alpha t}w(t)/(1-pW(t))$ almost everywhere. Without a fixed shape the exact maximum is $K(1-e^{-(K+\alpha)T})/(K+\alpha)$, attained by $u=K$. In particular it is strictly below one at finite $T,K$.
+\end{theorem}
+\begin{proof}
+The single-excitation survival $x$ satisfies $\dot x=-(\alpha+u)x$, $x(0)=1$. A lossless output phase convention yields the single-photon amplitude $\sqrt{u(t)x(t)}$ times a deterministic phase. Requiring intensity $p w$ gives $x=e^{-\alpha t}(1-pW)$ by the integrating factor. Thus $u x=pw$ and $u\le K$ give $pB\le1$ almost everywhere. Conversely, this inequality implies $y=1-pW$ satisfies $y'=-p e^{\alpha t}w\ge-Ky$ and $y(0)=1$, hence $y\ge e^{-Kt}>0$. The proposed control is well-defined and bounded by $K$; substituting yields the desired intensity exactly. Since $B$ is bounded and its essential supremum is at least $W(T)\ge1$, the formula is finite and feasible. For the shape-free claim, $x(t)\ge e^{-(\alpha+K)t}$ and $p=1-x(T)-\alpha\int_0^T x(t)\dd t$; both losses are minimized by $u=K$. The finite clock obstruction concerns this bounded Markov port only.
+\end{proof}
+For the truncated Gaussian $w(t)=C\exp[-(t-m)^2/(2\sigma^2)]$, $C$ normalizes the restriction to $[0,T]$. Differentiation gives $B'(t)=e^{\alpha t}w(t)[1+(\alpha-(t-m)/\sigma^2)/K]$. Consequently the exact maximizer is $\min(T,\max(0,m+\sigma^2(K+\alpha)))$, with endpoint values interpreted as one-sided limits. The Gaussian integral $W$ is obtained by completing the square: if $\Phi$ is the standard normal distribution function and $Z=\Phi((T-m)/\sigma)-\Phi(-m/\sigma)$, then
+\begin{equation}
+ W(t)=\frac{e^{\alpha m+(\alpha\sigma)^2/2}}{Z}\left[\Phi((t-m-\alpha\sigma^2)/\sigma)-\Phi((-m-\alpha\sigma^2)/\sigma)\right].
+\end{equation}
+This is a genuine Gaussian tool, not an assumption about every solid-state photon. A hard finite window has abrupt endpoints and is not bandlimited; exact bounded slew and finite modulation bandwidth are additional constraints. A smooth pulse taper can be substituted in Theorem~\ref{th:r07shape} with its own supremum.
+
+\begin{theorem}[Synchronous mode and differential phase]
+If each successful preparation supplies the same single-excitation storage Fock state, and the subsequent release has the deterministic common mode $\psi$, then the conditional emitted photon is $\ket\psi\bra\psi$, irrespective of the classical capture-time distribution. In the ideal staged model with no added noise, the unconditional one-photon success probability is $L(t_c)P_m(t_s)p_*$ and the multiphoton probability vanishes. For two normalized pure release modes having identical intensity $w$ and phase difference $\varphi(t)$,
+\begin{equation}
+ I_{12}=\left|\int w(t)e^{i\varphi(t)}\dd t\right|^2\ge \max\{0,1-\operatorname{Var}_w(\varphi)\}.
+\end{equation}
+If $\varphi$ is absolutely continuous with $|\varphi'|\le d$, then $I_{12}\ge\max(0,1-d^2\operatorname{Var}_w(t))$.
+\end{theorem}
+\begin{proof}
+For any capture record that survives, the prepared storage density operator is the same rank-one Fock projector; global phase has no observable effect. The passive one-excitation release to vacuum yields a one-photon amplitude plus inaccessible loss or remaining excitation. Projection onto one target-port photon forces all other excitation modes to vacuum; normalization leaves a pure packet. Multiplication of stage probabilities follows from conditional preparation of that fixed state, not an assumption of independent microscopic noise. Let $X,Y$ be independent draws from $w$. The overlap is $\mathbb E\cos(\varphi(X)-\varphi(Y))$. Use $\cos z\ge1-z^2/2$ and $\mathbb E(\varphi(X)-\varphi(Y))^2=2\operatorname{Var}_w(\varphi)$; Lipschitz continuity gives the time-variance bound. Random phase histories, different intensities or residual bath entanglement must be separately controlled. The assertion does not include those unverified channels.
+\end{proof}
+
+\subsection{Round-trip implementation: programmable release coupler}
+A practical topology to realize the scalar control is a variable two-port interferometer in a solid-torus storage loop, rather than a fixed evanescent gap alone. Figure~\ref{fig:r07coupler} gives the functional circuit. Let $H=2^{-1/2}\left(\begin{smallmatrix}1&1\\1&-1\end{smallmatrix}\right)$ be an ideal balanced hybrid. Then $H\operatorname{diag}(e^{i\phi/2},e^{-i\phi/2})H$ is unitary and has cross power $\sin^2(\phi/2)$. For round-trip time $\tau$, a power-extraction setting $t_e$ has sampled decay rate $-\log(1-t_e)/\tau$; setting $\phi=2\arcsin\sqrt{t_e}$ implements that probability in the ideal unitary model. This construction does not assume that a real modulator is lossless, fast, dispersionless, or free from crosstalk.
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{coupler_blueprint_r07.pdf}
+\caption{Proposed tunable two-port release element. The Hadamard hybrid convention fixes the phases; physical MMI phases must be calibrated. Neither actual electro-optic electrode dimensions nor a foundry design rule deck are specified.}\label{fig:r07coupler}
+\end{figure}
+\begin{theorem}[Exact round-trip finite-bin release]
+Let $a_0\in(0,1]$ be the intrinsic power survival per round trip, with intrinsic loss before a coupler that can extract a fraction $0\le t_j\le m_0<1$, $m_0>0$. The $J$ desired time-bin probabilities $w_j\ge0$ sum to one. For output probabilities $p w_j$, the exact maximum is
+\begin{equation}
+ p_*^{-1}=\max_{1\le j\le J}\left[\sum_{i<j}a_0^{-i} w_i+\frac{a_0^{-j}w_j}{m_0}\right].
+\end{equation}
+An attaining setting is $t_j=p w_j/(a_0 x_{j-1})$, $x_0=1$, $x_j=a_0x_{j-1}-p w_j$.
+\end{theorem}
+\begin{proof}
+Iteration gives $x_{j-1}=a_0^{j-1}(1-p\sum_{i<j}a_0^{-i}w_i)$. The constraint $p w_j\le m_0 a_0x_{j-1}$ is exactly the displayed upper bound. Conversely this constraint inductively gives $x_j\ge (1-m_0)a_0 x_{j-1}>0$, so every constructed $t_j$ is admissible. Since $p w_j$ are the port probabilities, the total is $p$. The phases of the time-bin amplitudes require stable round-trip phase or compensation; orthogonal output bins and no inter-round-trip bath memory are assumptions. This is a sampled power model, not an exact Maxwell realization of a leaky cavity.
+\end{proof}
+
+\subsection{Illustrative finite-resource budget and independent diagnostics}
+Use time-normalized inputs $r=100$, $a=0.01$, $g=1$, $G=0.01$, $k=\alpha=0.005$, $K=5$, $T=6$, Gaussian center 3 and width 1. No physical material rate has been substituted. The capture and swap stages are individually optimized; this is not a joint optimum under a fixed total clock or bandwidth. The shaped release is optimal for the specified target and control class.
+\begin{table}[htbp]\centering\small
+\begin{tabular}{lrr}\toprule
+Stage & Duration & Success probability\\\midrule
+Capture & 0.092112615 & 0.999079298\\
+Coherent transfer & 1.567047566 & 0.988303585\\
+Shaped release & 6 & 0.984212008\\\midrule
+Combined & 7.659160181 & 0.971804688\\\bottomrule
+\end{tabular}
+\caption{Dimensionless staged design example, before additional coupling, routing, control, heralding and detector losses. Ideal conditional purity is one; the unconditional probability is not one.}
+\end{table}
+For 10,000 independent copies without redundancy or fault tolerance this success probability gives a log$_{10}$ all-success probability of $-124.2101$. Achieving 99\% simultaneous success by that mechanism requires per-source success at least $0.99^{1/10000}=0.999998994967$; without independence, $1-0.01/10000$ is a union-bound sufficient per-source threshold. Wafer functional yield and time-bin simultaneous delivery remain different variables. No device-wide efficiency is inferred by multiplying incompatible reference benchmarks. The cycle energy ledger still includes gate charging, optical pumping, switching, refrigeration and failed attempts (Sec.~\ref{sec:wafer}); a normalized probability is not wall-plug efficiency.
+The local regression \texttt{verify\_r07.py} compares analytic results against quadrature, ODE integration, sampled global inequalities and discrete recurrences. There are 100 parameter trials per family, with 1,300 discrete recurrence comparisons. The largest observed discrepancy is $1.25\times10^{-10}$ (rounded upward); these are floating-point diagnostics rather than certified error intervals.
+
+\section{R07: layered thermal stability and physical input interfaces}
+\begin{theorem}[Exact one-dimensional layered thermal feedback threshold]
+For a layered slab with positive conductivities $k_i$, thicknesses $d_i>0$, and finite nonnegative contact thermal resistances $R_j$, define areal resistance $R=\sum_i d_i/k_i+\sum_j R_j>0$. Bottom temperature rise is zero; lateral boundaries are insulating. At the top a surface heat source $q=q_0+\beta\theta$ competes with Robin cooling coefficient $h\ge0$, where $q_0\ge0$ and $\beta\ge0$. In the one-dimensional model without internal generation, the unique steady solution for $\beta<h+1/R$ has top rise
+\begin{equation}
+\theta=\frac{q_0}{1/R+h-\beta}.
+\end{equation}
+For positive bounded layer heat capacities this condition also gives exponential linear thermal stability for perturbations with homogeneous bottom boundary and the same interface law. For $\beta>h+1/R$ the energy form is negative in a nonzero direction, so the corresponding self-adjoint linear diffusion generator has a growing mode; equality gives a neutral steady mode.\end{theorem}
+\begin{proof}
+Flux is constant at steady state. Fourier's law plus the contact jumps gives $\theta=R q_{\rm down}$; the top balance is $q_{\rm down}+h\theta=q_0+\beta\theta$. For a perturbation $v$, define the nonnegative dissipation $E_d=\sum_i\int k_i|v'|^2\dd z+\sum_{j:R_j>0}|[v]_j|^2/R_j$ with continuous traces when $R_j=0$. Since the bottom value is zero, telescoping along the layers and applying weighted Cauchy--Schwarz gives $|v_{\rm top}|^2\le R E_d$. Equality is attained by the resistance-coordinate profile (piecewise linear with the prescribed contact jumps). The heat equation energy identity has dissipation $E_d+(h-\beta)|v_{\rm top}|^2$. Under the strict threshold this is at least $\min(1,1+(h-\beta)R)E_d>0$ for nonzero $v$. Applying the same path inequality to every intermediate point bounds the heat-capacity-weighted squared norm by a finite constant times $E_d$, proving exponential decay. At equality the resistance profile solves the homogeneous stationary equations. Above threshold its energy form is negative, and the compact one-dimensional form resolvent and min--max principle give a negative eigenvalue of the dissipation operator. These conclusions are for this linear boundary-feedback model, not for arbitrary spatial heating or temperature-dependent material phase transitions.
+\end{proof}
+For the reference finite-element slab with $R=0.5/2+0.5/5=0.35$, $h=4$, $q_0=3$, $\beta=0$, the exact top rise is $0.4375$ in normalized thermal units. The actual stack requires measured or separately computed interfacial thermal resistance, material conductivities, heat capacities, electrical dissipation, spatial cross-talk and refrigeration performance.
+\paragraph{Atomistic obligations.} The previous candidate structures have not been relaxed or certified as emitting defects. The public seven-atom hBN vacancy is a distinct, very small periodic charged-cell reference with a fixed spin sector; charging requires an image/background convention. The R06 positive breathing-coordinate curvature and nonzero gradient motivate the local coordinate scan reported below. Even a positive curvature and a minimum on a three-point quadratic interpolation do not certify the remaining phonon Hessian, isolated-defect limit or an excited-state multiplet. Dipole matrix elements, charge stability, nonradiative electronic coupling, spin-orbit interactions, and the actual optical environment are still needed for all seven material families. No optical ZPL is extracted from the ground-state free energy.
+\paragraph{Four-geometry audit.} Gaussian time envelopes have an explicit bounded-port extremum; the Gaussian electronic basis used in periodic PBE is not a completeness certificate. Actual reciprocal periodicity is $T^3$ for bulk, $T^2$ for the isolated monolayer and a computational three-dimensional vacuum supercell for the public slab. The ideal hybrid's exchange involution gives its even/odd eigenchannels; no physical nontrivial M\"obius holonomy is inferred. The solid-torus ring supplies a round-trip return with exact scalar-bin balance and a tunable two-port coupler, but the local field and modal isolation must be verified by Maxwell. None of these geometries eliminates manufacturing variability by itself.

@@ -1,0 +1,40 @@
+name: Public anisotropic dielectric ring benchmark
+on:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  meep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install distribution Maxwell FDTD solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-meep python3-scipy
+          dpkg-query -W python3-meep python3-scipy
+      - name: Public room-temperature LN index benchmark, not proprietary device
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import meep as mp, platform, math
+          print("ENV",platform.platform(),mp.__version__)
+          mp.verbosity(0)
+          # Conventional congruent LN indices at 1.55 um (Zelmon et al., JOSA B 14, 3319, 1997).
+          # Generic illustrative ring radius 3 um, width 1 um, height .6 um, on silica.
+          n_o=2.2111; n_e=2.1376
+          material=mp.Medium(epsilon_diag=mp.Vector3(n_o*n_o,n_o*n_o,n_e*n_e))
+          for res,pml in [(18,1.5),(26,1.5),(26,2.0)]:
+              R=3.; m=21; h=5+2*pml
+              ring=mp.Block(center=mp.Vector3(R,0,0),size=mp.Vector3(1,mp.inf,.6),material=material)
+              sub=mp.Block(center=mp.Vector3(0,0,-(h/2+.3)/2),size=mp.Vector3(mp.inf,mp.inf,h/2-.3),material=mp.Medium(index=1.44))
+              src=mp.Source(mp.GaussianSource(.64516,fwidth=.18),component=mp.Ez,center=mp.Vector3(R,0,0))
+              sim=mp.Simulation(cell_size=mp.Vector3(5+pml,0,h),geometry=[sub,ring],sources=[src],dimensions=mp.CYLINDRICAL,m=m,resolution=res,boundary_layers=[mp.PML(pml)],force_complex_fields=True)
+              probe=mp.Harminv(mp.Ez,mp.Vector3(R,0,0),.64516,.18)
+              sim.run(mp.after_sources(probe),until_after_sources=200)
+              for mode in probe.modes:
+                  print("LN_RING",res,pml,m,mode.freq,mode.decay,mode.Q,abs(mode.amp),abs(mode.err))
+              assert any(mode.decay<0 and mode.Q>1 for mode in probe.modes)
+              sim.reset_meep()
+          PY

@@ -1,0 +1,57 @@
+name: Generic passive RLC recovery check
+on:
+  push:
+    branches: [generic-rlc-recovery-20261212]
+    paths: ['.github/workflows/generic-rlc-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Independent ngspice reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice
+          mkdir -p evidence
+          ngspice --version > evidence/version.txt
+          cat > evidence/recovery.cir <<'EOF'
+          Generic equal-capacitor resonant charge transfer
+          C1 a 0 1n ic=1
+          C2 b 0 1n ic=0
+          L1 a c 100n ic=0
+          R1 c b 0.2
+          .control
+          set wr_singlescale
+          set wr_vecnames
+          tran 0.1n 30n uic
+          wrdata evidence/trace.dat v(a) v(b) i(L1)
+          quit
+          .endc
+          .end
+          EOF
+          ngspice -b evidence/recovery.cir 2>&1 | tee evidence/ngspice.log
+          python3 - <<'PY' | tee evidence/check.json
+          import math,json
+          rows=[list(map(float,x.split())) for x in open('evidence/trace.dat').readlines()[1:] if x.strip()]
+          R,L,C=.2,100e-9,1e-9
+          alpha=R/(2*L); w=math.sqrt(2/(L*C)-alpha*alpha)
+          err=max(abs(b-(1-math.exp(-alpha*t)*(math.cos(w*t)+alpha/w*math.sin(w*t)))/2) for t,a,b,i in rows)
+          peak=max(b*b for t,a,b,i in rows)
+          expected=((1+math.exp(-alpha*math.pi/w))/2)**2
+          assert err<0.002 and abs(peak-expected)<0.002
+          print(json.dumps(dict(rows=len(rows),max_voltage_error=err,peak_energy_fraction=peak,analytic=expected)))
+          PY
+          printf '%s\n' "$GITHUB_SHA" > evidence/commit.txt
+          sha256sum evidence/* > evidence/SHA256SUMS.txt
+          cat evidence/version.txt evidence/check.json evidence/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-rlc-evidence
+          path: evidence/
+          retention-days: 90

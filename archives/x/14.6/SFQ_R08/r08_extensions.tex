@@ -1,0 +1,124 @@
+\section{A dynamic nonlinear receiver and bounded-error recurrence (R08)}
+\label{sec:r08receiver}
+The earlier compensated RC load preserved the three-junction equation but had no independent Josephson phase. We now construct a different one-trigger network with four dynamic junctions. The fourth junction is a reciprocal nonlinear receiver, not a resistor representing a receiver. This advances the model-level interface without identifying it with a fabricated SFQ gate library. The exact component values are intentionally stated because the design has a severe current and capacitance cost.
+\subsection{Reciprocal port equation, energy, and geometry}
+Let $B\in\mathbb R^{4\times3}$ be the oriented incidence matrix of the path, with column $e_i-e_{i+1}$; $D=BB^T$. Each branch is a Josephson junction with parallel $R,C$ and constant critical current $I_c$. Adjacent branch nodes are connected by a positive inductor $L$. Kirchhoff's current law at all four nodes and the Josephson voltage relation give
+\begin{align}
+ C\dot V&=I_b\mathbf 1+I_{\rm trig}(t)e_1-I_c\sin p-V/R-BJ,\\
+ L\dot J&=B^TV,\qquad V=a\dot p,\quad a=\Phi_0/(2\pi).
+\end{align}
+Zero initial flux mismatch implies $J=aB^Tp/L$ at all times. Eliminating $J$ does not eliminate the receiver's phase or its reciprocal current on node three. Set $s=tV_c/a$, $V_c=I_cR$, $v=V/V_c$, $\beta=CV_c^2/(aI_c)$, $k=a/(LI_c)$, and $b=I_b/I_c$. The dimensionless model with bounded disturbances is
+\begin{equation}\label{eq:r08sde}
+ dp=v\,ds,\qquad \beta\,dv=(b\mathbf1+u(s)e_1-v-\sin p-kDp+F_s)ds+dN_s,
+\end{equation}
+where $N$ is a continuous martingale with predictable covariance $d\langle N\rangle_s\preceq 2\theta_{\max}I\,ds$. For independent classical equilibrium resistors $\theta=k_BT/(aI_c)$ and $dN=\sqrt{2\theta}\,dW$. We allow a covariance upper bound $\theta_{\max}\ge\theta$, including correlated noises satisfying that matrix inequality. No quantum noise is replaced by this SDE. The capacitances are fixed and the source is prescribed. With $F=N=0$ the exact energy is
+\begin{equation}
+ U=aI_c\sum_i(1-\cos p_i)+\tfrac C2\|V\|^2+\tfrac L2\|J\|^2,
+ \qquad \dot U=(I_b\mathbf1+I_{\rm trig}e_1)^TV-\|V\|^2/R.
+\end{equation}
+The gauge-invariant flux integral is $\int V_i\,dt=a\Delta p_i$. Consequently a net $2\pi$ transition is one flux quantum. A net count does not prove a single monotone pulse or eliminate additional crossings. The open path Laplacian is not a torus; the $T^3$ construction remains a periodic material-cell model. The sign map $(p,v,b,u,F,N)\mapsto(-p,-v,-b,-u,-F,-N)$ is a genuine $\mathbb Z_2$ involution of the equations, not a claim of a fabricated M\"obius junction. Fluxoid conservation applies to superconducting loops with their actual topology. Gaussian analysis enters the classical bath and the detector below.
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{figures/receiver_meter_r08.pdf}\caption{R08 reciprocal four-junction schematic and ideal measurement interface. The three links are ordinary two-terminal inductors, not unspecified mutual inductances. Bias and one input source are explicit. The detector coupling is a functional interface, not a validated switch layout.}\label{fig:r08receiver}\end{figure}
+\subsection{Generalized surviving-law theorem with a force and covariance budget}
+Fix $\beta=1/2$. Define the nominal bit-dependent trajectory $(p_*,v_*)$ from the translated equilibrium. Use $x=p-p_*,y=v-v_*$ and the positive metric
+\begin{equation}
+ Q=x^TGx+\tfrac12\|y+x\|^2,\qquad G=\tfrac32 I+kD.
+\end{equation}
+For the four-node path with $k=3$, exact rational inversion gives
+\begin{equation}
+ \operatorname{diag}(G^{-1})=(86/255,22/85,22/85,86/255).
+\end{equation}
+For any positive-semidefinite graph Laplacian the component inequalities of R07 remain valid: $|x_i|\le\sqrt{(G^{-1})_{ii}Q}$ and $|y_i|\le\sqrt{(2+(G^{-1})_{ii})Q}$. These follow directly from the decomposition of $Q$ and dual-norm Cauchy--Schwarz; no Fourier diagonalization of the nonlinear sine matrix is assumed.
+\begin{theorem}[Recurrence under adapted bounded force and covariance]\label{thm:r08robust}
+Let the deterministic tube $Q<\rho(s)^2$ enclose either nominal bit path. Suppose that on this tube $\|F_s\|_2\le\epsilon$, that the martingale covariance bound in \eqref{eq:r08sde} holds relative to the full filtration, and that a deterministic cosine lower bound $m(s)$ holds for every intermediate phase between the actual and reference phase. For $\eta>0$ define
+\begin{equation}
+ \widetilde a_s=-2+1.155(2-m(s))+\eta,\quad
+ g=8\theta_{\max},\quad d=4n\theta_{\max}+2\epsilon^2/\eta,\quad n=4.
+\end{equation}
+If $\epsilon=0$, one may use $\eta=0$ and omit the second term in $d$. Put $A=\int\widetilde a$, $B(s)=\int_0^s e^{-A(r)}dr$. The R07 window bound and moment return theorem hold with every exponent $3/2$ replaced by $d/g$ and with this $A,B,g$. In particular, a first-exit window has mass at most
+\begin{equation}\label{eq:r08window}
+ M^z(1+zgB^+/w)^{d/g}
+ \exp\left[-\frac{z(r^-)^2e^{-A^+}}{w+zgB^+}\right],\quad 0<z\le1.
+\end{equation}
+If the end-of-cycle translation, including any bounded terminal and next-initial impulses, has $Q$-norm at most $e$, then an identical unnormalized surviving moment is obtained provided
+\begin{equation}\label{eq:r08return}
+ D_0=1-(1+\delta)g e^{A(H)}B(H)/w>0,\quad
+ \alpha=(1+\delta)e^{A(H)}/D_0\le1,\quad
+ e^{(1+1/\delta)e^2/w}D_0^{-d/g}M^\alpha\le M.
+\end{equation}
+\end{theorem}
+\begin{proof}
+The R07 cross-term differentiation is valid for any $n$. The force contributes $2(y+x)^TF_s\le\eta Q+2\epsilon^2/\eta$ since $\|y+x\|\le\sqrt{2Q}$. The It\^o correction is at most $4n\theta_{\max}$ and the quadratic variation of the $Q$ martingale is at most $16\theta_{\max}Q\,ds$. The scalar generalized eigenvalue calculation in R07 applies to each cosine and the remaining Laplacian term is nonpositive, giving $dQ\le(\widetilde a_sQ+d)ds+d\mathcal M$. Set $Z=e^{-A}Q$ and $\lambda(s)=\lambda_0/(1+g\lambda_0 B(s))$. It\^o's formula makes $\exp(\lambda Z)(1+g\lambda_0 B)^{-d/g}$ a nonnegative local supermartingale up to the first exit. Localize and apply Fatou; the initial fractional moment is bounded by $M^z$ for a subprobability distribution. At the exit time the deterministic lower radius and upper $A,B$ give \eqref{eq:r08window}. For a terminal translation or impulse use the norm triangle inequality and $Q_{\rm new}\le(1+\delta)Q(H)+(1+1/\delta)e^2$. The same supermartingale with $\lambda_0=\alpha/w$ yields \eqref{eq:r08return}. Killing additional paths decreases the positive unnormalized integral. Iterating gives the disjoint first-failure mass bound, with no assumption that cycles or modules are independent. Conditional probabilities given arbitrary initial states are not inferred from these subprobability estimates.
+\end{proof}
+\subsection{Outward interval certificate and explicit physical error scales}
+The nominal parameters are $b=.014$, $k=3$, $u=55$ on $0\le s<.48$ for a one symbol and zero for a zero symbol, $H=20$, and $\rho(s)=\max\{.3,1.2e^{-.15\max(0,s-5)}\}$. A finite, noncertifying search using ordinary floating-point integration selected this normalized shape. For certification we then used 1,600 first-exit Taylor boxes of order 12 and the exact rational inverse above. Step sizes are $.005$ through $s=5$ and $.025$ thereafter. The earlier weighted norm $\|x\|^2+kx^TDx+\beta\|y\|^2$ has logarithmic growth bound $.733$: differentiation cancels the Laplacian, and the worst scalar bound follows from $|1-\cos p|\le2$. Thus exact trajectories from the center are enclosed by Taylor remainder and earlier global error, independent of a floating-point reference. Cosine lower endpoints use these full enclosures and the $G^{-1}$ widths. The interval code rounds each rate upward, integrates $B$ with conservative rectangles, partitions into $.25$ windows and checks 50 exponent choices. The implementation uses outward \texttt{mpmath.iv} arithmetic, not formal proof-assistant verification. Terminal nominal offset is below $9.305\times10^{-8}$ in the new norm. The normalized successful-tube voltage envelope is below $28.995200$, and the link phase difference below $10.806580$. For ideal net-flux discrimination, the terminal and initial phase offsets yield a margin above $2.2704878$ rad to the wrong half-integer boundary. Additive centered Gaussian noise with standard deviation at most $.2$ rad contributes less than $2.069\times10^{-28}$ by a two-sided tail bound.
+\begin{table}[htbp]\centering\small\caption{R08 interval results. These are upper bounds on unconditional first-failure mass per period for the declared classical model; ``not certified'' is not a measured failure.}\begin{tabularx}{\linewidth}{@{}r r r X r@{}}\toprule
+$I_c$ (mA)&$\epsilon$&$\theta_{\max}/\theta$&Moment check&First-failure upper\\\midrule
+1.7&0&1&$35.571<80$&$1.003\times10^{-18}$\\
+1.7&.001&1.01&$62.743<80$ ($\eta=.01$)&$7.044\times10^{-18}$\\
+1.7&.003&1.01&not certified ($\eta=.02$)&--\\
+1.7&.005&1.01&not certified ($\eta=.025$)&--\\
+1.7&.01&1.01&not certified ($\eta=.035$)&--\\
+1.5&0&1&pass&$2.864\times10^{-16}$\\
+1.3&0&1&pass&$8.238\times10^{-14}$\\
+1.1&0&1&pass&$2.390\times10^{-11}$\\\bottomrule\end{tabularx}\end{table}
+The robust value $\epsilon=.001$ means the Euclidean norm of all extra current forces is at most $1.7\,\mu$A at the selected current, not one percent tolerance of all components. One explicit sufficient mapping uses fixed $C$ and deviations of dimensionless bias, critical currents, damping, link coefficient and input pulse respectively denoted $\Delta b_i,\Delta c_i,\Delta g_i,\Delta k_j,\Delta u$. The bound
+\begin{equation}
+ \|F\|\le\|\Delta b\|+\|\Delta c\|+v_{\max}\|\Delta g\|+2d_{\max}\|\Delta k\|+|\Delta u|
+\end{equation}
+follows from $\|B\|_2\le2$ and the certified voltage/edge envelopes. For four nodes and three edges, component limits $10^{-4},10^{-4},10^{-6},2\times10^{-6},10^{-4}$ in these five groups give total less than $.000633$. The actual noise must separately satisfy the matrix bound. These are stringent illustrative tolerances; they are not known foundry yield or finite-edge switching certificates. A changing capacitance matrix or switching time is not included merely by naming it a force.
+A numerical regression integrates the dimensional Kirchhoff equations in the 12-state formulation (including cumulative heat), independently of the interval implementation. For the stream 01011010 all 32 per-junction flux ratios pass a $10^{-5}$ numerical tolerance, two DOP853 tolerances differ by at most $5.344\times10^{-14}$, and the absolute nominal energy ledger residual is below $2.816\times10^{-29}$ J. The sampled receiver has one forward $\pi$ crossing and no backward $\pi$ crossing for each one bit; its maximum phase excursion is about 7.47 rad. These crossing counts are numerical only, not a proof against extra crossings under noise. The regression does not replace the stochastic proof or constitute a SPICE execution.
+
+\section{Thermal quantum LC detector and two-impulse classical composition (R08)}
+\subsection{Exact detector algebra and a free-evolution echo}
+Let the circuit output phase be the canonical coordinate $X=p_4$, with conjugate momentum $P_X=a^2 C\dot X=a C V_c v_4$. The ideal meter has flux $Y$, charge $Q_d$, Hamiltonian $H_d=Q_d^2/(2C_d)+Y^2/(2L_d)$ and $[Y,Q_d]=i\hbar$. For a thermal state at $T$ its exact symmetrized variances are
+\begin{equation}
+ \sigma_Y^2=\frac{\hbar Z_d}{2}\coth\frac{\hbar\omega_d}{2k_BT},\quad
+ \sigma_Q^2=\frac{\hbar}{2Z_d}\coth\frac{\hbar\omega_d}{2k_BT},\quad
+ Z_d=\sqrt{L_d/C_d},\quad \omega_d=(L_dC_d)^{-1/2}.
+\end{equation}
+The result follows by expressing $Y,Q_d$ in oscillator ladder operators and evaluating the Gibbs occupation $\langle n\rangle=(e^{\hbar\omega_d/(k_BT)}-1)^{-1}$. For ideal impulse $U_\pm=\exp(\mp ia XQ_d/\hbar)$, canonical commutation gives $U_\pm^\dagger YU_\pm=Y\pm aX$ and $U_\pm^\dagger P_XU_\pm=P_X\mp aQ_d$. Thus a single initial kick with an independent centered meter increases mean junction kinetic energy by $\sigma_Q^2/(2C)$ exactly; the second kick need not have the same average because it can be correlated with the circuit. For $\sigma_X=\sigma_Y/a$, this energy is $\hbar^2\coth^2(\hbar\omega_d/(2k_BT))/(8a^2 C\sigma_X^2)$. This is not the energy needed to prepare, reset or read the detector.
+\begin{proposition}[Exact harmonic echo for a net-phase pointer]\label{prop:r08echo}
+Suppose the detector is decoupled from the system between the two instantaneous interactions, with the first $U_-$ at time zero and the second $U_+$ at physical period $\tau$. Choose $\omega_d\tau=2\pi m$, $m\in\mathbb N$. The free detector propagator is a global phase, and its final flux observable equals
+\begin{equation}
+ Y_{\rm out}=Y+a\bigl(X_{\tau}^{\rm kicked}-X\bigr),
+\end{equation}
+where $X_{\tau}^{\rm kicked}=U_-^\dagger(U_s^\dagger XU_s)U_-$ and $U_s$ is the actual system (possibly system--bath) evolution. The charge in both ideal kicks is the same operator. The detector therefore does not require its free motion to be frozen during the period.
+\end{proposition}
+\begin{proof}
+$e^{-iH_d\tau/\hbar}=e^{-2\pi i m(n+1/2)}=(-1)^m I$. The system evolution commutes with the detector variables during decoupling. Conjugating $Y$ backwards through the last kick, the free evolution and the first kick gives the expression. No commutation of $X_{\tau}^{\rm kicked}$ with $X$ is assumed. In particular the formula is not a simultaneous classical sample of two noncommuting phases, nor does it show that the unperturbed quantum evolution equals a classical trajectory.
+\end{proof}
+For a cycle near 95.435 ps we select $m=10$. The resulting ideal detector frequency is 104.784 GHz. Choosing $\sigma_X=.2$ fixes $Z_d=2(a\sigma_X)^2/(\hbar\coth(\hbar\omega_d/(2k_BT)))$. The physical detector has an exact algebraic model, but finite-time switches, frequency detuning, coupling parasitics, output noise and heat of reset require separate implementation. A detuned free pointer has a rotation error multiplying its first-shifted flux; an unwrapped phase can grow across cycles, so a uniform detuning estimate cannot be obtained simply by assuming a bounded absolute phase. The exact echo avoids that mathematical problem only at the specified timing.
+\subsection{Classical Gaussian echo interface including both impulses}
+We now state a separate classical model: fresh detector flux and charge variables have the thermal Gaussian covariances above, independent of the previous preparation and driving Brownian noise; the ideal harmonic echo holds. Between impulses use Theorem~\ref{thm:r08robust}. The impulses shift only $v_4$ by $\pm Q_d/(CV_c)$. The probability of $|Q_d|>9\sigma_Q$ is below $2e^{-81/2}$. On the complement the $Q$-norm of each kick is bounded by $q_k=9\sqrt{1/2}\,\sigma_Q/(CV_c)$. Count the charge-tail event once per fresh meter (the two kicks of a meter share its charge). The initial prepared state after the first kick obeys the moment bound below. At a cycle boundary both the preceding final kick and the next initial kick may affect the state; include both in the translation $e=e_{\rm nominal}+2q_k$. No independence of these two kicks is needed for this deterministic triangle bound. Kill failed readouts and charge-tail paths before applying the surviving moment. The phase itself is unchanged by an instantaneous velocity impulse, so the previous ideal phase decoder margin holds. The detector flux tail is counted unconditionally for each fresh meter, without an assertion about its conditional distribution on survival.
+For $M=160$ the window probability of the robust row above is at most twice the $M=80$ bound, since $z\le1$. With $\delta=.04$ and the two-kick $e$, the returned moment is below $145.806<160$; the initial kick moment is below $1.005$. Add the charge-tail and readout-tail probabilities. This gives the classical first-failure mass below $1.925\times10^{-17}$ per cycle, with $(m_c+1)p$ a conservative bound for a run of $m_c$ cycles including preparation. This is a rigorous classical hybrid model with specified detector parameters, not a conversion of the quantum detector's Wigner function into a full nonlinear quantum circuit probability. The exact quantum single-kick and echo identities establish the ideal detector interface; a calibrated finite-time open quantum evolution of the junction remains a distinct obligation.
+\begin{table}[htbp]\centering\small\caption{Selected R08 circuit and ideal LC echo parameters (rounded). All heat values are nominal or single-kick expectations, not total wall power.}\begin{tabularx}{\linewidth}{@{}X r@{}}\toprule
+Critical current; $T$&1.7 mA; 4.2 K\\
+$V_c$, $R$, $C$&68.97 $\mu$V; .0405706 $\Omega$; 58.8077 pF\\
+Link $L$&.0645306 pH\\
+Clock; period&10.478388 GHz; 95.434531 ps\\
+Peak input including bias&93.5238 mA\\
+Successful-tube voltage bound&1.999855 mV\\
+Nominal active-cycle shunt heat&260.6064 aJ\\
+Detector $f_d$; $Z_d$&104.783876 GHz; 44.048745 $\Omega$\\
+Detector $C_d$; $L_d$&34.481976 fF; 66.905098 pH\\
+Normalized kick standard deviation&$3.684154\times10^{-4}$\\
+Single independent initial kick mean energy&$1.898455\times10^{-26}$ J\\
+Classical meter-inclusive first-failure upper&$1.925\times10^{-17}$\\\bottomrule\end{tabularx}\end{table}
+
+\section{Manufacturing-aware fixed-shape bounds and remaining global gap (R08)}
+For a fixed normalized waveform and current, $f=V_c/(aH)$, $C=\beta aI_c/V_c^2$ and nominal full-cycle shunt heat is independent of $V_c$. A successful-tube voltage certificate $v_{\max}^{+}$ yields the sufficient constraint $V_c\le V_{\max}/v_{\max}^{+}$. Increasing $V_c$ raises speed and reduces effective capacitance. Thus the endpoint is optimal for these two objectives in the fixed-shape, fixed-current scaling class with the voltage constraint alone. We use the conservative ceiling 28.996, $V_{\max}=2$ mV, and the near-endpoint $V_c=68.97\,\mu$V (within 0.008 percent of its 68.975031-$\mu$V upper bound), where the meter recurrence is verified explicitly. This is not an optimum over topology, source pulse, or process. The earlier illustrative $L\ge .1$ pH restriction is not satisfied by R08, and must not be silently removed when comparing feasible sets.
+\subsection{A quantitative intrinsic-capacitance obstruction within the class}
+As a documented example, the WRspice Josephson model uses $C_j/I_c=0.7$ pF/mA by default for the MIT Lincoln Laboratory SFQ5ee process \cite{wrspice}. This is a model descriptor, not a universal maximum. The published MIT LL high-density register results use specific process-dependent $J_c$ and junction structures \cite{tolpygo2020}. Write $c_I=C_j/I_c$. The requirement that the selected effective $C$ come only from intrinsic capacitance would impose $V_c=\sqrt{\beta a/c_I}$. For the example $c_I$ this is $484.846\,\mu$V, far above the sufficient voltage-envelope cap $68.975031\,\mu$V. At the selected point $C/C_j=49.4182$; an extra $57.6177$ pF per junction is required. This is an algebraic incompatibility in the defined certificate/scaling class, not a universal impossibility for SFQ fabrication. The alternative of a smaller $\beta$, other source shapes, other circuit topologies or a new process requires a new dynamical proof.
+\subsection{Capacitor-only area bound and source demand}
+To quantify the integration gap, assume a lane has $N=1637$ identical transmission modules, each of $n$ junctions, and one operation per clock after filling. This is an explicit accounting scenario, not a physical mapping of the existing abstract prefix adder. Let $C_{\rm ext}$ denote required external capacitance per node, $\mathcal A$ the available area and $\gamma$ effective external capacitance density per area, including any assumed stacked layers. Ignoring every other area cost,
+\begin{equation}\label{eq:r08area}
+ \ell\le\left\lfloor\frac{\gamma\mathcal A}{nNC_{\rm ext}}\right\rfloor,\qquad
+ S\le f\left\lfloor\frac{\gamma\mathcal A}{nNC_{\rm ext}}\right\rfloor.
+\end{equation}
+The bound is exact for the stated capacitor-only integer budget: each lane adds $nNC_{\rm ext}/\gamma$ area and throughput $f$. It is a necessary bound, not a sufficient placement theorem. For $\mathcal A=30$ mm$^2$, $S=500$ Gop/s, the R08 point needs 48 lanes. It requires external capacitance density at least 603.649 fF/$\mu$m$^2$ even before other area. The R07 three-junction example needs 37 lanes and 205.513 fF/$\mu$m$^2$ of external capacitance by the same nominal intrinsic-capacitance subtraction. Their functions differ: R07 has a passive termination, R08 an additional nonlinear junction; this is not a same-function technology comparison.
+\begin{table}[htbp]\centering\small\caption{Certified integer lane ceilings for hypothetical effective external capacitance densities. Other area costs are deliberately omitted. These densities are scenario inputs, not asserted process capabilities.}\begin{tabular}{@{}rrr@{}}\toprule
+Density (fF/$\mu$m$^2$)&R07 three-node lanes&R08 four-node lanes\\\midrule
+1&0&0\\10&1&0\\50&9&3\\100&18&7\\250&45&19\\500&90&39\\1000&180&79\\\bottomrule\end{tabular}\end{table}
+For the R08 model at 500 Gop/s with all 1,637 hypothetical modules active per operation, nominal shunt heat alone is 0.213307 W. The integrated current supplied to each input in an active cycle is $55I_c(.48)a/V_c=2.141551\times10^{-13}$ C. Summing such port currents over the stipulated throughput gives an average 175.286 A, not the physical mains supply current; actual source conversion and current recirculation must be accounted for. The ideal Carnot replacement of nominal junction heat is a contribution only. At a fixed 12.5 kW refrigerator-nameplate scenario \cite{pt420}, 500 Gop/s would contribute 25 nJ/op before the additional power ledger. Real partial-load cryocooler curves, I/O, clocks, controller, supply, detector reset and refrigeration stage loads are still needed. Similarly, the module first-failure sum $1637p<3.150\times10^{-14}$ per cycle is valid only for modules whose marginal contract is preserved under full-filtration adapted inputs. It does not cover physical analog loads between unrelated modules, actual gates, driver or voter errors.
+\subsection{R08 audit and exact remaining interfaces}
+We have closed a reciprocal four-junction classical net-flux receiver model, its specified bounded force/covariance recurrence, the ideal harmonic quantum detector and its echo, a separate classical Gaussian two-kick interface, and fixed-shape area/current/heat constraints. Neither the detector proof nor its classical counterpart is a full quantum-to-classical reduction of an actual junction circuit. The unavailable process-specific capacitance, link inductance, pulse-source compliance, temperature-dependent admittance, noise spectrum, detector switches, layout, DRC/LVS and equal-workload performance prevent closure of the technology-wide problem. The physical model is not selected as a manufacturable optimum; the smaller inductance, high source current and external capacitance burden are explicit adverse results. The R08 numerical and interval code, original regression trace, failed tolerance rows, exact parameters, netlist, and a private-GitHub manual solver recipe are provided. New R08 specialized SPICE has not been executed: the connector exposes repository metadata but no direct workflow dispatch or free-quota check. No new repository commit, run or artifact ID is claimed. The previous R04 external results remain preserved and restricted to their original scope. No Deepnote was used in R08.

@@ -1,0 +1,22 @@
+# R12 premeasurement optical and acquisition blueprint — 13 December 2026 KST
+
+## Existing reference assembly (unchanged)
+Retain Figure 1 byte-for-byte, the light-tight chamber, six-face port-preserving collection, 4 x 4 x 3 mm reference phantom with 1 mm source pitch, 80 labelled ports, sequential 450/550/650 nm acquisition, reference NA 0.7, and cooled 512 x 512 EMCCD. The nominal annular support has major radius 35 mm and minor radius 8 mm. These are modeled or proposed dimensions, not a fabrication release. The actual front pupil and optical train must not be inferred from the ring radius. At a direct 35 mm working distance a centered point alone requires a clear pupil diameter >=68.614 mm for NA 0.7 in air. Multiple such pupils cannot simply be drawn on the annular support as independent ideal collectors. Use short-working-distance front relays and independently verify vignetting and port separation, or recalculate acceptance. No CAD or full Maxwell field solve has been completed.
+
+## R12 electronic and acquisition map
+- `r12_port_map.csv`: existing 80 physical port labels, eight red-band signed contrasts. New xyz contrast: bottom face +, top face -, multiplied by x and y half-box signs; all lateral faces weight zero. Keep all calibrated individual port counts and propagate their full covariance. This is not an eighth independent set of photons. `r12_contrasts.npz` stores the exact 48 x 8 and 80 x 8 integer matrices. Deterministic sigma_8 > 0.003083983012 in the archived normalized model.
+- `r12_timegate_map.csv`: a separate pulsed-phantom validation branch, not an EMCCD setting. 44 early boundary gates (total path <=0.6 mm), 4 interior gates (<=1.55 mm). For a constant known group velocity v_g, gate upper times are L/v_g (vacuum illustration 2.00 and 5.17 ps). The required jitter and excitation duration must be substantially smaller than the shortest separation to excluded arrival times; measure the total optical relay impulse response. Use a synchronized source and a suitable calibrated time-resolved detector, not spontaneous stationary UPE. No actual ultrafast device has been selected or simulated.
+- Common-row directional branch: retain position/pupil angular scanning, measure known extinction and the common equatorial angular row. The P2 example has row 1-P2, not isotropic. Full angular data remain an idealization.
+
+## Optical receiver and matching targets (new specified subproblems)
+- Two orthogonal normalized outputs C=(1/2)[[1,1],[1,-1]]; damping Gamma=[[2,1/4],[1/4,2]]. In the abstract model set R=0 for the worst-case normalized input objective 2/9. Keep the outputs separate and include their damping in the physical energy budget. No photon duplication and no direct mapping to a fabricated coupler is claimed.
+- Independent near-normal, spectrally separated lossless planar layers: air n0=1, hypothetical substrate ns=1.5, coating nc=sqrt(1.5). Nominal d=91.856,112.268,132.681 nm at 450,550,650 nm. The planar Maxwell proof gives T=1 only at the corresponding wavelength and normal incidence. These are synthetic constant-index design inputs, not identified commercial coatings. Finite NA, dispersion, substrate geometry and absorption need independent validation.
+- Require a measured material tensor library, allowable geometry, mode normalization, source covariance, stray-light budget, optical tolerances and calibrated detector QE before claiming a complete physical Maxwell optimum. This file is a functional premeasurement blueprint plus exact subproblem specifications, not fabrication-ready CAD or a verified bill of materials.
+
+## Verification gates
+1. Verify all 80 port responses, NA, throughput, dark, CIC, gain and cross-talk. Preserve full covariance.
+2. Measure the stationary phantom transfer matrix and its uncertainty. Eight deterministic witnesses do not establish full rank 48 for that observable.
+3. If implementing the separate synchronized branch, independently validate the launch, velocity and gate support. The exact finite-gate theorem relies on hard path-length bounds.
+4. Validate the common-row scattering structure before using its inverse. Use the R11 finite-channel minimax restriction for arbitrary continuous stationary sources.
+5. Verify the vector Maxwell layout for the actual finite-NA optics; only the restricted planar matching subproblem is solved analytically here.
+6. Perform independent biological measurements under the existing blinded protocol; none were performed in R12.

@@ -1,0 +1,24 @@
+# QCRYO R06 — 2026-12-01 KST
+Authority: QCRYO_R06.tex/pdf (58 A4 pages, cumulative R01–R06). R05 SHA-256 manifest checked before extension. All inherited research text, source scripts, figures and datasets retained; prior standalone PDF/TeX not duplicated. Historical status/README retained.
+
+## CLOSED in stated mathematical domains
+- Four-island compact charge lattice with integer total charge and half-integer differential charge in odd transfer sectors; exact symmetry and virtual-charge Schur identity. Uniform convergence of fixed low spectra to R04 effective rotor up to scalar, and consequent adiabatic phase root existence for sufficiently large finite D (no explicit finite threshold or propagator certificate).
+- D=100 GHz uniform full compact rotor sector spectral gap >2.85 GHz, lambda<=.45 GHz. Inherited R04 exact ground/gap certificate, new rational Schur check (r06_gap.py). No finite-dimensional truncation in theorem.
+- Driven number-cutoff trace-distance a posteriori theorem for number-conserving RWA, number-preserving/lowering jumps and a contractive trace-class evolution. Not a dressed mean-photon cap or a computed all-word QND instrument.
+- Independent pure-decay ideal round lower bound (at T1=3ms, 0.7650584%); exact integer/Rational Mills receiver calculation for six efficiency points; composable model protocol ceiling. New assumed r<=100/s, Tphi>=20ms and per-edge half-diamond coherent+spectator error <=2.2e-5, diagonal classical-output readout with 0.01 mean error: 0.9355523% ceiling at eta=.5, 0.8830934% at eta=.8. Real membership NOT CLOSED. Coherent bound is an R04 ideal-model value and not certified for bridge. Total aggregate Lindblad jump bound and readout hazard must both be established. 
+- Exact rational common-port rate formula at broadened bands ±10 MHz/±24 MHz: 1001/s, 5092/s ceiling. Upper bounds only; cannot certify new 100/s budget. 
+- Linear port transfer error and affine max–min heat allocation inequalities for prescribed inputs. No unrestricted hardware optimum.
+
+## New floating-point diagnostics, not interval certifications
+- Full compact charge-lattice bridge phase search, D=20 and 100 GHz, 80ns. D=100 coarse/refined lambda 0.440881434/0.440881591 GHz, sampled gap 9.19129 GHz, sampled max flip shift 9.27827 MHz; finite eigenpair residual max 1.58e-9 GHz. D=20 lambda .502299 GHz, shift 23.53594 MHz. Adiabatic dynamical-phase quadrature only; no finite-rate bridge gate propagator simulated. D=100 requires Cdelta=.774809 fF, equal branch capacitance at most .1937023 fF with other contributions nonnegative; ideal peak branch EJ/h=4.695112 GHz (9.452926 nA). Physical SQUID tuning not established.
+- 816 stationary adjacent-transition RWA dressed eigenblocks from local charge matrix elements at zero offset; n=8 nonbare weight ranges 5.055–5.611% ground, 12.817–13.023% excited. Half-difference shift magnitude 1.659–2.012 MHz, rather than the inherited fixed 1.488 MHz. Not a transition probability, not driven QND. 6/8-level numerical change <=2.364e-6 MHz through n=8. Recalibration required.
+- Base facility energy allocations 13.58896/13.34774 mJ per round for warm/4.3mW assumed controller; 20mK additional equal edge allowance 56.383 fJ per activation. Unknown bridge tuning and controller loads excluded.
+
+## NOT CLOSED — exact remaining barriers
+1. Finite-rate physical bridge CZ (all offsets, parasitics, tuning flux, capacitances and cross-coupling, spectators), actual gate protection and measured 10ms-scale hazard/20ms Tphi.
+2. All-word outward-rounded RLC tolerances; actual driven multilevel QND measurement, photon bound, non-RWA and offset-dependent transitions, covariance and fixed-codebook membership.
+3. Actual chip/package CAD and material data, full-wave multiport solve and transfer validation; cryogenic CMOS PDK and coupled thermal maps; full facility power measurement. No such inputs were supplied. Arbitrary assumed geometry is not validation of a real device.
+4. Unrestricted global physical optimum or 100% resolution not established.
+
+## Reproduction / provenance
+New computation ran locally with Python, NumPy/SciPy sparse/tridiagonal linear algebra and integer/Fraction arithmetic. No external specialized solver was executed, no GitHub dispatch or commit made, and no external log/SHA or measurement claimed. Physical full-wave simulation needs the missing CAD/material input. Run bash run_r06.sh (uses archived fixed R05 codebook and inherited evidence; recalculation of float results may vary slightly with BLAS). See environment_R06.json and SHA256SUMS.txt. Design choices D=20/100 GHz, 10ms-scale hazard and Tphi=20ms, fixed 80ns schedule made for this pass, not measured. R05 baseline manifest checked in full. PDF compiled twice and new pages visually rendered; no overfull/undefined warnings in final compiler log.

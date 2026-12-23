@@ -1,0 +1,124 @@
+\section{R8: a component-calibrated semiconductor ring-network demonstrator}
+\label{sec:R8}
+The R7 nonreciprocal gyromagnetic reference remains intact. R8 chooses a distinct, reciprocal silicon-on-insulator (SOI) synthetic-flux demonstrator, motivated by the ring-array experiments in \cite{hafeziR8}. Neither the R7 permeability tensor nor its PEC confinement has been implemented in this device. The countercirculating sector of the SOI design must be retained in a full device model. This choice is a design decision, not evidence of equivalence to the R7 Maxwell problem.
+
+\subsection{Pre-simulation architecture and component calibration}
+The frozen design specifies two identical, independently addressable $6\times6$ site arrays, each with 36 site rings, 60 linking rings, two bus waveguides and 156 independent heater targets. A logical dual rail encodes the computational basis in these two arrays. The optical core is assumed to be a 480-nm-wide, 220-nm-thick silicon strip with $n_{\rm Si}=3.476$ at a nominal free-space wavelength $\lambda_0=1.55\,\mu$m, in symmetric oxide cladding with $n_{\rm ox}=1.444$. A 2-$\mu$m BOX and 2-$\mu$m top oxide are design targets, not an independently validated finite-substrate model. The material indices are inputs, not measured values. The bend radius is $R=6\,\mu$m. The group index $n_g=4.2$, optical attenuation and all thermal parameters are explicit assumptions. The input architecture and admissible gaps were written to \texttt{design\_R8.json} before running the component simulations. The two independent parameters of the magnetic unit cell constitute a genuine $\mathbb T^2$; no third physical Bloch dimension is asserted.
+
+The generic straight, lossless rectangular waveguide pair was solved by MPB 1.11.1 at three spatial resolutions (32, 48, 64 points per micrometre) and three gaps (200, 300, 400 nm) on GitHub Actions run \href{https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/47066275098}{47066275098}. With axial Bloch coordinate in cycles per micrometre, let $k_+,k_-$ denote the two even-$z$ guided modal propagation constants returned at $\lambda_0$. Their half-splitting is $\kappa=\pi|k_+-k_-|$ in radians per micrometre. In the ideal two-mode projection, a matched pair of guides has coupling power $K=\sin^2(\kappa L_c)$ and coupler matrix
+\begin{equation}
+ B(\theta)=\begin{pmatrix}\cos\theta&i\sin\theta\\i\sin\theta&\cos\theta\end{pmatrix},\qquad \theta=\kappa L_c.
+\end{equation}
+This follows by diagonalizing the symmetric pair into its even and odd supermodes and recombining their relative phase. Common propagation phase is assigned to the ring phase model. This two-mode projection is not a validated bend, transition or finite-chip radiation model.
+\begin{table}[ht]\centering\small
+\begin{tabular}{rrrr}\toprule
+Gap (nm)&$\kappa_{32}$&$\kappa_{48}$&$\kappa_{64}$\\\midrule
+200&0.04675530&0.04871484&0.04998473\\
+300&0.02002737&0.02075804&0.02104678\\
+400&0.00898468&0.00905356&0.00895730\\\bottomrule
+\end{tabular}\caption{Actual MPB numerical modal splitting results, in rad/$\mu$m. The resolutions are not a validated interval error enclosure. All nine component runs completed.}\end{table}
+For the selected internal gap 200 nm, the mean straight-pair effective index is 2.409919721875. Set the effective wavelength $\lambda_g=\lambda_0/n_{\rm eff}$, a design longitudinal order $m=120$, and nominal ring lengths
+\begin{equation}
+ L_s=m\lambda_g,\quad L_l=(m+1/2)\lambda_g,\quad L_c=(L_s-2\pi R)/4.
+\end{equation}
+The site rings have equal quadrant phases. The link rings are nominally antiresonant with directed arc lengths $L_l/2\pm\phi\lambda_g/(2\pi)$, where the horizontal link phase is $\phi=2\pi(y\bmod4)/4$ modulo $2\pi$, and the vertical phase is zero. This is a finite directed network prescription for the synthetic-flux design. The two counterpropagating sectors of the reciprocal device need not remain decoupled under roughness or an asymmetric coupler. Reversing propagation is an involution, not by itself a nonorientable optical waveguide.
+\begin{table}[ht]\centering\small
+\begin{tabular}{lr}\toprule
+Selected model parameter&Value\\\midrule
+Internal and bus coupling gaps & 0.200 $\mu$m\\
+Site perimeter $L_s$ & 77.180994 $\mu$m\\
+Link perimeter $L_l$ & 77.502582 $\mu$m\\
+Straight coupling length $L_c$ & 9.870471 $\mu$m\\
+Lattice pitch & 45.100941 $\mu$m\\
+Single directional-coupler $K$ & 0.2242961\\
+Assumed $n_g$ based free spectral range & 924.828 GHz\\\bottomrule
+\end{tabular}\caption{R8 selected parameter set after the finite screening experiment. Actual ring effective index, bend phase and coupler phase require additional calibration.}\end{table}
+
+\subsection{Exact passivity of the finite ring scattering model}
+Let $b$ denote the outgoing internal amplitudes and $u$ the external incoming amplitudes, with internal propagation $a=P b$. Partition the unitary matrix of all local couplers and identity connections as
+\begin{equation}
+ \begin{pmatrix}b\\v\end{pmatrix}=
+ \begin{pmatrix}C&B\\E&D\end{pmatrix}\begin{pmatrix}Pb\\u\end{pmatrix}=\mathcal U\begin{pmatrix}Pb\\u\end{pmatrix}.
+\end{equation}
+There are 264 internal directed segments per rail. $P$ is a weighted permutation, with entries $p_j=10^{-\alpha_{\rm dB}L_j/(20\cdot10^4)}\exp[i(\phi_j+2\pi f n_g L_j/c)]$ for $L_j$ in micrometres, attenuation $\alpha_{\rm dB}$ in dB/cm, and $c=299792.458\,\mu$m/ns when the frequency offset $f$ is in GHz. The finite port map is
+\begin{equation}\label{eq:r8scatter}
+ S=D+EP(I-CP)^{-1}B.
+\end{equation}
+\begin{theorem}[Exact network loss identity and stability]
+For positive uniform propagation attenuation, the above network is uniquely solvable and passive. More generally, if $\rho=\norm P<1$, then $\norm{(I-CP)^{-1}}\le(1-\rho)^{-1}$. Its power balance is exactly
+\begin{equation}
+ \norm{Su}^2+\norm{(I-P^*P)^{1/2}(I-CP)^{-1}Bu}^2=\norm u^2.
+\end{equation}
+For two propagators $P,Q$ and fixed coupler matrix, with $\norm P,\norm Q\le\rho<1$, the port perturbation obeys
+\begin{equation}
+ \norm{S(P)-S(Q)}\le\frac{\norm{P-Q}}{(1-\rho)^2}.
+\end{equation}
+At a regular lossless frequency (invertible $I-CP$), the two-port map is unitary. The theorem does not imply $|S_{21}|^2=1$.
+\end{theorem}
+\begin{proof}
+Unitary local couplers give $\norm C,\norm B,\norm E\le1$, so the Neumann series converges when $\rho<1$. Unitarity of $\mathcal U$ implies $\norm b^2+\norm v^2=\norm{Pb}^2+\norm u^2$; substitute $b=(I-CP)^{-1}Bu$. The algebraic resolvent identity
+$P(I-CP)^{-1}-Q(I-CQ)^{-1}=(I-PC)^{-1}(P-Q)(I-CQ)^{-1}$ gives the bound. When $P$ is unitary and the solution is regular, the loss term vanishes for every input. Since the port matrix is square, its isometry is unitary. A unitary two-port matrix may still reflect into or remain in the unwanted bus; topology cannot eliminate this possibility.
+\end{proof}
+This theorem establishes model-level conservation independently of numerical results. It requires no approximation within the specified scattering graph; the physical graph reduction itself remains an approximation. It also separates a strictly bounded perturbation theorem from the sampled Gaussian disorder experiment below.
+
+\subsection{Screening, eigenphase topology and finite-port numerical results}
+Nine inner-gap/bus-gap combinations were evaluated using 481 evenly spaced frequency offsets over $\pm0.18$ FSR for each combination. At 2 dB/cm, the score was the minimum cross-port power over three consecutive samples with site-perimeter intensity fraction at least 0.70. The selection additionally restricted internal directional-coupler power to $[0.03,0.35]$. The 400-nm inner-gap candidate fails that coupling constraint, but its numerical diagnostic is retained. The selected design has the best score 0.8148331 and center detuning 14.5660435 GHz. The finite 300-nm baseline achieved only 0.3962927 at its selected center. The nominal selected design yields cross-port power 0.8471336, unwanted through power 0.0059444, and internal absorbed power 0.1469220. Its site boundary intensity fraction is 0.8621270. The corresponding lossless graph at the same detuning yields 0.9991729 cross-port power. No optimization over all physical structures, no exact continuous frequency maximum, and no lossless Maxwell-chip result are claimed.
+
+The lossless nominal-frequency round-trip map on the $1\times4$ magnetic cell contains 32 internal variables. A numerical eigenspace lattice calculation with $31\times31$ and $61\times61$ points yields a Chern estimate $-1$ for the lowest central eigenphase line on both meshes. The finer sampled indirect eigenphase gap is 0.04837966 radians and minimum adjacent overlap is 0.99640731. This is a numerical diagnostic for the finite-dimensional directed unitary map at a fixed nominal frequency. It is not an interval-certified Chern integer of the full dispersive Maxwell operator or proof of physical isolation of the other circulation. The separate weak-coupling Harper--Hofstadter diagnostic uses an energy-order convention rather than this eigenphase ordering; its integer is not substituted for the map result. R7's exact continuum scalar Chern proof is unchanged.
+
+The extended sampled spectrum comprises 2401 points at 25-MHz spacing over $\pm30$ GHz around the operating point. The contiguous sampled span at least half the selected-center cross-port power is 28.425 GHz, with endpoints 10.516 and 38.941 GHz relative to nominal frequency. This is a sampled 3-dB span relative to the stated center, not an interval-certified bandwidth. In the nominal frequency scans the maximum numerical lossless unitarity residual was $1.644\times10^{-13}$, power-balance residual $3.340\times10^{-13}$ and linear-solve residual $1.654\times10^{-14}$. These are observed floating-point diagnostics, not validated backward-error bounds.
+\begin{figure}[ht]\centering\includegraphics[width=.96\linewidth]{results_R8.pdf}\caption{R8 finite-network results: spectrum, attenuation dependence, site-field localization and Gaussian-disorder channel fidelity. All plots are simulations of the calibrated scattering graph, not hardware measurements.}\end{figure}
+
+\subsection{Reference-inclusive quantum channel and calibration}
+For two decoupled rails let $a(f),b(f)$ be their complex cross-port amplitudes. For a common normalized spectral density $w(f)$ with inaccessible frequency and loss degrees of freedom, define
+\begin{equation}
+ A=\int w|a|^2,\qquad B_0=\int w|b|^2,\qquad Z=\int wab^*.
+\end{equation}
+\begin{proposition}[Exact dual-rail channel metric]
+The minimum unconditional one-photon survival probability is $\min(A,B_0)$. With the intended identity channel and fixed phases, the minimum reference-inclusive pure-state fidelity is
+\begin{equation}
+ F_* =\min_{0\le t\le1}\big[t^2A+(1-t)^2B_0+2t(1-t)\operatorname{Re}Z\big].
+\end{equation}
+The minimum is attained at the clipped stationary point $t=(B_0-\operatorname{Re}Z)/(A+B_0-2\operatorname{Re}Z)$ when the denominator is positive. If it is zero, the quadratic is constant. The normalized spectral coherence is $|Z|/\sqrt{AB_0}$ when both powers are positive; it need not equal unconditional fidelity.
+\end{proposition}
+\begin{proof}
+In the no-loss block, a photon at $f$ experiences $\operatorname{diag}(a,b)$. The fidelity overlap with a purified input is the trace of this diagonal map against the reduced input density matrix. Only its diagonal populations $t,1-t$ enter. Integrating the squared modulus gives the quadratic; loss has orthogonal photon number and contributes zero. Cauchy--Schwarz gives $|Z|\le\sqrt{AB_0}$. The coefficient of $t^2$ is $\int w|a-b|^2\ge0$, establishing the minimizer. Survival is a linear function of $t$, proving the survival bound.
+\end{proof}
+The numerical disorder experiment uses independent rail/site errors, link common phase RMS 0.02 rad and coupling-angle fractional RMS 0.03; the site phase RMS takes four values. Each row contains 128 independent trials, and Gaussian spectral quadrature uses 21 nodes at 0.1-GHz spectral RMS. Gaussian errors have unbounded support; empirical quantiles are not robust worst-case guarantees. The fidelity metric includes loss. At the nominal point and identical monochromatic rails, ten independent photons all surviving has probability $0.8471336^{10}=0.1903352$, not 84.7 percent. With ideal lossless interfaces the selected graph still has nonzero through-port error at the selected detuning. All photon-source, fiber and detection losses are excluded.
+\begin{table}[ht]\centering\small
+\begin{tabular}{rrrr}\toprule
+Site RMS (rad)&Survival median&Fidelity median&Fidelity 5th percentile\\\midrule
+0&0.838121&0.837171&0.822732\\
+0.01&0.827284&0.824733&0.785948\\
+0.03&0.723471&0.704554&0.516027\\
+0.10&0.173579&0.110120&0.006233\\\bottomrule
+\end{tabular}\caption{Observed Monte Carlo metrics for the selected ring network, not manufacturing acceptance limits.}\end{table}
+
+\subsection{Electrical bank and dimensioned optical-core draft}
+The generic heater circuit uses an ideal 0--3.3 V source, 5-$\Omega$ series resistance and a 500-$\Omega$ resistive load, with assumed thermal resistance 5000 K/W and capacitance 2 nJ/K. NGSpice 42 completed the transient reference in the same GitHub run as MPB; the measured-in-simulation heater voltage at 80 $\mu$s is 3.267327 V, temperature-analogy node is 106.7146 K above ambient, and at 11 $\mu$s it is 67.45573 K. Its analytic time constant is 10 $\mu$s and full-scale heater power 21.35085 mW. These inputs are not a foundry heater characterization.
+
+For the full ideal-control bank, every one of 312 heater targets receives its own DAC code. The hypothetical linear steady-state phase response is $\varphi=\pi M_h p/P_\pi$, where $p$ is heater power, $P_\pi=20$ mW and $M_h=I+W$ has $\norm W_\infty\le0.2$. A bounded trim error $e$ is compensated about a nominal 0.5-rad individual bias via $p=p_0-(P_\pi/\pi)M_h^{-1}e$. Since the Neumann estimate is $\norm{M_h^{-1}}_\infty\le1.25$, $\norm e_\infty\le0.2$ rad implies componentwise $p$ is in $[1.59155,4.77465]$ mW, below the model full-scale limit. This proves feasibility in the stipulated thermal response. Twelve-bit voltage quantization leaves a residual bounded by the maximum power step times $\pi\norm{M_h}_\infty/P_\pi$. The deterministic simulation gives maximum residual phase $3.3717\times10^{-4}$ rad, model local maximum temperature rise 21.506 K, ideal source load power 1.0021 W at the chosen calibration, and 6.7281 W if every ideal source is at full scale. Actual regulator/driver losses, power distribution, transient thermal coupling and heat-sinking are not modeled by these values.
+
+The integrated example maps each site's top-straight phase correction to its two adjacent propagation segments and each link's separate arc corrections directly to its two arcs. The same seeded coupling perturbations are retained before and after trim. With 41-node Gaussian spectral quadrature, one independent example gives $F_*=0.7366972$ before trim and 0.8390074 after trim. This assumes the calibrated phase errors are known and the target thermal matrix is exact. It is not physical feedback convergence, a statistical guarantee, or a validation of detector-assisted quantum error correction.
+
+The optical layout draft is generated in 1-nm GDSII coordinates. It comprises 192 rounded-rectangle ring cores, four bus cores with eight bare strip terminals, and 312 separate heater target markers. Ring arc dimensions implement the specified nominal differential phase. The two-rail core bounding box is 310.735 by 555.472 $\mu$m, excluding package, pads, tapers and detector integration. Inter-object core polygons on the exported grid are disjoint; the minimum inter-object core spacing is 0.200 $\mu$m. The file's record structure and polygon closure were checked locally. This is a geometric draft, not a PDK layer mapping or a foundry DRC/LVS result. Heater marker dimensions (8 by 1 $\mu$m) give a target sheet resistance of 62.5 $\Omega$/square only if contacts and material corrections are neglected. There is no metal-routing mask, validated heater stack, photonic I/O transition or fabrication release.
+\begin{figure}[p]\centering\includegraphics[width=.76\linewidth,height=.78\textheight,keepaspectratio]{layout_R8.pdf}\caption{Dimensioned R8 optical-core layout and marker geometry. The archived GDSII is explicitly a non-foundry optical draft.}\end{figure}
+\begin{figure}[p]\centering\includegraphics[width=.76\linewidth,height=.78\textheight,keepaspectratio]{circuit_R8.pdf}\caption{R8 electrical schematic and ideal 312-channel trim model. The netlist and channel map do not constitute a transistor-level driver or a routed mask.}\end{figure}
+
+\subsection{Four-geometry role and remaining device obligations}
+Gaussian spectral and fabrication-error models provide channel integrals, not deterministic manufacturing guarantees. The spatial magnetic-cell torus and its finite-network eigenphase bundle provide the topology diagnostic. The order-two circulation reversal has to be controlled; it is not a fabricated M\"obius strip. Closed ring cores implement the solid-torus resonator architecture, but their actual radiative, roughness and material losses remain independent of topology. The reference model is thus a constructive link from waveguide component calculations to finite scattering and quantum-channel metrics, not a replacement for the R7 target.
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{p{.63\linewidth}p{.28\linewidth}}\toprule
+Obligation&Status\\\midrule
+R7 exact spatial scalar Chern and PEC reference results&Preserved\\
+R8 dimensioned optical core and ideal control schematic&Draft, geometry check passed\\
+R8 generic pair vector eigenmode and heater circuit external runs&Executed; numerical PASS\\
+R8 graph passivity and dual-rail metric&Proved in stated model\\
+Finite candidate screening and simulated thermal trim&Executed; model only\\
+Material-specific open full-vector scattering for complete chip, bends, tapers, coupling transitions, opposite circulation and loss&OPEN\\
+PDK DRC/LVS, BEOL routing, thermal FEM, physical driver and quantum source/detector characterization&OPEN\\
+Process-robust global physical optimum and 100 percent information delivery&OPEN\\\bottomrule
+\end{tabular}\caption{R8 closure ledger. Full semiconductor device closure is not established.}\end{table}
+All numerical code, inputs, sample tables, GDS draft, netlists, controller map and external solver record are archived with the cumulative manuscript. New public uploads were limited to the generic component benchmark workflow. The specific research architecture and manuscript were not published to the public solver repository. The status of the original research remains \textbf{NOT CLOSED}.
+\clearpage

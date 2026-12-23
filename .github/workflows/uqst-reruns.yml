@@ -1,0 +1,32 @@
+name: UQST archived program reruns
+on:
+  push:
+    branches: [uqst-reruns-r17]
+permissions:
+  contents: read
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          python-version: "3.12"
+          channels: conda-forge
+          conda-remove-defaults: "true"
+      - shell: bash -el {0}
+        run: |
+          conda install -y -c conda-forge pymeep numpy scipy sympy mpmath matplotlib pandas numba networkx gmp gxx
+          for p in pyscf pymupdf qutip grcwa python-flint cadquery rdkit ezdxf scikit-fem ase cvxpy shapely h5py pillow; do pip install "$p" || echo "NOT INSTALLED $p"; done
+          mkdir -p out; pip freeze > out/env${{ matrix.shard }}.txt
+          timeout 19800 python run_shard.py ${{ matrix.shard }} 20 3600 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uqst-shard-${{ matrix.shard }}
+          path: out/

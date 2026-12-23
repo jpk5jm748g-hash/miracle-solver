@@ -1,0 +1,213 @@
+\clearpage
+\section{V8: Audit of the previous Maxwell benchmark and a shared-control selectivity bound}
+\label{sec:v8audit}
+The V7 script and its original outputs are preserved. A reproducibility audit found a Python closure bookkeeping defect in \texttt{geometry}: the name \texttt{C} denoting the first Bessel coefficient was later reassigned to a coupling-area prefactor. The radial boundary assertion was evaluated before the reassignment, whereas the returned field residual was evaluated afterwards. This explains the large values in the original JSON, not a failure of the original root assertion. V8 evaluates the unchanged routine with a distinct name for the prefactor. The four computed coupling coefficients are unchanged within the numerical comparison tolerance. The corrected diagnostic residuals are shown below. These are not interval enclosures of the Bessel roots or a numerical solution of an aperture problem. Both historical and corrected records are retained.
+\begin{center}\small
+\begin{minipage}{\linewidth}\centering
+\captionof{table}{V7 boundary residual recording correction, in the on-axis normalized radial profile.}
+\begin{tabular}{rrrr}\toprule
+$K$ (keV)&Previously logged $|R(b)|$&Corrected $|R(b)|$&$g$ ($\mathrm{s}^{-1}$)\\\midrule
+50&6.440677&$1.55\times10^{-15}$&$9.68463\times10^7$\\
+100&14.375865&$9.99\times10^{-16}$&$2.02559\times10^{10}$\\
+200&10.845629&$7.77\times10^{-16}$&$1.24001\times10^{11}$\\
+300&9.704655&$6.66\times10^{-16}$&$2.32439\times10^{11}$\\\bottomrule
+\end{tabular}
+\end{minipage}
+\end{center}
+The guided V7 benchmark has a target-to-neighbor-detuning ratio near 8.35. This ratio alone does not establish the neighboring vertex. We therefore first quantify what cannot be accomplished by a common envelope if the two vertices are proportional. Work in angular-frequency units. Let $\ket e$ be the initial state, $\ket t$ the target and $\ket s$ an orthogonal spectator. For $r\ge0$, after rephasing the basis suppose
+\[
+ H(t)=\Delta\ket s\bra s+u(t)(\ket t+r\ket s)\bra e+\overline{u(t)}\ket e(\bra t+r\bra s).
+\]
+Here $u$ is an arbitrary integrable complex control; no bound on its magnitude is needed for the following result. Independent controls on the target and spectator are excluded by the model definition.
+\begin{theorem}[Time required to distinguish proportionally driven modes]\label{thm:v8bright}
+Put $\nu=|\Delta|r/(1+r^2)$ and $\theta=\min\{\nu T,\pi/2\}$. Starting in $\ket e$, if $\theta\le\arctan r$, then
+\[
+ P_t(T)\le \frac{(\cos\theta+r\sin\theta)^2}{1+r^2}.
+\]
+For larger $\theta$ the universal bound here is one. At $r=1$, $|\Delta|T\le\pi/2$, the bound is $(1+\sin(|\Delta|T))/2$. In particular exact target occupation at $r=1$ requires $T\ge\pi/(2|\Delta|)$, regardless of the magnitude or phase shaping of the common control.
+\end{theorem}
+\begin{proof}
+Use $\ket b=(\ket t+r\ket s)/\sqrt{1+r^2}$ and $\ket d=(r\ket t-\ket s)/\sqrt{1+r^2}$. The control couples only $e$ and $b$. The $b$--$d$ matrix element from the detuning has magnitude $\nu$. Writing $x(t)=|\langle d|\psi(t)\rangle|$, the equation for the dark amplitude, with its diagonal phase removed, gives the upper differential inequality $\dot x\le\nu\sqrt{1-x^2}$ almost everywhere when $0<x<1$, since the bright population cannot exceed $1-x^2$. The same bound at zero follows by the integral equation, and continuity extends its integrated bound up to the first possible time at one. Hence $x(t)\le\sin(\min\{\nu t,\pi/2\})$. The target amplitude has magnitude at most $(\sqrt{1-x^2}+rx)/\sqrt{1+r^2}$, an increasing function until $x=r/\sqrt{1+r^2}$. Optimizing over the permitted dark amplitude proves the claim, including $r=0$ and $\Delta=0$ by continuity.
+\end{proof}
+Using the V7 nominal ratio and $T=\pi/(2g)$ as an illustration, the bound at equal vertices is $0.593519$; the constant-control three-state diagnostic gives $0.317982$. The equal-vertex hypothesis has not been certified for the V7 actual neighboring fields. This theorem shows why a single common pulse is not in general an adequate replacement for mode engineering, not that the V7 physical probability is known.
+
+\section{V8: Mode-selective three-resonator construction and infinite recoil ladder certificate}
+\label{sec:v8network}
+We replace the near-degenerate longitudinal pair in the abstract design by a three-resonator selection network. Coupled resonator and dimerized photonic structures are familiar in topological photonics \cite{topophot}; the following certificate concerns their use in a stated recoil-ladder model and does not claim invention of the coupled-mode Hamiltonian. Let all bare frequencies be $\omega_0>0$ and use the real symmetric coupling matrix
+\[
+ M=\begin{pmatrix}0&v&0\\v&0&w\\0&w&0\end{pmatrix},\qquad v,w>0,\quad \Omega=\sqrt{v^2+w^2}<\omega_0.
+\]
+It has eigenvalues $-\Omega,0,+\Omega$, and normalized zero vector $z=(w,0,-v)^\top/\Omega$. Its sublattice involution $J=\operatorname{diag}(1,-1,1)$ satisfies $JMJ=-M$; this is chiral spectral pairing, not a commuting parity selection rule or a physical M\"obius cavity. A local electron vertex $b\ket A$ has target strength $g=bw/\Omega$ and total spectator vertex $h=bv/\Omega$. In particular $h/g=v/w$. Orthogonality of the eigenvectors proves the decomposition without any frequency-selective postselection. We choose $v:w:\Omega=40:399:401$ and $\Omega=4\delta$, where $\delta>0$ is the same-mode two-photon recoil detuning. This gives $b/g=401/399$, $h/g=40/399$. The choices are mathematical design parameters, not an inferred material or geometry. A mode network must still realize the projected electron overlap, including a common longitudinal harmonic; splitting isolated optical frequencies by itself does not guarantee an electron transition gap if their momentum transfers differ.
+\begin{center}
+\includegraphics[width=.96\linewidth]{selection_blueprint_v8.pdf}
+\captionof{figure}{Mode-selection circuit and its analytical spectrum, with a single local electron vertex. The arrows denote model couplings. The physical electron interaction region, independent optical resonator realization, external extraction, bias and actual losses remain matching obligations.}
+\end{center}
+
+\subsection{All photon numbers and the directly coupled sectors}
+Let each optical mode carry the same longitudinal recoil $Q$, with bare angular frequency $\omega_0+\lambda_j$, $\lambda_j\in\{-4\delta,0,4\delta\}$. The exact recoil sector uses the electron momentum $p-nQ$ at total photon number $n$. In the absence of jumps this conserved momentum-plus-photon-label sector is isometric to three-mode Fock space. Define
+\begin{align}
+ d_n&=[E(p-nQ)-E(p)+n\hbar\omega_0]/\hbar,\\
+ H_0&=d_N+\sum_j\lambda_j N_j,\qquad V=a^\dagger(f)+a(f),\qquad \|f\|=b.
+\end{align}
+The prescribed first resonance means $d_0=d_1=0$, and $d_2=\delta$ exactly. The creation operator here denotes the simultaneous photon creation and momentum-lowering map in the stated sector, not a momentum change of the photon field alone. The proof below uses only these first three diagonal values, and applies to any real $d_n$ with them. In particular no globally separated multiphoton spectrum is assumed. We include a no-jump loss $D=\kappa N$, $\kappa\ge0$. For an explicit full loss channel take the electronic momentum-label space $\ell^2(\mathbb Z)$ with basis $\ket l$, and the three-mode Fock space. Define the free diagonal frequency by $[E(p-lQ)-E(p)]/\hbar+\sum_j(\omega_0+\lambda_j)N_j$, and the creation vertex by $S\otimes a^\dagger(f)$, where $S\ket l=\ket{l+1}$. Add its adjoint and the jumps $J_j=\sqrt\kappa\,I\otimes a_j$. Their sum of adjoint products is $D=\kappa N$, which commutes with the free generator and number. The creation map has norm $b$, and each jump lowers photon number by one. Theorem~\ref{thm:v7cp} therefore constructs the conservative CPTP dynamics on this enlarged space. In the no-jump evolution from $l=N=0$, the relation $l=N$ is invariant and gives exactly the displayed sector Hamiltonian. After a jump the electron keeps its recoil label; no post-jump momentum reset is assumed. The pure target is $\ket{l=1}\otimes\ket{1_z}$. Positivity of the other Kraus terms transfers the no-jump lower bound to the unconditional probability in this explicit Markov model.
+
+Let $P$ project on $\ket{0}$ and $\ket{1_z}$. Their common free energy is zero and $W=PVP=g\sigma_x$ after a phase convention. The one-hop spectators from $\ket0$ have detunings $\pm4\delta$; those from $\ket{1_z}$ have detunings $\delta$ (two target photons) or $\delta\pm4\delta$ (one target and one spectator). They are all nonzero. For the inverse-on-direct-support map $X$ of Theorem~\ref{thm:v6window}, the two columns are orthogonal by number and
+\begin{align}
+ \|X\ket0\|&\le h/(4\delta),\\
+ \|X\ket{1_z}\|^2&\le 2g^2/\delta^2+h^2/(3\delta)^2.
+\end{align}
+The factor two is the bosonic enhancement of the second target photon. Since $2+(40/399)^2/9<9/4$, put $x=3g/(2\delta)$, so $\|X\|\le x$. In particular the near-window term $L$ vanishes. On a vector of fixed number $n$, the creation and annihilation parts have orthogonal outputs and $\|V\psi_n\|\le b\sqrt{2n+1}\|\psi_n\|$. The two columns of $X$ have numbers one and two; the resulting $VX$ columns have opposite number parity. It follows that $\|VX\|\le\sqrt5 b x$, not a global bound on the unbounded operator. Also $\|XW\|\le gx$ and $\|D(P-X)\|\le\kappa(1+2x)$.
+
+\begin{theorem}[Uniform untruncated photon-generation probability]\label{thm:v8certificate}
+Let $T=\pi/(2g)$, $g>0$, for the three-mode recoil model above. Define
+\begin{align}
+ \varepsilon &=2x+T\big[(\sqrt5 b+g)x+\kappa(1+2x)/2\big],\\
+ \mathcal L &=\kappa b^2 T^3/3.
+\end{align}
+Starting in vacuum, the unconditional probability for the desired recoiled-electron and one-target-photon state is at least
+\begin{equation}\label{eq:v8F}
+ \boxed{F\ge(1-\mathcal L-\varepsilon^2)_+.}
+\end{equation}
+This bound holds for the no-jump contribution alone, hence also for an underlying trace-preserving positive quantum evolution with that no-jump contribution. In particular the explicit enlarged CPTP construction above satisfies this hypothesis. It applies without a photon-number cutoff. The statement is for the indicated vacuum input; it is not a loss estimate for arbitrary incident photon states or an unconditional collection efficiency.
+\end{theorem}
+\begin{proof}
+The sector estimates above and Theorem~\ref{thm:v6window} give distance at most $\varepsilon$ from the ideal vector $-\ii\ket{1_z}$. The unnormalized no-jump state $\psi(t)$ starts in vacuum. At every finite number cutoff let $m(t)=\langle\psi,N\psi\rangle$. The Hamiltonian commutator with $N$ and nonpositive loss contribution give
+\[
+ \dot m\le 2|\langle\psi,a(f)\psi\rangle|\le 2b\sqrt{m}\|\psi\|\le 2b\sqrt m.
+\]
+The first inequality also holds for the projected annihilation and creation operators; they retain the number-commutator identity. Apply the bound to $\sqrt{m+\epsilon}$ and send $\epsilon\downarrow0$ to get $m(t)\le b^2t^2$. Since $\frac{\dd}{\dd t}\|\psi\|^2=-\kappa m$, integration gives survival norm squared at least $1-\mathcal L$. The finite-cutoff strong limit in Lemma~\ref{lem:v6dyson} preserves this lower bound on the norm. The component of $\psi(T)$ orthogonal to the desired normalized vector has squared norm at most $\varepsilon^2$, by orthogonal projection of the state difference. Subtracting from the norm squared proves \eqref{eq:v8F}. Additional Kraus terms cannot reduce the expectation of the target projection.
+\end{proof}
+
+\subsection{Exact arithmetic and a constructive high-efficiency limit}
+Choose units $\delta=1$. Replace $T$ by $11/(7g)$ and $\sqrt5$ by $9/4$ in the positive terms. The resulting lower bound is an exact rational number for rational $g,\kappa$. The bounds below are rounded decimal summaries, not the exact endpoints, which are in \texttt{verification\_v8.json}. With $g/\delta=r_0\downarrow0$ and $\kappa/\delta=10r_0^3$, the displayed state error is $O(r_0)$ and the survival loss is $O(r_0^2)$, so the target occupation tends to one. This is an explicit constructive family of the specified Hamiltonians with independently chosen optical couplings and decreasing loss. It is not an assertion that one actual material can supply arbitrarily small loss or coupling while retaining phase matching and guide length.
+\begin{center}\small
+\begin{minipage}{\linewidth}\centering
+\captionof{table}{Exact rational lower bounds for the infinite three-mode model. Values are rounded downward here.}
+\begin{tabular}{rrr}\toprule
+$g/\delta$&$\kappa/\delta$&$F$ lower (percent)\\\midrule
+$10^{-3}$&$10^{-8}$&99.9872548\\
+$10^{-4}$&$10^{-11}$&99.9998726\\
+$10^{-5}$&$10^{-14}$&99.9999987\\\bottomrule
+\end{tabular}
+\end{minipage}
+\end{center}
+Finite-sector numerical checks use the independent quadratic diagnostic $d_n=n(n-1)/2$ in normalized units. Three runs (35, 56 and 120 basis states) satisfy the analytic bound. At $g=0.001$, $\kappa=10^{-8}$, the 120-state diagnostic target occupation is $0.999989145359$; the exact rational bound is lower. The diagnostic is not needed for the proof and its high-order diagonal values are not the exact relativistic dispersion. In SI units, using the V7 50 keV recoil frequency $\delta\simeq1.31933\times10^{10}\,\mathrm{s}^{-1}$, the first certificate requires $g\simeq1.31933\times10^7\,\mathrm{s}^{-1}$, $\Omega/2\pi\simeq8.399$ GHz, $T\simeq119.1$ ns and $\kappa\simeq132\,\mathrm{s}^{-1}$. At a photon energy of 1 eV, $\omega_0/\kappa\simeq1.15\times10^{13}$. At the nominal incident speed the transit distance is approximately 14.7 m. These are resource requirements, not achieved device specifications. The much smaller recoil ratio is obtained by changing the model vertex, not by keeping the V7 field fixed. Neither the actual Maxwell spectrum nor the common momentum-transfer assumption, end apertures, phase stability, other electronic excitations, guide loss, nor extraction port have been certified for this network. One 1 eV photon at 50 keV can represent at most $2\times10^{-5}$ of the incident kinetic energy, even at unit probability, before auxiliary inputs are counted.
+
+\section{V8: Covariant stationary extended-charge stress and mass ledger}
+\label{sec:v8stress}
+V7 identifies the inadequacy of a preferred-frame rigid Gaussian family. We now construct a conserved relativistic stress-energy tensor for a uniformly moving, Lorentz-contracted extended charge, explicitly including the stresses omitted in the classical electromagnetic $4/3$ problem. This is a classical construction and does not solve accelerated self-consistent motion or quantum renormalization. We use the same rest density $\rho(r)=e(2\pi\sigma^2)^{-3/2}e^{-r^2/(2\sigma^2)}$, with Coulomb field $E_r(r)=Q(r)/(4\pi\epsilon_0 r^2)$, $Q(r)=4\pi\int_0^r s^2\rho(s)\dd s$. Reversing charge sign reverses both factors in the force density. In the static frame the symmetric electromagnetic tensor has $T_{\rm EM}^{00}=\epsilon_0 E^2/2$, $T_{\rm EM}^{0i}=0$, and
+\[
+ T_{\rm EM}^{ij}=\epsilon_0(\tfrac12 E^2\delta^{ij}-E_iE_j),\qquad \partial_j T_{\rm EM}^{ji}=-\rho E_i.
+\]
+Define the isotropic matter stress $p_s(r)$ and rest energy density $u_s(r)$ by
+\[
+ p_s(r)=-\int_r^\infty\rho(s)E_r(s)\dd s,\qquad u_s(r)=-p_s(r).
+\]
+Then $p_s\le0$, $p_s'=\rho E_r$, and $T_s^{ij}=p_s\delta^{ij}$, $T_s^{00}=u_s$, $T_s^{0i}=0$. The matter tensor satisfies the dominant energy inequality in its rest frame ($u_s\ge|p_s|$); no equation of state or dynamical material realization is claimed. The electromagnetic and matter tensors cancel their spatial divergences exactly. Both have zero time derivative and energy flux in this frame, so the total tensor is locally conserved. Its Lorentz transform yields a conserved uniformly translating tensor and current with a Lorentz-contracted density; this differs from V7's lab-rigid Gaussian.
+
+\begin{theorem}[Exact covariant uniform-motion mass ledger]\label{thm:v8stress}
+For the constructed stress and Gaussian rest charge, write $U_0=e^2/(8\pi^{3/2}\epsilon_0\sigma)$. Then $\int p_s\dd^3x=-U_0/3$, $\int u_s\dd^3x=U_0/3$, and the boosted total energy-momentum is
+\[
+ \boxed{(U/c,P_\parallel)=\frac{4U_0}{3c}\gamma(1,\beta).}
+\]
+More generally with the same isotropic equilibrium stress and any integrable static matter energy density satisfying $u_s\ge|p_s|$, the rest energy is at least $4U_0/3$ and the total energy-momentum transforms as a four-vector. If it is required to equal a fixed positive rest energy $mc^2$ using only additional nonnegative rest energy, then necessarily
+\[
+ \sigma\ge \frac{e^2}{6\pi^{3/2}\epsilon_0mc^2}.
+\]
+This is a bound on the specified classical stress-balanced Gaussian matter family, not a lower bound on the physical radius of a quantum electron.
+\end{theorem}
+\begin{proof}
+For a static conserved integrable tensor with the stated spatial decay, integrate $\partial_j(x^k T^{ji})=T^{ki}$ over balls and let the radius tend to infinity. The surface term tends to zero since the Coulomb stress is $O(r^{-4})$ and the matter stress decays faster. Hence each total integrated spatial stress vanishes. By spherical symmetry $\int T_{\rm EM}^{ij}\dd^3x=\delta^{ij}U_0/3$, proving the pressure integral and energy lower bound. The same follows from integrating $p_s'=\rho E_r$ by parts and using the electrostatic virial identity. For a boost along one axis, a static rest tensor has integration volume $\dd^3x=\dd^3x'/\gamma$ on a laboratory constant-time slice. Lorentz transformation then gives
+\begin{align}
+ U_{\rm EM}(v)&=\gamma U_0(1+\beta^2/3),& cP_{\rm EM}(v)&=\gamma\beta(4U_0/3),\\
+ U_s(v)&=\gamma(U_s(0)-\beta^2U_0/3),&cP_s(v)&=\gamma\beta(U_s(0)-U_0/3).
+\end{align}
+Summing cancels the stress terms and gives $(U,cP_\parallel)=\gamma(U_0+U_s(0))(1,\beta)$. For the chosen $u_s=-p_s$, $U_s(0)=U_0/3$. The final radius inequality follows by inserting the Gaussian $U_0$ into $mc^2\ge4U_0/3$; units are lengths.\end{proof}
+Four boost checks and an independent radial integral of $p_s$ agree with these exact identities; the computed minimum rest standard deviation for an electron mass is about $1.05990\times10^{-15}$ m under the stated classical positivity assumptions. A formal subtraction of $4U_0/(3c^2)$ now removes the divergent four-vector for the saturated family, unlike the V7 noncovariant rigid profile. But adding negative bare rest energy is not a stable positive-energy matter construction; the theorem provides no uniform positivity or well-posed accelerating family as $\sigma\to0$. Neither the classical stress balance nor an electromagnetic mass counterterm proves existence of nonperturbative renormalized QED. The distinction between classical stress balance and quantum Ward identities remains essential \cite{jackson,spohn,qed}.
+
+\section{V8: Sharp finite-time collinear radiation budget and kinetic-resource optimum}
+\label{sec:v8radiation}
+We address a complementary finite-time energy constraint, using the standard Liénard radiation formula for a prescribed smooth timelike trajectory in vacuum without incoming radiation. Its radiated energy at infinity is not a separate instantaneous mechanical friction term; bound-field (Schott) energy and external work must be treated in the full endpoint ledger. For collinear motion with momentum $p(t)=m\gamma(t)v(t)$, $\dot p=m\gamma^3\dot v$. The Liénard power is exactly
+\[
+ P_{\rm rad}=\frac{e^2}{6\pi\epsilon_0c^3}\gamma^6\dot v^2=\frac{\tau_e}{m}\dot p^2,\qquad \tau_e=\frac{e^2}{6\pi\epsilon_0mc^3}.
+\]
+\begin{theorem}[Sharp prescribed-path radiation budget]\label{thm:v8rad}
+For $T>0$ and prescribed collinear endpoint momenta $p_0\ge p_f\ge0$, the infimum over absolutely continuous momentum paths with square-integrable derivative is
+\[
+ E_{\rm rad,min}=\frac{\tau_e}{mT}(p_0-p_f)^2.
+\]
+The affine momentum path attains it in this path class. If smooth zero-acceleration endpoints are additionally required, the same infimum is approached by smooth tapers of the constant derivative (no uniform jerk constraint). For the kinetic-minus-radiation resource objective, let $K(p)=\sqrt{m^2c^4+c^2p^2}-mc^2$ and impose $0\le p_0-p_f\le X$ with $0<X\le p_0$. The unique optimum over $p_f$ is given by the smaller of $X$ and the unique interior root $x_*$ on $(0,p_0)$ of
+\[
+ v(p_0-x_*)=2\frac{\tau_e}{mT}x_*.
+\]
+The supremum of $K(p_0)-K(p_f)-E_{\rm rad}$ is $K(p_0)-K(p_0-x)-\tau_ex^2/(mT)$ for this $x$.
+\end{theorem}
+\begin{proof}
+Cauchy--Schwarz gives $\int_0^T\dot p^2\dd t\ge(p_0-p_f)^2/T$ with equality for constant derivative. Smooth tapers of duration tending to zero at the endpoints with the derivative integral fixed converge in $L^2$ to that constant, proving the constrained infimum. For fixed decrement $x$, the upper resource function is $G(x)=K(p_0)-K(p_0-x)-\tau_ex^2/(mT)$. Its derivative is $v(p_0-x)-2\tau_ex/(mT)$ and its second derivative is $-K''(p_0-x)-2\tau_e/(mT)<0$. The derivative is positive at zero and negative at $p_0$. Therefore its unique unconstrained maximum is the stated root, clipped by the decrement limit. A prescribed force-rate cap on $|\dot p|$ may be included via $X\le F_{\max}T$ in the absolutely continuous class; if the cap is saturated and smooth zero endpoints are also imposed, this endpoint decrement is only a limiting resource, not a feasible smooth maximizer.\end{proof}
+This variational result treats all escaped vacuum radiation as an unusable loss in the resource objective. For a device that redirects radiation into a desired optical mode, the appropriate Maxwell field and reservoir fluxes must instead be evaluated; adding the vacuum formula to a separate FEL loss already representing the same radiation would double count. It is neither a new radiation-reaction equation nor an attainability proof for a self-consistent FEL. Only with zero net auxiliary work and unchanged nonkinetic endpoint storage can the kinetic-minus-escaped-radiation objective bound a useful energy output under the declared loss assignment. Under these restrictions a nonzero finite decrement and finite $T$ preclude exact unity efficiency in this model. The table uses nominal electron constants and high-precision arithmetic, not interval certification of physical constants or trajectories.
+\begin{center}\small
+\begin{minipage}{\linewidth}\centering
+\captionof{table}{Prescribed collinear path optimum: minimum resource deficit relative to incident kinetic energy, with $X=p_0$.}
+\begin{tabular}{rrrr}\toprule
+$K_0$ (keV)&$T$ (s)&$E_{\rm rad}$ (eV)&$1-\eta_{\rm resource}$\\\midrule
+50&$1.55\times10^{-8}$&$4.24065\times10^{-11}$&$8.48129\times10^{-16}$\\
+50&$10^{-12}$&$6.57300\times10^{-7}$&$1.31460\times10^{-11}$\\
+200&$10^{-12}$&$2.99709\times10^{-6}$&$1.49855\times10^{-11}$\\\bottomrule
+\end{tabular}
+\end{minipage}
+\end{center}
+The small deficits illustrate that longitudinal vacuum radiation alone is not an explanation of the full FEL efficiency limit. Transverse undulator acceleration, modal conversion, beam emittance, collective effects, and wall-plug energy are separate requirements. The V7 phase-aligned envelope optimization remains a different, separately proved model; no unproved equality between these two resource problems is used.
+
+\section{V8: Exact time-and-dose constrained metrology across randomized pass counts}
+\label{sec:v8metro}
+V7 maximized a single pass count subject to a per-incident loss cap. We now allow independent, classically tagged randomized protocols and impose two average resources per incident electron: expected sample absorption flag and planned number of passes. The tag is known; it carries no unknown-phase information. The total local QFI per incident electron is the average of the conditional QFIs because the tag probabilities are independent of the unknown phase. No adaptive entangled probe or unknown-phase global unwrapping is assumed.
+
+For the V7 two-path model put $u=a^{2m}$, $k=1-u$, $C=4m^2 V^{2m}u$ and $F_m(s)=Cs(1-s)/(1-ks)$, $d_m(s)=ks$, $m\ge1$, $0\le s\le1$. The pass-count resource is $m$ even if a lost electron terminates early; it models preallocated instrument time. Also allow a skipped protocol with all resources and QFI zero. We take $0<a<1$, $0<V\le1$. For a dose price $\lambda\ge0$, the strictly concave function $F_m(s)-\lambda ks$ has maximizer $s=0$ if $\lambda k\ge C$, and otherwise
+\begin{align}
+ B_m&=C/k^2,& x_m&=\sqrt{u/(1-\lambda/B_m)},&s_m&=(1-x_m)/k,\\
+ J_m(\lambda)&=B_m(1+u)-\lambda-2\sqrt{(B_m-\lambda)B_m u}.
+\end{align}
+For the boundary case $J_m=0$. Indeed, substitution of $x=1-ks$ gives $F_m= B_m[(1+u)-x-u/x]$ and $F_m''(s)=-2Cu/(1-ks)^3<0$. At $s=0$ the first derivative of the priced objective is $C-\lambda k$; at $s=1$ it is strictly negative. In the interior case $u<x_m<1$, giving the formula. At $\lambda=0$ it reduces to V7's unconstrained sample weight.
+
+\begin{theorem}[Global supporting-price certificate]\label{thm:v8metro}
+For dose and time budgets $D,\bar m\ge0$, any allowed randomized protocol satisfies
+\[
+ \boxed{\overline F\le \lambda D+\mu\bar m+\sup_{m\ge0}(J_m(\lambda)-\mu m),}\qquad \lambda,\mu\ge0.
+\]
+If a mixture of pass counts attaining the displayed supremum uses the priced optimal sample weights and meets the two positive-price budgets with equality, then it is globally optimal in this randomized protocol class. If the only maximizing pass counts are two distinct positive integers, and both weights are strictly concave optima, a specified mean pass count between them fixes the unique optimal mixture over protocol pairs.
+\end{theorem}
+\begin{proof}
+For every protocol $F_m(s)-\lambda d_m(s)-\mu m\le J_m(\lambda)-\mu m$. Average and use both resource constraints and nonnegative prices. A mixture supported on maximizers at their optimal sample weights saturates the inequality when the active budgets bind. Strict concavity and strict inequality for every other pass count force equality protocols to have that support and those sample weights; the mean pass count fixes the two probabilities. The supremum is finite since $J_m\le4m^2(aV)^{2m}$ and $\mu\ge0$, with a zero skipped option.\end{proof}
+
+For an exact example use $a^2=19/20$, $V=99/100$, $\lambda=50$, and define the algebraic price $\mu=J_{26}(50)-J_{25}(50)$. Exact Fraction comparisons and outward integer square-root intervals of width $10^{-30}$ prove that $\mu>0$ and only $m=25,26$ maximize $J_m-\mu m$ over all nonnegative integers. Specifically the code scans to $M=100$ and bounds the tail by $4(M+1)^2(aV)^{2(M+1)}$ using the decreasing ratio. All omitted integers have a strict gap, and all other scanned counts including zero are strictly below the common maximum. Algebraic budget definitions are $D=(d_{25}+d_{26})/2$, $\bar m=51/2$, with $d_j=1-x_j$ at the specified price. Thus a half-half mixture is an exact global optimum in the declared resource class, not merely a numerical convex-program result. The two budget values were selected constructively from this supporting price, not supplied as instrument specifications.
+\begin{center}\small
+\begin{minipage}{\linewidth}\centering
+\captionof{table}{Supporting-price optimizer, rounded values. The exact comparison uses rational outward square-root bounds.}
+\begin{tabular}{rrrr}\toprule
+$m$&sample weight&dose&QFI per incident electron\\\midrule
+25&0.63122286&0.45612822&179.57259401\\
+26&0.63728169&0.46934516&184.05148804\\
+mixture&---&0.46273669&181.81204102\\\bottomrule
+\end{tabular}
+\end{minipage}
+\end{center}
+This closes one global metrology resource optimization for independent phase channels. Actual semiconductor sample contrast, displacement or dose damage, count-rate constraints, calibration, and global multiparameter estimation remain external to the model.
+
+\section{V8: Integrated design, verification, and unresolved obligations}
+\label{sec:v8ledger}
+Gaussian operations enter through the rest charge, beam profiles and their normalization, not as a proof of regulator removal. The previous periodic $T^3$ Fourier setting remains a regulator, and the $\mathbb Z_2$ involution here pairs the coupled-resonator frequencies without assuming a M\"obius boundary. Solid-torus optical loops from earlier sections remain possible implementations, but no geometric or topological property alone proves the required electron vertex. The three-resonator construction may be interpreted as a coupled-mode blueprint; no full-wave solve of the actual three-dimensional structure is present. The classical boosted stress solution is in $\mathbb R^3$ and does not alter the periodic or quantum proofs.
+\begin{center}\small
+\begin{minipage}{\linewidth}\centering
+\captionof{table}{V8 audit ledger. CLOSED refers only to the stated mathematical propositions.}
+\begin{tabular}{@{}p{.30\linewidth}p{.64\linewidth}@{}}\toprule
+Task&Result and precise boundary\\\midrule
+V7 verification audit&Four boundary residual logging values corrected; original data and code retained. No interval Maxwell eigenvalue certification.\\
+Near-mode control&Shared proportional-drive upper bound proved. Actual spectator vertex of V7 remains uncomputed.\\
+Multimode transfer&Infinite recoil Fock certificate with number-dependent photon loss, three optical modes sharing the recoil harmonic. Exact rational lower bounds. Real structure matching OPEN.\\
+Covariant self energy&Conserved static extended-charge matter plus field tensor and its exact uniform-motion Lorentz boost. Accelerated point-particle and full quantum renormalization OPEN.\\
+FEL energy resource&Sharp collinear vacuum radiation path variational bound. Actual FEL controllability, Maxwell flux and beam dynamics OPEN.\\
+Metrology&Global time-and-dose price certificate for independent tagged randomized repeated passes. Actual sample and device, general adaptive or entangled protocols OPEN.\\\bottomrule
+\end{tabular}
+\end{minipage}
+\end{center}
+The reproduction code uses elementary linear algebra, ordinary quadrature, high-precision scalar arithmetic and exact integer/rational inequalities. No GitHub specialist workflow or Deepnote computation was performed. These results do not require a specialist solver for their mathematical proofs. A real open-device Maxwell, material and electron-transport solver would require a common, specified spatial design and validated dispersive response under bias, and would have to bound all longitudinal and transverse current vertices, radiation ports and residual interactions. The current coupled-mode blueprint supplies frequency and coupling targets, not such a validated common spatial design. Physical and experimental verification are not inferred from these computations. The full original physical-efficiency target and interacting cutoff-free QED remain NOT CLOSED.

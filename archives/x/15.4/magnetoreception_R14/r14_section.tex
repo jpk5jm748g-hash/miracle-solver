@@ -1,0 +1,59 @@
+\section{R14: adaptive fourth-order residuals, coupled-axis stability, and independent SPICE regression}
+\label{sec:r14}
+The internally verified R13 cumulative archive is the authority. All previous numerical inputs, candidates, results, sources, failed runs, and engineering reference drawings are retained. The separate R13 PDF has a different SHA-256 from the archived version; we retain the verified archived source as the manuscript authority. All new spin calculations use the same original-lifetime frozen R9 proxy. Native CRY4a parameter identification is not replaced by a numerical proxy.
+
+\subsection{Adaptive support completion with exact omitted-sector residuals}
+Write $\mathcal S$ for the set of nuclear sites carrying a nonidentity operator in the product basis of R10--R13. Each term of the local generator changes $\mathcal S$ by at most one site: the electron--nucleus commutator acts on one nuclear site, nuclear local terms on one site, and the electron, reaction and conformational terms on none. Consequently the generator applied to a trial supported on all $|\mathcal S|\le3$ plus any family $\mathcal U$ of four-site supports has residual supported on all $|\mathcal S|\le4$ plus the five-site supersets of $\mathcal U$. This inclusion is exact, not a truncation of a nonzero residual. In implementation each local nonzero transfer is checked against the full declared output support. The weighted residual formula of R11 remains applicable to any such trial.
+
+We selected four-site supports by the sum of normalized squared primal and dual residual contributions of the frozen R13 trial divided by the added coordinate count. This is a heuristic choice, not an optimality assertion. A budget of 60,000 additional coordinates selected seven sectors (bit masks 240, 135, 153, 149, 177, 180, 212 in the inherited nuclear-site order) for both directions. Total retained dimension is 266,592 and complete residual dimension is 2,103,552; the full two-environment dimension remains 23,887,872. The full-metric normal equations were iterated for 70 CG iterations per primal/dual candidate, initialized by R13. Every run reached the iteration cap rather than its tolerance. Only the exact integer residuals and rational sector inversions, not the floating solver's convergence, enter the enclosure.
+\begin{center}
+\begin{tabular}{lrr}\toprule
+Angle & Lower endpoint (rounded) & Upper endpoint (rounded)\\\midrule
+$0^\circ$ & 0.2728534696 & 0.4433058607\\
+$90^\circ$ & 0.2728619344 & 0.4429332039\\\bottomrule
+\end{tabular}
+\end{center}
+In particular the outward-rounded exact-rational contrast enclosure is
+\begin{equation}
+\boxed{-0.170444<\Phi_{90}-\Phi_0<0.170080.}
+\end{equation}
+Its unrounded width is 0.3405236606026753, a reduction of about 7.76 percent relative to R13 and 82.97 percent relative to the original probability interval. It includes zero. A frozen-input verification run recomputed every exact residual quadratic form and endpoint without a candidate solver; the results agree as rational numbers. The full fourth-order hierarchy and full Liouville inverse were not executed. This result improves the error certificate, not a percentage of biological completion.
+
+\subsection{Global mutual-inductance envelope for linear three-axis control}
+Let $R$ be a positive diagonal resistance matrix and $L=L^T\succ0$ any inductance matrix with the stated diagonal inductance bounds, including mutual terms of either sign. Retain the R13 PI, voltage actuator pole and current-sense pole. In the unsaturated small-signal model the characteristic condition away from zero and the real negative filter poles is
+\begin{equation}
+ \det\{R+sL+\operatorname{diag}(C_j(s))\}=0,\quad
+ C_j(s)=\frac{K_{p,j}+K_{i,j}/s}{(1+s\tau_{a,j})(1+s\tau_{s,j})}.
+\end{equation}
+\begin{theorem}[Robust coupled-axis small-signal stability]
+Assume the diagonal-axis model is Hurwitz and
+$R_j>K_{i,j}(\tau_{a,j}+\tau_{s,j})+K_{p,j}/4$ for all axes. Then the unsaturated coupled linear state model is Hurwitz for every symmetric positive-definite $L$ with those diagonal entries.
+\end{theorem}
+\begin{proof}
+For $s=i\omega$ and $\omega\ne0$, the real part of $C_j$ is
+\begin{equation}
+\frac{K_{p,j}(1-\omega^2\tau_{a,j}\tau_{s,j})-K_{i,j}(\tau_{a,j}+\tau_{s,j})}
+{(1+\omega^2\tau_{a,j}^2)(1+\omega^2\tau_{s,j}^2)}.
+\end{equation}
+The denominator is at least one and at least $\omega^2(\tau_{a,j}+\tau_{s,j})^2$, since its difference from the latter is $(1-\omega^2\tau_{a,j}\tau_{s,j})^2$. Thus the real part is bounded below by $-K_{i,j}(\tau_{a,j}+\tau_{s,j})-K_{p,j}/4$. The Hermitian real part of $i\omega L$ vanishes. The positive diagonal real part precludes a null vector at every nonzero imaginary frequency. At zero, the integrator equation gives zero sensed current, the sensor equation zero current, the coil equation zero voltage, and the actuator equation zero integrator state: no zero eigenvector exists. The convex interpolation from $\operatorname{diag}(L)$ to $L$ remains positive definite. The finite-dimensional state matrix depends continuously on the interpolation, so no eigenvalue can move into the right half plane without an imaginary-axis crossing. The diagonal R13 Routh certificate supplies the starting stability. This proves the claim.
+\end{proof}
+With the R13 exact decimal/rational envelopes, the minimum real-part margins for X, Y, Z are 26.311833, 29.267850 and 32.271368 ohms. For a prescribed current trajectory with $|i_j|\le0.5$ A and $|\dot i_j|\le0.5$ A/s, positive semidefiniteness implies $|L_{ij}|\le\sqrt{L_{ii}L_{jj}}$. Hence
+\begin{equation}
+|v_i|\le R_i/2+\tfrac12\sum_j\sqrt{L_{ii}L_{jj}}.
+\end{equation}
+The outward-rounded upper bounds are 16.797115, 18.868663, and 20.973004 V, within the specified 22 V command limit. This is a feedforward trajectory bound, not a general nonlinear transient bound. We simulated 104 linear cases (13 SPD correlation matrices, two paired R/L extrema, two pole extrema, two gain extrema) and 104 saturated simultaneous ramp reversals using those correlations, two paired R/L extrema and four sign patterns. The least negative sampled pole real part was $-96.5753\ \mathrm{s}^{-1}$, maximum sampled voltage 20.899578 V, maximum sampled current 0.500030785 A, and maximum endpoint error $4.489\times10^{-10}$ A. The saturation simulations are finite tests, not a proof of global nonlinear stability or actual hardware SOA. In particular the sampled current is slightly above the nominal 0.5 A command (below the 0.52 A modeled trip).
+
+\subsection{Drift-rejecting readout and calibrated intervention identifiability}
+For four equally spaced endpoint readings at times $0,h,2h,3h$ with assignments A,B,B,A, define
+\begin{equation}
+ \widehat\Delta=\frac{-Y_0+Y_1+Y_2-Y_3}{2}.
+\end{equation}
+If $\mathbb E Y_j=p_{a_j}+d(jh)$, constant and linear additive common drift cancel exactly. For twice differentiable drift with $|d''|\le M$, the residual bias is at most $Mh^2$: write the drift term as one half the difference of the first increments on $[0,h]$ and $[2h,3h]$, then integrate the derivative difference. This is sharp for quadratic drift. At $h=1$ s, a curvature acceptance limit of $0.1$ nT/s$^2$ gives 0.1 nT differential field bias, a separate operational gate rather than an achieved field error. The analogous yield-unit curvature must be independently calibrated. With independent bounded $[0,1]$ observations and $N$ divisible by four, Hoeffding gives a wrong-sign probability at most $\exp[-N(d-b)^2/2]$ if true measured contrast magnitude is at least $d>b$, and total drift bias is bounded by $b$. At the R13 reduced-proxy lower magnitude 0.0005430369, measured contrast gain $\eta$ and $b=\eta\,0.0005430369/4$, the exact rational sufficient count uses $N=4\lceil6/[4(d-b)^2]\rceil$ (since $\log 20<3$). Counts are recorded in \texttt{r14\_readout.json}. They apply to independent bounded observations of a calibrated reduced-proxy channel, not photons counted without accounting for gain, or native neurons.
+
+A two-path intervention design can use calibrated signed interventions $r,m\in\{-1,+1\}$ for radical-pair and mineral-path perturbations, with mean vector parameterized by the four columns $1,r,m,rm$. The design matrix $H$ has $H^TH=4I_4$ exactly. If the actual calibrated mixing matrix is $H+E$ with $\|E\|_2\le\varepsilon<2$, then its least singular value is at least $2-\varepsilon$ by the reverse triangle inequality. Inversion is unique, and additive observation error $z$ leads to parameter error at most $\|z\|_2/(2-\varepsilon)$. With $\varepsilon=0.2$ and $\|z\|_2=0.01$, the bound is $0.005556$; 1,000 seeded synthetic stress cases satisfy it. Unknown or uncalibrated mixing, untested receptor selectivity, interactions with visual and motor pathways, or absent interventions do not establish native causal effects. This is a quantitative qualification criterion for interventions, not actual animal or cellular evidence.
+
+\subsection{Actual public external solver run and preservation}
+A generic three-axis current-loop regression, with arbitrary public benchmark component values unrelated to the unpublished R14 design, was run on a standard public GitHub Actions runner. The new workflow is \texttt{public-coupled-rl-spice.yml} in the public solver repository. The actual job succeeded with ngspice 45.2. Commit \texttt{af494d3c59d402ca22333aa6ba6efe0ec1de9eb9}, run 49197473859, artifact 16710478944. The three final currents are 0.10000000, 0.10000000 and 0.09999999 A. All 5,021 time rows were independently compared with the piecewise linear state-space solution; the maximum current difference is $4.684\times10^{-6}$ A. An eigenbasis propagation cross-check against direct matrix exponentials at eleven times differs by at most $1.51\times10^{-13}$ in the state coordinates. This is floating numerical comparison, not interval arithmetic. The solver regression passed its $10^{-6}$ A endpoint tolerance. The original artifact ZIP and all extracted input, waveform, environment, version, workflow, and solver logs are retained. The artifact SHA-256 matches the GitHub reported digest and every internal manifest entry passes. Public retention is 90 days; expiry 14 March 2027 UTC. No unpublished manuscript, native molecular input, or project-specific device parameters were transferred to the public repository. No private runner was used. Generic SPICE regression is not a vendor macro-model test of the R14 device; private project-specific SPICE, routed PCB, distributed thermal FEM and installed calibration remain open.
+
+\subsection{Native data and final scope}
+The published fourteen-nucleus dynamic study \cite{dynamic} specifies 19,060 frames separated by 50 ps, molecular electronic-structure tensors, subsequent filtering, and stochastic trace propagation. Its original full time-dependent tensor data were not obtained; publisher supporting DOI access again failed. The public MolSpin source is a solver implementation, not evidence that the authenticated native input arrays were acquired. The 2026 computational perspective \cite{mennucci} separates photochemistry, spin-dependent kinetics and structural signal formation. A model-level witness and an engineered reference instrument cannot identify the native transducer or its downstream neural gain from behavioral data alone. The earlier conflicting public turtle datasets remain unreconciled. R14 closes the stated coupled small-signal theorem, adaptive residual inclusion and exact residual computation, ABBA bound and calibrated factorial identifiability theorem, and generic external regression; it does not close the full-model integrated sign, native fourteen-nucleus reproduction, vendor-specific hardware qualification or biological causal identification.

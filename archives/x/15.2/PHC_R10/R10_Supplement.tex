@@ -1,0 +1,81 @@
+\section{R10 exact illumination optimum and rational inversion}
+For the positive parameters of Section R10, put $r=R_A/(2V_T)>0$, $c=\exp[E_{\rm rev}/(2V_T)]>1$ and $h_b(J)=J/b+\sqrt{1+(J/b)^2}$ for $b>0$. Thus $H=c\exp(rJ)h_{2j_a}h_{2j_c}$. For $J\ge0$, $h_b>0$, $h_b'>0$, $h_b''=b^{-2}(1+(J/b)^2)^{-3/2}>0$. The exponential is positive, strictly increasing and strictly convex. Differentiating the product twice proves $H',H''>0$, hence $D',D''>0$; also $D(0)>0$. Define $Q(J)=JD'(J)-D(J)$; $Q(0)=-D(0)<0$ and $Q'(J)=JD''(J)>0$ for $J>0$. Since $H'/H\ge r$, $Q(J)=J_0[H(J)(JH'/H-1)+1]>0$ for $J\ge1/r$. The intermediate-value theorem and monotonicity yield a unique positive root. Differentiating $J/(J+D)$ shows that the sign of its derivative is the opposite of the sign of $Q$. Consequently the critical point is the global maximum and clipping to a finite current cap is exact. The strictly increasing $I(J)$ maps the current interval to the irradiance interval; the positive-current branch exists for $I>I(0)$. No statement is made about the dynamical stability of a real diode circuit or the persistence of constant material parameters over irradiance.
+
+For a target fraction $\eta_t\in(0,\eta_*)$ the two roots of $\eta(J)=\eta_t$ are unique on either side of the maximum when the upper branch extends past the second root. This is the case for the declared nominal interval. Between them the target holds. A target above $\eta_*$ is impossible in that model, and an exactly equal target is attained at the maximum. The proof applies only to the specified monotone load and the positive parameters, especially $n=2$ and $R_A>0$. We have not extended convexity to arbitrary nonideal loads or time-varying kinetic parameters.
+
+The numerical inversion uses the sign of
+\[
+ \frac{Q(J)}{J_0H(J)}=J\left[r+\frac{1}{\sqrt{(2j_a)^2+J^2}}+\frac{1}{\sqrt{(2j_c)^2+J^2}}\right]-1+H(J)^{-1}.
+\]
+All endpoints are computed with rational interval arithmetic on the inherited outward grid $10^{-40}$. Exponentials are range reduced with Taylor remainder enclosure, square roots use outward integer bounds and $\pi$ is enclosed by Machin's arctangent formula. Bisection endpoints are retained only after a strict interval-sign test; stopping widths are at most $10^{-13}$ in current density. The exact fractional endpoints and rounded display data are in \texttt{verification/r10\_exact.json}; the finite decimal input point is not a certified Maxwell value. This computation does not require external solvers. The photon-voltage and standard-Gibbs conventions reproduce R9 exactly. At the optimum, $I(J_*)<1000$ and both transport-budget lower bounds exceed $J_*$, so the model-level maximum is admissible. For all $\beta\le\beta_U$, $\eta(J;\beta)\le\eta(J;\beta_U)$ pointwise and any admissible $J$ in the smaller-$\beta$ system is admissible at $\beta_U$ under the same upper irradiance/current constraints. The $\beta_U$ row of the Main is therefore a rigorous upper relaxation for the fixed load, not an asserted feasible optical point.
+
+An independent accounting identity is
+\[
+\begin{split}
+ 1={}&(1-A)+(1-p)A+\frac{V_\gamma}{I}D(J)
+ +(1-f)\frac{V_\gamma J}{I}\\
+ &+f\frac{(V_\gamma-E_{\rm rev})J}{I}+\eta_G.
+\end{split}
+\]
+It follows solely from $pAI=V_\gamma[J+D(J)]$ and $\eta_G=fE_{\rm rev}J/I$. All terms are nonnegative for $V_\gamma\ge E_{\rm rev}$, $A,p,f\in[0,1]$. The expression partitions incident photon-energy credits, not actual heat. In particular $1-A$ includes reflection, transmission and other absorption, and $V_\gamma-E_{\rm rev}$ is not a measured thermal loss. A physical first-law heat partition still needs actual enthalpy, reaction and local loss data. The product formula on area $\mathcal A$ is $\dot n_{H2}=fJ\mathcal A/(2F)$; the oxygen counterpart is half that rate if net stoichiometry holds. These definitions prevent a quantum capture probability or photocurrent from being mislabeled as chemical yield.
+
+\section{R10 mixed-boundary three-dimensional periodic diffusion proof}
+Let $\mathbb T^2_s$ denote a square flat torus of period $s>0$. For fixed $g_*\in L^\infty$ nonnegative, there exists a unique weak harmonic solution $u_*$ of
+\[\Delta u_*=0,\quad u_*(x,L)=0,\quad -D_s\partial_z u_*(x,0)=g_*(x).\]
+Indeed the energy form on periodic $H^1$ functions vanishing at the top is coercive by the vertical Poincar\'e inequality; the trace functional $\int g_*v$ is bounded. Lax--Milgram gives the solution; testing with its negative part proves $u_*\ge0$. For smooth data the nonzero horizontal Fourier coefficients with $q=2\pi|\mathbf n|/s$ are
+\[ (u_*)_{\mathbf n}(z)=\frac{(g_*)_{\mathbf n}}{D_s}\frac{\sinh(q(L-z))}{q\cosh(qL)},\qquad (u_*)_0(z)=\frac{\bar g_*(L-z)}{D_s}.\]
+The formula extends by weak approximation. In particular the bottom mean-zero trace is $D_s^{-1}\int_0^\infty K_L(t)P_t(g_*-\bar g_*)\,\dd t$, where $P_t=e^{t\Delta_{\mathbb T_s^2}}$ is the periodic heat semigroup and
+\[ K_L(t)=\frac2L\sum_{m\ge0}\exp[-((m+\tfrac12)\pi/L)^2t].\]
+The identity follows by expanding the one-dimensional Neumann--Dirichlet resolvent in the orthonormal cosine basis. At the bottom each eigenfunction squared is $2/L$, and the boundary resolvent multiplier is $\tanh(qL)/q$ (limit $L$ at $q=0$). Poisson summation on the shifted Gaussian yields
+\[ K_L(t)=\frac1{\sqrt{\pi t}}\left[1+2\sum_{j\ge1}(-1)^j\exp(-j^2L^2/t)\right].\]
+The alternating sum in brackets is at most one; the original positive series ensures $K_L\ge0$. Therefore $K_L(t)\le(\pi t)^{-1/2}$ at all $t>0$.
+
+Write $h=g_*-\bar g_*$, $M=\|h\|_\infty$ and $t_0=s^2/(4\pi^2)$. Positivity and conservation of the heat kernel give $\|P_t h\|_\infty\le M$. For $t\ge t_0$, $a=t/t_0\ge1$, Fourier coefficient absolute values are bounded by $M$, hence
+\[\begin{split}
+ \|P_t h\|_\infty/M&\le\sum_{\mathbf n\ne0}e^{-a|\mathbf n|^2}\\
+ &\le \left(1+\frac{2e^{-a}}{1-e^{-a}}\right)^2-1\le16e^{-a}.
+\end{split}\]
+The first inequality is trivial when $M=0$ by treating that case separately. For the last inequality use $e^{-a}\le1/2$. Integrate using the vertical kernel bound, with $t^{-1/2}\le t_0^{-1/2}$ on the tail, to obtain
+\[\left\|(u_*)_{\rm bottom}-\bar g_* L/D_s\right\|_\infty\le
+ \frac{M\sqrt{t_0}}{D_s\sqrt\pi}(2+16/e)<\frac{sM}{D_s}.\]
+The final strict inequality for $M>0$ follows from $2+16/e<8$ and $2\pi\sqrt\pi>8$. This is an explicit bounded operator estimate independent of $L/s$, including physically extreme ratios. The interior harmonic maximum principle (or the weak truncation test with the prescribed bottom/top Dirichlet trace) now gives $u_*\le(\bar g_* L+sM)/D_s$ on the whole cell. Bounded measurable data follow by smoothing on the torus, which preserves $\bar g_*$ and the $L^\infty$ envelope; weak convergence passes the bounds to the limit. If $M=0$, the solution is exactly linear in $z$.
+
+For the transient problem $\partial_t u=D_s\Delta u$, with zero initial increment, top value zero and prescribed bottom $0\le g(x,y,t)\le g_*(x,y)$, parabolic comparison gives $0\le u\le u_*$. In weak form use the negative part of $u$ and positive part of $u-u_*$ in the two energy inequalities. The relevant outward normal at the bottom is $-\hat z$, so its normal derivative times $D_s$ is $g$; the sign is correct for injection into the domain. Integrating over the cell gives the exact storage balance $\dd\int_\Omega u/\dd t=\int_{z=0}g+\int_{z=L}D_s\partial_z u$ (top outward flux loss); at steady state the two boundary contributions cancel. These estimates require no actual meshing or fitting. They cover the stated single-phase diffusive geometry only.
+
+For the B disk source, $\phi=\pi(4.5/15)^2<1/2$ and $g_*=\bar g_*/\phi$ on the disk, zero elsewhere; hence the effective length in the estimate is $L+s(1/\phi-1)$. Its exact interval in metres is $[0.0004000380516476,0.0004000380516477]$ for the declared geometry. Multiplying by $J_c/(\nu_iFD_i)$ gives the concentration bound. A constructive current budget is $J_c\le b_c\nu_i FD_i/[L+sM/\bar g_*]$ for positive mean; the uniform-source case uses $L$ alone. The illustrative current target is $0.001(1000)/(fE_{\rm rev})$ and the R9 relaxed optical current cap is $1000A_U/V_\gamma$, $A_U=0.077031897945$. Inverting the length inequality yields the values in the Main. If a future measured flux envelope differs from the disk assumption, recompute $\bar g_*$ and $M$; neither the optical disk shape nor an averaged reaction rate alone proves the assumed spatial source envelope. Temperature, gas separation and true fluid motion remain independent physical problems.
+
+\section{R10 survival and extraction proof}
+For a carrier with baseline loss time $T$ distributed with survival $S(t)$, an independent exponential capture clock $C\sim\mathrm{Exp}(\kappa)$ gives $\Pr(C<T)=\int_0^\infty\kappa e^{-\kappa t}S(t)\,\dd t$. The same formula holds for a positive trace-nonincreasing finite-dimensional semigroup on transient carrier states, $S(t)=\Tr(e^{t\mathcal L_0}\rho_0)$, $\Tr\rho_0=1$: adding the scalar sink yields $e^{t(\mathcal L_0-\kappa\mathcal I)}=e^{-\kappa t}e^{t\mathcal L_0}$ exactly, so the capture flux integral is the displayed Laplace transform. In finite dimension it is $\kappa\Tr[(\kappa\mathcal I-\mathcal L_0)^{-1}\rho_0]$. No assumption that the baseline quantum dynamics is diagonal or exponential is needed for this identity. The capture sink is hypothetical; in a real interface it can modify the original dynamics, and such a modification would invalidate the independent-channel reduction.
+
+From monotonicity and $S(\tau)=1/2$, $S(t)\ge1/2$ for $t<\tau$, $S(t)\le1/2$ for $t>\tau$, and $0\le S\le1$. Integrating on the two intervals gives the claimed universal bounds. Their sharpness as infimum/supremum follows by taking survival curves that rapidly decrease from 1 to $1/2$ near zero and drop to 0 just after $\tau$ (lower), or stay at 1 until just before $\tau$, stay at $1/2$ until a very long time, then decrease to zero (upper). Choose monotone continuous approximants with the prescribed half-life exactly; dominated convergence under the capture weight gives the endpoints. Thus the half-life is genuinely insufficient to determine extraction.
+
+For the additional positive exponential-mixture restriction, write $S(t)=\int e^{-\gamma t}\,\dd\mu(\gamma)$ for a probability measure on nonnegative rates. For $Y=e^{-\gamma\tau}\in[0,1]$, $\mathbb E Y=1/2$ and by Tonelli
+\[ P_\kappa=\mathbb E f_a(Y),\quad f_a(y)=\frac{a}{a-\ln y},\quad f_a(0)=0.\]
+Its second derivative for $y>0$ is $a(2-a+\ln y)/(y^2(a-\ln y)^3)$, nonpositive if $a\ge2$. The chord through $(0,0),(1,1)$ bounds $f_a$ below by $y$, and Jensen bounds its expectation above by $f_a(1/2)=a/(a+\ln2)$. The upper is attained by the rate $\ln2/\tau$. For the lower endpoint, take a pair of rates approaching zero and infinity, adjusting weights so that $\mathbb E Y=1/2$ exactly. The resulting capture approaches 1/2; this remains a limiting result even if baseline decay to zero is required. If $a<2$, monotonicity in $\kappa$ bounds capture by its value at $a=2$, at most $2/(2+\ln2)<0.9$ in this class. Therefore $P_\kappa\ge0.9$ requires $a\ge9\ln2$, as claimed. The necessary rate and table intervals are rationally enclosed using $\ln2=2\sum_{j\ge0}(1/3)^{2j+1}/(2j+1)$ with the positive geometric tail majorant. The nominal literature half-life is an input example, not a measurement uncertainty interval. No bound above zero for device-level $p$ follows without independently validated injection, productive collection, countercharge and chemical branching.
+
+\section{R10 independent numerical reference and preservation audit}
+The periodic optical coefficient follows by integrating a plane wave over a disk: the angular integral gives $2\pi J_0(kr)$ (here $J_0$ denotes the Bessel function), and radial integration gives $2J_1(kr)/(kr)$ after normalizing by disk area. The Fourier matrix in the retained basis is $C_{ij}=C_{\mathbf G_i-\mathbf G_j}$. For a disk centered at half a pitch in each direction the phase is $(-1)^{m_x+m_y}$. This yields the analytic material convolution matrix, with the chosen finite Laurent-basis eigensystem and its matrix inverse. These are not a proven convergence accelerator for all discontinuous Maxwell geometries. Floating-point evaluation and modal truncation remain explicit. The direct volume check integrates the absorption quadratic form using this $C$ and the same reconstructed fields, so agreement with plane flux does not constitute an independent exact solution of Maxwell's equations.
+
+For the independent FEM manufactured test, let $x,y,z\in[0,1]$, $k=2\pi\sqrt2$ and $a=1/2$. The exact function is
+\[ u=1-z+\frac{a\cos(2\pi x)\cos(2\pi y)\sinh(k(1-z))}{k\cosh k}.\]
+Direct differentiation yields $\Delta u=0$, $u=0$ at $z=1$, homogeneous Neumann side boundaries and $-\partial_z u=1+a\cos(2\pi x)\cos(2\pi y)$ at $z=0$. The finite-element weak form $\int\nabla u\cdot\nabla v=\int_{z=0}gv$ therefore matches the manufactured solution. The side conditions are natural no-flux rather than explicitly identified periodic degrees of freedom; this particular even trigonometric solution satisfies both, which suffices for this independent mixed-boundary test. The reported $L^2$ errors use finite quadrature and the nodal maxima are not a continuum $L^\infty$ error certificate. The exact periodic-cell proof above does not use these numerical errors.
+
+\begin{table}[htbp]\centering\small
+\caption{Actual external output audit, no convergence interval implied.}
+\begin{tabular}{rrrr}\toprule
+B modes & $A_{\rm Au}$ & $A_{\rm FTO}$ & $|1-R-T-A_{\rm Au}-A_{\rm FTO}|$\\\midrule
+113&0.0349176600&0.0215781305&$1.648\times10^{-15}$\\
+221&0.0314385375&0.0216906391&$2.817\times10^{-15}$\\
+357&0.0346102206&0.0215865853&$1.762\times10^{-15}$\\\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[htbp]\centering\small
+\caption{Independent 3D P1 manufactured benchmark: quadrature-based $L^2$ and nodal error diagnostics.}
+\begin{tabular}{rrrr}\toprule
+DOF&$L^2$&nodal max&flux imbalance\\\midrule
+343&0.0022198914&0.0207718710&$2.321\times10^{-14}$\\
+2197&0.0006947201&0.0072646380&$8.494\times10^{-14}$\\
+15625&0.0001855771&0.0022433075&$1.171\times10^{-13}$\\\bottomrule
+\end{tabular}
+\end{table}
+The final B relative change is 0.09164 approximately, demonstrating that a tiny balance residual does not certify absorption convergence. The previous R9 canceled artifact stores the A comparison at 45, 113 and 221 modes. The original output bytes and actual scripts (including the timeout-limited attempt), new original output bytes and exact workflow YAML files are retained. The successful log archive contains all 15 targeted job log streams and their individual SHA-256, including failed and canceled jobs. A first retrieval attempt is preserved separately and was unsuccessful because the CLI refused terminal escape sequences; the second explicitly allowed their storage as raw bytes. Do not execute or directly render the ANSI sequences from logs. The preservation audit checks every recorded digest and ZIP integrity. No original output is replaced by a newly simulated value. Some early workflows only uploaded scalar data, so unavailable historical unexported fields are not claimed to have been recovered. Detailed identifiers are in the machine-readable external audit and status register. Reproduce the exact R10 results using \texttt{python code/r10\_certify.py}; reproduce the archive/solver-output audit using \texttt{python code/r10\_external\_audit.py}. The first uses only Python standard-library exact arithmetic. The latter audits genuine external output rather than rerunning a solver. The public jobs run the pinned specialized packages on GitHub standard Linux runners and the downloaded artifacts are copied into this package. No Deepnote, private research upload to the public solver, or paid solver used. The physical device remains unqualified.

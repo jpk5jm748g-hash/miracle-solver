@@ -1,0 +1,128 @@
+\FloatBarrier
+\section{R05: Certified nonsecular interacting spin transport}\label{sec:r05nonsec}
+The R04 fully secular null theorem does not imply a null for a finite nonsecular boundary-driven device. We give a constructive, certified nonzero witness including Hubbard interaction and a two-level vibration. This is a driven Markov model with flat occupations, not an exact autonomous finite-temperature continuum lead model. The geometry is a synthetic three-orbital spinful ring; the handedness test is an axial-vector reflection of its SOC coefficients, not a new molecular geometry computation.
+\begin{figure}[!ht]\centering\includegraphics[width=.98\linewidth]{figures/device_blueprint_r05.pdf}
+\caption{R05 conceptual nonsecular test circuit, generated before transport calculation. All electronic orbitals have two spin channels. The source couples to site 0 and the drain to sites 1 and 2; the vibration is a two-level coordinate with a reset bath. The four geometric tools are explicitly separated from the actual boundary drive. This is not a fabrication-ready mask.}\label{fig:r05blueprint}
+\end{figure}
+
+\subsection{Exact finite-model generator and stability}
+Use units $\hbar=1$ for evolution, and report spin flux in units of $\hbar/2$ per model time. On three sites the one-electron Hamiltonian has diagonal blocks $0,0.30,-0.20$ times $\Id_2$ and upper off-diagonal blocks
+\[
+ h_{01}=\Id+0.50\ii\sigma_x,\quad
+ h_{02}=0.70\Id+0.40\ii\sigma_y,\quad
+ h_{12}=0.90\Id+0.60\ii\sigma_z.
+\]
+The lower blocks are their adjoints. Define $\hat H=\sum h_{ij}c_i^\dagger c_j+U\sum_{j=0}^2 n_{j\uparrow}n_{j\downarrow}+0.70|1\rangle\langle1|+g_{\rm ep}(n_{0\uparrow}+n_{0\downarrow})\tau_x$, where $\tau_x$ acts on the two-level vibration. The full dimension is $2^6\times2=128$. The one-body blocks are time-reversal even; the density interaction and real vibrational coordinate preserve this symmetry. The dissipator is
+\begin{equation}
+ \mathcal L\rho=-\ii[\hat H,\rho]+\sum_{i=1}^{6}\{f_i\mathcal D[c_i^\dagger]+(1-f_i)\mathcal D[c_i]\}\rho
+ +\frac14\sum_{a=x,y,z}\mathcal D[\tau_a]\rho,\qquad
+ \mathcal D[L]X=LXL^\dagger-\tfrac12\{L^\dagger L,X\}.
+ \label{eq:r05gen}
+\end{equation}
+Here $f_i=13/25$ on the two source modes and $12/25$ on the four drain modes. The oscillator bath is a depolarizing reset, not an equilibrium phonon spectral density. The dissipative coupling is one inverse model time per electron mode. There is no energy secularization. Total electronic number need not be conserved within the device, but the generator is covariant under number rotations. The number-neutral operator sector contains $4\sum_{q=0}^6\binom6q^2=3696$ complex coordinates. Its trace-zero subspace is denoted $\mathcal X_0$.
+
+\begin{theorem}[Uniform coercivity and rational stationary-state certificate]\label{thm:r05coerce}
+For the generator \eqref{eq:r05gen}, any Hermitian number-preserving $\hat H$ (including arbitrary finite interactions of that form) satisfies
+\[
+ \operatorname{Re}\langle X,\mathcal LX\rangle_{\rm HS}\le-\frac{13}{25}\norm{X}_{\rm HS}^2\quad(X\in\mathcal X_0).
+\]
+There is a unique number-neutral stationary density $\rho_*$, and any trace-one number-neutral candidate $Y$ satisfies
+\[
+ \norm{Y-\rho_*}_{\rm HS}\le\frac{25}{13}\norm{\mathcal L Y}_{\rm HS}.
+\]
+The candidate need not be positive for this error estimate.
+\end{theorem}
+\begin{proof}
+At $f_i=1/2$, write $w_{2i-1}=c_i+c_i^\dagger$ and $w_{2i}=\ii(c_i^\dagger-c_i)$, the Hermitian unitary Majoranas. Each symmetric electron dissipator equals $\tfrac14(\mathcal D[w_{2i-1}]+\mathcal D[w_{2i}])$. On a Majorana monomial of even degree $k$, exactly $k$ Majorana conjugations reverse its sign. Thus the sum has eigenvalue $-k/2$. The identity has eigenvalue zero and every other even monomial has eigenvalue at most $-1$. Majorana monomials are Hilbert--Schmidt orthogonal (the nonidentity monomials are traceless, as follows by anticommuting with a suitable Majorana). Number-neutral operators are even. The Pauli reset has eigenvalue $-1$ on each traceless vibrational Pauli matrix and zero on its identity. Hence the product dissipator has a gap at least one on the entire even trace-zero sector. The Hamiltonian commutator is skew-adjoint for this inner product and contributes zero real part. Since $\norm{\mathcal D[c]}_{2\to2}\le2\norm{c}^2=2$, the occupation perturbation contributes at most $6\cdot4/50=12/25$ to the norm, leaving $13/25$. A finite CPTP semigroup admits a stationary density by compact time averaging; averaging that density over number rotations preserves stationarity. Subtracting two such densities and using coercivity proves uniqueness. Applying Cauchy--Schwarz to $X=Y-\rho_*$ gives the error bound. This proof does not assume the driven stationary density is time-reversal invariant.
+\end{proof}
+
+The drain excess particle flux is $J_c=\Tr(N_R\rho_*)-4f_R$, where $N_R=\sum_{i\in R}n_i$. In the $x$ spin basis its spin flux is $J_x=\Tr(O_x\rho_*)$, with $O_x=\sum_{j=1}^2(c_{j\uparrow}^\dagger c_{j\downarrow}+c_{j\downarrow}^\dagger c_{j\uparrow})$. The spin-independent injections cancel in the spin difference. A direct calculation using canonical anticommutation gives $\norm{O_x}\le2$ and $\norm{N_R}\le4$; therefore their Hilbert--Schmidt norms are less than 23 and 46 respectively. The excess ratio $P_x=J_x/J_c$ is defined for positive net particle flux; it is not a single-electron transmission probability.
+
+\subsection{Exact residual arithmetic and nonzero witness}
+The matrix $400\mathcal L$ in the occupation-number basis has Gaussian integer entries for the selected rational inputs. Vectorization is column-major. The fermionic signs are computed from the population of lower bits. The sparse numerical stationary solve is followed by rounding each Hermitian density entry to a Gaussian integer divided by $10^{13}$ and restoring the trace exactly. The real and imaginary integer matrix products give the residual $r$, with $\norm r_2$ bounded above by the ceiling of the integer square root of the sum of squared integer components. Every sparse integer product is guarded by a row-sum bound preventing signed 64-bit overflow; squared sums use arbitrary-precision Python integers. Matrix assembly uses exact Gaussian integer additions and multiplications in the exactly representable range of binary64, and an integer-entry check precedes the certificate. Coercivity gives the error in the exact stationary state; multiplying by the observable norm gives the final rational interval. The stored NPZ files contain the rounded candidates for independent reproduction. The certificate is not a bound on an omitted vibration or on material parameters.
+\begin{table}[!ht]\centering\small
+\begin{tabular}{rrrl}\toprule
+$U$ & $g_{\rm ep}$ & $J_c$ (sample) & Certified interval for $J_x$ (rounded outward)\\\midrule
+0 &0&0.0373868109&$[-0.006071092687,-0.006071092050]$\\
+0.30&0&0.0373506161&$[-0.006018349122,-0.006018348495]$\\
+0.30&0.25&0.0372653827&$[-0.005955661896,-0.005955660859]$\\\bottomrule
+\end{tabular}
+\caption{Actual local sparse solves and exact integer residual certificates. All currents are in model units. The independent noninteracting covariance Lyapunov solution agrees with the first certificate.}\label{tab:r05currents}
+\end{table}
+For $U=0.30,g_{\rm ep}=0.25$, the exact rational bound on the state error is $46837/2080000000000000$. The exact spin interval is
+\[
+ -\frac{12387776741827}{2080000000000000}\le J_x\le
+ -\frac{495510983493}{83200000000000}.
+\]
+The excess particle interval is $[0.0372653816799,0.0372653837517]$ (rounded outward), yielding $P_x\in[-0.159817548,-0.159817510]$. Consequently a nonzero spin flux in the interacting, vibration-coupled nonsecular model is established, not merely extrapolated from an elastic calculation. Reversing the axial spin components $x,z$ by conjugation with $\sigma_y$ on each site gives the reflected SOC Hamiltonian, with the same scalar leads and interactions. Covariance and uniqueness imply the opposite $x$-spin flux and identical particle flux. This is the model reflection operation, not a proof that a real molecular junction implements these hoppings. For a number-preserving Hamiltonian perturbation $\Delta H$, both generators share the coercivity bound and $\norm{\rho'_* -\rho_*}_{\rm HS}\le 2\norm{\Delta H}/\kappa$, $\kappa=13/25$, since $\norm{\rho_*}_{\rm HS}\le1$. The sign survives sufficiently small Hamiltonian errors, e.g. $\norm{\Delta H}\le 10^{-5}$ in model units.
+
+\subsection{Thermal-ancilla realization and finite-step limit}
+An individual incoming fermionic ancillary mode can be prepared in a genuine Fermi state with occupation $f=1/(1+\exp[\beta(\epsilon-\mu)])$. With $\beta=1,\epsilon=0,\mu_L=\log(13/12),\mu_R=-\log(13/12)$, these equal the occupations used above. For a mode $c$ and an ancillary mode $a$, use number-conserving exchange $\exp[-\ii\vartheta(c^\dagger a+a^\dagger c)]$. Fermionic operators are represented on the graded tensor product; in the charge-even reduced state sector the parity signs cancel in the jump products. In the occupation basis the exchange acts as the identity on vacuum and the doubly occupied state and a two-dimensional rotation on the one-particle sector. Tracing the diagonal ancillary state yields population relaxation $p\mapsto f+(p-f)\cos^2\vartheta$ and off-diagonal attenuation $\cos\vartheta$. Equivalently, including spectator modes, the Kraus terms have the same $cXc^\dagger,c^\dagger Xc$ gain terms and the diagonal number-projector no-jump terms as the amplitude-damping semigroup. Taking $\cos\vartheta=e^{-\tau/2}$ gives exactly the local gain/loss channel $e^{\tau(f\mathcal D[c^\dagger]+(1-f)\mathcal D[c])}$ on the even sector. The vibration reset is CPTP and is itself a convex combination of Pauli conjugations. A finite cycle combines these channels with Hamiltonian evolution $e^{-\ii\tau\hat H}$. This is an explicitly driven, repeatedly reset reservoir, not an autonomous continuum with KMS spectral rates at all molecular transitions; switching and preparation have an external energy ledger.
+
+\begin{proposition}[Finite-cycle stability]\label{prop:r05cycle}
+Let $\Phi_\tau$ be the product of the exact component channels of \eqref{eq:r05gen}, in any fixed order. With $M\ge\sum_j\norm{\mathcal L_j}_{2\to2}$ and $\epsilon_\tau=\tau^2 M^2 e^{\tau M}$, if $e^{-\kappa\tau}+\epsilon_\tau<1$, then the charge-neutral cycle has a unique invariant density $\rho_\tau$ and
+\[
+ \norm{\rho_\tau-\rho_*}_{\rm HS}\le
+ \frac{\epsilon_\tau}{1-e^{-\kappa\tau}-\epsilon_\tau}.
+\]
+\end{proposition}
+\begin{proof}
+The product and the exponential of the sum have the same zeroth and first Taylor coefficients; the norm of each series' higher terms is at most $(\tau M)^2 e^{\tau M}/2$, by the scalar exponential series and multinomial expansion. Coercivity gives $\norm{e^{\tau\mathcal L}|_{\mathcal X_0}}\le e^{-\kappa\tau}$. The product is CPTP and number covariant, so an invariant density exists after averaging. The strict contraction of differences implies uniqueness. Subtract $\Phi_\tau\rho_\tau=\rho_\tau$ and $e^{\tau\mathcal L}\rho_*=\rho_*$, apply the two bounds and $\norm{\rho_*}_{\rm HS}\le1$. This proves the claim.
+\end{proof}
+For the explicit witness $M=100$ is a conservative bound: the sum of the absolute one-body coefficients bounds the second-quantized Hamiltonian norm (each $c_i^\dagger c_j$ has norm at most one), the Hubbard sum contributes at most $0.9$, the vibration $0.7$ and its coupling $0.5$; the local electron and vibration dissipators contribute at most $12$ and $1.5$. Directly these bounds total less than 100 for the generator. At $\tau=10^{-10}$ in model time, $e^{\tau M}<2$ and $1-e^{-\kappa\tau}\ge\kappa\tau/2$, so the state error is at most $2M^2\tau^2/(\kappa\tau/2-2M^2\tau^2)<7.70\times10^{-6}$. The spin expectation $\Tr(O_x\rho_\tau)$ is therefore still strictly negative. The per-cycle drain spin transfer divided by $\tau$ tends to $J_x$, since each drain-mode occupation changes by $(1-e^{-\tau})(p-f_R)$ in its exchange step, and the intervening finite channel products tend uniformly to the identity. More explicitly, the spin flux of the four separate $x$-resolved drain exchanges differs from $\Tr(O_x\rho_\tau)$ by at most $4\sqrt{128}(e^{\tau M}-1)+2\tau$ (occupation-projector Hilbert--Schmidt bound and $0\le1-(1-e^{-\tau})/\tau\le\tau/2$). This is below $10^{-6}$ at the stated $\tau$ using $e^{\tau M}-1\le2\tau M$. Thus even the finite-cycle drain spin transfer is nonzero. The result supplies a physical ancilla implementation at a positive temperature without asserting the Markov model is a universal equilibrium phonon/electron bath. The extremely short guaranteed cycle is conservative and not a feasible clock specification.
+
+\FloatBarrier
+\section{R05: Fixed-linewidth spectral resource optimization}\label{sec:r05lip}
+\begin{theorem}[Linewidth derivative bound]\label{thm:r05lip}
+For a finite-dimensional elastic wide-band model with $\Gamma=WW^\dagger\succeq\gamma_0\Id>0$ and $r=\min(2m,2n)$, let $s(E)=\Tr(\Sigma tt^\dagger)$ for a fixed unit spin analyzer. Then $|s'(E)|\le8r/\gamma_0$. The same bound applies to $g'(E)$.
+\end{theorem}
+\begin{proof}
+Write $G=(E-H+\ii\Gamma/2)^{-1}$ and $S=\Id-\ii W^\dagger GW$. Accretivity gives $\norm G\le2/\gamma_0$. The optical identity $G\Gamma G^\dagger=\ii(G-G^\dagger)=G^\dagger\Gamma G$ follows by subtracting inverse matrices. It implies $\norm{GW},\norm{G^\dagger W}\le2/\sqrt{\gamma_0}$. Differentiation gives $S'=\ii W^\dagger G^2W$ and $\norm{S'}\le4/\gamma_0$. The two rectangular terms in the trace derivative each have magnitude at most $r\norm{t'}\norm t\norm\Sigma$, using rank $\le r$ and $\norm t\le1$ from unitarity. This proves the bound; the same proof uses $\Sigma=\Id$ for charge. The full broadening lower bound is an extra hypothesis, not a consequence of the trace budget alone.
+\end{proof}
+Let $C=2\pi AB/(A+B)$, $a=\min(2m,2\lfloor n/2\rfloor)$, and $L=8r/\gamma_0$. For equal positive reservoir temperatures and centered energy $E-\bar\mu$, the Fermi difference $w(E)=f_L(E)-f_R(E)$ is even about $\bar\mu$ and strictly decreases with distance from it when $\mu_L>\mu_R$ (write it as $\sinh[(\mu_L-\mu_R)/(2T)]/[\cosh((E-\bar\mu)/T)+\cosh((\mu_L-\mu_R)/(2T))]$). The spin numerator satisfies $|s|\le a$ and $\int |s|\le\int g\le C$. For $a=0$ or $C=0$ the integral vanishes. Otherwise define
+\begin{equation}
+ p=\min(a,\sqrt{CL}),\quad b=\frac{C/p-p/L}{2},\quad
+ u_*(E)=\min\{p,[p-L(|E-\bar\mu|-b)]_+\}.
+ \label{eq:r05trap}
+\end{equation}
+\begin{theorem}[Sharp Lipschitz relaxation]\label{thm:r05trap}
+Over all nonnegative $L$-Lipschitz spectra $u\le a$ with $\int u\le C$, the exact maximum of $\int wu$ is $\int wu_*$. In particular, $|\int ws|\le\int wu_*$. This upper bound is strictly less than the R04 discontinuous rectangular value when $C,a,L$ are positive and finite, at nonzero bias and positive temperature.
+\end{theorem}
+\begin{proof}
+Translate $\bar\mu$ to zero and symmetrize $u$ by averaging its values at opposite arguments, which preserves the integral, cap and Lipschitz bound. A nonnegative $L$-Lipschitz function of value $v$ at any point lies above a cone of integral $v^2/L$. Thus its peak is at most $\sqrt{CL}$ as well as $a$. The spectrum \eqref{eq:r05trap} has integral $2pb+p^2/L=C$. On the plateau $u-u_*\le0$, and on the positive half-line ramp $u-u_*$ is nondecreasing by Lipschitz continuity; beyond the ramp it is nonnegative. There is at most one change of sign from negative to positive on that half-line, unless the functions agree there. Since the integral of their difference is nonpositive, $\int_0^x(u-u_*)\le0$ for every $x\ge0$. Integrating against the strictly decreasing weight by parts proves the optimality. The discontinuous rectangle of height $a$ and width $C/a$ uniquely saturates the unconstrained area-cap rearrangement optimum up to null sets for strictly decreasing $w$. It cannot be equal almost everywhere to the continuous $u_*$, so the gap is strict. Finally $u=|s|$ obeys the same Lipschitz constraint and area bound. The proof is a closed spectral relaxation, not a construction of a rational scattering matrix equal to $u_*$. 
+\end{proof}
+\begin{figure}[!ht]\centering\includegraphics[width=.93\linewidth]{figures/bandwidth_r05.pdf}
+\caption{Actual quadrature and spectral plots for $m=1,n=2,\Gamma=\Id,A=2,B=4,T=0.5,\mu_L=-\mu_R=0.8$ in model units. The R04 rectangular relaxation has value 3.06126646, the R05 Lipschitz relaxation 3.06094371, and a causal on-shell Cayley family member about 1.52460355. These integrals omit the common spin-current factor $\hbar/(2h)$. The phase search and quadrature are numerical, not global or interval-certified.}\label{fig:r05lip}
+\end{figure}
+The Cayley witness uses the R02 reciprocal on-shell ideal matrix multiplied by a global phase near 0.94, $W=\Id_6$ and $H=-\ii(\Id-S_0)^{-1}(\Id+S_0)/2$ as before. Its charge budget used is 4.52297020, below $C=8\pi/3$. The upper bound is strict relative to the rectangle, but it need not be sharp among finite rational devices. A nonzero useful output and all preparation, source, analyzer, switching and bath costs must be specified before converting spin-current optimization into thermodynamic efficiency. The earlier entropy inequalities still apply only to their respective specified load classes.
+
+\FloatBarrier
+\section{R05: Electrode truncation and optical cluster certification}\label{sec:r05contact}
+The physical contact still requires a specified electrode and surface geometry. The following theorem supplies a controlled mathematical bridge from a finite principal-layer truncation to a semi-infinite electrode, without pretending that such a geometry was measured or supplied.
+\begin{theorem}[Positive-imaginary-energy surface self-energy error]\label{thm:r05contact}
+Let $H_e$ be a bounded self-adjoint block Jacobi Hamiltonian on sites $j\ge1$ with nearest-neighbor hopping norms at most $t>0$ and bounded on-site blocks. Let $H_e^{(N)}$ be its first $N$ blocks with open truncation, $g_\infty=P_1(z-H_e)^{-1}P_1^*$ and $g_N=P_1(z-H_e^{(N)})^{-1}P_1^*$, $z=E+\ii\eta$, $\eta>0$. Then
+\[
+ \norm{g_\infty-g_N}\le \frac{4t}{\eta^2}e^{-a_\eta(2N-1)},
+ \qquad a_\eta=\log(1+\eta/(4t)).
+\]
+For a device coupling $V$ to the first layer, multiply this by $\norm V^2$ to bound the self-energy error. The assertion is uniform in real $E$ at fixed $\eta>0$.
+\end{theorem}
+\begin{proof}
+Conjugate $H_e$ by a diagonal exponential weight $e^{\pm a_\eta j}$, first with a bounded truncated exponent and then increasing the truncation for the two fixed sites of interest. The diagonal part is unchanged, and the difference has operator norm at most $2t(e^{a_\eta}-1)=\eta/2$ by the sum of the two shift norms. The self-adjoint resolvent bound $1/\eta$ and a Neumann series give a bound $2/\eta$ for the weighted resolvent. Choosing the sign of the weight yields $\norm{P_i(z-H_e)^{-1}P_j^*}\le (2/\eta)e^{-a_\eta|i-j|}$; the proof also applies to disconnected and finite chains. Remove the bond between $N$ and $N+1$ and apply the resolvent identity between the full and disconnected resolvents. In the surface block only the factor linking $N+1$ back to 1 in the full chain and $1$ to $N$ in the disconnected chain survives. Multiplying their two exponential bounds by the bond norm $t$ proves the stated result. Contact congruence gives the self-energy inequality.
+\end{proof}
+For passive contacts at $z$ the central resolvent has norm at most $1/\eta$ by the sign of the imaginary self-energy. Therefore its full/truncated difference is bounded by $\eta^{-2}$ times the sum of contact self-energy errors. This is a usable finite-layer error criterion for any supplied bounded block-Jacobi discretization. For a scalar hopping-one chain, the retarded root $g=(z\mp\sqrt{z^2-4})/2$ is chosen with negative imaginary part and the finite surface value is the continued fraction $g_{j+1}=1/(z-g_j)$, $g_0=0$. The local code tests 20 layer/broadening combinations and 301 energies each. The estimate does not justify interchanging $N\to\infty$ with $\eta\downarrow0$ without extra limiting-absorption information, nor does it estimate the error of choosing an incorrect contact Hamiltonian.
+
+\begin{theorem}[Optical cluster perturbation bound]\label{thm:r05optic}
+Let $A$ be a finite Hermitian response matrix (e.g. a specified TDA matrix), and a circular contour of radius $R$ isolate a spectral cluster with distance $d>0$ to the spectrum. For Hermitian $\widetilde A=A+\Delta A$, $\norm{\Delta A}\le\epsilon<d$, the enclosed spectral projector satisfies
+\[
+ \norm{\widetilde P-P}\le \frac{R\epsilon}{d(d-\epsilon)}.
+\]
+For electric and magnetic transition vectors $u,v$ and their perturbations $\widetilde u,\widetilde v$, the change of the cluster pseudoscalar $\operatorname{Im}\langle u,Pv\rangle$ has magnitude at most
+\[
+ \norm u\norm v\frac{R\epsilon}{d(d-\epsilon)}+\norm{\widetilde u-u}\norm v+\norm{\widetilde u}\norm{\widetilde v-v}.
+\]
+\end{theorem}
+\begin{proof}
+The Riesz integral of the resolvent gives the projector; the difference of resolvents is the product of the two resolvents with $\Delta A$. The first norm is at most $1/d$ and the second at most $1/(d-\epsilon)$ by a Neumann series. The contour length is $2\pi R$. The scalar difference is split into projector, first vector and second vector differences and bounded by Cauchy--Schwarz, using $\norm{\widetilde P}\le1$. The cluster sum is independent of the basis within a degenerate cluster. The bound requires an actual operator-norm error estimate; SCF residual alone does not provide one between different physical approximations.
+\end{proof}
+The Gaussian basis correspondence is maintained in the molecular calculations; the $T^3$ construction is still a periodic bulk reference, not a topology of the molecule. Reflection by an improper spatial map is a $\mathbb Z_2$ involution and not proof of a M\"obius material. The ring's closed path gives an SU(2) holonomy as in the solid-torus section; it does not require identifying a literal toroidal molecular support. The new bounds rely on these precise domains, not on a forced geometric analogy.

@@ -1,0 +1,136 @@
+name: Public reciprocal port and isolated-defect reference checks
+on:
+  push:
+    paths: ['.github/workflows/public-bidirectional-port.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ports:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Meep independent outward-axis port projection
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-meep python3-numpy python3-scipy python3-matplotlib python3-h5py
+          dpkg-query -W python3-meep
+          mkdir -p evidence
+          /usr/bin/python3 - <<'PY' | tee evidence/ports.log
+          import meep as mp, numpy as np, json, os
+          mp.verbosity(0)
+          rows=[]
+          # Generic nondispersive straight guide, same public reference as earlier runs.
+          # No longitudinal mirror. Use the explicit outgoing axis at each port.
+          for res,ap,dp,after,kind in [(24,1.05,.60,60,'dipole'),(32,1.05,.60,60,'dipole'),(40,1.05,.60,60,'dipole'),(32,1.35,.75,80,'dipole'),(24,1.05,.60,60,'guided')]:
+              x=1.6;y=ap;z=ap-.15
+              par=mp.ODD_Y+mp.EVEN_Z
+              src=[mp.Source(mp.GaussianSource(1.35,fwidth=.40),component=mp.Ey,center=mp.Vector3())]
+              if kind=='guided':
+                  src=[mp.EigenModeSource(src=mp.GaussianSource(1.35,fwidth=.40),center=mp.Vector3(-1.45,0,0),
+                       size=mp.Vector3(0,2*y,2*z),direction=mp.X,eig_band=1,eig_parity=par,eig_match_freq=True)]
+              sim=mp.Simulation(cell_size=mp.Vector3(2*(x+.25+dp),2*(y+.25+dp),2*(z+.25+dp)),
+                   resolution=res,boundary_layers=[mp.PML(dp)],
+                   geometry=[mp.Block(size=mp.Vector3(mp.inf,.42,.30),material=mp.Medium(index=2.0))],
+                   sources=src,symmetries=[mp.Mirror(mp.Y,phase=-1),mp.Mirror(mp.Z,phase=1)])
+              def port(xp):return mp.ModeRegion(center=mp.Vector3(xp,0,0),size=mp.Vector3(0,2*y,2*z),direction=mp.X)
+              R=sim.add_mode_monitor(1.35,.2,3,port(x));L=sim.add_mode_monitor(1.35,.2,3,port(-x))
+              faces=[mp.FluxRegion(center=mp.Vector3(0,y,0),size=mp.Vector3(2*x,0,2*z),direction=mp.Y),
+                     mp.FluxRegion(center=mp.Vector3(0,-y,0),size=mp.Vector3(2*x,0,2*z),direction=mp.Y,weight=-1),
+                     mp.FluxRegion(center=mp.Vector3(0,0,z),size=mp.Vector3(2*x,2*y,0),direction=mp.Z),
+                     mp.FluxRegion(center=mp.Vector3(0,0,-z),size=mp.Vector3(2*x,2*y,0),direction=mp.Z,weight=-1)]
+              F=sim.add_flux(1.35,.2,3,*faces)
+              sim.run(until_after_sources=after)
+              pr,pl,side=[np.asarray(mp.get_fluxes(m)) for m in [R,L,F]]
+              total=pr-pl+side
+              def modes(mon,sign):
+                  q=sim.get_eigenmode_coefficients(mon,[1],eig_parity=par,direction=mp.NO_DIRECTION,
+                        kpoint_func=lambda f,b:mp.Vector3(sign*1.6*f,0,0),eig_resolution=2*res)
+                  return np.abs(q.alpha[0])**2,[[v.x,v.y,v.z] for v in q.kdom]
+              rr,kr=modes(R,1);ll,kl=modes(L,-1)
+              # Record both channels and signed wavevectors; do not clip or fit a scale factor.
+              row=dict(res=res,aperture=ap,pml=dp,after=after,kind=kind,frequency=mp.get_flux_freqs(R),
+                   right_flux=pr.tolist(),left_flux=pl.tolist(),side=side.tolist(),total=total.tolist(),
+                   right_modes=rr.tolist(),left_modes=ll.tolist(),right_kdom=kr,left_kdom=kl,
+                   symmetry_flux_error=(np.abs(pr+pl)/np.maximum(abs(pr),1e-30)).tolist() if kind=='dipole' else None,
+                   reflected_partner_beta=(2*rr[:,0]/total).tolist() if kind=='dipole' else None,
+                   right_net_ratio=((rr[:,0]-rr[:,1])/pr).tolist())
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+              assert np.isfinite(rr).all() and np.isfinite(ll).all() and np.min(total)>0
+              sim.reset_meep()
+          out=dict(solver=mp.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)
+          print('RESULT_JSON '+json.dumps(out),flush=True)
+          with open('evidence/ports.json','w') as f:json.dump(out,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ports-raw
+          path: evidence/
+          retention-days: 90
+  defect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: PySCF independent public hBN vacancy supercell spin comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip install 'pyscf==2.8.0'
+          mkdir -p evidence
+          pip freeze > evidence/versions.txt
+          python - <<'PY' | tee evidence/defect.log
+          import numpy as np,os,json,pyscf
+          from pyscf.pbc import gto,dft,scf
+          rows=[]
+          # Small public idealized hBN boron vacancy reference. Both sectors
+          # have the same charge; not an optical excitation or formation energy.
+          for n,mesh in [(2,[61,61,131]),(3,[81,81,131])]:
+              a=2.5; A=np.array([[n*a,0,0],[-n*a/2,n*a*np.sqrt(3)/2,0],[0,0,15.]])
+              sy=[];f=[]
+              for i in range(n):
+                  for j in range(n):
+                      if (i,j)!=(0,0):sy.append('B');f.append([i/n,j/n,.5])
+                      sy.append('N');f.append([(i+2/3)/n,(j+1/3)/n,.5])
+              f=np.array(f); xyz=f@A
+              dirs=[]
+              for i,(s,fr) in enumerate(zip(sy,f)):
+                  if s!='N':continue
+                  d=min([(fr-np.array([j,k,.5]))@A for j in [-1,0,1] for k in [-1,0,1]],key=np.linalg.norm)
+                  if np.linalg.norm(d)<1.5:dirs.append((i,d/np.linalg.norm(d)))
+              assert len(dirs)==3
+              for i,d in dirs:xyz[i]+=.03*d
+              for spin in [2,0]:
+                  cell=gto.M(atom=list(zip(sy,xyz)),a=A,unit='Angstrom',pseudo='gth-pbe',basis='gth-szv',mesh=mesh,charge=-1,spin=spin,verbose=0)
+                  mf=dft.UKS(cell);mf.xc='pbe';mf.conv_tol=1e-8;mf.max_cycle=70
+                  mf=scf.addons.smearing_(mf,sigma=.01,method='fermi',fix_spin=True)
+                  E=float(mf.kernel());dm=mf.make_rdm1();S=mf.get_ovlp()
+                  counts=[float(np.trace(d@S).real) for d in dm]
+                  row=dict(n=n,atoms=len(sy),mesh=mesh,spin=spin,energy_Ha=E,free_Ha=float(mf.e_free),converged=bool(mf.converged),counts=counts,expected=list(cell.nelec))
+                  rows.append(row);print('ROW '+json.dumps(row),flush=True)
+              pair=rows[-2:]
+              print('SPIN_COMPARISON '+json.dumps(dict(n=n,delta_free_Ha=pair[1]['free_Ha']-pair[0]['free_Ha'],valid=all(x['converged'] for x in pair))),flush=True)
+          out=dict(solver=pyscf.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)
+          print('RESULT_JSON '+json.dumps(out),flush=True)
+          with open('evidence/defect.json','w') as f:json.dump(out,f,indent=2)
+          assert all(r['converged'] and np.max(abs(np.array(r['counts'])-np.array(r['expected'])))<1e-5 for r in rows)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: defect-raw
+          path: evidence/
+          retention-days: 90

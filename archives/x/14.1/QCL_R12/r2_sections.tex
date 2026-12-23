@@ -1,0 +1,184 @@
+\clearpage
+\section{R2: periodic Hartree electrostatics with tracked subbands}
+Let $L$ be one composition repeat, and fix the dc field separately from the periodic Hartree correction. For an explicitly prescribed, normalized two-subband population $(w_u,w_l)=(0.6,0.4)$, fold the three-period finite-volume probabilities onto one repeat. At cell $j$ of width $d$, define
+\begin{equation}
+ n_j=\frac{n_s}{d}\sum_{a=u,l}w_a\sum_{m=0}^2 |v_{a,j+mn}|^2,
+ \qquad N_{D,j}=\frac{n_s}{d}D_j,\quad \sum_j D_j=1.
+\end{equation}
+Here the discrete eigenvectors have Euclidean norm one; $n$ is the number of cells per repeat. $D_j$ is uniform in the well cells for this demonstration, not the actual dopant placement. Neutrality is exact in arithmetic because the folded probabilities sum to unity. With constant dielectric permittivity $\epsilon$, the zero-mean periodic potential is obtained by discrete Fourier inversion of
+\begin{equation}
+ -\epsilon\frac{\varphi_{j+1}-2\varphi_j+\varphi_{j-1}}{d^2}=e(N_{D,j}-n_j),\qquad
+ \widehat\varphi_q=\frac{\widehat\rho_q}{\epsilon[4\sin^2(qd/2)/d^2]},\quad q\ne0.
+\end{equation}
+The zero Fourier mode is set to zero by gauge. This is the unique zero-mean solution for each fixed neutral density, since all nonconstant eigenvalues of the discrete negative Laplacian are positive. Insert $-\varphi_j$ (in eV for a potential in volts) into the electron Hamiltonian, repeat the eigenproblem with Dirichlet outer boundaries, and follow the two states by maximizing their overlaps with the preceding pair. Mix $0.8$ old and $0.2$ newly solved potential. Fixed-point residuals and discretization differences are reported independently; the stopping rule alone does not certify distance to a unique nonlinear solution.
+\begin{table}[H]\centering\caption{Three-period mid-IR electrostatic calculations, fixed $10^{11}$ cm$^{-2}$ sheet population and prescribed weights. All permittivities and masses are nominal model values.}\small
+\begin{tabular}{rrrrr}\toprule
+$d$ (nm)& $E_{ul}$ (meV)& $|z_{ul}|$ (nm)& $\Delta\varphi$ (mV)& Iterations\\\midrule
+0.100&263.923632&1.165171&4.953696&79\\
+0.050&263.993380&1.165614&4.952136&79\\
+0.025&264.010795&1.165716&4.951688&79\\\bottomrule\end{tabular}
+\end{table}
+At the finest tested mesh the fixed-point voltage residual is $9.62\times10^{-11}$ V, relative discrete Poisson residual $3.54\times10^{-8}$, and neutrality residual below $10^{-15}$. The finest two meshes differ in transition energy by 17.42 micro-eV; this is not a rigorous continuum error bound because grid-aligned discontinuities and outer-domain truncation remain. Crucially the weights, doping, and charge are not obtained from a driven NEGF solution; there is no claimed full Schr\"odinger--Poisson--NEGF closure.
+\begin{figure}[H]\centering\includegraphics[width=.92\linewidth]{figures/r2_midIR.pdf}\caption{Mid-IR envelope and Hartree-corrected biased conduction-band profile. Wavefunctions are plotted as scaled probabilities above their eigenenergies. Two candidate subbands are tracked, not identified as an operating injection/extraction cycle.}\end{figure}
+
+\section{Finite-temperature scattering and microscopic matrix elements}
+\subsection{Bulk polar optical phonon transitions}
+For equal constant in-plane masses $m$ and a classical Maxwell--Boltzmann in-plane distribution of energy $\xi\ge0$, write $g=E_a-E_b$, phonon energy $E_0$, $\tau=\pm1$ for emission/absorption, and $d_\tau=g-\tau E_0$. The final transverse kinetic energy is $\xi+d_\tau$. The threshold $\xi_0=\max(0,-d_\tau)$ follows from energy conservation. Let $k_i=\sqrt{2m\xi}/\hbar$, $k_f=\sqrt{2m(\xi+d_\tau)}/\hbar$ (energies in joules). The two-dimensional azimuthal average of $(q_z^2+|\mathbf k_i-\mathbf k_f|^2)^{-1}$ equals
+\begin{equation}
+ [ (q_z^2+(k_i-k_f)^2)(q_z^2+(k_i+k_f)^2)]^{-1/2}.
+\end{equation}
+This follows from the integral of $(a-b\cos\theta)^{-1}$ for $a>|b|$. With the overlap $F_{ab}(q_z)=\int \overline\psi_b\psi_a e^{iq_zz}\dd z$, bulk Fr\"ohlich constant $C_F=e^2E_0(\epsilon_\infty^{-1}-\epsilon_s^{-1})/(2\epsilon_0)$ (relative permittivities), and $n_B=(e^{E_0/k_BT}-1)^{-1}$,
+\begin{align}
+ R_\tau(g,T)={mC_F\over2\pi\hbar^3}(n_B+\mathbf1_{\tau=1})
+ \int_{\xi_0}^\infty{e^{-\xi/k_BT}\over k_BT}\dd\xi
+ \int_{\mathbb R}{|F_{ab}(q_z)|^2\dd q_z\over
+ \sqrt{(q_z^2+(k_i-k_f)^2)(q_z^2+(k_i+k_f)^2)}}.
+ \label{eq:r2lo}
+\end{align}
+Equal masses, classical equilibrium transverse occupations, dispersionless bulk phonons and the Born approximation are substantive conditions. Transform $\xi=\xi_0+k_BT x$ for Gauss--Laguerre integration, with the Fourier integral evaluated numerically. This is not a degenerate-carrier, hot-electron, screened or confined-phonon calculation.
+\begin{proposition}[Thermal reciprocity]
+For the model in Eq.\ \eqref{eq:r2lo}, $R_{-\tau}(-g,T)=e^{-g/k_BT}R_\tau(g,T)$ and hence the total upward/downward ratio equals $e^{-g/k_BT}$.
+\end{proposition}
+\begin{proof}Exchange initial and final momenta via $\xi'=\xi+g-\tau E_0$. The angular kernel is symmetric and the domain maps bijectively onto the reverse domain. The Boltzmann ratio is $e^{-(g-\tau E_0)/k_BT}$. The reverse Bose prefactor divided by the forward one is $e^{-\tau E_0/k_BT}$. Their product gives the claim.\end{proof}
+\begin{table}[H]\centering\caption{Selected computed bulk LO rates, in ps$^{-1}$. Mid-IR uses R1 nominal states; THz uses the R2 Hartree pair. These are only the indicated radiative-pair nonradiative channels.}\small
+\begin{tabular}{lrrrr}\toprule
+Pair, $T$ (K)& Down emit&Down absorb&Up emit&Up absorb\\\midrule
+Mid-IR, 300&0.218637&0.050608&0.00000186&0.00000805\\
+Mid-IR, 400&0.252486&0.081371&0.00003846&0.00011935\\
+THz, 77&0.064020&0.002901&0.000228&0.005032\\
+THz, 261&0.523427&0.154314&0.072866&0.247158\\
+THz, 300&0.606096&0.199240&0.103719&0.315518\\\bottomrule\end{tabular}\end{table}
+Across nine temperatures and two Gauss--Laguerre orders (64 and 128), the largest relative quadrature difference is $6.97\times10^{-13}$ at fixed Fourier discretization; maximum paired detailed-balance relative discrepancy is $8.89\times10^{-16}$. Neither statistic encloses errors from Fourier cutoffs or material approximations.
+\begin{figure}[H]\centering\includegraphics[width=.9\linewidth]{figures/r2_lo.pdf}\caption{Calculated summed LO emission and absorption rates. Thermal reverse flux is much more important for the THz candidate. No measured points are plotted.}\end{figure}
+\subsection{Interface roughness, impurities, Coulomb scattering and tunnelling}
+For independent interfaces with height covariance $\Delta^2e^{-r^2/\Lambda^2}$, the 2D power spectrum is $S(q)=\pi\Delta^2\Lambda^2e^{-q^2\Lambda^2/4}$. In a conduction-band displacement-only model (mass discontinuity and correlated interfaces omitted), an initial zero transverse momentum electron has downward rate
+\begin{equation}
+ R_{\rm IR}={m\over\hbar^3}S(q)\sum_j|\Delta E_{c,j}\psi_u(z_j)\psi_l(z_j)|^2,\quad q=\sqrt{2mg}/\hbar.
+\end{equation}
+The 2D final-state density of states yields the prefactor $m/\hbar^3$. Only one set of central-repeat interfaces is included in the numerical sum; tails at other repeats are omitted. For a sheet of independent ionized impurities at $z_0$ and simple static screening $q_s$, the corresponding kernel is
+\begin{equation}
+ U_{ul}(q)={e^2\over2\epsilon(q+q_s)}\int\psi_u\psi_l e^{-q|z-z_0|}\dd z,\quad R_{\rm imp}={mn_{\rm imp}\over\hbar^3}|U_{ul}|^2.
+\end{equation}
+An illustrative two-electron opposite-spin transition $u,u\to l,l$ starts with both in-plane momenta zero and ends at $\mathbf q,-\mathbf q$; $\hbar^2q^2/m=2g$. A statically screened matrix element and rate per initial electron, for an idealized areal density $n_{\rm partner}$ of opposite-spin partners, are
+\begin{align}
+ V_{ul,ul}(q)&={e^2\over2\epsilon(q+q_s)}\iint f(z)f(z')e^{-q|z-z'|}\dd z\dd z',\quad f=\psi_u\psi_l,\\
+ R_{ee}^{\rm pair}&={mn_{\rm partner}\over 2\hbar^3}|V_{ul,ul}(q)|^2.
+\end{align}
+The factor $1/2$ follows from the two-electron final kinetic energy $\hbar^2q^2/m$, not the one-electron energy. This single pair rate is not a full distribution-integrated screened many-body collision operator. Equal-spin exchange, Pauli blocking, dynamic screening and all competing subbands must be included for that purpose. Using $q_s=me^2/(2\pi\epsilon\hbar^2)$ and explicitly illustrative inputs, the computed pair rate is $4.2405\times10^{-4}$ ps$^{-1}$, roughness rate $4.9130\times10^{-2}$ ps$^{-1}$ ($\Delta=0.15$ nm, $\Lambda=8$ nm), and sheet impurity rate $2.1771\times10^{-4}$ ps$^{-1}$ ($n_{\rm imp}=10^{15}$ m$^{-2}$ at $z_0=0$). These rates are not independently validated linewidth contributions.
+
+For a pair of adjacent-region eigenstates $\Psi$, diagonalize $\Psi^\dagger z\Psi$ by $U$ to define localized projected basis states. Then $H_{\rm loc}=U^\dagger\operatorname{diag}(E_1,E_2)U$ and its eigenvalue splitting obeys $\Delta E^2=(H_{11}-H_{22})^2+4|H_{12}|^2$. In the tested adjacent-region pair, the splitting is 3.41003 meV, off-diagonal coupling 0.00708 meV, and projected detuning 3.41000 meV. This particular pair is not a validated injection resonance; in particular the R1 $\Omega=2$ ps$^{-1}$ cannot be identified with this matrix element. A full anticrossing and state tracking over bias is still required.
+
+\section{Open-system NEGF conservation benchmark}
+For a finite three-orbital Hermitian $H$, use wide-band positive contact matrices $\Gamma_i$, including an elastic dephasing probe, and
+\begin{align}
+ G^r(E)&=[EI-H+i\sum_i\Gamma_i/2]^{-1},\qquad G^a=(G^r)^\dagger,\\
+ \rho&=\int{\dd E\over 2\pi}G^r\left(\sum_i f_i\Gamma_i\right)G^a,\\
+ T_{ij}&=\Tr(\Gamma_iG^r\Gamma_jG^a),\quad I_i={e\over h}\int \dd E\sum_jT_{ij}(f_i-f_j).
+\end{align}
+For this time-reversal-symmetric real model $T_{ij}=T_{ji}$, so $\sum I_i=0$ exactly. The elastic probe distribution $f_p=(T_{pL}f_L+T_{pR}f_R)/(T_{pL}+T_{pR})$ gives zero spectral particle flux into it and thus zero energy flux. The identity $i(G^r-G^a)=G^r\sum\Gamma_iG^a$ follows by subtracting inverse matrices; it also proves nonnegative spectral density and positivity of $\rho$ for nonnegative occupations. We iterate $H=H_0+\mathrm{diag}[K(\mathrm{diag}\rho-n_0)]$, with explicit real matrices in the code. This is a finite charging model, not the preceding spatial Poisson model and not an inelastic conserving QCL SCBA.
+\begin{table}[H]\centering\caption{Spinless, finite, elastic open-system benchmark at 300 K, 0.24 eV chemical potential separation, energy window $[-1,1]$ eV.}\small
+\begin{tabular}{lr}\toprule
+Quantity&Value\\\midrule
+Energy points&16,001\\
+Fixed-point population residual&$9.47\times10^{-12}$\\
+Source current&$1.1107111614\times10^{-7}$ A\\
+Drain current&$-1.1107111614\times10^{-7}$ A\\
+Integrated probe current magnitude&$5.18\times10^{-24}$ A\\
+Max spectral probe flux&$1.67\times10^{-16}$\\
+Max spectral identity residual (eV$^{-1}$)&$2.29\times10^{-13}$\\
+Minimum eigenvalue of $\rho$&0.061653\\\bottomrule\end{tabular}\end{table}
+Doubling the energy point count changes the source current by about $4.43\times10^{-19}$ A at fixed window. No quadrature tail bound is claimed. A predictive QCL calculation requires self-energies $\Sigma^{r,<,>}[G]$ built from material-specific LO/acoustic phonons, Coulomb and disorder interactions and iterated with the physical biased stack's Poisson charge. A conserving construction must enforce the collision integral $\int\Tr(\Sigma^<G^>-\Sigma^>G^<)\dd E=0$ and a separate energy ledger including phonon power; the optical response must vary these same self-energies under the probe field. The elastic benchmark tests the identities but does not supply that self-consistent Born calculation. See Refs.\ \cite{lee,faistbook,iwce}.
+\section{Vector Maxwell slab solution and THz metal loss}
+Choose propagation along $x$, confinement along $z$, and an isotropic lossless symmetric slab of half-thickness $a$, refractive indices $n_c>n_s$, and $k_0=\omega/c$. The TM mode has magnetic field $H_y(z)=H_0\cos(uz/a)$ in the core and $H_0\cos u\,e^{-w(|z|-a)/a}$ outside. Maxwell's equations give $E_z=-\beta H_y/(\omega\epsilon)$ and $E_x=-iH_y'/(\omega\epsilon)$ up to the common time/propagation convention. Continuity of $H_y$ and $H_y'/\epsilon$ at $a$ gives
+\begin{equation}
+ u\tan u={n_c^2\over n_s^2}w,\quad u^2+w^2=V^2=k_0^2a^2(n_c^2-n_s^2),\quad
+ \beta^2=n_c^2k_0^2-u^2/a^2.
+\end{equation}
+There is precisely one even fundamental TM root on $(0,\min(V,\pi/2))$: the left-hand side strictly increases from zero, the right-hand side strictly decreases from a positive value, and the difference is positive at the upper limit. The other guided modes, if present, are not excluded by this proof.
+The forward Poynting flux per unit ridge width is $P_x=\beta\int |H_y|^2/n^2\dd z/(2\omega\epsilon_0)$. For small imaginary permittivity, the attenuation is $\alpha=\omega\epsilon_0\int\epsilon_r''|\mathbf E|^2\dd z/(2P_x)$. With $\epsilon_r''=n\alpha_{\rm bulk}/k_0$, the gain overlap for a bulk $z$-polarized gain coefficient in the core is
+\begin{equation}
+ \Gamma_z=\frac{\beta^2 I_c}{k_0 n_c^3\beta(I_c/n_c^2+I_s/n_s^2)},\quad I_c=\int_{-a}^a|H_y/H_0|^2\dd z,\quad I_s=\int_{|z|>a}|H_y/H_0|^2\dd z.
+\end{equation}
+The power fraction differs from $\Gamma_z$; total isotropic absorption includes the $E_x$ term. With chosen indices $3.2,3.05$ and chosen bulk power attenuation $2,5$ cm$^{-1}$, respectively, the calculated examples are:
+\begin{table}[H]\centering\caption{Lossless TM dispersion and first-order absorption, nominal mid-IR wavelength, active slab thickness $NL_p$. No contacts, ridge sides or facet scattering are modeled.}\small
+\begin{tabular}{rrrrr}\toprule
+$N$ & $n_{\rm eff}$ & core power fraction & $\Gamma_z$ & $\alpha$ (cm$^{-1}$)\\\midrule
+20&3.098009&0.517855&0.501350&3.53636\\
+40&3.143990&0.831893&0.817332&2.57198\\
+60&3.166308&0.927510&0.917745&2.25747\\\bottomrule\end{tabular}
+\end{table}
+The maximum scalar dispersion residual is $3.10\times10^{-14}$. This is an exact vector field in a one-dimensional dielectric geometry, not a complex 3D ridge simulation. For a separate wide parallel-plate THz TEM example, perturbative good-conductor surface resistance $R_s=\sqrt{\pi f\mu_0/\sigma_m}$ gives the power attenuation $2R_s/(\eta_d d)$, with $\eta_d=\sqrt{\mu_0/\epsilon_0}/n_d$. At 4 THz, $d=10$ micrometres, $n_d=3.6$, and chosen constant $\sigma_m=4.1\times10^7$ S/m, the result is 11.861 cm$^{-1}$. Actual complex THz metal conductivity and finite-width port fields are not supplied.
+
+For a ring with a single lossless external coupler, internal distributed power attenuation $\alpha_i$, length $\ell$, and power cross-coupling $\kappa$, the exact passive round-trip retained power is $(1-\kappa)e^{-\alpha_i\ell}$. The equivalent distributed output coefficient is $-\log(1-\kappa)/\ell$. The scalar gain threshold is $g_m=\alpha_i-\log(1-\kappa)/\ell$ at a resonant round-trip phase. For two symmetry-exchanged modes, an involution $X^2=I$ defines projectors $(I\pm X)/2$; if a genuine boundary twist imposes $A(\ell)=XA(0)$, eigenchannels obey phase $0$ or $\pi$ modulo $2\pi$. Neither the existence of such a twist in a fabricated semiconductor nor its excess mode conversion loss is inferred from algebra. The planar slab is untwisted and the numerical WPE optimization uses distributed effective losses, not a solved ring bend.
+
+\section{Independent THz nominal heterostructure}
+The 4 THz reference sequence is 2.88/7.45/1.76/(3+3+9) nm, alternating Al$_{0.35}$Ga$_{0.65}$As barriers and GaAs wells \cite{thzstruct}. The literature reports a central 3 nm doped section of the last well at $1.5\times10^{17}$ cm$^{-3}$, yielding a nominal $4.5\times10^{10}$ cm$^{-2}$ sheet doping. The model here uses that sheet magnitude but smears donors uniformly across wells. Chosen effective masses are $0.067m_e$ and $0.096m_e$, offset 0.28 eV, and dielectric constant 12.9. A field scan of 35 values between 18 and 35 kV/cm has 27 points with a pair satisfying the declared central localization and 10--23 meV window. The selected nominal pair is the one nearest 4 THz among the maximum-dipole candidates at each field; no optimization of current or lasing is implied. At 25.5 kV/cm, reducing the grid spacing from 0.05 to 0.025 nm shifts the nominal frequency from 4.04562 to 4.02121 THz; the 0.05 nm Hartree calculation gives 16.87676 meV (approximately 4.081 THz), with dipole 4.01995 nm and potential peak-to-peak 0.44306 mV. The finite-grid voltage fraction of the nominal pair is 0.240743 at the finest mesh, if the single-cycle energy interpretation applies. No operating inversion or injection resonance was established for this THz pair. In particular the finite-temperature LO results do not by themselves imply the literature's observed 261 K operation.
+\begin{figure}[H]\centering\includegraphics[width=.92\linewidth]{figures/r2_thz.pdf}\caption{Independent THz reference stack at 25.5 kV/cm with illustrative folded Hartree charge. The calculated states are transition candidates, not a demonstrated laser cycle.}\end{figure}
+
+\section{Optical--thermal stability and distributed heat interface}
+At the R1 thermal operating point keep quasistatic electrons but retain photon storage. Let $s$ be the stimulated rate in ps$^{-1}$, $F(s,T)=\dot s$ the photon rate in Eq.\ \eqref{eq:phot}, $U_\gamma=K_\gamma s$ the stored photon energy, and $H=IV-P_{\rm out}$. For constant positive effective heat capacity $C$,
+\begin{align}
+ \dot s&=F(s,T),\\
+ C\dot T&=H(s,T)-K_\gamma F(s,T)-(T-T_s)/R_{\rm th},\\
+ K_\gamma&=E_\gamma ANL_p\,10^{12}/(v_g\Gamma\sigma).
+\end{align}
+The conversion $10^{12}$ accounts for the rate unit. This is a reduced storage ledger neglecting carrier energy storage (instantaneous electronic relaxation); the photon storage term is not counted as heat. At a positive lasing equilibrium the exact linearized trace and determinant are
+\begin{align}
+ \operatorname{tr}J&=F_s+(H_T-K_\gamma F_T-1/R_{\rm th})/C,\\
+ \det J&=[F_s(H_T-1/R_{\rm th})-F_TH_s]/C
+ = F_s[\dd H(s_*(T),T)/\dd T-1/R_{\rm th}]/C.
+\end{align}
+Here $F_s<0$ by the inversion theorem, and $s_*'(T)=-F_T/F_s$. Strict positive determinant and negative trace are equivalent to Hurwitz stability for the real two-variable linearization. They imply local asymptotic stability for the smooth nonlinear reduced model. At the R1 root, the numerically evaluated eigenvalues are $-6.1774\times10^{10}$ s$^{-1}$ and $-3.7350\times10^3$ s$^{-1}$ for chosen $C=10^{-4}$ J/K. For $10^{-5},10^{-3}$ J/K both eigenvalues also have negative real part. These derivative evaluations are finite-difference results, not interval-certified stability margins. Electronic-transient, multimode and spatial instabilities are not encompassed.
+
+For a 1D uniform slab heat source $q$ (W/m$^3$), thickness $d$, conductivity $k$, sink $T(0)=T_s$ and insulated top $T'(d)=0$, the exact stationary solution is $T(z)=T_s+q(dz-z^2/2)/k$. It gives $T_{\max}-T_s=P_h d/(2kA)$ and average rise $P_hd/(3kA)$. The linear heat operator with these mixed boundaries has eigenvalues $-k[(2m+1)\pi/(2d)]^2/(\rho c_p)$ for $m=0,1,\ldots$, proving exponential stability in the unforced homogeneous perturbation case. The Poincar\'e bound also gives an energy estimate for a bounded positive temperature feedback coefficient smaller than $k\pi^2/(4d^2)$ per unit volume. With the R1 footprint and $d=3.588$ micrometres, realizing a maximum-temperature resistance of 3 K/W in this particular one-sided uniform-slab geometry requires $k\ge16.61$ W/(m K), even before additional interfaces. This is a conditional design requirement, not a measured thermal conductivity or a general bound with lateral heat spreading. The actual $R_{\rm th}$ has not been extracted from a package. A real multilayer device requires anisotropic thermal tensors, contact conductances, spatial carrier/optical heat and the same boundary conditions used for its experimental thermal resistance.
+
+\section{Exact global certificate for continuous outcoupling}
+The R1 resonant-cycle weights are polynomials after dividing by $W$: let $Z$ be their sum, $D=w_u-w_l$ and $J_n=kw_l-rw_i$. For fixed $N,n_s,\Omega,T$ define $C_g=\Gamma\sigma n_s/(100L_p)$, with loss coefficients in cm$^{-1}$. Positive lasing gives
+\begin{equation}
+ \alpha_m(s)=C_gD(s)/Z(s)-\alpha_i,\quad I(s)=I_0 J_n(s)/Z(s),\quad I_0=en_sA\,10^{12}.
+\end{equation}
+Using eV for $E_\gamma$, write the dimensionless reduced WPE as the rational function
+\begin{equation}
+ \eta(s)=\frac{NE_\gamma s[C_gD-\alpha_i Z]Z}{C_gJ_n[(NV_p+V_c)Z+R_s I_0J_n]}=\frac{p(s)}{q(s)}.
+\end{equation}
+The notation $R_s$ here denotes electrical series resistance as in R1, not metal surface resistance. With the stated positive rates and $k>r$, $a\ge b$, $J_n=k(a+s)-r(b+s)>0$ for $s\ge0$; $Z>0$. The feasible set $s\ge0$, $1\le\alpha_m\le20$, $J\le5$ kA/cm$^2$, and positive inversion is bounded: the quadratic $Z$ dominates the affine inversion numerator and the lower loss inequality fails at large $s$. The denominator is strictly positive. Hence any positive global maximum occurs at a stationary point $p'q-pq'=0$ or a boundary root, including $s=0$; dark branches have zero WPE. This establishes completeness of the candidate set without a dense-grid assumption.
+
+For each of 125 discrete choices $(N,n_s,\Omega)$ (R1 grids), all input scalars are rationalized exactly as their stated binary64 numerical values. The certificate uses exact rational polynomial arithmetic and real-root isolation to interval width at most $10^{-15}$ in $s$, including all inequality-boundary roots. Interval Horner evaluation rejects only intervals proven infeasible. On every remaining interval an upper bound on $p/q$ is obtained with a strictly positive denominator enclosure; a feasible rational point supplies a lower bound. There are 748 root intervals including origin candidates and 159 possibly feasible intervals. The exact rational bounds are stored in \texttt{data/r2\_certificate.json}. Outward decimal rounding gives
+\begin{equation}
+ 0.52864816412915270\le \max\eta\le0.52864816412915298.
+\end{equation}
+The rational gap is $2.701\times10^{-16}$ (reported rounded), and the optimal numerical design has $N=60$, $n_s=10^{11}$ cm$^{-2}$, $\Omega=2$ ps$^{-1}$, $\alpha_m=14.34860$ cm$^{-1}$, and $J=4.76706$ kA/cm$^2$. It predicts 16.96295 W output at 32.08742 W electrical input in the fixed 300 K R1 model. This exact certificate applies to the specified rationalized reduced coefficients, not to transcendental material functions with unbounded uncertainty or to all continuous growth designs. The separate floating-point rational-function computation agrees with the original R1 solver to $1.73\times10^{-14}$ in WPE over 159 feasible candidates.
+
+\section{Integrated reduced benchmark and process sensitivity}
+The mid-IR Hartree pair at 0.025 nm now sets the photon energy and dipole. Use Eq.\ \eqref{eq:r2lo} for downward total LO rates on a 300--500 K table with 5 K spacing and linear interpolation, the reciprocal upward rate from the proven balance, and the slab $\Gamma_z$ and first-order losses. Retain the R1 illustrative reset, tunnel coupling, linewidth, series resistance, and $R_{\rm th}=3$ K/W, with no auxiliary input. The Hartree wavefunctions are frozen at $10^{11}$ cm$^{-2}$ and applied even at other densities; this is a reduced handoff, not iterative Poisson--transport coupling. The additional illustrative roughness/impurity/two-particle rates are not inserted into the linewidth or transport because a consistent all-subband collision model has not been established. Bracket the thermal root on 300--500 K for each of 1,000 declared tuples, keep the selected roots satisfying $J\le5$ kA/cm$^2$ and positive numerical scalar thermal slope. There are 411 accepted roots. This is not an exhaustive proof of all thermal branches; a root with equal endpoint signs can be missed. The best accepted sample is:
+\begin{table}[H]\centering\caption{Updated reduced electro-optical-thermal sample, not an experimental prediction.}\small
+\begin{tabular}{lr}\toprule
+Metric&Result\\\midrule
+$N,\alpha_m,n_s,\Omega$&60, 15 cm$^{-1}$, $10^{11}$ cm$^{-2}$, 2 ps$^{-1}$\\
+$E_{ul}$&264.010795 meV\\
+$T$&351.186876 K\\
+$J$&4.833707 kA/cm$^2$\\
+Electrical input&32.542288 W\\
+Optical output&15.479996 W\\
+Heat&17.062292 W\\
+Chip WPE&47.568862\%\\
+Thermal equation residual&$3.56\times10^{-14}$ K\\
+Thermal scalar slope&1.02300\\\bottomrule\end{tabular}\end{table}
+The difference from 52.8648\% is not a controlled comparison of just one mechanism: Hartree states, temperature-dependent LO scattering, waveguide overlap/loss, and self-heating all change. The R1 exact rational certificate is kept separate. The physical injection, reset, leakage and packaging may change the result substantially. In particular a linewidth chosen rather than calculated and a fixed reset rate cannot yield a physical upper operating temperature.
+
+Process sensitivity was evaluated by moving one layer thickness at a time by $\pm0.1$ nm, all other thicknesses fixed. All 44 cases yield a centrally localized candidate in a widened 0.20--0.32 eV window. The selected gap spans 260.7444--266.8156 meV. Candidate reselection rather than fixed band tracking is used in this scan, and the field remains fixed, so it is not a simultaneous-error tolerance bound or yield estimate. The layer drawing contains nominal growth specifications only. A lifetime requirement $\Pr(t_{\rm fail}>t_*)\ge p_*$ must be imposed on measured/calibrated hazard and competing risks; neither the activation energies nor the probability distributions of fabrication errors are given here. No reliability times are manufactured from the transport model.
+
+\section{R2 closure ledger and exact outstanding handoffs}
+\begin{table}[H]\centering\caption{R2 scope ledger. Each numerical result is backed by the included executable files.}\small
+\begin{tabular}{@{}p{.31\linewidth}p{.60\linewidth}@{}}\toprule
+Interface&Result and precise remaining obligation\\\midrule
+Levels and electrostatics&Discrete fixed-population Poisson solved; nonlinear uniqueness and continuum error, multiband and driven charge remain open.\\
+Optical selection and tunnelling&Envelope selection rules and projected two-state coupling; actual injection anticrossing tracking remains open.\\
+Scattering&Paired thermal bulk LO and one-channel roughness, impurity, e--e matrix elements; full hot distributions, Pauli factors and self-consistent inelastic self-energies remain open.\\
+Inversion and current&Exact R1 reduced branch; conserving finite NEGF contact test; actual gain/current curve of same stack remains open.\\
+Optical modes&Exact ideal slab TM field and perturbative loss, ring identity; 3D ridge and real ports, contacts and bend losses remain open.\\
+Electrothermal&Storage-aware reduced linearization and analytic slab heat; actual distributed coefficients and coupled carrier--field--heat dynamics remain open.\\
+THz&Independent nominal stack and scattering calculations; physical lasing cycle, threshold, cooling, lifetime remain open.\\
+Optimization&Exact outcoupling maximum enclosure for fixed rationalized R1 coefficients; 1,000-sample integrated model and thickness sensitivity; global coupled continuous geometry, temperature, bias, lifetime and robust feasibility remain open.\\\bottomrule\end{tabular}
+\end{table}
+The first missing equality in the physical closure is the identification of the actual nonequilibrium spatial charge and self-energies of the same biased stack, which must deliver injector coupling, reset, linewidth, leakage and gain in one conserving calculation. The present fixed-occupation Poisson and separate finite charging NEGF test cannot be combined by declaring their outputs equal. A second independent missing equality is the thermal resistance and optical loss of that same fabricated geometry. These are mathematical and material handoffs preceding device validation, not merely requests for a final measurement. No claim of 100\% physical energy conversion or universal problem closure is made.

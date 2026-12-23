@@ -1,0 +1,30 @@
+\FloatBarrier
+\section{R05: External relativistic molecular and displacement benchmarks}\label{sec:r05external}
+The actual external calculation uses the same public NIST CHFClBr coordinates as R03--R04 \cite{nistgeom,bauder}. It employs the one-electron X2C Hamiltonian with spin dependence in PySCF GHF and a nonrelativistic two-electron mean-field treatment. It does not supply a complete four-component correlated many-electron optical response. For the electric operator, the large-component position integral and the small-component $\sigma\cdot p\,r\,\sigma\cdot p/(4c^2)$ integral are transformed with the solver's X2C picture-change map \cite{pyscfdoc}. The full unsymmetrized quaternion component integral is needed before spin assembly; imposing scalar componentwise symmetry on the spin-dependent terms is incorrect. No magnetic-dipole picture change or complete CD response is claimed. Re-diagonalizing the final converged Fock matrix in the AO metric supplies the generalized eigenpair residual, not an error bound on the exact many-body Hamiltonian.
+\begin{table}[!ht]\centering\small
+\begin{tabular}{lr}\toprule
+Quantity (both mirror geometries) & Accepted output\\\midrule
+Space basis dimension / spin dimension & 83 / 166\\
+One-electron X2C GHF energy (Ha) & $-3195.1762521024148$\\
+Frontier independent-particle gap (Ha) & $0.5518070293812816$\\
+Generalized final Fock eigenpair residual & $1.13\times10^{-12}$\\
+AO metric orthogonality residual & $2.66\times10^{-14}$\\
+Picture-changed electric operator Hermiticity residual & $4.77\times10^{-15}$\\
+Occupied-to-virtual strength sum, corrected operator & 46.65655603981291\\
+Occupied-to-virtual strength sum, bare operator & 46.65687324852219\\
+Frontier two-by-two pair strength, corrected & 0.08777242390059563\\
+Frontier two-by-two pair strength, bare & 0.08777236762975348\\\bottomrule
+\end{tabular}
+\caption{Actual successful GitHub X2C mean-field and independent-particle electric response benchmark. Both mirror results agree at reported precision. The strength sum is not the interacting TRK sum or absolute CD; the operator picture change is electric only.}\label{tab:r05opt}
+\end{table}
+The reference coordinates are not optimized to a stationary point of this model. Move only Br along the C--Br unit vector, leaving other nuclei fixed. The reference scalar Fock orbitals 32--35 (zero based) define an eight-spin-orbital subspace. For the displaced AO metric $S(q)$, form the orthonormal AO frame using $S(q)^{-1/2}$. The cross-overlap between orthonormal frames is $M(q)$; for $M=U\Lambda V^\dagger$, the polar factor $UV^\dagger$ aligns the displaced frame to the reference frame. This is the unitary maximizing $\operatorname{Re}\Tr(Q^\dagger M)$ by the singular-value decomposition and the bound $\operatorname{Re}(V^\dagger Q^\dagger U)_{ii}\le1$. It is unique when $M$ is invertible. Use the aligned scalar Fock matrix plus the one-electron X2C core SOC (spin-average subtracted) and project to the reference frontier subspace. Centered finite differences at the three specified displacements give a matrix of energy change per length, not a normal-mode electron--phonon coupling constant. The differences between steps remain substantial; no limit or truncation uncertainty is certified. Quantization of a normalized normal coordinate would require the actual force-constant matrix, mass metric and equilibrium geometry and multiplication by its zero-point displacement. The electronic derivative alone cannot supply those data. The printed overlap minimum is for the positive displacement, the last iteration of each pair, not a verified lower bound across both signs.
+\begin{table}[!ht]\centering\small
+\begin{tabular}{rrrrr}\toprule
+Step (\AA) & $E'$ (Ha/\AA) & $E''$ (Ha/\AA$^2$) & $\norm{H'}$ (Ha/\AA) & $\sigma_{\min}(M_+)$\\\midrule
+0.0100 &0.0089812274&0.711756875&0.303869194&0.934137162\\
+0.0050 &0.0090237631&0.711663379&0.343012709&0.982483551\\
+0.0025 &0.0090344408&0.711643370&0.353601880&0.995540315\\\bottomrule
+\end{tabular}
+\caption{Actual PySCF scalar X2C Fock/core-SOC derivative benchmark at public molecular coordinates. All three complex matrices are retained; independent local recomputation of their norms matches the printed values within $1.12\times10^{-16}$ Ha/\AA. Hermiticity residual at most $4.29\times10^{-12}$ Ha/\AA. Numerical consistency, not a rigorous electronic-structure error enclosure.}\label{tab:r05deriv}
+\end{table}
+\paragraph{Remote provenance.} Public PR \href{https://github.com/jpk5jm748g-hash/miracle-solver/pull/193}{193}, first run \href{https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/47050388584}{47050388584} failed the Hermiticity/eigenpair checks; the second run \href{https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/47050866733}{47050866733} printed all numeric rows but failed the final version-reporting line. Third run \href{https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/47051047422}{47051047422}, job 144062770100, succeeded on standard Ubuntu, Python 3.11.18, PySCF 2.8.0, NumPy 1.26.4, SciPy 1.13.1 (h5py 3.11.0 pinned). Commit \texttt{81cec5471c445399d40f0452aefd4a72b6cb9c4f}. The successful original workflow is linked by commit; the archive contains a standalone extraction, accepted numeric rows and selected failure evidence, not a full raw log export. Only public geometry and conventional solver benchmarks were placed in the public repository; the unpublished proof and synthetic transport design were not uploaded. No merge was requested. The local contact-truncation proof does not make this molecule a real electrode junction.

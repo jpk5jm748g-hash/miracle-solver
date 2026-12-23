@@ -1,0 +1,148 @@
+\clearpage
+\section{Two-location faults and deployed-link attenuation}
+\label{sec:r19}
+
+\subsection{Scope and the remaining 270-location two-fault obligation}
+
+R18 exactly certified the behavior of \emph{one} locally inserted fault at 270 declared quantum-circuit positions, using 2,578 Pauli labels. The previously quoted bound $\Pr(\text{accepted and wrong})\le\sum_{i<j}\Pr(F_i\cap F_j)$ was a union bound, \emph{not} a finite two-location quantum-propagation census. We preserve the original theorem and make the remaining count explicit. Partition the circuit into 90 preparation positions, 80 first-verifier positions, 80 second-verifier positions and 20 final-analyzer positions. The complete number of distinct two-position sets is
+\begin{equation}\label{eq:r19allpairs}
+\binom{270}{2}=\boxed{36\,315}.
+\end{equation}
+The stage-by-stage ten-class partition is recorded without omission in \texttt{data/R19\_ALL\_STAGE\_PAIRS.csv}. Of these, only the \emph{190} pairs in the last, transversal physical Bell analyzer can be exactly classified using the R15 decoder without rerunning a new multi-fault stabilizer extraction circuit. The other \textbf{36,125 location pairs are not claimed to have been quantum-propagated}. This distinction is essential for any assertion of full fault tolerance.
+
+\subsection{New exact theorem: two faulty positions in the 20-location Bell analyzer}
+
+The R15 destructive logical Bell analyzer uses five disjoint physical Bell pairs, each with one CX, one Hadamard, and two computational-basis readouts. Model a faulty CX by a uniformly selected nonidentity two-qubit Pauli inserted after the CX; a faulty Hadamard by a uniformly selected $X,Y,Z$ inserted after that gate; and each faulty readout by a binary bit flip. Every site independently fails with probability $r$, the same $r$ for the four site types. The Pauli classes propagate through the remaining ideal Clifford gates. For one physical pair, the probabilities that an \emph{isolated one-site fault} causes a nonzero two-bit Bell error are respectively
+\begin{equation}\label{eq:r19w}
+\boxed{w_{\rm CX}=\tfrac45,\quad w_{\rm H}=\tfrac23,\quad
+w_{\rm MA}=w_{\rm MB}=1,\quad W=\sum_s w_s=\tfrac{52}{15}.}
+\end{equation}
+
+\begin{theorem}[Exactly enumerated two-site malignant coefficient]\label{thm:r19double}
+For the precisely specified 20-position analyzer and the above independent location / conditional uniform-Pauli channel, the logical Bell result is decoded incorrectly with probability
+\begin{equation}\label{eq:r19lead}
+\boxed{p_{\rm L}(r)=\frac{5408}{45}\,r^2+O(r^3)\quad(r\downarrow0).}
+\end{equation}
+All $\binom{20}{2}=190$ distinct faulty position pairs and their \textbf{4,410} possible nonidentity physical Pauli-label combinations have been enumerated. Exactly \textbf{2,560} of those label combinations produce an incorrect decoded logical Bell value. At $r=10^{-4}$, the \emph{full degree-20 polynomial}, without truncating the expansion, gives
+\begin{equation}\label{eq:r19num}
+\boxed{p_{\rm L}(10^{-4})=1.2004452404601447\times10^{-6}.}
+\end{equation}
+No error-free gate, non-Pauli noise, time correlation or optical input is inferred from this declared stochastic model.
+\end{theorem}
+\begin{proof}
+Represent the two physical Bell outcome flips in pair $i$ by $e_i\in\mathbb F_2^2$ and let the measured five-symbol word be $e=(e_1,\ldots,e_5)$. The R15 $[[5,1,3]]$ transversal Bell decoder corrects every word of physical-pair weight at most one. Its exhaustive four-symbol decoding table moreover shows that every word with \emph{exactly two distinct nonzero physical-pair symbols} produces a wrong logical value; the 90 such words, rather than only a sampled subset, are listed in the previous exact weight table.
+
+Two physical faults occurring in the \emph{same} Bell pair produce at most one nonzero $e_i$, hence do not produce a logical readout error. For faults in distinct physical Bell pairs $i\ne j$, logical failure occurs exactly when both faulty sites produce a nonzero local Bell symbol. If the two sites have fault-conditional error weights $w_s,w_t$, the conditional logical failure probability is $w_sw_t$. Therefore the coefficient of $r^2$ is
+\[
+\sum_{1\le i<j\le5}\left(\sum_{s\in i}w_s\right)
+\left(\sum_{t\in j}w_t\right)
+=\binom52\left(\frac{52}{15}\right)^2
+=\frac{5408}{45}.
+\]
+For an \emph{exact} all-orders value, write each of the four physical-site fault distributions as an $\mathbb F_2^2$-valued linear polynomial in $r$, convolve them to obtain one pair's degree-four distribution, take five independent copies, enumerate the $4^5=1024$ physical Bell symbol words, and sum the probabilities of exactly the words whose R15 decoded logical output is nonzero. The entire rational degree-20 polynomial is saved in \texttt{data/R19\_RESULTS.json}, and independently checkable enumerated contributions for all 190 pairs are saved in \texttt{data/R19\_ANALYZER\_190\_LOCATION\_PAIRS.csv}. The reproducible source \texttt{source/r19\_final\_audit.py} checks every pair/Pauli combination and both the leading rational coefficient and direct all-order evaluation. This completes the finite certificate.
+\end{proof}
+
+\begin{proposition}[Explicit accepted two-fault obstruction for the entire R18 apparatus]\label{prop:r19lower}
+Even if all 250 preparation/verification locations are fault-free, among the ten output detector-bit locations of the 20-site analyzer there exist exactly 40 pairs of detectors associated with \emph{distinct} physical Bell pairs. Flipping precisely either such detector pair produces an \emph{accepted and wrong} logical Bell result. Thus, in a 270-location independent identical Bernoulli fault model in which detector faults flip their designated bits,
+\begin{equation}\label{eq:r19lower}
+\boxed{\Pr(\mathsf{Acc}\land\mathsf{Wrong})\ge
+40r^2(1-r)^{268}>0\qquad(0<r<1).}
+\end{equation}
+For $r=10^{-4}$ this lower bound equals $3.89421851436\times10^{-7}$.
+\end{proposition}
+\begin{proof}
+There are two detector-bit sites in each of five physical Bell pairs. Of the $\binom{10}{2}=45$ detector-site pairs, five lie within one physical Bell pair and 40 lie in distinct pairs. Every latter two-bit-flip configuration is a weight-two physical Bell symbol error and is logically wrong by Theorem~\ref{thm:r19double}. All preceding positions are fault-free, so the two verifier records agree and no flag is raised. The $40$ events ``exactly this pair of detector sites fails and no other of the 270 sites fails'' are mutually disjoint; each has probability $r^2(1-r)^{268}$. Summing them gives the displayed inequality. This witness disproves exact universal 100\% logical correctness at every positive fault rate for this unmodified finite circuit; no other two-fault class needs to be hypothesized.\end{proof}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.87\linewidth]{figures/r19_exact_two_fault_bound.pdf}
+\caption{R19 exact two-fault logical analyzer probability (solid), conservative upper bound from all $36,315$ site pairs (dashed), and the strict positive accepted-error lower witness from 40 pairs of readout faults (dotted). All curves belong to explicitly declared stochastic models; the bound is not a result of a full 270-location two-fault quantum propagation.}\label{fig:r19double}
+\end{figure}
+
+\subsection{The optical-interface bottleneck: measured deployment loss, not assumed ideal fiber}
+\label{subsec:r19optical}
+For each real arm, define source probability $p_{\rm emit}$ and measured factor efficiencies
+$\eta_{\rm col}$ (collection), $\eta_{\rm QFC}$ (854--1550 nm quantum frequency conversion), $\eta_{\rm filter}$, $\eta_{\rm chip}$, $\eta_{\rm fiber}$, and $\eta_{\rm det}$. The actual true-photon click probability per attempt, assuming the listed stages describe conditional survival of the specified input mode, is the channel ledger
+\begin{equation}\label{eq:r19s}
+\boxed{s=p_{\rm emit}\eta_{\rm col}\eta_{\rm QFC}
+\eta_{\rm filter}\eta_{\rm chip}\eta_{\rm fiber}\eta_{\rm det}.}
+\end{equation}
+Each factor is an \emph{unmeasured input on this proposed apparatus}, not an arbitrary assignment of a favorable value. No loss factor is set equal to unity without physical verification. In particular, R09's dark-state theorem removes an \emph{occupied lossy middle mode} in a stipulated controlled Hamiltonian; it does not remove fiber absorption, endpoint loss, detector dead time, or false heralding.
+
+The deployed-field experiment by Kucera \emph{et al.} \cite{r19urban} reports $10.4$ dB total insertion loss along a $14.35$-km urban link, with extra splice and patch losses. It is therefore not equivalent to assigning the bare-fiber coefficient $0.2$ dB/km. Those two physical calculations give
+\begin{align}
+\eta_{\rm deployed}&=10^{-10.4/10}=0.09120108394,\\
+\eta_{\rm bare\ proxy}&=10^{-(0.2\cdot14.35)/10}=0.51641636927,
+\end{align}
+so the idealized proxy is about $5.66$ times higher. This is a comparison to an \emph{independent published installation}, not a measured loss in our proposed system.
+
+Real non-superconducting component classes can be identified without imagining their performance. Prior work has demonstrated polarization-preserving $854\to1550$ nm PPLN conversion at approximately 30\% external efficiency \cite{r19qfc}; the manufacturer describes the free-running InGaAs ID230 detector as adjustable up to 25\% efficiency at 1550 nm, with an adjustable dead time of 2--100 $\mu$s \cite{r19spad}. These figures come from \emph{different} devices and experiments and have never been measured together in the proposed four-tool circuit. Multiplying them only as an optimistic component-combination example, together with 25 km of hypothetical bare fiber at $0.2$ dB/km, gives
+\begin{equation}\label{eq:r19example}
+0.30\times0.25\times10^{-5/10}=0.02371708245
+\end{equation}
+per arm \emph{before} any source, collection, filtering or three-ring losses. For two statistically independent arms, the corresponding two-click proxy would be $0.02371708245^2\simeq5.625\times10^{-4}$ per attempt even before imposing optical Bell-analyzer success and state-fidelity criteria. Neither figure is a measured integrated-device success rate or a universal technology bound. Published device figures alone do not specify the correlations required for a two-arm coincidence prediction.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.82\linewidth]{figures/r19_published_loss_comparison.pdf}
+\caption{Published deployed-link loss versus the idealized bare-fiber extrapolation. The 10.4-dB point is a reference experiment \cite{r19urban}, not hardware calibration on the present proposal.}\label{fig:r19urban}
+\end{figure}
+
+\begin{proposition}[False-herald selection penalty for a calibrated independent-click model]\label{prop:r19dark}
+For each optical arm let $s\in(0,1)$ be the true detected-photon probability and $d\in(0,1)$ the probability of a background click \emph{conditional on no real photon detection} within the chosen gate. If arm events are independent, then upon a double-click selection the proportion of events in which both clicks are real is exactly
+\begin{equation}\label{eq:r19dark}
+\boxed{P(\text{both real}\mid\text{two clicks})=
+\left(\frac{s}{s+(1-s)d}\right)^2<1.}
+\end{equation}
+\end{proposition}
+\begin{proof}
+An arm clicks with probability $s+(1-s)d$ by disjoint alternatives. Two-arm click probability is its square; the event that both detections are real has probability $s^2$. Their ratio gives the formula. The strict inequality follows from $s<1$, $d>0$. Importantly this is a \emph{genuine-click fraction}, not by itself a theorem that a selected state has the target Bell fidelity. If detector background and source emission are correlated, the displayed factorization cannot be used and the joint events must be directly characterized.
+\end{proof}
+
+A detector dead-time bound supplies a separate implementation requirement: if an individual non-paralyzable detector has minimum specified dead time $t_d>0$, its number of distinguishable click events over observation interval $T$ is at most $\lfloor T/t_d\rfloor+1$ under that dead-time definition. Thus a 100-MHz illumination or optical-pulse clock cannot be equated to a 100-MHz accepted-click rate with a 2-$\mu$s-deadtime module. Afterpulsing, detector output pulse length and time tagging require their own data and timing calibration.
+
+\subsection{Why finite pre-experiment calibration cannot prove arbitrary future noise immunity}
+\begin{theorem}[Finite-transcript adversarial-drift obstruction]\label{thm:r19finite}
+For any finite-length calibration protocol that observes only a finite sequence of inputs, outputs and acknowledgments from an untrusted noise process, and for any claimed nonzero future performance guarantee without a restriction coupling future channel behavior to the calibration interval, there exist two physically allowed time-dependent CPTP channel families yielding exactly the same calibration transcript distribution but producing distinct subsequent quantum communication performance. In particular, no such finite calibration certifies positive future entanglement transmission against \emph{arbitrary} future channel variation.
+\end{theorem}
+\begin{proof}
+Construct a benign process $\mathcal N_t$ agreeing with the tested ideal quantum channel for all uses during the finite calibration interval. Construct a second process $\widetilde{\mathcal N}_t$ identical during that interval, then replace every subsequent quantum transmission across a cut of the network by an entanglement-breaking measure-and-prepare channel. Both are CPTP at every time and give exactly the same statistics for any calibration protocol ending before the replacement, including adaptive classical control and all previously stored records. After replacement, absent pre-shared across-cut entanglement, local operations and classical communication cannot distribute new entanglement across the cut. Therefore the finite transcript cannot distinguish future success from failure, and no nontrivial unrestricted future guarantee follows.\end{proof}
+
+If one \emph{does} explicitly assume stationary independent Bernoulli trials to qualify an individual fault probability $p$, and no failures are observed in $M$ trials, the exact one-sided $1-\alpha$ upper confidence limit is
+\begin{equation}\label{eq:r19samples}
+\boxed{p_{\rm upper}=1-\alpha^{1/M},\qquad
+M\ge\left\lceil\frac{\log\alpha}{\log(1-p_*)}\right\rceil
+\text{ to establish }p\le p_*\text{ on zero observed failures}.}
+\end{equation}
+This is a statistical, explicitly IID statement, not an assumption-free worst-case hardware certificate. More importantly, bounding the individual marginals $\Pr(F_i)$ does not show the \emph{pairwise} $\Pr(F_i\cap F_j)\le r^2$ required by R18. A common-mode process with $F_i=F_j$ and $\Pr(F_i)=r$ has pairwise failure probability $r$, not $r^2$. Direct per-pair joint qualification, a verified physical local-stochastic theorem, or appropriate randomized interleaving with drift accounting is required. With no simultaneous observation of two-fault events in each of $36,315$ pair strata, IID repeated trials and Bonferroni allocation $\alpha/36,315$, the exact required confidence sample size for a joint error target $u$ is $\lceil\log(\alpha/36,315)/\log(1-u)\rceil$ \emph{per pair}. These substantial sample costs are tabulated in \texttt{data/R19\_STATS\_READINESS.csv}; they are necessary for this deliberately elementary independent-trial certification route and are not asserted optimal across all possible methods.
+
+\subsection{Audited apparatus and experiment-entry gates}
+\label{subsec:r19hardware}
+
+\begin{landscape}
+\begin{figure}[p]\centering
+\includegraphics[width=.94\linewidth]{figures/r19_verified_hardware_architecture.pdf}
+\caption{R19 \emph{functional module-and-port diagram}, not a manufactured assembly or photomask. Quantum light travels from $^{40}$Ca$^+$ emission at 854 nm to polarization-preserving QFC, measured filtering, Gaussian shaping and three independent ring phases, a physical two-rail exchange, the fiber and a 1550-nm optical Bell analyzer using \emph{non-superconducting InGaAs} detectors. Dashed feedback is electrical/digital. The R09 counterdiabatic dark-state theorem requires an \emph{additional active direct rail-coupling element} $H_{AC}(t)$; a passive three-ring network alone does not realize that Hamiltonian. The R15--R18 encoded Bell-processing registers and all their calibration requirements remain physically unbuilt.}\label{fig:r19arch}
+\end{figure}
+\end{landscape}
+
+The functional signal/port list is \texttt{R19\_FUNCTIONAL\_NETLIST.csv}. The exact measurement-entry matrix is \texttt{R19\_TEST\_GATES.csv}. No unsupported GDS waveguide dimensions, verified RF board dimensions, manufacturer SPICE waveforms, trap-electrode potentials, or post-fabrication device photographs are invented. The actual manufacturer part numbers and fabricated physical connections must be confirmed before this document can be promoted from a functional integration specification to a released manufacturing package.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}p{.24\linewidth}X p{.25\linewidth}@{}}\toprule
+Interface & Required measured artifact (not an assigned model constant) & Required conclusion \\ \midrule
+Ion/QFC optical port & Mode collection, full 854--1550 polarization-process map, pump-induced background, optical herald record & Nonzero true-photon component and finite lower uncertainty limit \\
+Three resonators plus direct bypass & Four-port complex $S(\omega,t)$, loss at 1550 nm, active $H_{AC}(t)$ and full control bandwidth & Check R09 active dark-subspace identity and all endpoint-loss integrals \\
+Installed fiber & OTDR total dB loss including splices, polarization and phase-drift time series & Loss ledger based on deployed link rather than $\alpha L$ alone \\
+Non-superconducting detectors & Detection probability, dark rate, dead time, jitter, afterpulsing, coincidence selection & Quantified accepted-herald versus false-herald populations \\
+Encoded ion Bell factory & Gate-dependent CPTP/leakage instruments, all flag traces, native-circuit timing and cross-talk & Match R18 270-location fault model or revise it \\
+Correlated faults & Complete relevant pair-joint event bounds or verified alternative local-stochastic mechanism & A justified $\Pr(F_i\cap F_j)$ network certificate \\
+Finite-key postprocessing & Raw and test events, basis choices, finite-key phase-error intervals, authentication and privacy-amplification ledger & Composable key-length lower bound for an explicit protocol \\
+\bottomrule\end{tabularx}
+\end{center}
+
+\paragraph{Photographic provenance and reproducibility.} A single clearly labeled synthetic concept rendering is included for visual orientation only and is excluded from hardware evidence. The companion \path{photo_sources/authentic_device_photographs.html} contains externally linked original NIST ion-trap and microring device photographs with credit and source metadata. These are demonstrations of actual component classes, not evidence that the integrated proposed apparatus has been built. For fully offline, reproducible technical illustrations, use the original vector schematics included in this manuscript. Sources, codes, calibration requirements and bounds remain auditable.\par
+
+\subsection{Mathematical findings and physical validation boundary}
+
+\noindent\textbf{Mathematically closed in R19:} exact 190 site-pair / 4,410 Pauli-label exhaustive analyzer classification, rational second-order logical-error coefficient $5408/45$, direct 40-pair witness disproving perfect logical readout with positive detector fault probability, the precisely scoped optical true-click and false-herald identities, and the no-free-lunch calibration counterexample against unrestricted adversarial time drift. The entire 36,315 pair \emph{index set} is partitioned, but not given a full quantum two-fault decoder certificate.
+
+\noindent\textbf{Not experimentally certified:} no fabricated non-superconducting ion--photon/three-ring/rail-bypass assembly, full two-fault syndrome propagation for 36,125 remaining location pairs, measured all-interface losses and cross-site noise instruments, complete finite-key protocol certificate, or unconditional 100\% photon survival / arbitrary-noise immunity / literal infinite-distance finite-time communication. This is a rigorously scoped pre-experiment engineering and mathematical package, \emph{not} experimental certification or proof of those impossible unconditional targets.

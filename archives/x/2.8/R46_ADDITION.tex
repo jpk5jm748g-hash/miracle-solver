@@ -1,0 +1,195 @@
+% R46 independent addition, 8 November 2026 KST.
+% Uniform scalable fixed-locality QG certificates for a precisely
+% delimited class of spectrally certified, efficiently identifiable
+% ground spaces, including genuinely noncommuting and frustrated sources.
+% Does not assert standard Quantum PCP QMA-hardness.
+\section{R46: Robust two-local quantum-defect transport for known gapped ground spaces}\label{sec:r46}
+
+\subsection{Input class: exact ground projector and Gaussian spectral separation}
+Let the logical Hilbert space be $\mathcal L=(\mathbb C^2)^{\otimes(m+s)}$, where $m\geq1$ and $s\geq0$, and define
+\begin{equation}\label{eq:r46P}
+ P_0=|0^m\rangle\langle0^m|\otimes\I_{2^s},\qquad Q_0=\I-P_0.
+\end{equation}
+The R46 input consists of a positive, polynomial-bit, constant-locality Hamiltonian $H$, a positive rational number $B\geq1/\operatorname{poly}(m+s)$, and a polynomial-size unitary circuit $W$ satisfying the \emph{certified spectral statements}
+\begin{equation}\label{eq:r46assumption}
+ H\,WP_0W^\dagger=0,\qquad H\succeq B(\I-WP_0W^\dagger).
+\end{equation}
+The circuit $W$ and the lower bound $B$ are supplied as data; their existence is \emph{not} inferred from a generic QMA input. In particular, the zero-energy subspace has rank $2^s$ and is explicitly identified by $W$.
+The entire Gaussian functional calculus defines
+\begin{equation}\label{eq:r46filter}
+ F=\I-\exp\!\left[-\frac{\log16}{B^2}H^2\right],\qquad
+ \widetilde F=W^\dagger FW.
+\end{equation}
+The ordinary spectral theorem yields the \emph{operator}, not merely a basis-vector, inequalities
+\begin{equation}\label{eq:r46filterbounds}
+ 0\preceq\widetilde F\preceq Q_0,\qquad
+ \widetilde F\succeq\frac{15}{16}Q_0,\qquad
+ \widetilde F P_0=0.
+\end{equation}
+These bounds allow arbitrary noncommuting source terms and an arbitrary Hermitian matrix on the excited subspace $Q_0\mathcal L$; no computational-basis diagonalization of $H$ is required.
+
+\subsection{Optimized rational positive-check construction}
+Reuse the explicit finite-field code $C:\mathbb F_2^m\to\mathbb F_2^N$ of Lemma~\ref{lem:r45code}, with $q=2^{\lceil\log_2(32m)\rceil}$ and $N=q^2$. In particular $256\mid N$, $N=O(m^2)$, and every nonzero codeword has weight fraction $t\in[31/64,1/2]$. Write $V_C|x\rangle=|Cx\rangle$, set $V_0=V_C\otimes\I_{2^s}$, and let $\mathcal D_0=\mathcal D_C\otimes\operatorname{id}_s$, with $\mathcal D_C$ the exact-reset decoder in~\eqref{eq:r45decoder}. Define
+\begin{equation}\label{eq:r46encoder}
+ V=V_0W^\dagger,\qquad
+ \mathcal D=\operatorname{Ad}_W\circ\mathcal D_0,
+ \qquad \mathcal D(V\rho V^\dagger)=\rho\quad(\text{every logical }\rho).
+\end{equation}
+On the $N$ encoded physical qubits, extended by the identity on the $s$ spectator qubits, specify the following \emph{rational, positive, norm-at-most-one} local terms:
+\begin{equation}\label{eq:r46terms}
+ T_{uv}=\I-(\I-Z_u)(\I-Z_v),\quad
+ g_{uv}=\frac18\I+\frac{21}{32}T_{uv}\quad(1\leq u,v\leq N),
+ \quad h_u=\frac{\I-X_u}{2}.
+\end{equation}
+Here $Z_u=|1\rangle\langle1|_u$, $X_u$ is Pauli $X$, and $T_{uu}=Z_u$. List every ordered-pair $g_{uv}$ once and list exactly $N/256$ separate copies of $h_u$ per site. Thus
+\begin{equation}\label{eq:r46K}
+ K=\sum_{u,v=1}^Ng_{uv}+\frac N{256}\sum_{u=1}^Nh_u,
+ \qquad M=N^2+\frac{N^2}{256}=\frac{257}{256}N^2.
+\end{equation}
+Every listed term has support at most two and $0\preceq g_{uv}\preceq(25/32)\I$, $0\preceq h_u\preceq\I$. The list, $V$, and $\mathcal D$ are uniformly constructible in deterministic polynomial time from the stated $(m,s,W)$ input data. These checks are not asserted to be nearest-neighbor on $T^3$.
+
+\begin{theorem}[Strict QG-3 and QG-4 residuals for arbitrary source eigenbases]\label{thm:r46robust}
+Under~\eqref{eq:r46assumption}, the entire physical Hilbert space of dimension $2^{N+s}$ satisfies
+\begin{equation}\label{eq:r46qg3}
+ \boxed{\quad \frac KM-\frac3{32}\I-\frac12\mathcal D^*(F)
+ \succeq\frac{1403}{131584}\I.\quad}
+\end{equation}
+On the \emph{whole logical} space, including coherent superpositions across the ground and excited sectors,
+\begin{equation}\label{eq:r46qg4}
+ \boxed{\quad \frac5{32}\I+\frac12F-V^\dagger\frac KMV
+ \succeq\frac{17}{2056}\I.\quad}
+\end{equation}
+The checks are genuinely noncommuting, with a nonzero coherent code-to-complement matrix element $-1/(514\sqrt N)$. The conclusions hold for all $m,s$, with fixed locality two and $M=O(m^4)$ (the spectator register contributes $s$ additional uncoupled physical sites).
+\end{theorem}
+\begin{proof}
+Because $\widetilde FP_0=0$, the reset branch in $\mathcal D_0^*(\widetilde F)$ vanishes and
+$\mathcal D^*(F)=V_0\widetilde F V_0^\dagger=VFV^\dagger$.
+Let $J=N^{-2}\sum_{u,v}g_{uv}$ and $\overline X=N^{-1}\sum_uh_u$. Then $K/M=(256J+\overline X)/257$, $0\preceq\overline X\preceq\I$, and the exact diagonal physical-string formula reads
+\begin{equation}\label{eq:r46codeenergies}
+ J(z)=\frac18+\frac{21}{32}(2t_z-t_z^2),\quad
+ J(0^N)=\frac18,\quad
+ \frac{79531}{131072}\leq J(Cx)\leq\frac{79}{128}\quad(x\ne0).
+\end{equation}
+For $x\ne0$ the bounds use only $31/64\leq t_{Cx}\leq1/2$. In the physical code block the ground projector is $V_0P_0V_0^\dagger$. Here $J$ has value $1/8$ on the ground sector and is at least $79531/131072$ on its orthogonal complement in the code. Outside the physical code, $J\succeq\I/8$. Since $0\preceq\widetilde F\preceq Q_0$, it follows, without simultaneous diagonalization of $J$ and $\widetilde F$, that
+\begin{equation}\label{eq:r46Jresidual}
+ J-\frac3{32}\I-\frac12\mathcal D^*(F)
+ \succeq\frac{1707}{131072}\I.
+\end{equation}
+The stronger $1/32$ residual on the ground and physical-code-complement blocks has already been included. The all-state estimate now uses only positivity of $\overline X$ and $0\preceq\mathcal D^*(F)\preceq\I$:
+\begin{align*}
+ \frac KM-\frac3{32}\I-\frac12\mathcal D^*(F)
+ &\succeq\frac1{257}\left(256\frac{1707}{131072}-\frac{19}{32}\right)\I\\
+ &=\frac{1403}{131584}\I,
+\end{align*}
+which proves~\eqref{eq:r46qg3} for arbitrary code--complement coherence.
+The distance of $C$ exceeds one, hence $V_0^\dagger X_uV_0=0$ and $V_0^\dagger\overline X V_0=\I/2$. Writing $e_0=1/8$ and $e_+=79/128$, one has the full logical operator upper bound
+\[
+ V^\dagger(K/M)V\preceq
+ W\left(\frac{256e_0+1/2}{257}P_0+
+          \frac{256e_++1/2}{257}Q_0\right)W^\dagger.
+\]
+On the other hand, $5\I/32+F/2\succeq W[(5/32)P_0+(5/8)Q_0]W^\dagger$ by~\eqref{eq:r46filterbounds}. The respective scalar differences are
+\begin{equation}\label{eq:r46completenessslack}
+ \frac5{32}-\frac{65}{514}=\frac{245}{8224},\qquad
+ \frac58-\frac{317}{514}=\frac{17}{2056},
+\end{equation}
+which imply~\eqref{eq:r46qg4}. The source terms need not commute with one another. The physical terms obey $[g_{uu},h_u]\ne0$. With $|s_1\rangle=N^{-1/2}\sum_u|e_u\rangle$ one has $|s_1\rangle\perp\operatorname{ran}V_C$ and
+$\langle0^N|K/M|s_1\rangle=-1/(514\sqrt N)$; an arbitrary fixed spectator factor yields the claimed coherent leakage. All operations on the known $W$ have polynomial circuit size.
+\end{proof}
+
+\subsection{Open-norm ball of frustrated, genuinely noncommuting sources}
+\begin{theorem}[Dimension-uniform Gaussian perturbation of both QG certificates]\label{thm:r46perturb}
+Keep $K,V,\mathcal D$ from Theorem~\ref{thm:r46robust}, and set $H'=H+E$ for an arbitrary Hermitian perturbation with $\|E\|\leq B/256$. The perturbed Gaussian filter uses the \emph{same} specified normalization $B$,
+\[F'=\I-\exp\!\left[-(\log16)H'^2/B^2\right].\]
+Even if $H'$ no longer annihilates the old logical groundspace, the full-state and encoded certificates remain strictly positive:
+\begin{equation}\label{eq:r46perturb}
+ \boxed{\quad\frac KM-\frac3{32}\I-\frac12\mathcal D^*(F')
+ \succeq\frac{889}{131584}\I,\quad}
+\end{equation}
+\begin{equation}\label{eq:r46perturb4}
+ \boxed{\quad\frac5{32}\I+\frac12F'-V^\dagger\frac KMV
+ \succeq\frac{287}{65792}\I.\quad}
+\end{equation}
+These inequalities do not presume $[H,E]=0$ or any special form of $E$. For positive, constant-locality $E$, the source $H'$ remains a standard positive local Hamiltonian.
+\end{theorem}
+\begin{proof}
+The noncommutative Duhamel--Fourier estimate of Theorem~\ref{thm:r44stability} with $\sigma=\log16/B^2$ gives
+\begin{equation}\label{eq:r46duhamel}
+ \|F'-F\|\leq2\sqrt{\frac{\log16}{\pi}}\frac{\|E\|}{B}
+ <\frac1{128},
+\end{equation}
+using $\log16<\pi$. Because $\mathcal D$ is CPTP, its adjoint is positive unital and a contraction on Hermitian operators. Thus both residuals in~\eqref{eq:r46qg3}--\eqref{eq:r46qg4} decrease by at most $\|F'-F\|/2<1/256$ in operator order. Exact rational subtraction yields
+\[
+ \frac{1403}{131584}-\frac1{256}=\frac{889}{131584},\qquad
+ \frac{17}{2056}-\frac1{256}=\frac{287}{65792},
+\]
+proving both statements. The perturbation need not preserve the original zero-energy state, because the argument controls the entire functional calculus directly rather than projecting into its old kernel.
+\end{proof}
+
+\begin{proposition}[Growing, interacting, frustrated noncommuting source family]\label{prop:r46source}
+For $m\geq2$, let $p_i=|1\rangle\langle1|_i$, $x_i^+=|+\rangle\langle+|_i$, and set
+\begin{equation}\label{eq:r46explicitH}
+ H_{m}^{(0)}=\sum_{i=1}^mp_i+\sum_{i=1}^{m-1}p_i x_{i+1}^+,
+ \qquad E_m=\frac1{256m}\sum_{i=1}^m x_i^+.
+\end{equation}
+Then every summand is a positive one- or two-local contraction, $H_m^{(0)}|0^m\rangle=0$ and $H_m^{(0)}\succeq\I-|0^m\rangle\langle0^m|$. The terms of $H_m^{(0)}$ do not mutually commute, and the positive source $H_m^{(0)}+E_m$ is frustrated (has strictly positive ground energy) while $\|E_m\|\le1/256$. Therefore both the unperturbed and the genuinely frustrated perturbed families satisfy the R46 QG-3/QG-4 bounds at fixed physical locality two. Applying the explicit two-qubit Bell-preparation Clifford $W=\mathrm{CNOT}_{1\to2}(\mathrm H_1\otimes\I)$ produces a known entangled ground vector; the conjugated source has interaction locality at most three, and the same certificates hold with $V=V_0W^\dagger$ and $\mathcal D=\operatorname{Ad}_W\circ\mathcal D_0$.
+\end{proposition}
+\begin{proof}
+The first sum is the excitation-count operator and obeys $\sum_i p_i\succeq\I-|0^m\rangle\langle0^m|$. Each additional $p_ix_{i+1}^+$ is positive and annihilates $|0^m\rangle$, so the same lower bound and exact zero mode hold. Since $[p_{i+1},x_{i+1}^+]\ne0$, the local source terms are not all commuting. The perturbation is a positive sum of projectors of total norm at most $1/256$. Every zero vector of $H_m^{(0)}+E_m$ would be annihilated by $H_m^{(0)}$, hence proportional to $|0^m\rangle$, but this state has positive expectation $\langle0^m|E_m|0^m\rangle=1/512$; positivity rules out a zero eigenvalue. Conjugation by the stated Clifford preserves all spectral inequalities and takes the original ground vector to a Bell pair on sites $1,2$, while expanding any two-local source support to at most three sites.
+\end{proof}
+
+\subsection{Exact centered Gaussian extension: extensively frustrated sources}
+\begin{corollary}[Known nonzero ground energy, without any small-coupling condition]\label{cor:r46centered}
+Suppose $H_\star=\sum_jh_j$ is a positive constant-locality source with $0\preceq h_j\preceq\I$, and that a polynomial-size circuit $W$, a specified ground energy $E_\star$, and rational $B>0$ certify
+\[
+ (H_\star-E_\star\I)WP_0W^\dagger=0,\qquad
+ H_\star-E_\star\I\succeq B(\I-WP_0W^\dagger).
+\]
+Then the \emph{centered} Gaussian
+\[
+ F_\star=\I-\exp\!\left[-\frac{\log16}{B^2}
+ (H_\star-E_\star\I)^2\right]
+\]
+obeys both exact QG bounds~\eqref{eq:r46qg3}--\eqref{eq:r46qg4}, with the \emph{same} two-local $K$ and constants. The source may be frustrated, with $E_\star$ extensive and its individual terms mutually noncommuting.
+\end{corollary}
+\begin{proof}
+Apply the spectral theorem to the centered Hermitian operator $H_\star-E_\star\I$. It is positive, vanishes exactly on $WP_0W^\dagger$, and is at least $B$ on its orthogonal complement. Thus its Gaussian satisfies~\eqref{eq:r46filterbounds}. The proof of Theorem~\ref{thm:r46robust} depends only on those operator inequalities and not on the separate locality or frustration-free character of the shifted Hamiltonian.
+\end{proof}
+\begin{proposition}[An exact interacting frustrated Bell-pair source]\label{prop:r46bell}
+For each disjoint pair of qubits put
+\[
+ P_X=\frac{\I-X\otimes X}{2},\quad
+ P_Z=\frac{\I-Z\otimes Z}{2},\quad
+ \chi=\frac{|\Phi^-\rangle+|\Psi^-\rangle}{\sqrt2},
+ \quad B_{\rm cell}=P_X+P_Z+|\chi\rangle\langle\chi|
+ +\frac14|\Phi^+\rangle\langle\Phi^+|.
+\]
+All four summands are positive two-local contractions; $P_Z$ does not commute with $|\chi\rangle\langle\chi|$. The cell has the \emph{exact} spectrum
+\begin{equation}\label{eq:r46bellspectrum}
+ \operatorname{spec}(B_{\rm cell})
+ =\left\{\frac14,\;1,\;2-\frac1{\sqrt2},\;2+\frac1{\sqrt2}\right\},
+\end{equation}
+with unique entangled ground vector $|\Phi^+\rangle$. For $t$ cells the total source has $2t$ input qubits, a unique ground vector $|\Phi^+\rangle^{\otimes t}$, exact ground energy $E_\star=t/4$, and exact excitation gap $B=3/4$. A depth-two Bell-preparation Clifford supplies $W$; hence Corollary~\ref{cor:r46centered} yields the same growing-family two-local all-state QG-3 and QG-4 margins for a \emph{strongly frustrated noncommuting source with an extensively positive ground energy}.
+\end{proposition}
+\begin{proof}
+In the ordered Bell basis $(\Phi^+,\Psi^+,\Phi^-,\Psi^-)$, the first two terms have eigenvalues $(0,1,1,2)$; the last term gives $1/4$ on $\Phi^+$, and $|\chi\rangle\langle\chi|$ acts as the rank-one matrix $\frac12\left(\begin{smallmatrix}1&1\\1&1\end{smallmatrix}\right)$ on the $\Phi^-,\Psi^-$ block. The latter block is $\left(\begin{smallmatrix}3/2&1/2\\1/2&5/2\end{smallmatrix}\right)$, with eigenvalues $2\pm1/\sqrt2$. This proves~\eqref{eq:r46bellspectrum}; the next eigenvalue after $1/4$ is $1$, hence the gap is exactly $3/4$. The off-diagonal rank-one term connects two distinct $P_Z$ eigenspaces, proving noncommutation. Tensor-summing independent cells preserves the unique product-of-Bell-pairs groundspace and its constant excitation gap. Each cell contains a positive check that penalizes the ground vector, so the source is not frustration-free.
+\end{proof}
+
+\subsection{Four-tool geometry and the exact remaining QMA interface}\label{subsec:r46ledger}
+The Gaussian functional calculus supplies the energy filter; the finite-field/M\"obius incidence construction supplies the exact balanced encoder; the $T^3$ placement and solid-torus neighborhood allow concrete register placement and a specified M\"obius seam permutation. The ordered-pair physical checks are \emph{long-range two-local}, not nearest-neighbor. Conjugation by a seam permutation relabels the physical checks and transports $V$ and $\mathcal D$ while preserving the certificates. No statement here infers a gap from topology alone.
+
+The input class~\eqref{eq:r46assumption} supplies an \emph{explicitly known} groundspace projector and inverse-polynomial spectral gap. Consequently every such base instance has a known zero-energy witness, and its small perturbations still have an explicitly low-energy trial state. This class does not contain arbitrary NO instances of the R40 QMA-complete local-Hamiltonian promise. The output check list in~\eqref{eq:r46K} depends on $m$, not on an unknown QMA witness; its uniformity within this class does not supply an all-QMA gap-amplifying reduction. The R46 QG inequalities follow from finite-field code weights and Gaussian functional calculus, not from assuming the QG axioms.
+
+\begin{center}\small
+\begin{tabular}{p{.68\linewidth}p{.22\linewidth}}\toprule
+Claim and exact input scope & R46 verdict\\\midrule
+Optimized norm-one two-local rational checks; full-state QG-3 & CLOSED\\
+Strict encoded QG-4, arbitrary noncommuting excited block & CLOSED\\
+Known rank-$2^s$ groundspace and polynomial Clifford conjugation & CLOSED\\
+Full-state robustness to $\|E\|\le B/256$ & CLOSED\\
+Frustrated noncommuting one-/two-local source families & CLOSED\\
+Exact extensively frustrated, entangled Bell-cell sources & CLOSED\\
+Uniform all-QMA source compiler with fixed local energy density & NOT CLOSED\\
+Standard constant-locality QMA-hard quantum PCP conjecture & NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}

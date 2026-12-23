@@ -1,0 +1,712 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,margin=23mm,includeheadfoot]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{graphicx,booktabs,array,enumitem}
+\graphicspath{{../}{../figures/}{figures/}}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black,pdftitle={Sharp Quantum Information Propagation Bounds in Open and Twisted Lattice Systems},pdfauthor={Han Jae Jun}}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parindent}{13pt}
+\setlength{\parskip}{3pt}
+\setlength{\emergencystretch}{3em}
+\setlist[itemize]{leftmargin=1.5em,itemsep=2pt,topsep=3pt}
+\allowdisplaybreaks[2]
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Sharp quantum information propagation}
+\fancyhead[R]{\small Han Jae Jun}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.25pt}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}\newtheorem{remark}[theorem]{Remark}
+\newcommand{\HH}{\mathcal H}
+\newcommand{\LL}{\mathcal L}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\supp}{\operatorname{supp}}
+\newcommand{\ii}{\mathrm i}
+\newcommand{\op}{\mathrm{op}}
+\newcommand{\AD}{\mathrm{AD}}
+\newcommand{\tv}{\mathrm{TV}}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\abs}[1]{\left\lvert#1\right\rvert}
+
+\begin{document}
+\hypersetup{pageanchor=false}
+\pagenumbering{roman}
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{1mm}
+\begin{center}
+{\LARGE\bfseries Sharp Quantum Information Propagation Bounds in Open and Twisted Lattice Systems\par}
+\vspace{3mm}
+{\large Han Jae Jun\par}
+{\normalsize Chungnam National University, Daejeon, Republic of Korea\par}
+\vspace{2mm}
+{November 26, 2026 (KST) -- cumulative R29\par}
+\end{center}
+\vspace{2mm}
+\begin{abstract}
+\small
+We prove explicit locality, propagation, and operational communication bounds for specified quantum spin lattices on periodic, twisted, and solid-torus networks. A uniform Lieb--Robinson estimate applies to the interacting spin algebra; exact one-excitation propagators and constructive wave packets match the ballistic front in the translation-invariant XY sector. Gaussian dephasing and Lindblad loss lead to solvable diffusion and receiver-channel tests. A $\pi$-holonomy ring exhibits a permanently dark coherent antipode despite positive dephasing-induced population transport. Full many-body commuting Ising interactions have exact operator-commutator formulas, while controlled noncommuting exchange circuits attain the graph-distance transfer-depth limit. For an engineered static XY path we rederive the known coupling-capped perfect-transfer time and solve loss-optimal readout.
+
+For a vacuum--one-excitation receiver channel $\mathcal N_{p,c}$, we prove the exact unassisted quantum-capacity positivity threshold $p+|c|^2>1$ by constructive antidegradability and positive coherent information. On a finite weighted graph, Krylov tests detect permanent dark ports and short-time dephasing activation is computable exactly. Our R09 extension proves exact serial thresholds, sharp Gaussian covariance envelopes, finite Pareto-complete routing, and an entanglement-assisted classical-capacity expression. R10 provides a complete cut/flow theorem for ideal two-way repeater networks of independent heralded erasure links, including an exactly achievable count for each finite realization and certified finite-block expectations and tails. R11 solves a two-link heralded repeater with finite memory dephasing and communication latency using exact geometric waiting laws, phase-Bell entanglement distillation and a renewal-reward identity. R12 proves an early-reset renewal-rate formula and a globally optimal integer cutoff within the shared two-link deadline-policy family. R13 derives the exact asymmetric two-link rate, a necessary-and-sufficient global switching certificate and the complete first-passage generating function. R14 adds a trusted herald quality instrument, exact label-conditioned Bell-state distillation yields, a globally optimal fidelity-aware policy with finitely checkable strict inequalities, and an independently certified synthetic four-class example. R15--R20 repair the finite twisted packet, loss-commutation and finite resolvent proofs, and establish full-algebra open path bounds, a sharp many-carrier exclusion front, an interacting dressed mirror, explicit thermodynamic diamond-error bounds, correlated Gaussian block capacities, and a microscopic three-link scheduling certificate. Numerical checks corroborate explicitly stated finite-dimensional identities; quantum capacities, operator spreading, and repeater-assisted rates are never conflated. R21--R29 additionally establish sharp stochastic locality, correlated phase-memory capacity, finite-system signal onset, mixed-channel capacity bounds, and exact observed-state control certificates. Universal optimality remains outside the proved scope.
+\end{abstract}
+\vspace{3mm}
+\noindent\textbf{Keywords:} Lieb--Robinson bounds; quantum information transmission; Bessel propagators; open quantum systems; Gaussian dephasing; twisted boundary holonomy; amplitude damping; quantum capacity; thermodynamic limit.\\
+\textbf{R07--R14 extensions:} Dark-port population activation, receiver-capacity positivity, serial-network hop ceiling, sharp Gaussian covariance envelope, Pareto-complete routing, and physical-time memory-limited repeater rates.\\
+\textbf{Running head:} Sharp quantum information propagation.\\
+\textbf{Proof convention:} $\hbar=1$, graph distances count edges, and all rates have units of inverse time. All numerical figures are dimensionless rescalings with $J_x=1$. With physical lattice spacing $a$ and energy-valued $J$, the one-dimensional speed is $2|J|a/\hbar$.
+\end{titlepage}
+\hypersetup{pageanchor=true}
+
+\begingroup
+\small
+\tableofcontents
+\endgroup
+\clearpage
+\pagenumbering{arabic}
+
+\section{Scope, model, and the locality problem}
+The term ``propagation speed'' may refer to three inequivalent objects: (i) the exponentially small tail of a local Heisenberg observable; (ii) the earliest appreciable single-excitation transition amplitude; or (iii) the greatest velocity at which a locally encoded qubit can be delivered with asymptotically nonzero capacity. We distinguish all three throughout. The original Lieb--Robinson theorem controls (i) for general bounded local Hamiltonians \cite{LR1972,NachtergaeleSims2006}; open-system versions control local Lindbladians \cite{Poulin2010,BarthelKliesch2012}. A bound of type (i) is generally not a sharp value of (iii).
+
+Let $G=(V,E)$ be a finite graph of maximal degree at most six, with a qubit at each vertex and
+\begin{equation}
+\HH_V=\bigotimes_{x\in V}\mathbb C^2,\qquad
+n_x=\sigma_x^+\sigma_x^-,\qquad
+H_V=\sum_{\{x,y\}\in E}\Big[J_{xy}(\sigma_x^+\sigma_y^-+\sigma_y^+\sigma_x^-)+U_{xy}n_xn_y\Big]+\sum_{x\in V}\epsilon_xn_x.\label{eq:manybody}
+\end{equation}
+Here $J_{xy},U_{xy}\in\mathbb R$, the $\epsilon_x$ are arbitrary real on-site energies, and $[H_V,N]=0$ for $N=\sum_xn_x$. Each edge Hamiltonian in \eqref{eq:manybody} has exact operator norm $K_{xy}=\max\{|J_{xy}|,|U_{xy}|\}$: the density interaction acts on $|11\rangle$, and the exchange has eigenvalues $\pm J_{xy}$ in the orthogonal one-excitation edge subspace. We use two analytically distinct sectors:
+\begin{itemize}
+\item On $\HH_V$, the hard-core XY spin model is a genuine many-body model. For nonzero $U_{xy}$, its multiply excited sector is genuinely interacting even in one dimension; in $d\geq2$, hard-core exchanges also preclude simply identifying the spin dynamics with free lattice fermions.
+\item On $\HH_{\leq1}=\mathbb C|\Omega\rangle\oplus\mathrm{span}\{|x\rangle:x\in V\}$, the same Hamiltonian is exactly $0\oplus h_V$, where $h_V$ is the weighted graph adjacency plus diagonal $\epsilon_x$ because every $n_xn_y$ annihilates this sector; $|x\rangle=\sigma_x^+|\Omega\rangle$.
+\end{itemize}
+The one-dimensional model with $U_{xy}=0$ is fermionizable on the full chain by Jordan--Wigner transformation; when $U_{xy}\neq0$, that identification produces interacting fermions. The single-excitation proofs below hold for \emph{every finite} $U_{xy}$ without that transformation. If all $J_{xy}=U_{xy}=0$, the Hamiltonian is a sum of on-site terms and its dynamics factorizes, so no information propagates between disjoint vertices: the exact propagation speed is zero. If $J_{xy}=0$ but some $U_{xy}\neq0$, occupations remain stationary while controlled-phase interactions can still signal between adjacent sites; such a commuting interacting model is \emph{not} classified as fully decoupled.
+
+The three-dimensional periodic geometry is $V_L=\prod_{j=1}^3\mathbb Z/L_j\mathbb Z$, with $L_j\geq5$ and $J_j$ on the two edges in direction $j$. The term $T^3$ means the actual three independent spatial cycles of this finite lattice. For an arbitrary bounded cross-section $D\subset\mathbb Z^2$, a longitudinal cycle $\mathbb Z/L_x\mathbb Z\times D$ is a discrete representation of the solid torus $S^1\times D^2$; open boundary conditions are imposed across $\partial D$. These are distinct geometries, not topologically interchangeable.
+
+A two-dimensional internal fiber $\mathbb C^2$ supports a seam swap $P=\begin{psmallmatrix}0&1\\1&0\end{psmallmatrix}$. Its $P$-holonomy around the longitudinal cycle is a $\mathbb Z_2$ twist, called \emph{M\"obius-type fiber exchange} in this manuscript. It does not change the orientability of the ambient solid torus. A literal nonorientable M\"obius surface is \emph{not} identified with $S^1\times D^2$.
+
+\section{Principal results and exact meanings}
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{p{.26\linewidth}p{.46\linewidth}p{.17\linewidth}}
+\toprule
+Question & Exact conclusion in the specified class & Location\\
+\midrule
+Full spin-system locality & Volume-independent $F$-function Lieb--Robinson bound with evaluated constants & Thm.~\ref{thm:LR}\\
+Sharp single-particle tail & Optimal Bessel Chernoff exponent, matching Debye logarithmic rate & Thm.~\ref{thm:bessel}\\
+Constructive quantum communication & Spatially $o(L)$-supported packet, $|f(T)|^2\to1$ at $T=L/(2|J|)$ & Thm.~\ref{thm:packet}\\
+Anisotropic $T^3$ velocity & Componentwise $|v_j|\leq2|J_j|$ and an attainable corner & Thm.~\ref{thm:3d}\\
+Twist and winding & Exact parity-selective winding series; no change in $2|J_x|$ & Thm.~\ref{thm:twist}\\
+Uniform local loss & Exact channel $\AD(e^{-\kappa T}|f(T)|^2)$ & Thm.~\ref{thm:loss}\\
+Gaussian white dephasing & Exact Lindbladian; $\norm{\rho_\gamma-\rho_0}_1\leq2\gamma T$ & Thm.~\ref{thm:gaussian}\\
+Polynomial long range & Explicit $\alpha>3$ sufficient for summable algebraic LR tail in $d=3$ & Prop.~\ref{prop:long}\\
+Full interacting Ising algebra & Exact all-sector Pauli commutators and strict one-hop support & Thm.~\ref{thm:r04exact}\\
+Operational and Gaussian bounds & Saturated noisy signal, optimal time, controlled SWAP and $\alpha>3$ norm limit & Thms.~\ref{thm:r04signalling},~\ref{thm:r04long}\\
+Noncommuting full-state routing & Sharp matching-layer depth equals graph distance, attained by exact SWAPs & Thm.~\ref{thm:r05depth}\\
+Gaussian / Lindblad capacity & Exact Gaussian pulse channel and flagged erasure threshold on controlled paths & Thms.~\ref{thm:r05gauss},~\ref{thm:r05erasure}\\
+Static XY optimum & Exact coupling-capped perfect-transfer time and loss-optimal readout & Thm.~\ref{thm:r06PST}\\
+Graph dark ports & Dephasing-activated leading transfer coefficient and exact local channel form & Thms.~\ref{thm:r07general},~\ref{thm:r07eb}\\
+Positive local quantum capacity & Exact threshold $p+|c|^2>1$, explicit antidegrading extension and robust noisy PST bound & Thms.~\ref{thm:r08capacity},~\ref{thm:r08robust}\\
+Serial-network capacity & Exact hop threshold and sharp per-edge impossibility envelope & Thm.~\ref{thm:r09cascade}, Cor.~\ref{cor:r09hop}\\
+Correlated Gaussian phases & Necessary/sufficient capacity conditions and attained covariance extrema & Thms.~\ref{thm:r09gaussian},~\ref{thm:r09covariance}\\
+Network routing and assistance & Pareto-complete optimum route, exact entanglement-assisted classical capacity & Thms.~\ref{thm:r09pareto},~\ref{thm:r09EA}\\
+\bottomrule
+\end{tabular}
+\caption{Proof ledger. Continuous-time spectral velocities refer to the specified single-excitation sector; the exact many-body routing result is a controlled circuit-depth theorem, not a universal analog velocity.}\label{tab:ledger}
+\end{table}
+
+\section{A volume-uniform bound for the interacting spin algebra}
+Let $d_G$ be graph distance. The number of vertices at distance $r\geq1$ from a fixed vertex of a cubic periodic lattice or its two-sheeted twisted cover is no greater than $4r^2+2$. The bound persists for induced finite-width solid-torus subgraphs. Define
+\begin{equation}
+S_p=1+\sum_{r=1}^{\infty}\frac{4r^2+2}{(1+r)^p}
+=4\zeta(p-2)-8\zeta(p-1)+6\zeta(p)-1,\qquad p>3.\label{eq:S}
+\end{equation}
+For $\mu>0$, set $F_\mu(r)=e^{-\mu r}(1+r)^{-5}$ and
+\begin{align}
+\overline C_5&=32S_5=43.8786647619\ldots,\nonumber\\
+M_\mu&=\max\left\{2\sum_{j=1}^3K_j,\;32e^\mu\max_jK_j\right\},\quad K_j=\max(|J_j|,|U_j|).\label{eq:constants}
+\end{align}
+The corresponding one-dimensional and thin-cross-section versions replace the coordination sum by the actual incident bond norm bounds; \eqref{eq:constants} remains a valid three-dimensional dominating constant.
+
+\begin{theorem}[Explicit interacting-system Lieb--Robinson bound]\label{thm:LR}
+For finite volumes as above, with arbitrary on-site $\epsilon_x$, if $X\cap Y=\varnothing$, $A\in\mathcal A_X$ and $B\in\mathcal A_Y$, then for every $t\in\mathbb R$ and $\mu>0$,
+\begin{equation}
+\boxed{\norm{[e^{\ii tH_V}Ae^{-\ii tH_V},B]}
+\leq\frac{2\norm A\norm B}{\overline C_5}
+\left(e^{2\overline C_5 M_\mu |t|}-1\right)
+\sum_{x\in X,y\in Y}\frac{e^{-\mu d_G(x,y)}}{(1+d_G(x,y))^5}.}\label{eq:explicitLR}
+\end{equation}
+This is independent of $|V|$ and of the values of on-site potentials. One admissible (not generally optimal) graph-distance light-cone velocity is $v_{\rm LR}(\mu)=2\overline C_5M_\mu/\mu$.
+\end{theorem}
+\begin{proof}
+The convolution constant of $F_\mu$ obeys $C_{F_\mu}\leq2^5S_5$: writing $a=d(x,z)$, $b=d(z,y)$ and $r=d(x,y)\leq a+b$,
+\begin{align*}
+\frac{F_\mu(a)F_\mu(b)}{F_\mu(r)}
+&\leq\frac{(1+r)^5}{(1+a)^5(1+b)^5}\\
+&\leq 2^4\bigl((1+a)^{-5}+(1+b)^{-5}\bigr).
+\end{align*}
+Summation over $z$ gives $C_{F_\mu}\leq32 S_5=\overline C_5$. For each pair $x\neq y$, only a nearest-neighbor bond can contain both; then $\norm{h_{xy}}/F_\mu(1)\leq32e^\mu\max_jK_j$. For $x=y$, the sum of incident edge norms is at most $2\sum_jK_j$. Thus the $F_\mu$-norm of the bond interaction is bounded by $M_\mu$. The standard time-dependent $F$-function Lieb--Robinson theorem \cite[Theorem~2.3]{NachtergaeleSimsYoung2022} yields
+\[
+\norm{[\tau_t(A),B]}\leq\frac{2\norm A\norm B}{C_{F_\mu}}
+\bigl(e^{2C_{F_\mu}\norm\Phi_{F_\mu}|t|}-1\bigr)
+\sum_{x\in X,y\in Y}F_\mu(d(x,y)).
+\]
+The prefactor $(e^{2CtM}-1)/C$ increases with $C>0$ and $M,t\geq0$, so substituting the two upper bounds gives \eqref{eq:explicitLR}. Arbitrary on-site terms are removed by the on-site interaction picture: conjugating each bond by the product of local on-site rotations preserves its support and norm, including for time-dependent potentials. Undoing the local rotations does not change the commutator norm with a local $B$.\qedhere
+\end{proof}
+
+\begin{remark}[Information causality from the bound]
+If two initial states differ by a unitary $U_X$ supported in $X$, then for any observable $B_Y$ with $\norm B\leq1$ the difference in $B_Y$ expectation after time $t$ is bounded by $\norm{[\tau_t(B_Y),U_X]}$. Consequently the trace-norm distinguishability of their reduced states on $Y$ is bounded by the right-hand side of \eqref{eq:explicitLR} with $A=B_Y$ and $B=U_X$ (and unit observable norms). Any subsequent decoding is trace-distance contractive. This is an operational \emph{upper} statement and does not presume a lower bound on communication.
+\end{remark}
+
+\section{Exact free single-excitation kernel and sharp tail}
+Set $\epsilon_x=0$ and first consider $\mathbb Z$, with $h=J(S+S^*)$, $(S\psi)(n)=\psi(n-1)$. Fourier transformation gives
+\begin{equation}
+E(k)=2J\cos k,\quad U_t=e^{-\ii th},\quad
+u_n(t):=\langle n|U_t|0\rangle=(-\ii)^n J_n(2Jt),\qquad n\in\mathbb Z.\label{eq:bessel}
+\end{equation}
+Here $J_n$ is the Bessel function of the first kind. Throughout the sharp-speed proofs we take $J>0$; the transformation $k\mapsto k+\pi$ treats $J<0$ with $|J|$.
+
+Define the rate $I_t(n)$ for $t>0$ and $n\geq0$ by
+\begin{equation}
+I_t(n)=\sup_{s\geq0}\bigl\{sn-2Jt\sinh s\bigr\}
+=\begin{cases}
+0,&0\leq n\leq2Jt,\\
+n\operatorname{arcosh}\bigl(\frac{n}{2Jt}\bigr)
+-\sqrt{n^2-(2Jt)^2},&n>2Jt.
+\end{cases}\label{eq:rate}
+\end{equation}
+\begin{theorem}[Sharp exponential envelope and front]\label{thm:bessel}
+For all $n\in\mathbb Z$ and $t>0$,
+\begin{equation}
+\boxed{|u_n(t)|\leq e^{-I_t(|n|)}.}\label{eq:envelope}
+\end{equation}
+For fixed $r=|n|/(2Jt)>1$ with $n\to\infty$, the bound has the \emph{exact logarithmic decay exponent}: if $\alpha=\operatorname{arcosh}r$, then
+\begin{equation}
+J_n(2Jt)=\frac{e^{-n(\alpha-\tanh\alpha)}}{\sqrt{2\pi n\tanh\alpha}}
+\bigl(1+O_r(n^{-1})\bigr).
+\label{eq:debye}
+\end{equation}
+At the critical front $t=n/(2J)$,
+\begin{equation}
+J_n(n)=2^{1/3}\operatorname{Ai}(0)\,n^{-1/3}+O(n^{-1}),\qquad
+2^{1/3}\operatorname{Ai}(0)=0.447307318396\ldots .\label{eq:airy}
+\end{equation}
+In particular, the maximal ballistic front is $v_*=2J$, not the generally larger $v_{\rm LR}$ of the full spin algebra.
+\end{theorem}
+\begin{proof}
+In the Fourier representation of \eqref{eq:bessel}, shift the $k$ contour by an imaginary displacement of magnitude $s\geq0$ in the direction that decreases the factor $e^{\ii nk}$. The integrand is entire and periodic, and $|e^{-2\ii Jt\cos(k+\ii s)}|\leq e^{2Jt\sinh s}$. Therefore $|u_n(t)|\leq e^{-s|n|+2Jt\sinh s}$. The stationary optimum is $s=0$ when $|n|\leq2Jt$ and $s=\operatorname{arcosh}(|n|/(2Jt))$ otherwise, giving \eqref{eq:envelope}. The fixed-ratio saddle-point expansion of the same contour integral has second derivative $n\tanh\alpha$ and yields \eqref{eq:debye}; at coalescence of the saddles, the cubic stationary point yields the Airy turning-point expansion \eqref{eq:airy}. These standard expansions are tabulated by NIST \cite{DLMF1019,DLMF1020} and are used with their fixed-ratio or turning-point hypotheses, respectively.\qedhere
+\end{proof}
+
+\begin{corollary}[Operator-front lower bound]\label{cor:comm}
+For $A=n_0$ and $B=n_n$ in the full spin algebra,
+\begin{equation}
+\norm{[\tau_t(n_0),n_n]}\geq
+|J_n(2Jt)|\sqrt{1-|J_n(2Jt)|^2}.
+\label{eq:commLower}
+\end{equation}
+At $t=n/(2J)$, the right-hand side is asymptotically $2^{1/3}\operatorname{Ai}(0)n^{-1/3}$.
+\end{corollary}
+\begin{proof}
+Restrict the full commutator to the invariant one-excitation sector. There both observables are rank-one projectors; one is unitarily conjugated. The norm of the commutator of two rank-one orthogonal projections with overlap modulus $c$ is $c\sqrt{1-c^2}$. Here $c=|u_n(t)|$. Restriction cannot increase operator norm, and \eqref{eq:airy} supplies the asymptotic value.\qedhere
+\end{proof}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=.95\linewidth]{../figures/sharp_front.pdf}
+\caption{Exact Bessel amplitudes versus the analytically certified exponential envelope. The turning point $n=2Jt$ separates the oscillatory interior from the exponentially suppressed exterior; this is not a strictly zero-outside causal cone.}\label{fig:front}
+\end{figure}
+
+\section{A genuinely achievable quantum transmission speed}
+A single site does \emph{not} saturate the finite-fidelity problem: at $t=n/(2J)$, the excitation probability at that single destination is $|J_n(n)|^2\asymp n^{-2/3}$. It is necessary to distinguish a growing but sublinear encoder block from a single site.
+
+Choose any $h\in C_c^\infty((-1,1))$ with
+$\int_{\mathbb R}|h(q)|^2\,dq/(2\pi)=1$. Set $k_0=-\pi/2$, $w\geq1$, and
+\begin{equation}
+\widehat\psi_w(k)=\sqrt w\,h\bigl(w(k-k_0)\bigr),\quad
+\psi_w(n)=\frac{e^{\ii k_0 n}}{\sqrt w}\check h(n/w),\quad
+\check h(u)=\frac1{2\pi}\int h(q)e^{\ii qu}\,dq.
+\label{eq:packet}
+\end{equation}
+The support of $\widehat\psi_w$ lies wholly in $[-\pi,\pi)$ and $\norm{\psi_w}_2=1$. Let $P_R$ project onto $\{|n|\leq R\}$, define $\delta_{w,R}=\norm{(1-P_R)\psi_w}_2$ and let $a_{w,R}=P_R\psi_w/\norm{P_R\psi_w}$ when $\delta_{w,R}<1$. Denote by $S^L$ the translation by $L$ sites, and put $b_{w,R}=S^L a_{w,R}$.
+
+\begin{lemma}[Finite support and dispersion certificates]\label{lem:packetcert}
+With $M_2=\int_{-1}^1|h''(q)|\,dq$ and $R\geq1$,
+\begin{equation}
+\delta_{w,R}\leq\frac{M_2}{\pi\sqrt6}\left(\frac wR\right)^{3/2},\qquad
+\norm{U_T\psi_w-e^{\ii k_0 L}S^L\psi_w}_2
+\leq\frac{JT}{3w^3}\quad\text{at }T=\frac{L}{2J}.\label{eq:twoerrors}
+\end{equation}
+\end{lemma}
+\begin{proof}
+Twice integrating the Fourier transform of $h$ by parts gives $|\check h(u)|\leq M_2/(2\pi u^2)$ for $u\neq0$. Thus
+\[
+\delta_{w,R}^2\leq\frac{M_2^2w^3}{2\pi^2}\sum_{n>R}\frac1{n^4}
+\leq\frac{M_2^2w^3}{6\pi^2R^3}.
+\]
+For $k=k_0+q$, $E(k)=2J\sin q$ and $|2J(\sin q-q)|\leq J|q|^3/3$. As $|q|\leq1/w$ in the packet support and $2JT=L$, the propagator phases differ from $e^{-\ii Lq}=e^{\ii k_0L}e^{-\ii kL}$ by at most $JT/(3w^3)$ in magnitude. Plancherel proves the second inequality.\qedhere
+\end{proof}
+
+\begin{theorem}[Sharp attainable one-dimensional qubit speed]\label{thm:packet}
+Let $L\to\infty$ and $T_L=L/(2J)$. Choose
+\begin{equation}
+w_L=L^a,\qquad R_L=\lceil L^b\rceil,\qquad
+\frac13<a<b<1.
+\label{eq:exponents}
+\end{equation}
+The sender qubit is encoded in $|\Omega\rangle$ and the one-excitation state $a_{w_L,R_L}$; the receiver decodes the corresponding vacuum and $b_{w_L,R_L}$. Both spatial supports have diameter $o(L)$. Their exact no-loss channel transmissivity $\eta_L=|\langle b_{w_L,R_L},U_{T_L}a_{w_L,R_L}\rangle|^2$ satisfies
+\begin{equation}
+\boxed{\eta_L\geq\left[1-\frac{L}{6w_L^3}
+-\frac{2M_2}{\pi\sqrt3}\left(\frac{w_L}{R_L}\right)^{3/2}\right]_+^2\ \longrightarrow\ 1.}\label{eq:construct}
+\end{equation}
+Conversely, if $v>2J$, $T_L=L/v$, and source and destination are each supported in windows of radius $o(L)$ around $0$ and $L$, then the transmission operator norm decays as $e^{-c(v)L+o(L)}$ for a strictly positive computable $c(v)$. Hence $2J$ is both the maximal and the achievable asymptotic high-fidelity quantum transmission speed in this model.
+\end{theorem}
+\begin{proof}
+For normalized $a=P_R\psi/\norm{P_R\psi}$,
+$\norm{a-\psi}\leq\sqrt2\delta_{w,R}$, as follows from the exact overlap $\langle a,\psi\rangle=\sqrt{1-\delta^2}$. Insert $\psi_w$ between $a$ and $S^La$ and use Lemma~\ref{lem:packetcert} to obtain
+\[
+\norm{U_Ta-e^{\ii k_0 L}S^La}\leq JT/(3w^3)+2\sqrt2\delta_{w,R}.
+\]
+Taking the normalized receiver-mode inner product gives $|f|\geq[1-JT/(3w^3)-2\sqrt2\delta_{w,R}]_+$, proving \eqref{eq:construct} and its limit.
+
+For the converse, the matrix element connecting any source site $y$ to any destination site $x$ is \eqref{eq:bessel} with $n=x-y\geq L-o(L)$. For $T_L=L/v$ and $v>2J$, \eqref{eq:rate} implies
+\[
+I_{T_L}(n)\geq Lc(v)+o(L),\qquad
+c(v)=\operatorname{arcosh}\frac{v}{2J}
+-\sqrt{1-\frac{4J^2}{v^2}}>0.
+\]
+The operator norm of the source-to-receiver block is at most the square root of the product of their cardinalities times the maximum entry. Both cardinalities are $o(L)$, hence this polynomial factor is $e^{o(L)}$. This proves the exponential converse.\qedhere
+\end{proof}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=.95\linewidth]{../figures/achievable_transfer.pdf}
+\caption{The actual finite-ring Fourier propagation and a separately certified finite-window fidelity lower bound. The finite examples use $w=L^{0.45}$, $R=\lceil L^{0.74}\rceil$ and a specified smooth compact-spectrum bump; the theorem applies to any exponents $1/3<a<b<1$.}\label{fig:achieve}
+\end{figure}
+
+\section{Exact anisotropy on the three-torus}
+On $\mathbb Z^3$, the one-excitation Hamiltonian is a commuting sum $h=\sum_{j=1}^3J_j(S_j+S_j^*)$. Thus
+\begin{equation}
+\langle\bm x|U_t|\bm y\rangle=
+\prod_{j=1}^3(-\ii)^{x_j-y_j}J_{x_j-y_j}(2J_jt),\quad
+E(\bm k)=2\sum_{j=1}^3J_j\cos k_j.
+\label{eq:threeproduct}
+\end{equation}
+
+\begin{theorem}[Exact three-dimensional reachable velocity box]\label{thm:3d}
+If $J_j>0$, a point-to-point single-excitation transition to displacement $\bm n$ obeys the certified bound
+\begin{equation}
+\abs{\langle\bm n|U_t|\bm0\rangle}
+\leq\exp\left[-\sum_{j=1}^3I_{t,J_j}(|n_j|)\right],\label{eq:3dbound}
+\end{equation}
+where $I_{t,J_j}$ is \eqref{eq:rate} with $J\mapsto J_j$. The sharp ballistic region of asymptotically attainable packet velocities is the box
+\begin{equation}
+\mathcal V=\{\bm v\in\mathbb R^3:|v_j|\leq2J_j\ \forall j\}.
+\label{eq:box}
+\end{equation}
+Every velocity in this box is asymptotically attainable by a tensor product of finitely truncated momentum packets whose source and target boxes have side lengths $o(t)$. The maximal Euclidean speed is $2\sqrt{J_1^2+J_2^2+J_3^2}$, and the maximal $\ell^1$ graph-metric speed is $2(J_1+J_2+J_3)$.
+\end{theorem}
+\begin{proof}
+Equation \eqref{eq:threeproduct} is a product of commuting one-dimensional evolutions. Apply \eqref{eq:envelope} factor by factor. A velocity with some $|v_j|>2J_j$ has a strictly positive rate and an exponentially small matrix element. At any chosen extreme-speed corner, put $k_{0j}=-\operatorname{sgn}(v_j)\pi/2$ and use a tensor product of the packet family \eqref{eq:packet}. The error is bounded by the sum of the three cubic dispersion errors and the three truncation errors. For an interior target velocity $v_j$, choose $k_{0j}$ with $-2J_j\sin k_{0j}=v_j$. Taylor expansion of $E(k_j)$ about $k_{0j}$ now has a generally nonzero quadratic remainder, bounded by $J_j|q_j|^2$. Choosing widths $w_j=t^a$ with $1/2<a<b<1$ and localization radii $t^b$ makes $J_jt/w_j^2$ and the truncation errors vanish. Thus the entire velocity box is attainable, not only its corners. If the desired displacement $2\bm Jt$ is not integer-valued, rounding each center contributes at most $\sum_j 1/(2w_j)$ in Fourier phase error, hence vanishes as $w_j\to\infty$. The Euclidean and $\ell^1$ maxima are the respective norms of the corners of \eqref{eq:box}.\qedhere
+\end{proof}
+
+For finite $T^3$ and displacements $d_j$ taken from integer representatives, the exact periodic propagator is
+\begin{equation}
+K_{T^3}(\bm d;t)=\prod_{j=1}^3\left(\sum_{w_j\in\mathbb Z}
+(-\ii)^{d_j+w_jL_j}J_{d_j+w_jL_j}(2J_jt)\right).
+\label{eq:t3images}
+\end{equation}
+This follows either by the covering-space image method or by the finite Fourier eigenvalues $k_j=2\pi m_j/L_j$. Absolute convergence holds at every finite time. The exact finite-to-infinite error is bounded by omitting the $\bm w=0$ term from the absolutely valued multiple sum. In particular, when every nonzero winding necessarily traverses a displacement outside its corresponding one-dimensional front, the error is exponentially suppressed by \eqref{eq:rate}. Fixed local observables have a thermodynamic limit under the volume-independent bound of Theorem~\ref{thm:LR}; macroscopic wrapping times $t\asymp L_j$ constitute a different joint limit and must be evaluated with \eqref{eq:t3images}.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=.94\linewidth]{../figures/speed_comparison.pdf}
+\caption{Exact kinematic group-velocity maxima, not generic many-body Lieb--Robinson bounds. Periodic and $\mathbb Z_2$-twisted longitudinal transport share the same local maximal speed; the three-dimensional result refers to the Euclidean norm where indicated.}\label{fig:speeds}
+\end{figure}
+
+\section{\texorpdfstring{$\mathbb Z_2$}{Z2} winding, parity geodesics, and solid-torus networks}
+Let $L_x=L\geq5$ and a two-layer longitudinal single-excitation basis $|x,a\rangle$ with $x\in\{0,\dots,L-1\}$ and $a\in\{0,1\}$. Ordinary bonds carry amplitude $J$ from $(x,a)$ to $(x+1,a)$ for $x<L-1$; the boundary bond carries $J$ from $(L-1,a)$ to $(0,1-a)$. All bonds have the same exchange amplitude; optional density interactions on every edge vanish identically in the one-excitation sector. The seam is a \emph{physical coupling}, not an imposed abstract sign.
+
+\begin{theorem}[Exact twisted winding formula and parity distance]\label{thm:twist}
+For the clean two-layer model,
+\begin{equation}
+\boxed{\langle x,a|U_t|y,b\rangle=
+\sum_{w\in\mathbb Z}(-\ii)^{x-y+wL}J_{x-y+wL}(2Jt)
+(P^w)_{ab}.}\label{eq:twistedkernel}
+\end{equation}
+The shortest allowed longitudinal path between the specified internal labels is
+\begin{equation}
+d_P((x,a),(y,b))=
+\min_{\substack{w\in\mathbb Z\\(P^w)_{ab}=1}}|x-y+wL|.\label{eq:paritydistance}
+\end{equation}
+A direct exact upper bound is the sum of $e^{-I_t(|x-y+wL|)}$ over the allowed parities. The bulk maximal ballistic group velocity is exactly $2J$ in both fiber sectors. The swap can route a right-moving packet once around the ring to its \emph{opposite} fiber at time $L/(2J)$ with transfer fidelity tending to one when the packet width is $o(L)$ but larger than $L^{1/3}$.
+\end{theorem}
+\begin{proof}
+The graph is a cycle of length $2L$: traversing $L$ longitudinal bonds changes the layer, while traversing $2L$ restores it. Its universal cover is $\mathbb Z$ with the same hopping constant. Summing the infinite-line amplitude \eqref{eq:bessel} over every lift with the required target fiber proves \eqref{eq:twistedkernel}. Counting bond lengths among those lifts gives \eqref{eq:paritydistance}; applying the triangle inequality and Theorem~\ref{thm:bessel} gives the upper bound. In the $P$ eigenbasis the allowed momenta satisfy $e^{\ii kL}=\pm1$, respectively; both energies remain $2J\cos k$ and hence have the same maximal derivative $2J$. For the constructive part, periodize the infinite-line packet $\psi_w$ of \eqref{eq:packet} on the $2L$-cycle. Its unnormalized finite Fourier coefficients are the samples of $\widehat\psi_w(k)$ at $k=2\pi m/(2L)$ with the usual discrete normalization. Its norm tends to one as $w/L\to0$ by the Riemann-sum identity after rescaling $w(k-k_0)$. For representatives $-L\leq n<L$, the contribution of the images with nonzero winding has pointwise modulus at most
+\[
+\frac{M_2w^{3/2}}{2\pi L^2}\sum_{m\ne0}(2|m|-1)^{-2}.
+\]
+Its finite $\ell^2$ norm is therefore $O((w/L)^{3/2})$. The infinite-line tail outside $R$ is bounded in Lemma~\ref{lem:packetcert}; choosing $w\ll R\ll L$ makes the normalized periodized packet tail $\delta$ tend to zero. Truncate and renormalize to a sender mode $a$ in that window and take $b=S^La$ on the opposite fiber. For every occupied discrete momentum, at $T=L/(2J)$ the exact phase differs from $e^{ik_0L}e^{-ikL}$ by at most $L/(6w^3)$. Discrete Plancherel and the two truncation steps give
+\[
+\|U_Ta-e^{ik_0L}b\|\leq L/(6w^3)+2\sqrt2\delta.
+\]
+This tends to zero if $w/L^{1/3}\to\infty$ and $w/L\to0$, proving saturation without an estimate on the counter-winding image. In fact that image is on the front at this time, so it must not be treated as exponentially small.\qedhere
+\end{proof}
+
+For an open transverse disk-like lattice $D$, add a transverse adjacency $h_D$ acting identically on the two layers. Since $[h_D,P]=0$ and $h_D$ commutes with longitudinal hopping, its exact propagator factorizes as $U_{\parallel}(t)\otimes e^{-\ii th_D}$. This is the precise solvable solid-torus network class. An arbitrary nonseparable boundary coupling does \emph{not} inherit factorization; it remains covered by the interacting-system locality theorem if local and bounded. More than one independent cycle may be introduced by replacing $D$ with transverse periodic cycles, yielding a genuine $T^3$ geometry with a single longitudinal $\mathbb Z_2$ monodromy.
+
+\begin{remark}[Why distance alone does not guarantee arrival]
+The minimum in \eqref{eq:paritydistance} specifies geometrically admissible paths. Distinct terms in \eqref{eq:twistedkernel} may interfere destructively. Therefore a parity geodesic does not imply a nonzero transition amplitude at every time, and neither the twist nor an additional winding is a superluminal shortcut. Constructive saturation requires the momentum-selected wavepacket and arrival-time hypotheses in the theorem.
+\end{remark}
+
+\section{Gaussian disorder, Lindblad loss, and quantum capacity}
+\subsection{Gaussian diagonal fields and exact white-noise reduction}
+For a static real Gaussian on-site disorder field $\epsilon_x\sim\mathcal N(0,\sigma_x^2)$ (independent or correlated), the one-particle kernel is no longer generally a Bessel function. Nevertheless Theorem~\ref{thm:LR} remains \emph{pathwise} true: its on-site interaction-picture proof is independent of every realized $\epsilon_x$. No Gaussian average is needed to claim that speed upper bound.
+
+For a dynamical Gaussian white-noise model with independent standard Brownian motions $W_x$, define the stochastic Schr\"odinger equation in the Stratonovich convention,
+\begin{equation}
+d|\psi\rangle=-\ii H|\psi\rangle\,dt
+-\ii\sqrt\gamma\sum_x n_x|\psi\rangle\circ dW_x(t).
+\label{eq:stoch}
+\end{equation}
+The ensemble state $\bar\rho=\mathbb E|\psi\rangle\langle\psi|$ obeys the exact Lindblad generator
+\begin{equation}
+\boxed{\dot{\bar\rho}=-\ii[H,\bar\rho]
+-\frac\gamma2\sum_x[n_x,[n_x,\bar\rho]]
+\equiv-\ii[H,\bar\rho]+\gamma\sum_x\mathcal D[n_x]\bar\rho.}\label{eq:dephase}
+\end{equation}
+Here $\mathcal D[L]\rho=L\rho L^\dagger-\tfrac12\{L^\dagger L,\rho\}$, and the coefficient $\gamma$ is fixed by the normalization $\mathbb E[dW_xdW_y]=\delta_{xy}dt$.
+
+\begin{theorem}[Exact one-excitation Gaussian master equation]\label{thm:gaussian}
+On the one-excitation density-matrix block $R$, let $\Pi_{\mathrm{diag}}R=\sum_x|x\rangle\langle x|R|x\rangle\langle x|$. Then
+\begin{equation}
+\dot R=-\ii[h,R]+\gamma(\Pi_{\mathrm{diag}}R-R),\quad
+\norm{R_\gamma(t)-U_tR(0)U_t^\dagger}_1
+\leq\min\{2,2\gamma t\}
+\label{eq:dephasebound}
+\end{equation}
+for every normalized one-excitation initial density matrix. The vacuum-to-excitation coherence evolves exactly as $e^{-\gamma t/2}$ times its unitary counterpart.
+\end{theorem}
+\begin{proof}
+Since $\sum_xn_x=I$ on the one-excitation subspace and $n_xn_y=\delta_{xy}n_x$ there, the dissipator in \eqref{eq:dephase} reduces to $\gamma(\Pi_{\rm diag}-I)$. The pinching $\Pi_{\rm diag}$ is CPTP, whence $\norm{(\Pi_{\rm diag}-I)R}_1\leq2\norm R_1$. Duhamel comparison of the two trace-preserving completely positive contraction semigroups gives the $2\gamma t$ estimate, and distance between density matrices is at most two. For the vacuum coherence $|\Omega\rangle\langle\psi|$, the jump term vanishes and the anticommutator gives exactly $-\gamma/2$ because the excitation number is one.\qedhere
+\end{proof}
+
+\subsection{Uniform spontaneous loss}
+Add jump operators $L_x=\sqrt\kappa\,\sigma_x^-$, so that
+\begin{equation}
+\LL\rho=-\ii[H,\rho]+\kappa\sum_x\mathcal D[\sigma_x^-]\rho
++\gamma\sum_x\mathcal D[n_x]\rho.\label{eq:openL}
+\end{equation}
+The following theorem concerns a source-qubit code $|0\rangle\mapsto|\Omega\rangle$, $|1\rangle\mapsto|a\rangle$ and an output qubit extracted from the vacuum and a normalized target excitation mode $|b\rangle$. All other lattice modes and environments are traced out.
+
+\begin{theorem}[Exact loss channel and capacity converse]\label{thm:loss}
+For $\gamma=0$, the induced one-qubit channel is an amplitude-damping channel with a known removable phase and transmissivity
+\begin{equation}
+\boxed{\eta(t)=e^{-\kappa t}|\langle b|U_ta\rangle|^2.}\label{eq:eta}
+\end{equation}
+Its unassisted quantum capacity (in qubits per independent channel use) is
+\begin{equation}
+Q(\eta)=\begin{cases}
+\displaystyle\max_{0\leq p\leq1}\bigl[h_2(\eta p)-h_2((1-\eta)p)\bigr],&\eta>1/2,\\
+0,&\eta\leq1/2,
+\end{cases}\label{eq:capacity}
+\end{equation}
+where $h_2(p)=-p\log_2p-(1-p)\log_2(1-p)$ with $0\log 0=0$. For arbitrary $\gamma\geq0$ with the same independent on-site dephasing and uniform loss, no decoding of the whole final one-excitation output into a finite-dimensional receiver can have positive unassisted quantum capacity if
+\begin{equation}
+\boxed{t\geq(\log2)/\kappa\quad(\kappa>0).}\label{eq:lossconverse}
+\end{equation}
+For the full noisy target-mode channel, put
+\begin{equation}
+q_\gamma(t)=\langle b|e^{t(-\ii[h,\cdot]+\gamma(\Pi_{\rm diag}-I))}(|a\rangle\langle a|)|b\rangle,
+\quad p(t)=e^{-\kappa t}q_\gamma(t),\quad
+c(t)=e^{-(\kappa+\gamma)t/2}\langle b|U_ta\rangle.
+\label{eq:noisymode}
+\end{equation}
+Its exact qubit action has population transfer $p(t)$ and off-diagonal multiplier $c(t)$, and
+\begin{equation}
+\abs{p(t)-e^{-\kappa t}|\langle b|U_ta\rangle|^2}
+\leq 2\gamma t\,e^{-\kappa t}.
+\label{eq:openerror}
+\end{equation}
+\end{theorem}
+\begin{proof}
+On the vacuum plus one-excitation sector, the loss generator acts as $-\kappa$ on the excited density block, $-\kappa/2$ on each vacuum--excitation coherence, and transfers lost excited population into the vacuum. The excited block is therefore $e^{-\kappa t}U_t|a\rangle\langle a|U_t^\dagger$ when $\gamma=0$, while the coherence is $e^{-\kappa t/2}U_t|a\rangle\langle\Omega|$. Projecting onto $|b\rangle$ and sending all orthogonal excitations to the receiver vacuum gives exactly the two Kraus operators of a qubit amplitude-damping channel, with a correctable relative phase. Formula \eqref{eq:capacity} is the standard degradable/antidegradable channel capacity \cite{WildeNotes,KhatriSharmaWilde2020}. In particular $\eta\leq e^{-\kappa t}$, so the target-mode channel has zero capacity if \eqref{eq:lossconverse} holds.
+
+More strongly, on the vacuum--one-excitation sector the uniform loss generator commutes separately with the coherent generator and with the diagonal dephasing generator: $[\mathcal L_{\rm loss},\mathcal K]=[\mathcal L_{\rm loss},\mathcal D]=0$. This follows from the scalar action of loss on the excited and coherence blocks, and trace preservation of the two other generators on the excited block. The coherent and dephasing generators need not commute with each other. One can therefore place an amplitude-damping channel of transmissivity $e^{-\kappa t}$ on the initial logical qubit before the remaining noise, unitary propagation, and output decoding. At $e^{-\kappa t}\leq1/2$, this input damping channel is antidegradable and has zero unassisted quantum capacity; data processing proves the converse for every output postprocessing. The exact excited-block master equation gives $p$ in \eqref{eq:noisymode}, while vacuum coherence accumulates both half-rates, giving $c$. Apply \eqref{eq:dephasebound} to the target-mode measurement to obtain \eqref{eq:openerror}.\qedhere
+\end{proof}
+
+\begin{remark}[What the loss threshold does and does not say]
+The statement concerns unassisted quantum capacity of the specified vacuum--one-excitation code, with no midcourse error correction, heralding, access to the environment, or two-way classical assistance. It is not a theorem that an arbitrary fault-tolerant interacting quantum network loses all possible communication capacity at $t=\log2/\kappa$. Similarly, $v_*=2J$ remains a sharp kinematic front with loss, but a fixed $\kappa>0$ forces $e^{-\kappa L/(2J)}\to0$ and prevents a nonvanishing unassisted channel capacity at arbitrarily large $L$.
+\end{remark}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=.95\linewidth]{../figures/loss_capacity_envelope.pdf}
+\caption{Capacity of an ideal, loss-limited arrival mode with $\eta=e^{-\kappa L/(2J)}$; this is an \emph{upper envelope} for every finite-width physical packet because $|f|^2\leq1$. The zero-capacity threshold is exact under the stated unassisted single-excitation loss model.}\label{fig:cap}
+\end{figure}
+
+\section{Parallel channels, local correlations, and thermodynamic certification}
+For $m$ independent identical wires, no cross-wire Hamiltonian terms, and separately reset environments, the global input-to-output channel is $\AD(\eta)^{\otimes m}$. The amplitude-damping channel is degradable for $\eta\geq1/2$, antidegradable for $\eta\leq1/2$, and the coherent information of identical parallel degradable channels is additive. Consequently
+\begin{equation}
+Q(\AD(\eta)^{\otimes m})=mQ(\eta).
+\label{eq:multichannel}
+\end{equation}
+Entangled encodings are permitted in the capacity definition, so \eqref{eq:multichannel} already optimizes over them in the specified memoryless architecture. This does not assert additivity for arbitrarily coupled channels or for a correlated noise environment.
+
+A local correlation bound can be made explicit from Theorem~\ref{thm:LR}. Let $\rho_0=\bigotimes_{x\in V}\rho_x$, and let $X,Y$ be separated by $r>2R$. For a local observable $A_X$, define
+\begin{equation}
+\varepsilon_X(t,R)=\frac{2\norm A}{\overline C_5}
+\bigl(e^{2\overline C_5M_\mu|t|}-1\bigr)
+\sum_{x\in X}\sum_{z:\,d_G(z,X)>R}F_\mu(d_G(x,z)).\label{eq:eps}
+\end{equation}
+Sequentially averaging over one-site unitaries outside the radius-$R$ neighborhood produces a conditional expectation $E_{X,R}$ whose norm error is at most $\varepsilon_X$. The same applies to $B_Y$. Their conditional expectations have disjoint supports and therefore have zero connected covariance in $\rho_0$. Expansion and the contractivity of each conditional expectation then give the explicit bound
+\begin{equation}
+\abs{\Tr\rho_0\tau_t(A_X)\tau_t(B_Y)
+-\Tr\rho_0\tau_t(A_X)\,\Tr\rho_0\tau_t(B_Y)}
+\leq2\norm B\,\varepsilon_X(t,R)+2\norm A\,\varepsilon_Y(t,R).
+\label{eq:cov}
+\end{equation}
+This is a full-spin quantum-scrambling/correlation \emph{upper} bound for initially product states. It is not a claim of saturation by arbitrary many-body states.
+
+\begin{proposition}[Volume-uniform polynomial-tail regime]\label{prop:long}
+Suppose a three-dimensional graph has the sphere count above and a two-body interaction obeys $\norm{h_{xy}}\leq J_0(1+d_G(x,y))^{-\alpha}$ for $x\ne y$, with $\alpha>3$. Put
+\begin{equation}
+F_\alpha(r)=(1+r)^{-\alpha},\quad
+\overline C_\alpha=2^\alpha S_\alpha,\quad
+M_\alpha=J_0\max\{1,S_\alpha-1\}.
+\label{eq:longconstants}
+\end{equation}
+Then for disjoint $X,Y$ the universal unitary Lieb--Robinson bound is
+\begin{equation}
+\norm{[\tau_t(A_X),B_Y]}\leq
+\frac{2\norm A\norm B}{\overline C_\alpha}
+(e^{2\overline C_\alpha M_\alpha |t|}-1)
+\sum_{x\in X,y\in Y}(1+d_G(x,y))^{-\alpha}.
+\label{eq:longLR}
+\end{equation}
+No strictly linear light cone follows from \eqref{eq:longLR} alone. For translation-invariant \emph{free} hopping, $\alpha>4$ also makes the first-moment sum finite, hence bounds the dispersion gradient by the computable value $\sum_{r\in\mathbb Z^3}|r|\,|J_r|$.
+\end{proposition}
+\begin{proof}
+For $\alpha>3$, \eqref{eq:S} is finite. The same triangle/convexity argument as in Theorem~\ref{thm:LR} gives $C_{F_\alpha}\leq 2^\alpha S_\alpha$. When $x\ne y$, the quotient of the pair term by $F_\alpha(d(x,y))$ is at most $J_0$; when $x=y$, the sum of pair norms is at most $J_0(S_\alpha-1)$. Apply the standard $F$-function theorem and the monotonicity argument in Theorem~\ref{thm:LR}. For the free hopping dispersion $E(\bm k)=\sum_{r}J_r e^{\ii\bm k\cdot r}$, termwise differentiation is absolutely justified when $\sum_r|r||J_r|<\infty$, which follows from $\alpha>4$ in dimension three.\qedhere
+\end{proof}
+
+The uniform bounds on $\norm\Phi_F$ and $C_F$ permit the standard Cauchy argument for finite-volume Heisenberg evolutions of a fixed local observable as periodic volumes increase. The same conclusion holds for bounded local Lindblad generators under the established open-system locality theorems \cite{Poulin2010,BarthelKliesch2012,RoonSims2024}. In the exactly solvable one-excitation classes, the stronger image-series estimates give a direct numerical certificate of finite-size errors. Uniform bounds in $V$ and convergence for fixed $t$ should not be confused with uniform convergence for $t$ proportional to the periodic circumference.
+
+\input{r02_gaussian_extension}
+
+\input{r03_dark_channel.tex}
+
+\input{r04_commuting_manybody.tex}
+
+\input{r05_noncommuting_routes.tex}
+
+\input{r06_static_optimal.tex}
+\input{r07_general_graph_darkport.tex}
+\input{r08_exact_quantum_capacity.tex}
+\input{r09_multihop_covariance.tex}
+\input{r10_repeater_mincut.tex}
+\input{r11_memory_latency.tex}
+\input{r12_early_restart.tex}
+\input{r13_asymmetric_optimal.tex}
+\input{r14_quality_aware_optimal.tex}
+\input{r20_summary.tex}
+\input{r25_summary.tex}
+\input{r29_summary.tex}
+\ifdefined\Rtwentymainonly
+\else
+\input{r15_r20_supplement.tex}
+\input{r21_r25.tex}
+\input{r26_r29.tex}
+\fi
+
+\section{Numerical reproducibility and quantitative audit}
+The R09 verification program \texttt{source/verify\_r09\_multihop.py} checks channel concatenation, random valid Choi spectra, correlated Gaussian characteristic functions, sharp covariance bounds, exact rational hop transitions, Pareto routing, and the entanglement-assisted scalar spectrum. It also generates the three R09 figures. Every new mathematical assertion is proved in Section~\ref{sec:r09}; the floating-point checks are independent consistency tests, not formal proofs.
+
+The supplied \texttt{source/verify\_propagation.py} computes exact spectral dynamics, Bessel kernels, the twisted image sum, Gaussian/Lindblad density operators, optimal single-letter amplitude-damping capacity, and finite-width wavepacket fidelities. It writes machine-readable CSV and JSON alongside four vector-PDF figures. No stochastic fitting is required. The following summary reproduces the deterministic executable checks at $J=1$ (IEEE double precision except special functions evaluated by SciPy).
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{p{.58\linewidth}r}
+\toprule
+Independent cross-check & Obtained value\\
+\midrule
+Maximum twisted-cycle exact matrix versus winding-sum error & $1.08\times10^{-15}$\\
+Bessel Chernoff inequality; largest positive violation & $0$ (within rounding)\\
+Airy constant $2^{1/3}\operatorname{Ai}(0)$ & $0.447307318396$\\
+Gaussian/Lindblad vacuum-coherence residual & $1.11\times10^{-16}$\\
+Open-system dephasing density deviation $\norm{R_\gamma-R_0}_1$ & $0.08410$\\
+Independent analytic dephasing upper bound $2\gamma t$ & $0.16100$\\
+Three-dimensional $S_5$ & $1.371208273809$\\
+Convolution constant bound $32S_5$ & $43.878664761904$\\
+\bottomrule
+\end{tabular}
+\caption{Observed deterministic cross-checks and mathematically derived comparator constants. The tiny discrepancies are floating-point residuals and are not formal interval-arithmetic certificates.}\label{tab:checks}
+\end{table}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{rrrr}
+\toprule
+$L$ & $R=\lceil L^{0.74}\rceil$ & Analytic lower (evaluated) & FFT $|f|^2$\\
+\midrule
+$512$ & $102$ & $0.53729$ & $0.999105$\\
+$1024$ & $169$ & $0.70846$ & $0.999540$\\
+$2048$ & $283$ & $0.77659$ & $0.999984$\\
+$4096$ & $472$ & $0.85547$ & $0.999934$\\
+\bottomrule
+\end{tabular}
+\caption{Finite sender/receiver windows. The numerical fidelity nearly saturates the ideal value, while the separately proved bound is deliberately conservative. Its displayed digits evaluate a truncation norm numerically, not by outward interval arithmetic. These are not experimentally measured data.}\label{tab:packetnums}
+\end{table}
+
+The test code also verifies the finite $T^3$ Fourier kernel against independent winding sums in all three coordinates, positivity and trace preservation of the complete vacuum-plus-excitation Lindblad evolution, the zero-capacity threshold, and consistency of each packet sample with its rigorous error bound. The check suite is machine-executed; the analysis above gives the proofs independently of the numerical agreement.
+
+\section{Physics interfaces and logical scope}
+The exact results depend on explicitly defined microscopic Hamiltonians and noise channels. Their use as \emph{design criteria} requires the measured couplings, time normalization, pulse selectivity, and loss rates of an actual device. In particular:
+\begin{itemize}
+\item Graph distance, Euclidean velocity and quantum capacity are distinct observables; the units and metric are specified in every comparison.
+\item Gaussian diagonal disorder does not preserve the clean Bessel identity. The applicable rigorous guarantee there is the pathwise full-system Lieb--Robinson bound, not the clean sharp lower construction.
+\item A local $\mathbb Z_2$ seam changes mode quantization and allowed winding parity but does not increase the local bond coupling or $\sup|\partial_kE|$.
+\item The capacity threshold \eqref{eq:lossconverse} holds for the exact single-excitation vacuum encoding. General multi-excitation quantum error correction and arbitrary non-Markovian baths require separate theorems and are not implicitly reduced to this channel.
+\item When long-range interactions decay only algebraically, the proved exponent and convolution hypotheses determine the valid locality estimate. A clean nearest-neighbor ballistic constant is not silently transferred to a long-range or arbitrarily interacting model.
+\end{itemize}
+
+\section{Conclusion}
+R20 adds the explicit open path matrix, active multi-carrier and dressed Hamiltonian transmission examples, algebraic-tail and diamond truncation estimates, exact correlated Gaussian block capacities and a finite many-link Bellman certificate. Full universal optimality for arbitrary noisy nonintegrable interactions remains unproved. R14 additionally establishes exact label-resolved renewal rates and globally optimal causal memory-retention cutoffs for trusted quality-heralded phase-Bell resources, with finite marginal certificates and physical-time normalization. The results distinguish operator spreading, correlation growth, classical signalling, and quantum-channel transmission. In solvable one-excitation hopping models the maximal ballistic group speed has a constructive wavepacket lower counterpart, but channel loss imposes a separate exact antidegradability threshold. Gaussian dephasing admits an explicit renewal and diffusion ledger, while a $\pi$-holonomy ring exhibits a coherent dark port despite dephasing-activated classical population transport. On the full many-body algebra, commuting Ising interactions support exact one-hop Pauli influence, whereas controlled matching layers of noncommuting Heisenberg exchange have a sharp graph-distance gate-depth bound. For time-independent, zero-field XY paths we recover and prove the established sharp coupling-capped perfect-transfer time for each parity of $N$, derive the globally optimal readout under independent Lindblad loss, and certify finite-time weighted-graph amplitude intervals and Gaussian manufacturing tolerances. R07 supplies a graph-wide finite-time dephasing-activation coefficient and an exact local entanglement-breaking test. R08 then closes the sharper operational question for every receiver channel of form \eqref{eq:r08N}: its unassisted capacity is positive precisely when $p+|c|^2>1$, with the zero-capacity side proved by a constructive symmetric extension and the positive side by coherent information. Exact-rational finite-time certificates check both sides in a microscopic chain. R09 extends the receiver-channel ledger to a strictly defined serial network and proves the exact multiplicative no-repeater threshold, sharp Gaussian phase correlations, and finite path routing. R10 proves a sharp ideal-repeater min-cut capacity in heralded erasure networks, an exact finite-block Bell-resource max-flow theorem, and nonasymptotic expectation/concentration bounds. These exact but inequivalent statements are not conflated into a universal optimal speed for arbitrary open interacting systems.
+
+\appendix
+\section{Finite-volume quantum channel derivation in matrix form}
+Write the sender logical density matrix as $\rho=\left(\begin{smallmatrix}r_{00}&r_{01}\\r_{10}&r_{11}\end{smallmatrix}\right)$. Let $f=\langle b|U_ta\rangle$. With $\gamma=0$ and uniform loss, the receiver mode has output
+\begin{equation}
+\mathcal N(\rho)=
+\begin{pmatrix}
+r_{00}+(1-\eta)r_{11} & e^{-\kappa t/2}f^*r_{01}\\
+e^{-\kappa t/2}fr_{10} & \eta r_{11}
+\end{pmatrix},\qquad\eta=e^{-\kappa t}|f|^2.
+\end{equation}
+After undoing the phase of $f$, this equals $K_0\rho K_0^\dagger+K_1\rho K_1^\dagger$ with
+\begin{equation}
+K_0=|0\rangle\langle0|+\sqrt\eta|1\rangle\langle1|,
+\qquad K_1=\sqrt{1-\eta}|0\rangle\langle1|.
+\end{equation}
+With local dephasing, the exact receiver channel has the same diagonal form with $\eta$ replaced by the excited probability $p(t)$ in the diagonal terms, while the coherence coefficient is $c(t)$ from \eqref{eq:noisymode}; the channel need not be a pure amplitude-damping channel. Thus applying formula \eqref{eq:capacity} to $p(t)$ for $\gamma>0$ without further proof would be incorrect.
+
+\section{A complete finite-size winding certificate}
+For a clean longitudinal twisted ring, define the truncated series at $|w|\leq W$ by $K_W$. The remainder has the \emph{a priori} certified bound
+\begin{equation}
+|K-K_W|\leq\sum_{\substack{w\in\mathbb Z,\ |w|>W\\(P^w)_{ab}=1}}
+\exp\{-I_t(|x-y+wL|)\}.
+\label{eq:windtail}
+\end{equation}
+This converges superexponentially in $W$ at any fixed $t,L$, because for $n\gg 2Jt$,
+$I_t(n)=n\log(n/(eJt))+O(t^2/n)$. On the three-torus, the exact analogous truncation bound is obtained by summing absolute values of every omitted product term in \eqref{eq:t3images}. These estimates are volume-specific, numerical-evaluable, and independent of cancellation. They are stronger than an unqualified claim that a few image terms ``look converged.''
+
+\section{Open dynamics and trace-norm derivation}
+In the space $\mathbb C|\Omega\rangle\oplus\ell^2(V)$, write a general state as
+\[
+\rho=\begin{pmatrix}a&z^\dagger\\z&R\end{pmatrix}.
+\]
+For the combined generator \eqref{eq:openL}, the exact equations are
+\begin{align}
+\dot R&=-\ii[h,R]-\kappa R+\gamma(\Pi_{\rm diag}R-R),\\
+\dot z&=-\ii h z-\tfrac12(\kappa+\gamma)z,\\
+\dot a&=\kappa\Tr R.
+\end{align}
+They preserve $a+\Tr R$ and are completely positive by construction from the jump operators. At $\gamma=0$, they integrate to the amplitude-damping formulas in Appendix~A. For $\gamma>0$, the $R$ equation is exactly a finite-dimensional matrix exponential after vectorization. The source code explicitly forms the full Lindblad superoperator in a seven-dimensional vacuum-plus-six-site example and compares all blocks with these analytic equations, rather than inferring the result from a classical random-walk analogy.
+
+\section{Reproduction protocol}
+A reference environment is Python 3 with NumPy, SciPy, SymPy, mpmath and Matplotlib. The full sequence and R20 entry point are given in README.md. From the distributed directory, run
+\begin{verbatim}
+python source/verify_propagation.py
+python source/verify_gaussian_transport.py
+python source/verify_dark_channel.py
+python source/verify_ising_manybody.py
+python source/verify_r05_routes.py
+python source/verify_r06_static.py
+python source/verify_r07_graph_noise.py
+python source/verify_r07_symbolic.py
+python source/verify_r08_capacity.py
+python source/verify_r08_rational_bounds.py
+\end{verbatim}
+The first three programs regenerate \texttt{figures/*.pdf}, \texttt{figures/*.png}, \texttt{results/bessel\_front.csv}, \texttt{results/packet\_transfer.csv}, and \texttt{results/verified\_results.json}. Assertion failures stop execution with a nonzero exit status. It requires no network access and no external simulation service. Numerical tests do not replace the exact mathematical arguments; their role is to verify matrix/indexing conventions and demonstrate reproducible finite-size behavior.
+
+\clearpage
+\begingroup\small\setlength{\itemsep}{0pt}
+\begin{thebibliography}{99}
+\bibitem{Dur2001} W. D\"ur, G. Vidal, J. I. Cirac, N. Linden, and S. Popescu, ``Entanglement capabilities of nonlocal Hamiltonians,'' \emph{Physical Review Letters} \textbf{87}, 137901 (2001). \url{https://doi.org/10.1103/PhysRevLett.87.137901}.
+\bibitem{WilmingWerner2022} H. Wilming and A. H. Werner, ``Lieb--Robinson bounds imply locality of interactions,'' \emph{Physical Review B} \textbf{105}, 125101 (2022). \url{https://doi.org/10.1103/PhysRevB.105.125101}.
+\bibitem{EngelhardtCao2019} G. Engelhardt and J. Cao, ``Tuning the Aharonov--Bohm effect with dephasing in nonequilibrium transport,'' \emph{Physical Review B} \textbf{99}, 075436 (2019). \url{https://doi.org/10.1103/PhysRevB.99.075436}.
+\bibitem{ShorEB} P. W. Shor, ``Additivity of the classical capacity of entanglement-breaking quantum channels,'' \emph{Journal of Mathematical Physics} \textbf{43}, 4334--4340 (2002). \url{https://arxiv.org/abs/quant-ph/0201149}.
+\bibitem{HakenStrobl1973} H. Haken and G. Strobl, ``An exactly solvable model for coherent and incoherent exciton motion,'' \emph{Zeitschrift f{\"u}r Physik} \textbf{262}, 135--148 (1973). \url{https://doi.org/10.1007/BF01399723}.
+\bibitem{Rips1993} I. Rips, ``Stochastic models of exciton transport: The Haken--Strobl model,'' \emph{Physical Review E} \textbf{47}, 67 (1993). \url{https://doi.org/10.1103/PhysRevE.47.67}.
+\bibitem{LR1972} E. H. Lieb and D. W. Robinson, ``The finite group velocity of quantum spin systems,'' \emph{Communications in Mathematical Physics} \textbf{28}, 251--257 (1972). \url{https://doi.org/10.1007/BF01645779}.
+\bibitem{NachtergaeleSims2006} B. Nachtergaele, Y. Ogata, and R. Sims, ``Propagation of correlations in quantum lattice systems,'' \emph{Journal of Statistical Physics} \textbf{124}, 1--13 (2006). \url{https://arxiv.org/abs/math-ph/0603064}.
+\bibitem{NachtergaeleSimsYoung2022} B. Nachtergaele, R. Sims, and A. Young, ``Quasi-locality bounds for quantum lattice systems. Part II,'' \emph{Annales Henri Poincar\'e} \textbf{23}, 393--511 (2022), Theorem 2.3. \url{https://doi.org/10.1007/s00023-021-01086-5}.
+\bibitem{Poulin2010} D. Poulin, ``Lieb--Robinson bound and locality for general Markovian quantum dynamics,'' \emph{Physical Review Letters} \textbf{104}, 190401 (2010). \url{https://doi.org/10.1103/PhysRevLett.104.190401}.
+\bibitem{BarthelKliesch2012} T. Barthel and M. Kliesch, ``Quasilocality and efficient simulation of Markovian quantum dynamics,'' \emph{Physical Review Letters} \textbf{108}, 230504 (2012). \url{https://doi.org/10.1103/PhysRevLett.108.230504}.
+\bibitem{RoonSims2024} E. B. Roon and R. Sims, ``On quasi-locality and decay of correlations for long-range models of open quantum spin systems,'' \emph{Journal of Physics A} \textbf{57}, 445206 (2024). \url{https://doi.org/10.1088/1751-8121/ad8609}.
+\bibitem{DLMF1019} NIST Digital Library of Mathematical Functions, \S10.19, ``Asymptotic expansions for large order.'' \url{https://dlmf.nist.gov/10.19}.
+\bibitem{DLMF1020} NIST Digital Library of Mathematical Functions, \S10.20, ``Uniform asymptotic expansions for large order.'' \url{https://dlmf.nist.gov/10.20}.
+\bibitem{WildeNotes} M. M. Wilde, \emph{Quantum Information Theory}, open notes, \S24.7.2 (amplitude-damping quantum capacity). \url{https://markwilde.com/qit-notes.pdf}.
+\bibitem{KhatriSharmaWilde2020} S. Khatri, K. Sharma, and M. M. Wilde, ``Information-theoretic aspects of the generalized amplitude-damping channel,'' \emph{Physical Review A} \textbf{102}, 012401 (2020). \url{https://doi.org/10.1103/PhysRevA.102.012401}.
+\bibitem{LossDiVincenzo1998} D. Loss and D. P. DiVincenzo,
+``Quantum computation with quantum dots,'' \emph{Physical Review A}
+\textbf{57}, 120--126 (1998). \url{https://doi.org/10.1103/PhysRevA.57.120}.
+\bibitem{BennettDiVincenzoSmolin1997} C. H. Bennett, D. P. DiVincenzo,
+and J. A. Smolin, ``Capacities of quantum erasure channels,''
+\emph{Physical Review Letters} \textbf{78}, 3217--3220 (1997).
+\url{https://doi.org/10.1103/PhysRevLett.78.3217}.
+\bibitem{BarnumSmolinTerhal1998} H. Barnum, J. A. Smolin, and B. M. Terhal,
+``Quantum capacity is properly defined without encodings,''
+\emph{Physical Review A} \textbf{58}, 3496--3501 (1998).
+\url{https://doi.org/10.1103/PhysRevA.58.3496}.
+\bibitem{DevetakShor2005} I. Devetak and P. W. Shor,
+``The capacity of a quantum channel for simultaneous transmission of classical
+and quantum information,'' \emph{Communications in Mathematical Physics}
+\textbf{256}, 287--303 (2005).
+\url{https://doi.org/10.1007/s00220-005-1317-6}.
+\bibitem{Christandl2004} M. Christandl, N. Datta, A. Ekert, and A. J. Landahl, ``Perfect State Transfer in Quantum Spin Networks,'' \emph{Physical Review Letters} \textbf{92}, 187902 (2004). \url{https://doi.org/10.1103/PhysRevLett.92.187902}.
+\bibitem{Yung2006} M.-H. Yung, ``Quantum speed limit for perfect state transfer in one dimension,'' \emph{Physical Review A} \textbf{74}, 030303(R) (2006). \url{https://doi.org/10.1103/PhysRevA.74.030303}.
+\bibitem{KayXieTamon2016} A. Kay, W. Xie, and C. Tamon, ``A Note on the Speed of Perfect State Transfer,'' arXiv:1609.01854 (2016). \url{https://arxiv.org/abs/1609.01854}.
+\bibitem{BSST2002} C. H. Bennett, P. W. Shor, J. A. Smolin, and A. V. Thapliyal,
+``Entanglement-assisted capacity of a quantum channel and the reverse Shannon theorem,''
+\emph{IEEE Transactions on Information Theory} \textbf{48}, 2637--2655 (2002).
+\url{https://doi.org/10.1109/TIT.2002.802612}.
+\bibitem{Pirandola2019} S. Pirandola, ``End-to-end capacities of a quantum communication network,''
+\emph{Communications Physics} \textbf{2}, 51 (2019).
+\url{https://doi.org/10.1038/s42005-019-0147-3}.
+\bibitem{PLOB2017} S. Pirandola, R. Laurenza, C. Ottaviani, and L. Banchi, ``Fundamental limits of repeaterless quantum communications,'' \emph{Nature Communications} \textbf{8}, 15043 (2017). \url{https://doi.org/10.1038/ncomms15043}.
+\bibitem{Bressanini2022} G. Bressanini, C. Benedetti, and M. G. A. Paris, ``Decoherence and classicalization of continuous-time quantum walks on graphs,'' \emph{Quantum Information Processing} \textbf{21} (2022). \url{https://doi.org/10.1007/s11128-022-03647-x}.
+\bibitem{Shchukin2019} E. Shchukin, F. Schmidt, and P. van Loock, ``Waiting time in quantum repeaters with probabilistic entanglement swapping,'' \emph{Physical Review A} \textbf{100}, 032322 (2019). \url{https://doi.org/10.1103/PhysRevA.100.032322}.
+\bibitem{Kamin2023} L. Kamin, E. Shchukin, F. Schmidt, and P. van Loock, ``Exact rate analysis for quantum repeaters with imperfect memories and entanglement swapping as soon as possible,'' \emph{Physical Review Research} \textbf{5}, 023086 (2023). \url{https://doi.org/10.1103/PhysRevResearch.5.023086}.
+\bibitem{Goodenough2025} K. Goodenough, T. Coopmans, and D. Towsley, ``On noise in swap ASAP repeater chains: Exact analytics, distributions and tight approximations,'' \emph{Quantum} \textbf{9}, 1744 (2025). \url{https://doi.org/10.22331/q-2025-05-15-1744}.
+\bibitem{LiCoopmansElkouss2021} B. Li, T. Coopmans, and D. Elkouss,
+``Efficient Optimization of Cutoffs in Quantum Repeater Chains,''
+\emph{IEEE Transactions on Quantum Engineering} (2021).
+\url{https://ieeexplore.ieee.org/document/9495278}.
+\bibitem{Inesta2023} A. G. I\~nesta, G. Vardoyan, L. Scavuzzo, and S. Wehner,
+``Optimal entanglement distribution policies in homogeneous repeater chains with cutoffs,''
+\emph{npj Quantum Information} \textbf{9}, 46 (2023).
+\url{https://doi.org/10.1038/s41534-023-00713-9}.
+\bibitem{Haldar2024} S. Haldar, P. J. Barge, S. Khatri, and H. Lee,
+``Fast and reliable entanglement distribution with quantum repeaters: Principles for improving protocols using reinforcement learning,''
+\emph{Physical Review Applied} \textbf{21}, 024041 (2024).
+\url{https://doi.org/10.1103/PhysRevApplied.21.024041}.
+
+\bibitem{KuwaharaSaito2020} T. Kuwahara and K. Saito, ``Strictly Linear Light Cones in Long-Range Interacting Systems of Arbitrary Dimensions,'' \emph{Physical Review X} \textbf{10}, 031010 (2020). \url{https://doi.org/10.1103/PhysRevX.10.031010}.
+\bibitem{Tran2021} M. C. Tran, A. Y. Guo, C. L. Baldwin, A. Ehrenberg, A. V. Gorshkov, and A. Lucas, ``Lieb--Robinson Light Cone for Power-Law Interactions,'' \emph{Physical Review Letters} \textbf{127}, 160401 (2021). \url{https://doi.org/10.1103/PhysRevLett.127.160401}.
+\bibitem{Audenaert2007} K. M. R. Audenaert, ``A sharp continuity estimate for the von Neumann entropy,'' \emph{Journal of Physics A} \textbf{40}, 8127--8136 (2007). \url{https://doi.org/10.1088/1751-8113/40/28/S18}.
+
+\bibitem{Sweke2019} R. Sweke, J. Eisert, and M. Kastner, ``Lieb--Robinson bounds for open quantum systems with long-ranged interactions,'' \emph{J. Phys. A} \textbf{52}, 424003 (2019). \url{https://doi.org/10.1088/1751-8121/ab3f4a}.
+\bibitem{Guo2022} A. Y. Guo, S. Lieu, M. C. Tran, and A. V. Gorshkov, ``Clustering of steady-state correlations in open systems with long-range interactions,'' \url{https://arxiv.org/abs/2110.15368}.
+\bibitem{LeungSmith2009} D. Leung and G. Smith, ``Continuity of quantum channel capacities,'' \emph{Commun. Math. Phys.} \textbf{292}, 201--215 (2009). \url{https://arxiv.org/abs/0810.4931}.
+\bibitem{DevetakWinter2005} I. Devetak and A. Winter, ``Distillation of secret key and entanglement from quantum states,'' \emph{Proc. R. Soc. A} \textbf{461}, 207--235 (2005). \url{https://doi.org/10.1098/rspa.2004.1372}.
+\bibitem{ChatterjeeDey2016} S. Chatterjee and P. S. Dey, ``Multiple phase transitions in long-range first-passage percolation on square lattices,'' \emph{Communications on Pure and Applied Mathematics} \textbf{69}, 203--256 (2016). \url{https://doi.org/10.1002/cpa.21571}.
+\end{thebibliography}
+\endgroup
+\end{document}

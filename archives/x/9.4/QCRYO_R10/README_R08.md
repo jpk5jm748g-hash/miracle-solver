@@ -1,0 +1,2 @@
+# QCRYO R08 cumulative slim package
+Single authoritative English A4 article QCRYO_R08.pdf and matching LaTeX. R01–R07 inherited source, figures, datasets and status records remain. R08 scripts and outputs are named r08_*. Run `sha256sum -c SHA256SUMS.txt` from this directory, then `bash run_r08.sh` for the new model computations. The old codebooks and figures are required by the inherited scripts. All R08 results are model-specific; see STATUS.md. No fabrication or external solver run is claimed.

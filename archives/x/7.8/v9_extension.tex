@@ -1,0 +1,119 @@
+\clearpage
+\section{V9: Force-constant resolution, unbounded energy storage and direct efficiency certification}
+This extension retains V1--V8 and narrows three previously identified gaps without changing the unrestricted goal. The new bulk and assembly calculations are independent generic benchmarks. All numerical bounds on the TPV objective use the stipulated V8 constitutive and mechanical class, not actual hot-film or manufactured-device parameters.
+
+\subsection{Harmonic force constants: alias error and independent material evidence}
+Use primitive direct-lattice indices $r\in\mathbb Z^3$, with reciprocal coordinates $\theta\in T^3$ of period $2\pi$. Separate the analytically specified long-range dipolar term from the mass-normalized short-range matrix $D(\theta)=\sum_r A_r e^{ir\cdot\theta}$, where $A_{-r}=A_r^*$ and $\sum_r\|A_r\|<\infty$. No absolute summability of the unsplit Coulomb term is assumed.
+\begin{theorem}[Reciprocal mesh error from real-space tails]\label{v9alias}
+Let $C_N$ be one representative of each class of $\mathbb Z^3/N\mathbb Z^3$ and let $D_N$ be the trigonometric reconstruction from exact $N^3$ samples. Then
+\[
+ A^{(N)}_r=\sum_{m\in\mathbb Z^3} A_{r+Nm},\qquad
+ \sup_\theta\|D_N(\theta)-D(\theta)\|\le 2\sum_{r\notin C_N}\|A_r\|.
+\]
+If every input sample has matrix-norm error at most $\delta$, add $N^3\delta$ to the bound. Hermitian symmetrization preserves this bound. An independently bounded error of the dipolar term adds by the triangle inequality. For Hermitian matrices, each ordered eigenvalue error is bounded by the resulting norm enclosure.
+\end{theorem}
+\begin{proof}
+Absolute convergence permits exchanging the finite inverse discrete Fourier sum and infinite coefficient sum. Orthogonality modulo $N$ gives the alias formula. Each coefficient outside $C_N$ appears at its true character and its aliased character; the absolute difference of the characters is at most two. A sample error changes each inverse coefficient by a convex average of complex phase multiples of the errors, with norm at most $\delta$. Summing over $N^3$ coefficients gives the stated conservative bound. The norm of $(M+M^*)/2$ is no larger than that of $M$; the min--max principle gives the eigenvalue conclusion. A positive known spectral floor exceeding this error implies stability on the subspace where the floor applies; acoustic zero modes require a separate sum-rule and small-$q$ analysis.
+\end{proof}
+The theorem makes the needed additional error data explicit: one needs a tail bound on actual short-range force constants, a sample error bound, and a bounded electrostatic long-range reconstruction. The finite-q values cannot themselves certify these hypotheses. One can use Gaussian damping of the Fourier coefficients as a controlled regularization only if the norm of the removed coefficients is included in the error. Combined with the earlier dissipative port sensitivity theorem this gives a chain from certified force constants to a bounded optical transport error, not a certification from a finite sample alone.
+
+The public generic SiC benchmark was extended from isolated wavevectors to a $2^3$ DFPT mesh, with SCF, PH, Q2R and MATDYN at two electronic cutoffs/meshes. Both completed, and the original force-constant files, dynamical matrices, raw logs and exact inputs were retrieved and checked against GitHub artifact digests. Five MATDYN output wavevectors in Cartesian $2\pi/a$ units are shown in Table~\ref{v9bz}. All six branches are stored. The table lists sorted optical branches, rather than claiming a mode label for every off-axis point. The Gamma LO splitting follows the solver's directional convention. Differences mix cutoff and electronic mesh effects; the coarse reciprocal interpolation is not an error enclosure for an exact crystal.
+\begin{table}[H]\centering\small
+\caption{Bulk harmonic coarse-mesh evidence (cm$^{-1}$). QE 7.6, PBE, fixed lattice; $2^3$ phonon mesh in both runs.}\label{v9bz}
+\begin{tabular}{lrrrr}\toprule
+$\mathbf q$&40 Ry TO pair&40 Ry upper&60 Ry TO pair&60 Ry upper\\\midrule
+$(0,0,0)$&790.9172&941.6056&788.5136&951.4642\\
+$(.25,0,0)$&777.8250&916.5767&778.3046&926.2292\\
+$(.50,0,0)$&752.5320&851.0741&760.7914&860.5624\\
+$(.25,.25,.25)$&758.5385&866.4834&766.4269&866.9069\\
+$(.50,.50,.50)$&765.9026&887.8850&771.4102&890.7180\\\bottomrule
+\end{tabular}\end{table}
+
+\begin{proposition}[Harmonic information does not fix nonlinear susceptibility]\label{v9anharm}
+Even a complete exact harmonic Hessian does not determine the nonlinear Hamiltonian or its static quantum response. Consider $H_\lambda=p^2/(2m)+m\Omega^2x^2/2+\lambda x^4$ for $\lambda\ge0$. All members have the same potential Hessian at the minimum. At zero temperature the static susceptibility to a force $qE$ tends to zero as $\lambda\to\infty$, whereas at $\lambda=0$ it equals $q^2/(m\Omega^2)$.
+\end{proposition}
+\begin{proof}
+Choose fixed units for $x,p$ and energy. Under the unitary dilation $x=\lambda^{-1/6}y$ the Hamiltonian for $\lambda>0$ becomes $\lambda^{1/3}[p_y^2/(2m)+y^4+(m\Omega^2/2)\lambda^{-2/3}y^2]$. The bracket has compact resolvent, simple ground state and positive first gap. By the min--max principle its first two eigenvalues converge to those of the pure quartic operator: the positive perturbation gives lower bounds and trial subspaces spanned by the first pure-quartic eigenfunctions give upper bounds tending to the same values. Its ground-state expectation of $y^4$ is uniformly bounded by a fixed trial energy, hence $\langle y^2\rangle$ is bounded. The original excitation gap is bounded below by a positive constant times $\lambda^{1/3}$ for large $\lambda$. Spectral perturbation theory for the ground-state energy under $-qEx$ gives $\chi(0)=2q^2\sum_{n>0}|\langle n|x|0\rangle|^2/(E_n-E_0)$. It is bounded by $2q^2\langle x^2\rangle/\Delta=O(\lambda^{-2/3})$. Completing the square gives the harmonic answer. Stable quartic relative-displacement terms can likewise leave the entire lattice harmonic dynamical matrix unchanged. This example is not a linewidth model; it proves the missing nonlinear information even in a static response.
+\end{proof}
+A phonon linewidth in a crystal further depends on anharmonic interaction vertices, phase space, temperature, isotope/disorder and surface scattering. A complete harmonic mesh does not determine those vertices. The frozen $[111]$ relative optical displacement benchmark described in the execution ledger gives an additional one-dimensional derivative diagnostic. If $s$ in Angstrom is the displacement of each Cartesian component of C with Si fixed, the generalized force is $F_s=F_x+F_y+F_z=-U'(s)$ with unit conversion from Ry/bohr. Symmetric differences approximate $U''$, $U'''$, and $U''''$; their truncation errors depend on higher derivatives that have not been certified. Full third-order IFC and finite-temperature self-energy remain distinct tasks. See the source and raw outputs for the complete available displacement cases.
+
+\subsection{Unbounded central Hamiltonian: entropy bound without a finite dimension}
+Let $H_C\ge0$ be an unbounded central Hamiltonian with $Z_* =\Tr e^{-\beta_*H_C}<\infty$ for some $\beta_*>0$. Consider a finite-volume regularization of two reservoirs, initially independent Gibbs states at inverse energy temperatures $0<\beta_h<\beta_c$, with the initial central state independent and of finite mean energy and entropy. Assume autonomous unitary evolution generated by $H_h+H_c+H_C+V$, with all energy and entropy expectations in the following identities finite. Assume a uniform quadratic-form lower bound $V\ge-aH_C-bI$, $0\le a<1$, $b\ge0$, and $\beta_*\le(1-a)\beta_c$. This allows nonquadratic central dynamics and interactions unbounded below relative to $H_C$ within the stated form bound; it does not assert that all physical field couplings obey it.
+\begin{theorem}[Uniform finite-time hot-current bound with unbounded storage]\label{v9unbounded}
+Write $Q_j(t)=-\Delta\langle H_j\rangle$, $S$ for dimensionless von Neumann entropy, and $B_0=\langle H_C+V\rangle_0$. Then
+\[
+ (\beta_c-\beta_h)Q_h(t)\ge -\beta_c(b+B_0)-\ln Z_*+S(\rho_C(0)).
+\]
+For thermodynamic limits in which finite-time heats exist and the constants are uniform, any existing long-time averaged hot current is nonnegative. If additionally $\Delta\langle H_C+V\rangle=o(t)$, the two averaged currents obey $J_c=-J_h$. Neither instantaneous NESS convergence nor uniqueness is implied.
+\end{theorem}
+\begin{proof}
+Unitarity and the initial product state give $\Delta S_C-\beta_hQ_h-\beta_cQ_c=I_{\rm tot}+D(\rho_h(t)\Vert\rho_h^{\rm Gibbs})+D(\rho_c(t)\Vert\rho_c^{\rm Gibbs})\ge0$. Energy conservation gives $Q_h+Q_c=\Delta\langle H_C+V\rangle$. Substitution yields $(\beta_c-\beta_h)Q_h\ge\beta_c\Delta\langle H_C+V\rangle-\Delta S_C$. Gibbs relative entropy implies $S(\rho_C(t))\le\beta_*\langle H_C\rangle_t+\ln Z_*$. The interaction lower bound gives $\langle H_C+V\rangle_t\ge(1-a)\langle H_C\rangle_t-b$. Combining and dropping the nonnegative energy term proves the uniform bound. Divide by $t$, taking the stated limits. The additional sublinear-storage condition gives energy balance of the averaged currents. No interchange of an unproved infinite-volume and infinite-time limit is used.
+\end{proof}
+For example, a central anharmonic bosonic oscillator with $H_C=\hbar\Omega n+K n(n-1)$, $K>0$, and finite-volume boson reservoirs coupled by bounded functions of position (e.g. cosine potentials) has a finite $Z_*$ and $a=0$. Its interaction need not conserve the central occupation. This is a genuinely unbounded, nonlinear finite-volume class for the inequality. The theorem does not compute its current or establish its infinite-volume dynamics. Without a mixing hypothesis unique instantaneous NESS cannot hold universally: tensor any conducting system with a decoupled local oscillator initially in a coherent superposition of two distinct eigenenergies. The oscillator off-diagonal expectation oscillates forever although the transport current is unchanged. This is an exact obstruction to an unrestricted uniqueness/convergence theorem, not a claim that an actual interacting SiC surface has such a spectator. A proof for that surface must instead establish an applicable relaxation mechanism and energy-storage bound.
+
+\subsection{Coupled frame conductance and the limits of gap certification}
+Consider a solid comprising four disjoint vertical posts, each cross-section $A=w^2$ and height $\ell$, joining the bottom terminal to a plate of thickness $t_p$. The upper plate covers the vertical projections of the posts. The terminal faces are isothermal, other boundaries adiabatic, and conductivities $\kappa_s,\kappa_p>0$ are scalar constants. No extra guide or exterior leakage is included. For perfect contact,
+\begin{theorem}[Two-sided assembly heat-conductance bound]\label{v9assembly}
+\[
+ \frac{4A}{\ell/\kappa_s+t_p/\kappa_p}\le G_{\rm assembly}\le \frac{4A\kappa_s}{\ell}.
+\]
+\end{theorem}
+\begin{proof}
+For unit terminal temperature difference, the Dirichlet principle identifies conductance with the minimum $\int \kappa|\nabla T|^2$. A trial temperature linear in each post and constant in the plate gives the upper bound. For unit total heat flow, the dual resistance minimum is $\int |j|^2/\kappa$ over divergence-free fluxes with zero side flux and total terminal current one. Take uniform vertical flux $1/(4A)$ in the four straight columns, continued through the plate, and zero elsewhere. The normal component is continuous across the vertical internal boundaries and the post--plate interfaces. The trial dissipation equals $(\ell/\kappa_s+t_p/\kappa_p)/(4A)$, giving the resistance upper bound and the conductance lower bound. This is a global variational bound, not a mesh estimate. Extra paths change the domain and must be accounted for; with nonnegative area-specific contact resistance in the four aligned columns, the corresponding series term enters the dual trial resistance.
+\end{proof}
+A separate public scikit-fem 11.0.0 calculation solved thermal conduction, pressure deformation and linear thermal expansion on a generic dimensionless connected solid: $L=8$, $\ell=3$, $t_p=w=1$, $E=\kappa=1$, $\nu=0.25$, $\alpha=0.001$, top pressure $0.001$, temperature difference one, four corners fixed at their lower faces. These are generic test values, not the unpublished geometry. The computed thermal conductance is between the exact bounds $1$ and $4/3$. Table~\ref{v9frame} records mesh diagnostics. Pressure nonflatness is the spread in vertical displacement at top nodes; its last relative change is 12.26\%, not a converged nanogap error. The very small algebraic residual measures only the solved discrete equations. No actual coupled Maxwell or nonlinear buckling solve was performed.
+\begin{table}[H]\centering\small
+\caption{Generic connected frame: numerical mesh diagnostics, dimensionless units.}\label{v9frame}
+\begin{tabular}{rrrrr}\toprule
+Subdivisions/width&Tetrahedra&$G$&Pressure nonflatness&Relative residual\\\midrule
+2&3648&1.157809&0.262190&$2.63\,10^{-13}$\\
+3&12312&1.145837&0.336843&$9.04\,10^{-13}$\\
+4&29184&1.140205&0.378131&$1.45\,10^{-12}$\\\bottomrule
+\end{tabular}\end{table}
+A full gap guarantee requires pointwise control. In three spatial dimensions, $H^1$ energy control alone does not imply $L^\infty$ control: for a smooth compactly supported bump $\phi$ with $\phi(0)=1$, $u_\varepsilon(x)=\phi((x-x_0)/\varepsilon)$ has $\|u_\varepsilon\|_\infty\ge1$ while its squared $L^2$ norm scales as $\varepsilon^3$ and its squared gradient norm as $\varepsilon$. Thus small energy error or algebraic residual cannot be substituted for a maximum-gap certificate. Verified full-assembly boundary conditions, sufficiently strong regularity or a maximum-norm residual estimator, actual guide/contact loads and fabrication/roughness tolerances are required. The V8 blueprint's ideal perimeter restraint is not automatically realized by corner posts.
+
+For purely thermal transfer with fixed passive temperature-independent transmission and fixed ambient temperatures $T_H>T_C$, add area-normalized series thermal resistances $R_h,R_c\ge0$. Write $q=F(T_H-R_hq,T_C+R_cq)$, where $F$ is the monotone Planck-difference flux (including any constant conductance). Let $q_0=F(T_H,T_C)$ and assume bounded partial derivative magnitudes $L_h,L_c$ over the temperature interval. The right side is nonincreasing in $q$; it is positive at zero and nonpositive by the temperature-equality point (or at $q_0$, whichever comes first). Thus there is a unique nonnegative solution and the mean-value inequality gives
+\[
+ \frac{q_0}{1+R_hL_h+R_cL_c}\le q\le q_0.
+\]
+This supplies a constructive contact-temperature correction for a fixed thermal spectrum. TPV needs its separate biased optical current, electrical loss and cold-side rejection law; using this thermal-only correction there without modification is not justified. For cooling, support conduction is part of the total extracted heat if both paths connect the same reservoirs, not an electrical loss; the radiative-minus-bypass score of V8 is a selectivity objective, not the total cooling capacity.
+
+\subsection{Direct global efficiency enclosure for the V8 model class}
+Retain exactly the nine Drude candidates, absorption continuum, ideal carrier collection, constant properties, voltage domain $0\le V<E_g=0.35$ V, and geometry constraints of V8. At the maximum tolerated gap let $f(x)$ be the active fraction, $s(x)=f(x)(20/(x+14))^2$, and $L(x,\ell)$ the post bypass flux. With the 20 nm spectrum $W_m(E)\ge0$, define $J(V)=C\int W_m(E)[n_h(E)-n_c(E-V)]\dd E$ and $Q_r(V)=C\int EW_m(E)[n_h-n_c]\dd E$. The normalizations are those of V8. Then
+\[
+ P=sVJ-fVJ_{nr}-P_a,\qquad Q=sQ_r+L.
+\]
+The exact worst-case positive-power efficiency is at the maximum gap for a fixed witness: if $P=a s-b>0$, $Q=c s+L>0$, then $a>0$ and $c>0$ by the radiative entropy inequality; the derivative of $P/Q$ is $(aL+bc)/(cs+L)^2>0$. Hence evaluating at the largest tolerated gap gives a feasible lower bound, and all robust designs are bounded above by their efficiency there. No pressure or material assumptions are relaxed for the lower witness.
+\begin{theorem}[Signed fractional-objective certificate]\label{v9fraction}
+On a candidate class where $P>0$ implies $Q>0$, a rigorous uniform upper bound $P-\zeta Q\le0$ proves $\sup P/Q\le\zeta$. In the above model,
+\[
+ P-\zeta Q=s C\int (V-\zeta E)W_m(E)(n_h-n_c)\dd E
+ - f VJ_{nr}-P_a-\zeta L.
+\]
+This identity admits a signed interval enclosure on each Cartesian product of bias and gap cells; a verified feasible point gives a lower bound.
+\end{theorem}
+\begin{proof}
+Division by positive $Q$ gives the first statement; the identity follows by subtraction. Bound the optical integral using products of interval factors on each energy cell and the V8 all-transverse-wavevector enclosure, including the analytic tail. If the integral upper endpoint is nonnegative use the upper endpoint of $s$, otherwise use its lower endpoint. The remaining terms subtract lower bounds of nonnegative losses. Gap-cell bounds are obtained with exact rational geometry arithmetic from V8, using necessary conditions for pruning and relaxing contraction for upper bounds only. Bias cells enclose both endpoints using monotonic Bose and diode factors. At $V=0.349$ V the upper endpoint of $J-J_{nr}$ was negative for each candidate; for larger bias $J$ strictly decreases and $J_{nr}$ increases. Because $s\le f$, no positive net power is possible there (if $J<0$ it is immediate). Thus the finite scan covers the entire positive-power bias domain, not a restricted optimum neighborhood. Outward binary64 operations and interval transcendental endpoints use the same explicit arithmetic hypotheses as V8; signed reductions carry a conservative summation error allowance. Negative maximum residual at each reported upper endpoint is the certificate. All included positive-power witnesses satisfy the original geometry constraints.\end{proof}
+
+The refined calculation uses 4098 energy cells, 4096 transverse cells, 698 voltage cells and 3000 geometry cells before necessary-condition pruning, for each of the nine candidates. The direct residual test is stronger than the former Carnot-only relaxation. Values in Table~\ref{v9eff} are rounded outward. The discrete winner is strictly separated from the other eight. The global efficiency enclosure is $[0.14181516,0.14848938]$ (rounded outward), so the corresponding maximum exergy efficiency lies in $[0.20259308,0.21212769]$ with $\eta_C=0.7$. This identifies the discrete winner, but not a unique continuous bias or geometry maximizer.
+\begin{table}[H]\centering\small
+\caption{Certified maximum efficiency intervals (percent) over continuous reduced geometry and bias.}\label{v9eff}
+\begin{tabular}{rccc}\toprule
+$p$ (eV)&$\gamma=.03$ eV&$\gamma=.06$ eV&$\gamma=.10$ eV\\\midrule
+.40&[6.5028,6.7035]&[6.4620,6.6117]&[6.0986,6.2208]\\
+.45&[13.2763,13.8300]&[11.7371,12.0719]&[10.0142,10.2454]\\
+.50&[14.1815,14.8490]&[13.1755,13.6036]&[11.7075,12.0142]\\\bottomrule
+\end{tabular}\end{table}
+At $p=.50$ eV, $\gamma=.03$ eV, $V=0.225$ V (the binary64 value recorded in the certificate), the feasible witness has minimum gap 19.975 nm, nominal gap 26.975 nm, maximum gap 33.975 nm, active side 15.98 $\mu$m, pitch 16.18 $\mu$m and post length 1634 nm. Its net power is enclosed by $[38.521,40.166]$ kW/m$^2$, total input heat by $[268.662,271.631]$ kW/m$^2$ (rounded outward). Its efficiency lower bound is 14.1815\%. This is a robust fixed-bias performance witness, not the power-optimal V8 design.
+
+\subsection{Explicit additional-loss budget and revised design interface}
+Let $P_L=38521$ W/m$^2$, $Q_U=271631$ W/m$^2$ be conservative integers for the V9 witness. Suppose additional nonnegative electrical loss $A$ and heat input $L_e$ can be added without changing the certified optical temperatures, geometry, current or previous loss terms. A sufficient and sharp worst-case algebraic budget from these two bounds for a target $\eta_t>0$ is
+\[
+ A+\eta_t L_e\le P_L-\eta_t Q_U.
+\]
+It follows by cross-multiplying $(P_L-A)/(Q_U+L_e)\ge\eta_t$. This is a budget for additional paths under the explicitly frozen operating-point model, not a guarantee of arbitrary thermal-contact perturbations. At targets 10, 12 and 14 percent, the maximum additional heat with $A=0$ is respectively 113579, 49377.33 and 3519 W/m$^2$; the maximum additional electric consumption with $L_e=0$ is respectively 11357.90, 5925.28 and 492.66 W/m$^2$. Thus a nominal 14-percent target has little margin for omitted guide, contact or substrate losses. The V9 blueprint records these constraints and the still-unverified interface. Near-field experiments have explicitly separated radiative efficiency from conduction and other losses \cite{nftpv2021v9,nftpv2025v9}; comparison with the present stipulated model is not a record-performance claim.
+
+\subsection{Four geometries and final scope}
+The $T^3$ Fourier alias theorem acts on the actual primitive reciprocal torus; Gaussian regularization is a controlled coefficient operation only with a tail estimate. Reservoir label exchange is an involution, preserving the entropy law upon swapping hot and cold conventions; no literal M\"obius material is assumed. A solid-torus recovery loop is a possible closed thermal circuit, with terminal contact resistances and a heat sink; it is not a substitute for the local plate/frame geometry. The original four mathematical mechanisms remain present without imposing unsupported topological identifications.
+
+The direct reduced-class efficiency enclosure, the short-range IFC sampling theorem, the unbounded-storage entropy inequality and the assembly thermal-conductance inequalities are new completed mathematical claims within their stated scope. Executed harmonic and thermoelastic benchmarks and any completed frozen-mode runs are independently preserved. Outstanding tasks are dense, converged anharmonic bulk and actual surface responses with certified error; microscopic interacting field NESS and its transport values; actual full-frame mechanical, thermal, Maxwell and electrical integration with material and boundary data; fabrication and independent replication. No universal material-independent optimum or physical device closure is claimed. A separate ledger records all unsuccessful solver attempts, exact artifact checks, and any run not completed at packaging time.

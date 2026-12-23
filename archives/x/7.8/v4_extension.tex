@@ -1,0 +1,197 @@
+\section{V4: material-anchored response, validated integration and joint design}
+This extension advances the remaining obligations of V3 in four specified domains. It certifies an entire improper electrostatic integral for a literature-based local SiC model, constructs a stable spatially dispersive optical lattice anchored to published 3C-SiC parameters, derives a nonperturbative local electron--phonon spectrum, and solves two joint design problems globally. The two SiC parameter sets below are different literature models; they are not a unified fit to the same sample. The optimization examples are specified mathematical design spaces, not fabricated devices.
+\subsection{An all-domain electrostatic SiC flux certificate}
+The local SiC parameters in the earlier numerical example coincide with those in Ref.~\cite{shchegrov}: $\epsilon_\infty=6.7$, $\omega_T=1.495\times10^{14}$, $\omega_L=1.827\times10^{14}$, and $\gamma=0.9\times10^{12}\ \mathrm{rad\,s^{-1}}$. This verifies provenance, not their validity at arbitrary temperatures or gaps. Set $\Omega_*=10^{14}\ \mathrm{rad\,s^{-1}}$, $x=\omega/\Omega_*$, $t=(\omega_T/\Omega_*)^2$, $\ell=(\omega_L/\Omega_*)^2$, $g=\gamma/\Omega_*$, $S=\epsilon_\infty(\ell-t)$, $a_+=\epsilon_\infty+1$, $a_-=\epsilon_\infty-1$. With $z=t-x^2-igx$, the electrostatic reflection is
+\begin{equation}
+ r=\frac{N}{D},\qquad N=a_-z+S,\quad D=a_+z+S.
+\end{equation}
+\begin{theorem}[Exact uniform reflection bound and improper-integral tails]\label{v4qsth}
+Let $s^2=t+S/a_+$ and suppose $s^2>g^2/2$. For $x\ge0$,
+\begin{equation}
+ |r(x)|\le R:=\frac{a_-}{a_+}+\frac{2S/a_+^2}{g\sqrt{s^2-g^2/4}}.
+\end{equation}
+With $y=kd$, $u=e^{-y}$, the identical-half-space electrostatic p-polarized transmission is exactly
+\begin{equation}\label{v4tau}
+ \tau(x,y)=\frac{4(2Sgx)^2 u^2}{|D-uN|^2 |D+uN|^2}.
+\end{equation}
+For $T_h>T_c>0$, put $W(x)=(\Theta_h-\Theta_c)/(\kb(T_h-T_c))$, $b_h=\hc\Omega_*/(\kb T_h)$, $b_\Delta=\hc\Omega_*/(\kb(T_h-T_c))$. Then
+\begin{equation}\label{v4qsflux}
+ q_{\mathrm{QS},p}(d)=\frac{\Omega_*\kb(T_h-T_c)}{4\pi^2d^2}\int_0^\infty\int_0^\infty W(x)y\tau(x,y)\dd y\dd x.
+\end{equation}
+For $X,Y>0$ with $R^2e^{-2Y}\le1/2$, the omitted dimensionless integral outside $[0,X]\times[0,Y]$ is at most
+\begin{align}
+ &16R^2 e^{-2Y}(Y/2+1/4)\frac{\pi^2\kb(T_h+T_c)}{6\hc\Omega_*}\nonumber\\
+ &\quad +\frac{Y^2}{2}\frac{b_\Delta e^{-b_hX}(X/b_h+1/b_h^2)}{1-e^{-b_hX}}.\label{v4tail}
+\end{align}
+\end{theorem}
+\begin{proof}
+Write $r=a_-/a_++(2S/a_+^2)/(s^2-x^2-igx)$. The squared denominator is $(s^2-x^2)^2+g^2x^2$, whose minimum over $x^2\ge0$ is $g^2(s^2-g^2/4)$. Also $\im(ND^*)=2Sgx$, and multiplication of the two factors of $D^2-u^2 N^2$ gives Eq.~\eqref{v4tau}. The channel formula and radial two-dimensional measure give Eq.~\eqref{v4qsflux}. For $y\ge Y$, the denominator $|1-r^2e^{-2y}|^2\ge1/4$; hence $\tau\le16R^2e^{-2y}$. Integrating $y e^{-2y}$ proves the first tail, using the Planck integral $\int W\dd x=\pi^2\kb(T_h+T_c)/(6\hc\Omega_*)$. For $x\ge X$, drop the cold occupation and bound the hot one by $e^{-b_hx}/(1-e^{-b_hX})$. On $y\le Y$, use $\tau\le1$. The two omitted regions are disjoint, proving Eq.~\eqref{v4tail}.
+\end{proof}
+For interval integration, $W$ is decreasing on $x\ge0$: $\partial_T\Theta=\kb[v/(2\sinh(v/2))]^2$ with $v=\hc\Omega_*x/(\kb T)$. The positive ratio decreases with $v$ because $w\cosh w-\sinh w\ge0$ for $w\ge0$ (differentiate). Integrate in $T$ to establish monotonicity and $W(0)=1$. For each rectangle the two factors of the denominator in Eq.~\eqref{v4tau} are evaluated without cancellation of imaginary parts:
+\begin{equation}
+ |D\pm uN|^2=[(a_+\pm ua_-)(t-x^2)+(1\pm u)S]^2
+ +(a_+\pm ua_-)^2g^2x^2.
+\end{equation}
+Enclose each elementary operation outward, intersect the transmission with $[0,1]$, enclose $W$ by endpoint evaluations, and integrate the weight $y$ exactly as $(y_2^2-y_1^2)/2$. Each rectangle gives a certified contribution. The implementation uses mpmath interval arithmetic for transcendental functions and SI constants, and directed outward binary64 basic operations with \texttt{nextafter} for arrays. IEEE-754 round-to-nearest, finite operands, and correctness of the interval implementation are required. For positive binary64 reduction of $n$ terms, the conservative relative envelope $2nu$ with $u=2^{-53}$ is valid here ($nu\ll 1$), including an additive $2n$ minimum-subnormal envelope. No reliance on a library's unspecified rounding of exponential functions is needed. Partitions are defined by their exact binary64 grid coordinates; no decimal interpretation of these coordinates is assumed.
+\begin{table}[H]\centering\small
+\caption{Outward-rounded enclosures of the entire improper integral for the local electrostatic p model, $d=10$ nm, $T_h/T_c=400/300$ K. The high-frequency and high-$y$ tails are included. These are not full-wave flux bounds.}\label{tab:v4qs}
+\begin{tabular}{rrr}\toprule
+Rectangles&Lower (W m$^{-2}$)&Upper (W m$^{-2}$)\\\midrule
+224,400&813,641&1,846,292\\
+897,600&1,036,463&1,599,061\\
+3,590,400&1,172,203&1,467,604\\
+14,361,600&1,246,670&1,398,600\\
+57,446,400&1,285,458&1,362,752\\\bottomrule
+\end{tabular}
+\end{table}
+Here $X=Y=20$, $R<16.235748$, and the dimensional tail is below $2.458\times10^{-5}$ W m$^{-2}$. Equation~\eqref{v4qsflux} gives an exact $d^{-2}$ law within the electrostatic model; the enclosure scales accordingly at any positive $d$. This does not certify the retarded-to-electrostatic approximation error, nor is the local $d\to0$ divergence physical. The V1 full-wave floating-point values remain separate. The material parameters are fixed, not enclosed over uncertain real material properties.
+\subsection{A stable material-anchored nonlocal optical lattice}
+For a different example, use the published 3C-SiC parameter set of Gubbin and De Liberato \cite{gubbin2023}: TO $796$ cm$^{-1}$, LO $973$ cm$^{-1}$, damping $4$ cm$^{-1}$, $\epsilon_\infty=6.52$, and LO dispersion coefficient $\beta=1530$ m/s. The room-temperature lattice constant $a=4.3596$ Angstrom is tabulated in Ref.~\cite{kimoto}. Negative optical-phonon dispersion and nonlocal boundary conditions have been studied in Ref.~\cite{gubbin2020}. We build a coarse optical coordinate model, with conventional cubic cells and four formula units per cell. This is not a zincblende first-principles force-constant calculation. The transverse dispersion is set to zero for this model, not inferred from the LO data. Damping is constant. Use the exact periodic difference symbols on the cubic mesh
+\begin{equation}
+ L_a(\bm k)=\frac4{a^2}\sum_i\sin^2(ak_i/2),\qquad
+ P_L(\bm k)=\frac{\bm g_a\bm g_a^\dagger}{L_a},\quad
+ (g_a)_i=(e^{iak_i}-1)/a,
+\end{equation}
+for $L_a>0$ and define $P_L=0$ at the zero mode. In a longitudinal limit take the appropriate directional projection. $P_T=I-P_L$. Use mass-normalized optical displacement and bare stiffness
+\begin{equation}
+ K_a=\omega_T^2 I-\beta^2 L_a P_L.
+\end{equation}
+This defines a quadratic, stable periodic Hamiltonian if $\omega_T^2>12\beta^2/a^2$. A diagonal electronic background $\epsilon_\infty$ and a polarization density $p=nq_* u$ with relative displacement $u$ give the charge continuity equation exactly using compatible difference divergence, $\rho=-\operatorname{div}_a p$, $J=\partial_t p$. The pair density is $n=4/a^3$ and the reduced mass is $m_r=m_{\rm Si}m_{\rm C}/(m_{\rm Si}+m_{\rm C})$. Fit the oscillator strength by
+\begin{equation}
+ \frac{n q_*^2}{\epsilon_0\epsilon_\infty m_r}=\omega_L^2-\omega_T^2=\Delta.
+\end{equation}
+The material response to the total field is $p/\epsilon_0=\epsilon_\infty\Delta(K_a-\omega^2-i\gamma\omega)^{-1}E_{\rm tot}$; the electrostatic self-field in the longitudinal sector is $E_{\rm ind}=-P_Lp/(\epsilon_0\epsilon_\infty)$. Inserting this field exactly once produces the dressed longitudinal stiffness $K_{a,L}+\Delta=\omega_L^2-\beta^2 L_a$. The $\bm k\to0$ transverse dielectric response is the specified Lorentz form. At finite $\bm k$, the bare response is passive since the inverse of $K_a-\omega^2-i\gamma\omega$ has positive imaginary part for $\omega>0$. There is no additional copy of the same Coulomb interaction in the Hamiltonian.
+\begin{theorem}[Discrete stability and quantitative low-momentum response convergence]\label{v4lattice}
+For $|ak_i|\le\pi$ and a fixed longitudinal direction sector, the squared optical frequency error relative to the continuum dispersion is bounded by
+\begin{equation}
+ 0\le\omega_{L,a}^2(\bm k)-(\omega_L^2-\beta^2|\bm k|^2)
+ \le\frac{\beta^2a^2}{12}\sum_i k_i^4.
+\end{equation}
+The scalar resolvents $G_a=(\omega_{L,a}^2-\omega^2-i\gamma\omega)^{-1}$ and $G_c$ with the continuum dispersion obey
+\begin{equation}
+ |G_a-G_c|\le\frac{\beta^2a^2\sum_i k_i^4}{12\gamma^2\omega^2},\qquad\omega>0.
+\end{equation}
+The analogous bound holds for the bare longitudinal response with $\omega_T$ replacing $\omega_L$. The bounds are uniform on any fixed compact frequency interval bounded away from zero and bounded wavevector domain. In particular, the scalar response converges in this regime as $a\to0$ at fixed continuum coefficients. This limit concerns only low momenta: fixed $\beta\ne0$ and vanishing $a$ would violate global bare stability, so a stable ultraviolet completion or fixed physical lattice is essential.
+\end{theorem}
+\begin{proof}
+The spectral interval of $L_a$ is $[0,12/a^2]$, giving the stated stability criterion. Since $0\le v^2-2(1-\cos v)\le v^4/12$ (integrate $0\le1-\cos v\le v^2/2$ twice, using evenness), the dispersion inequality follows after summation. Each scalar resolvent denominator has modulus at least $\gamma\omega$; the scalar resolvent identity gives the second inequality. Only the compared longitudinal scalar branches are asserted to converge. The vector projector has its own directional consistency: at fixed nonzero $\bm k$, $\bm g_a=i\bm k+O(a|\bm k|^2)$, hence $P_L\to\bm k\bm k^T/|\bm k|^2$. No uniform directional limit at the origin is claimed.
+\end{proof}
+With $m_{\rm Si}=28.085$ u and $m_{\rm C}=12.011$ u, the fitted charge is $q_*/e\simeq2.68893$ and the smallest bare stiffness exceeds $2.2333\times10^{28}\ \mathrm{s^{-2}}$. The fitted oscillator charge is not an independently computed Born charge tensor. The LO quantum is 0.1206366 eV, much lower than the ideal TPV band of V1; a SiC surface phonon polariton cannot be counted as an above-gap photon in that converter. The physical $a$ is fixed here. This construction does not replace the actual FCC primitive-cell dynamical matrix or prove a retarded atomistic-to-Maxwell limit for a chosen surface.
+\paragraph{Why bulk calibration is insufficient.} For a scalar half-line realization of the negative-curvature branch, set $t_b=\beta^2/a^2$ and $A=\omega_L^2-\beta^2L_\parallel-2t_b$. The tridiagonal bulk stiffness has diagonal $A$ and nearest-neighbor hopping $t_b$. For $z=\omega^2+i\gamma\omega$, the surface resolvent of a clamped (truncated Toeplitz) half-chain solves $g_s=(A-z-t_b^2g_s)^{-1}$, with the branch $g_s\sim-1/z$ in the upper half-plane at infinity. Removing the missing bond instead gives surface diagonal $A+t_b$ and resolvent $g_f=(A+t_b-z-t_b^2g_s)^{-1}$. These formulas follow from one Schur complement; positivity of the imaginary part follows from self-adjointness. Since $t_b>0$, the two resolvents differ at the same bulk dispersion. Consequently measured bulk LO/TO parameters alone cannot identify the surface response. These are two mechanical scalar terminations, not two derived Maxwell interface laws for SiC. The real surface chemistry and mechanical stress conditions must be supplied independently.
+\subsection{Exact local electron--phonon sidebands at arbitrary coupling}
+Consider an electronic occupation $n_e\in\{0,1\}$ and one longitudinal optical mode with $[b,b^\dagger]=1$:
+\begin{equation}
+ H=E_e n_e+\hc\Omega b^\dagger b+\lambda n_e(b+b^\dagger).
+\end{equation}
+This is a local independent-boson (Holstein) model \cite{mahan}. Completing the square gives the occupied energies $E_e-\lambda^2/(\hc\Omega)+m\hc\Omega$ and displaced oscillator eigenvectors. Thus the electronic transition, whether mediated by a photon dipole or an electron tunneling operator that changes $n_e$, carries the same phonon overlap for a sudden transition. This statement is nonperturbative in $\lambda$, but does not solve strong coupling to external electronic or photon continua.
+\begin{theorem}[Thermal sideband law and rigorous truncation]\label{v4side}
+Let $S=|\lambda/(\hc\Omega)|^2$, $\bar n=(e^{\hc\Omega/(\kb T)}-1)^{-1}$, and define $p_m$ as the probability of changing oscillator number by $m$ in a displacement from a thermal oscillator. Then
+\begin{equation}
+ \sum_{m\in\mathbb Z}p_m e^{im\theta}
+ =\exp\{S[(\bar n+1)(e^{i\theta}-1)+\bar n(e^{-i\theta}-1)]\}.
+\end{equation}
+Equivalently $m$ is distributed as $X-Y$ for independent Poisson random variables of means $S(\bar n+1)$ and $S\bar n$. In particular $\mathbb E m=S$, $\operatorname{Var}m=S(2\bar n+1)$ and $p_{-m}=e^{-m\hc\Omega/(\kb T)}p_m$. For any $M\ge0$ and $z_+,z_->1$,
+\begin{align}
+ \Pr(|m|>M)\le &\ z_+^{-M-1}e^{\lambda_+(z_+-1)+\lambda_-(z_+^{-1}-1)}\nonumber\\
+ &+z_-^{-M-1}e^{\lambda_-(z_--1)+\lambda_+(z_-^{-1}-1)},
+\end{align}
+where $\lambda_+=S(\bar n+1)$ and $\lambda_-=S\bar n$.
+\end{theorem}
+\begin{proof}
+Let $D(\alpha)=\exp(\alpha b^\dagger-\bar\alpha b)$, with $|\alpha|^2=S$. The characteristic function is the trace of $D^\dagger(\alpha)e^{i\theta b^\dagger b}D(\alpha)e^{-i\theta b^\dagger b}$ in the thermal state. Rotation transforms $D(\alpha)$ to $D(e^{i\theta}\alpha)$; the Weyl product gives a phase $iS\sin\theta$ and displacement $(e^{i\theta}-1)\alpha$. The thermal displacement expectation is $\exp[-(\bar n+1/2)|\alpha(e^{i\theta}-1)|^2]$, obtained by normal ordering and thermal Gaussian moments. Combining the terms gives the formula. The two Poisson generating functions then establish the moments; swapping the two Poisson occupation indices in the series proves detailed balance, since $\lambda_-/\lambda_+=e^{-\hc\Omega/(\kb T)}$. Markov's inequality on $z_+^m$ and $z_-^{-m}$ proves the two tails. The endpoint cases $S=0$ or $T=0$ follow by continuity of the generating function.
+\end{proof}
+For the LO energy of the 3C-SiC-anchored model, $T=400$ K and illustrative $S=1$, $\bar n=0.0311433$. For $M=12$, $z_+=12$, $z_-=500$, outward interval evaluation of the analytic tail gives $\Pr(|m|>12)<7.661\times10^{-10}$. This certifies the local phonon sideband truncation in the probability law, not a Hilbert-space operator norm for the full nonequilibrium many-body device. An energy-weighted tail can also be obtained by differentiating the moment generating function; the probability tail alone is not an energy-current error certificate. The same local interaction must be used consistently in photon absorption/emission and tunneling rates, rather than treating these sideband overlaps as independent extra heat paths.
+\subsection{Joint spectral and voltage optimum with a finite matching budget}
+Extend V3's log-integral relaxation to a TPV cell with recombination and parasitics. Let the energies be in a compact interval $[E_-,E_+]$, the spectral measure $\dd\nu$ finite and nonzero, and voltage in a compact $[0,\mu_{\max}]$ with $\mu_{\max}<E_-$. Define $j(E,\mu)=n_h(E)-n_c(E-\mu)$; prohibit reverse channels by setting $\tau=0$ when $j\le0$. For a normalized uniform band measure $\nu$, impose $\int -\ln(1-\tau)\dd\nu\le B$, $0\le\tau<1$, with fixed $0<B<\infty$. This is a mathematical spectral resource budget, not a derived SiC-specific Bode--Fano constant. Let $c_0>0$ convert normalized photon current to physical power per unit energy. With nonradiative recombination current $R(\mu)\ge0$, auxiliary power $P_a\ge0$, and bypass heat $Q_b\ge0$, define
+\begin{align}
+ P_{\rm net}&=c_0\mu\left(\int j\tau\dd\nu-R(\mu)\right)-P_a,\\
+ Q_h&=c_0\int E j\tau\dd\nu+Q_b.
+\end{align}
+All energies here use one consistent unit. Recombination and auxiliary work are dissipated at the cold side in this ideal ledger. Thus, for a net generator, $P_{\rm net}\le\eta_C Q_h$ follows termwise from $j>0\Rightarrow\mu<\eta_C E$ and nonnegative losses.
+\begin{theorem}[Joint log-budget relaxation and a global certificate]\label{v4tpv}
+For fixed $\mu$ and heat penalty $\xi\ge0$, the filter maximizing $P_{\rm net}-\xi Q_h$ is zero on $j\le0$ and, on the forward sector, is
+\begin{equation}
+ \tau_*=[1-\lambda/w]_+,\qquad w=(\mu-\xi E)j,
+\end{equation}
+with $\tau_*=0$ if $w\le0$. If the set of positive weights has positive measure, $\lambda>0$ uniquely solves the budget equation
+\[\int_{w>\lambda}\ln(w/\lambda)\dd\nu=B.\] The global maximum over the compact voltage domain exists for continuous $R$ and fixed $P_a,Q_b$. A voltage partition with a cellwise upper majorant of the nonnegative weight, and lower bounds on parasitic losses, supplies a global upper bound; evaluation of any feasible filter supplies a lower bound. Refining both partitions and retaining a strictly feasible approximation to the optimal filter yields arbitrarily tight objective enclosures for continuous weights on the compact rectangle.
+\end{theorem}
+\begin{proof}
+The pointwise maximizer of $w\tau+\lambda\ln(1-\tau)$ is the stated filter, using strict concavity for $\lambda>0$. The budget integral is continuous and strictly decreasing from infinity to zero on $0<\lambda<\operatorname{ess\,sup} w$, since a positive-measure set has $w$ bounded below by a positive number. It has a unique root. Integrating the pointwise inequality proves global optimality without a local-stationarity assumption. With $w_+=(\mu-\xi E)_+j_+$, the value function is Lipschitz in the sup norm of weights times $\nu([E_-,E_+])$, because every admissible $\tau$ lies in $[0,1]$. Uniform continuity and compactness establish existence in voltage and convergence of upper majorants. For lower approximations, first scale the optimal filter by $1-\delta$ to make the budget strict, then approximate by cellwise constant filters, using the continuous weight formula and excluding reverse cells. Where $w_+>0$, positive weight ensures forward current; cells at the zero boundary contribute vanishing objective. Take $\delta\downarrow0$. The loss terms are continuous. This proves the enclosure convergence, not realizability of the relaxed filters as Maxwell devices.
+\end{proof}
+For equal-measure energy cells, the finite upper-majorant problem has a particularly simple exact solution. Sort its positive weights $w_1\ge\cdots\ge w_n$, with cell mass $1/N$, and choose $m$ so
+\begin{equation}
+ \lambda=\left(e^{-NB}\prod_{i=1}^m w_i\right)^{1/m},\quad
+ w_{m+1}\le\lambda\le w_m.
+\end{equation}
+Then the value is $N^{-1}\sum_{i=1}^m(w_i-\lambda)$. The implementation verifies the threshold inequalities with interval arithmetic. Weak duality with any positive multiplier also yields a safe upper bound, using the integrand $w-\lambda-\lambda\ln(w/\lambda)$ for $w>\lambda$, zero otherwise, plus $\lambda B$.
+
+For the reproducible example choose $T_h/T_c=1000/300$ K, $[E_-,E_+]=[0.30,0.35]$ eV, $\mu\in[0,0.25]$ eV, $B=0.8$, $K=10^7$ m$^{-1}$, $R(\mu)=10^{-6}(e^{\mu/(\kb T_c)}-1)$ with $\kb$ in eV/K, $P_a=500$ W m$^{-2}$ and $Q_b=10^4$ W m$^{-2}$. The normalization is $c_0=e\,[K^2/(2\pi)]\Delta E_J/h$ for energies entered numerically in eV, where $e$ denotes joules per eV. No actual cell or auxiliary load has been fit to measurements. For a voltage box $[l,u]$ and energy cell $[a,b]$, the nonnegative power weight is at most $u[n_h(a)-n_c(b-l)]_+$ and the recombination loss is at least $lR(l)$. With 256 energy and 1280 voltage cells, all boxes are bounded; the feasible piecewise-constant spectrum is checked for its log budget with outward interval arithmetic. A reverse-current cell is set to zero in the feasible spectrum. The same bandpass normalization as V1 is used, but the matching budget and parasitics are additional constraints.
+\begin{table}[H]\centering\small
+\caption{Joint relaxed TPV optimization. Enclosures rounded outward from the interval certificate. Efficiency is that of the constructed feasible filter, not the optimum over all efficiency objectives.}\label{tab:v4tpv}
+\begin{tabular}{lr}\toprule
+Quantity&Value or enclosure\\\midrule
+Global maximum net power (W m$^{-2}$)&57,148--57,425\\
+Voltage of constructed filter (V)&0.162890625\\
+All maximizing voltages (V)&0.15722--0.16836\\
+Feasible filter net power (W m$^{-2}$)&57,148--57,352\\
+Feasible filter heat input (W m$^{-2}$)&129,140--129,614\\
+Feasible net conversion efficiency&44.09--44.42\%\\
+Feasible budget upper bound&0.799999876\\\bottomrule
+\end{tabular}
+\end{table}
+The global enclosure has width below $0.49\%$ of its lower endpoint. It is a bound on the mathematical joint optimization over voltage and every measurable filter in this resource relaxation. The constructed filter meets the model constraints, but its material realizability is not proved. As with V3, a log budget that is justified by a causal material-specific multiport matching theorem is a separate obligation.
+\subsection{Mechanical clearance and thermal bypass: a globally optimal reduced design}
+A finite-area recovery interface must allocate support area to withstand attraction. To isolate a solvable geometric problem, let a support fraction $\phi$ carry axial elastic stiffness per footprint $E_s\phi/L_s$, where $E_s$ is Young's modulus and $L_s$ a fixed support length. The active fraction is $1-\phi$. Stipulate the attractive pressure law $p(d)=C_p/d^4$, $C_p>0$, and a stiffness margin $m>1$, plus a support stress cap $\sigma_{\max}>0$. For a prescribed uniform gap $d$, enforce
+\begin{equation}
+ \frac{E_s\phi}{L_s}\ge m(1-\phi)\frac{4C_p}{d^5},\qquad
+ (1-\phi)\frac{C_p}{d^4}\le\sigma_{\max}\phi.
+\end{equation}
+The first inequality ensures positive local stiffness in this one-coordinate model at the operating point; an actuator or preload balances the static force. The second is the mean axial stress constraint; local stress concentration and buckling are not included. Both inequalities give
+\begin{equation}
+ \phi\ge\phi_*(d)=\max\left\{\frac{B_5}{d^5+B_5},\frac{B_4}{d^4+B_4}\right\},\quad
+ B_5=\frac{4m C_p L_s}{E_s},\quad B_4=\frac{C_p}{\sigma_{\max}}.
+\end{equation}
+The optical transfer is $(1-\phi)A/d^2$ and conductive bypass is $b\phi$ for $b=\kappa_s(T_h-T_c)/L_s$. Define a heat-benefit score $J=(1-\phi)A/d^2-b\phi$. This explicitly penalizes heat bypass relative to useful optical transfer; it is neither total heat flux nor net electrical power. For ordinary cooling both paths may instead be useful. For a real heat engine a different power/economic penalty would be required.
+\begin{theorem}[Global robust gap and support optimum in the reduced class]\label{v4gap}
+Let $0<d_{\min}\le d\le d_{\max}$ and $0\le\phi\le\phi_{\max}<1$. Assume $A$ is only known in $[A_-,A_+]$ with $A_->0$. The maximin score over gaps and support fractions equals the maximum of $J(d,\phi_*(d);A_-)$ on the interval of feasible gaps. Each branch of $\phi_*$ has the form $B/(d^n+B)$ with $n=4$ or $5$, switching at $d=B_5/B_4$. On that branch the score is
+\begin{equation}
+ J(d)=\frac{A_-d^{n-2}-bB}{d^n+B}.
+\end{equation}
+It has exactly one positive stationary gap, characterized by
+\begin{equation}\label{v4gaproot}
+ 2A_-d^{n-2}-(n-2)A_-B/d^2-nbB=0.
+\end{equation}
+The score is increasing before this gap and decreasing after it. The global optimum is found by testing the two feasible endpoints, the branch switch if feasible, and each branch root if it belongs to the corresponding interval.
+\end{theorem}
+\begin{proof}
+For every feasible point the score increases in $A$ and decreases strictly in $\phi$, so the worst material coefficient and the minimum support are optimal. Feasibility requires $d^n\ge B_n(1-\phi_{\max})/\phi_{\max}$ for each branch (if $\phi_{\max}=0$, no positive-pressure design is feasible). The gap interval follows; an empty interval gives infeasibility. Differentiation of $J$ gives a positive factor times the negative of the left side of Eq.~\eqref{v4gaproot}. That left side is strictly increasing from minus infinity to plus infinity because $n>2$, $A_->0$, and $B>0$. This proves the root uniqueness and the finite candidate global rule. The pressure is imposed rather than inferred from the optical response, so the proof is exact only for the specified load and geometry class.
+\end{proof}
+For an illustrative example set $A_-=1.285458\times10^{-10}$ W, a conservative lower coefficient from Table~\ref{tab:v4qs}, $C_p=\pi^2\hc c/240$, $m=2$, $E_s=10$ GPa, $L_s=100$ nm, $\kappa_s=1$ W m$^{-1}$ K$^{-1}$, $\sigma_{\max}=50$ MPa, $\phi_{\max}=0.05$, $d\in[10,100]$ nm. The ideal perfect-conductor Casimir load is stipulated; it is not asserted to be the actual force for the SiC pair. The switch lies at 4 nm, so the stress branch dominates. The derivative signs at 20.11536918 and 20.11538918 nm were enclosed by interval arithmetic. The robust optimal gap is enclosed between them. The score and other outputs in Table~\ref{tab:v4design} are ordinary floating-point evaluations at the root; no separate interval enclosure is claimed for these rounded values.
+\begin{table}[H]\centering\small
+\caption{Reduced robust gap optimization, at the worst optical coefficient. The optical and mechanical assumptions are stipulated independently.}\label{tab:v4design}
+\begin{tabular}{lr}\toprule
+Quantity&Approximate value\\\midrule
+Gap (nm)&20.11538\\
+Support area fraction&$1.58794\times10^{-4}$\\
+Active heat flux (W m$^{-2}$)&317,638\\
+Conductive bypass (W m$^{-2}$)&158,794\\
+Maximum heat-benefit score (W m$^{-2}$)&158,844\\\bottomrule
+\end{tabular}
+\end{table}
+This is a concrete global design under reduced stress, stiffness, footprint and heat-penalty constraints. It does not claim that a support with the quoted thermal conductivity and modulus has been identified, that a uniform gap is attainable over a wafer, or that a full 3D structure with those properties is manufacturable. For a solid-torus loop the same local support condition could be imposed around the loop only after actual geometric and pressure bounds are established; no universal toroidal gain follows.
+\subsection{Updated closure ledger and external verification boundary}
+The present extension uses Gaussian thermal states in the displacement identity, the actual $T^3$ Bloch domain of the specified periodic optical mesh, and even/odd exchange channels only when layers are identical. The mechanical design is planar; no Möbius or solid-torus geometry is inserted without its physical boundary data. The V1--V3 toroidal heat ledger remains valid in its stated domain. The numerical calculations were executed locally, not with a professional external solver. The specified private GitHub repository was found accessible by metadata lookup; the public solver repository README was also read. No repository was modified, no Actions run was dispatched, and no external solver or commit/run identifier is claimed. Bulk Quantum ESPRESSO starter inputs are included separately, but pseudopotential choice, cutoff/mesh convergence, surface construction, damping and many-body transport have not been executed or certified. No external free-runner quota or workflow-dispatch route was verified.
+\begin{table}[H]\centering\small
+\caption{V4 closure audit. The stated mathematical models, not all real materials, are the domains of the exact results.}\label{tab:v4ledger}
+\begin{tabular}{p{.37\linewidth}p{.54\linewidth}}\toprule
+Obligation&Status and remaining physical dependency\\\midrule
+Entire local QS p integral&CLOSED in the cited fixed-parameter model; retarded approximation error open.\\
+Nonlocal optical lattice&CLOSED for the stable model and low-momentum comparison; actual surface-specific IFCs open.\\
+Electron--phonon sidebands&CLOSED for the local independent-boson Hamiltonian; full interacting nonequilibrium reservoirs open.\\
+Joint spectral/voltage power&CLOSED as a mathematical log-budget relaxation and objective enclosure; physically realizable Maxwell filter open.\\
+Reduced mechanical/thermal design&CLOSED for stipulated pressure, stress and heat-benefit score; real 3D pressure, buckling, manufacture and full system parasitics open.\\
+Unrestricted atomistic-to-device optimum&NOT CLOSED; actual material and design-space validation, experimental and independent replication still required.\\\bottomrule
+\end{tabular}
+\end{table}
+The original ten-obligation objective is therefore not fully solved. The new theorems close several explicit subproblems with quantitative envelopes rather than assigning unsupported closure to a fabricated material or device. In particular, a 100\% exergy limit remains distinct from finite-power conversion and finite-area heat recovery. The certified numerical intervals are conditional on the correctness of the stated interval implementation and floating-point model, not formal proof-assistant certificates. All source files and logs are retained in the cumulative archive.

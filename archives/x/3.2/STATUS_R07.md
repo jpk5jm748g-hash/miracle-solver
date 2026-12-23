@@ -1,0 +1,27 @@
+# QTUR R07 — 2026-12-12 KST
+
+## Baseline and preservation
+- Canonical `QTUR_R06_SLIM_CUMULATIVE.zip` extracted; all 49 manifest entries passed SHA-256 before editing. All original scientific content, figures, numerical data, scripts and historical solver evidence preserved. `main.tex` is extended (title/abstract/references updated), `main.pdf` rebuilt, and the prior status/readme/build/manifest retained as `_R06` historical files. No nested prior ZIP or duplicate prior main PDF.
+- R07 manuscript: 68 A4 pages. New vector blueprint and new manuscript pages rendered and visually inspected. Previous results retained with their original scopes; prior expensive certificates not all rerun in this turn.
+
+## R07 completed within explicit physical model
+- Exact matched-cell, energy-conserving partial-SWAP worst-case reset-time theorem: lower bound and saturating construction; full thermal replacement is time-optimal for the stated nondegenerate-ground matching cell. No optimality claim for arbitrary degenerate phase channels.
+- Explicit hot/cold/memory/phase-cell dilation, phase dephasing and switching-work accounting; unique positive 12-state reduced kernel, exact geometric-history heat formula and all-lag finite-block reward recursion.
+- Exact unbiased conditional-channel calibration using the previous trit; conditional-noise covariance theorem and full-reset limit. Actual downstream observation, warm-up and persistent accumulator costs excluded, not declared free.
+- Exact two-bank internal contact-cell restoration and parallel regeneration schedule with independent norm caps. External fresh Gibbs carriers and their consumed energy/correlations remain explicit. All-finite-reservoir restoration with no external resource gives zero net output by first law; restoration using one additional thermostat cannot leave positive net work. Finite-capacity and global ergotropy ceilings supplied.
+- Global unconstrained mean power over R07 partial-refresh family and 2% worst-case blank-error cap: `0.0355066530 < Pmax/(E0/tu) < 0.0355066630`, width 1e-8. Rational feasible candidate strictly exceeds R06 global upper `0.0355009710`; small relative gain about 0.0160%. Optimizer uniqueness not certified.
+- Precision >=16: raw-trit witness P>0.03443890, R>16.00001179; raw outcome ratio can be biased. Unbiased-current witness P>0.03443466, R_cal>16.00001113 (previous-trit observation). Both globally upper bounded by the unconstrained R07 ceiling; neither is a tight new constrained optimum. Raw witness exceeds old constrained upper but is not the same calibrated objective. Calibrated witness does not exceed old certified constrained upper 0.03443500.
+
+## Actual computation and limitations
+- 200 population cases; 40 partial-SWAP / phase dephasing matrix cases; max moment residual 1.2878587085651816e-14; partial SWAP residual 5.72e-17.
+- Explicit single-cycle 432-dimensional global quantum dilation; bath energy changes [-0.4310040321408973, 0.21550201607044853, 0.03486217560013732, 0] E0; working marginal return residual 2.77556e-16; first-law residual 8.32667e-17; total correlation 0.8333561246810337, marginal Gibbs relative entropies sum 1.2330056794315033, entropy production 2.066361804112538 (before auxiliary sink).
+- 80 exact replacement and 80 energy-conserving speed-bound numerical cases; 100 conditional calibration cases. Floating checks are supplementary, not interval proof or measurement.
+- `certify_r07.py`: 35-digit mpmath.iv, 1,873 rational boxes; 172 direct value, 700 gradient, 65 mean-value exclusions; tail bounds analytic. Both precision witness certificates used 45 digits and 14 positive renewal terms with rigorously bounded tail. No formal verification of interval library claimed.
+- Attempt `tighten_precision_r06_r07.py` to reduce old constrained ceiling to 0.03443000 timed out at the 200-second tool limit; no completed certificate or success claimed. Script retained. Prior R06 upper remains unchanged.
+- All R07 computations local Python/NumPy/SciPy/mpmath; no external specialized solver needed, no new GitHub Actions/Deepnote run, commit, artifact or upload. Historical workflow files preserved, not repository settings changes. No paid computation.
+
+## Explicit design choices and open obligations
+- Preserve R06 normalized gaps (2 E0, E0), bath affinities (0.5,2), memory temperature 0.02 E0, cap E_m<=0.2 E0, error cap 0.02, working caps and c0=0.005 E0. R07 selects phase cap 20/tu within previous 0.2 tu overhead, hot/cold contact caps 5/tu, four independent regeneration caps 5/tu and two internal buffer banks. Ideal switched interactions and work source; no absolute SI conversion or empirical parameters.
+- CLOSED in stated family: internal regenerative buffer cycle and exact finite-bath ledger; the fully isolated perpetual-output variant is excluded by energy conservation. Maintained external baths are needed; their arbitrary physical restoration/heat-pump/control efficiencies are not optimized.
+- OPEN: tight global calibrated precision-constrained optimum for new partial-refresh family, any universal arbitrary-hardware optimum, downstream persistent recording and controller/clock loss and startup/terminal physical costs. Further real-hardware resource specifications, calibration and fabrication/measurement remain necessary.
+- Literature comparison includes peer-reviewed partial thermalization, monitoring, finite-bath ergotropy, Landauer bounds and 2026 null-entropy-event TUR abstract. Priority not established; no claim of Nobel-level validation or lab performance.

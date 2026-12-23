@@ -1,0 +1,172 @@
+\clearpage
+\section{R07: Energy-weighted interaction-picture compilation}
+The 194-step contact circuit in R06 is sufficient under an unrestricted matrix commutator bound. The physical accuracy contract, however, restricts the input mean energy. The following replacement does not change the target, the 128-mode compression, the time, the energy budget or the R06 continuum theorem. It changes only the finite evolution bound and layout.
+
+\begin{theorem}[Weighted midpoint certificate for rank-one contact]\label{th:r07mid}
+Let $D=\operatorname{diag}(d_i)\ge0$ have a unique zero label $i_0$ and $d$ total labels. Let $B=c\mathbf 1\mathbf 1^*$, $c>0$, and $S(t)=e^{-itD/2}e^{-itB}e^{-itD/2}$. For a possibly unnormalized vector $\xi$, including a reference, with $\norm\xi\le1$ and $\langle\xi,D\xi\rangle\le E$, define
+\begin{align}
+ q(x)&=c\min\{2T,T^3x^2/24,T+2/x\},\quad x>0,\qquad q(0)=0,\\
+ z_0^2&=\sum_i q(d_i)^2,\qquad
+ z_1^2=\sum_{j\ne i_0}\sum_i q(|d_i-d_j|)^2/d_j,\\
+ w&=c\sqrt d\left(1+\sqrt E\sqrt{\sum_{j\ne i_0}1/d_j}\right).
+\end{align}
+Then, uniformly for $|t|\le T$,
+\begin{equation}\label{eq:r07mid}
+ \norm{(e^{-it(D+B)}-S(t))\xi}\le z_0+\sqrt E z_1+T^2dcw.
+\end{equation}
+\end{theorem}
+\begin{proof}
+In the interaction picture $V(s)=e^{isD}Be^{-isD}$. Its norm is $dc$, and $e^{itD}S(t)=e^{-itV(t/2)}$. The first-order difference of the time-ordered and midpoint evolutions is $-iM$, where
+\[
+ M_{ij}=c\left(\int_0^t e^{is(d_i-d_j)}\,ds-t e^{it(d_i-d_j)/2}\right).
+\]
+For zero frequency it vanishes. Otherwise its absolute value is bounded by $2cT$ by the triangle inequality, by $cT^3|d_i-d_j|^2/24$ by Taylor expansion with integral remainder about the midpoint, and by $c(T+2/|d_i-d_j|)$ by explicit integration. Decompose $\xi$ into its zero-label and excited components. The first is bounded by the norm of the zero column, at most $z_0$. For the second, factor $D^{1/2}\xi$ and bound the operator norm of the rescaled columns by their Frobenius norm $z_1$. This argument uses scalar matrices tensor the reference identity; the energy norm is the same for reference-valued amplitudes.
+
+For any $s$, $\norm{V(s)\xi}\le c\sqrt d\sum_i\norm{\xi_i}\le w$ by weighted Cauchy--Schwarz, with the same bound for the frozen midpoint generator. Duhamel's formula with the unitary propagator on the left of the last insertion gives a remainder after the first-order term of norm at most $T^2dcw/2$ for each evolution. In detail, write $U(t,0)\xi=\xi-i\int_0^t U(t,s)V(s)\xi\,ds$ and substitute $U(t,s)-\id=-i\int_s^t U(t,u)V(u)\,du$. The triangular integration domain has area $t^2/2$ and the integrand norm is at most $dcw$. The same reasoning applies to negative times after reversing the integration variable. Adding both remainders and the first-order estimate proves the claim.
+\end{proof}
+
+For the R06 repulsive contact, $d_i=k_i^2$, $k_i=-63,\ldots,64$, $d=128$, $E=g=1/100$, $T=1/10$. Use the identical rational $c=1591549430919/10^{15}$. The new script recomputes a Machin-series enclosure and proves the matrix coefficient operator error less than $6\times10^{-15}$. The projection of an allowed input has squared norm at most one and kinetic energy at most $E$, because the target form contains a nonnegative contact contribution and the Fourier projection commutes with the kinetic operator. Thus normalization of the accepted branch is unnecessary. Compare the exact group first with the block-diagonal form group of Theorem~\ref{th:r06contact}. Within the accepted branch compare the finite matrix and the midpoint circuit, using Eq.~\eqref{eq:r07mid}. Add the omitted vector and the positive reset branch of trace at most $E/(N+1)^2$ only once, as in Lemma~\ref{lem:r05unnorm}. This yields the total ideal error
+\[
+ e_{\rm ideal}\le \frac{4563946432843}{500000000000000}
+ =0.009127892865686.
+\]
+All square roots in the arithmetic certificate are rounded upwards with integer square roots; the coefficient and final error are enclosed by rational numbers. The vacuum first-order contribution is at most $0.001784893288$, the excited-column coefficient at most $0.003223478017$, and the combined remainder is at most $0.000043303923$. The resulting algorithm error is at most $0.002150545013$. The floating-point dense matrix diagnostic is $0.002023889143$ for the weighted column test and $0.01981323325$ for the unrestricted operator norm; neither is used as a proof or mistaken for device data.
+
+\begin{table}[htbp]\centering\small
+\begin{tabular}{lrr}\toprule
+Resource & R06 & R07\\\midrule
+Fourier labels &128&128\\
+Strang steps &194&1\\
+Logical primitives &53738&277\\
+Grid primitives &164706&611\\
+Grid sites &14&14\\
+Ideal channel upper bound &0.008995910&0.009127893\\
+\bottomrule\end{tabular}
+\caption{Same target, encoding class and time. R07 is not an unrestricted operator-norm approximation and does not assert global gate optimality.}
+\end{table}
+The old single-step stream, with every rotation scaled by 194, agrees exactly with the newly generated logical stream. The R06 compute--action--uncompute algebra and the Walsh diagonal certificate apply unchanged. A deterministic search of 21 starting placements, using best improving pair swaps, reduces the original one-step grid cost from 849 to 611 primitives (454 CX, 57 $R_z$, 38 H, 14 X, 24 T and 24 $T^\dagger$). Every bridge is verified as the correct invertible binary map on its path; every routed CX lies on a grid edge. This is a feasible layout, not exhaustive global placement optimization. At hypothetical per-primitive joint half-diamond error $10^{-6}$, the complete certificate is
+\[
+ e_{\rm total}\le0.009738892865686<0.01.
+\]
+The remaining margin can cover other errors only if they are separately bounded. The exported endpoint circuit has no time discretization loop; angles can be scaled with $t$ for the uniform time family. An independent subset parser checks both streams and simulates seven data columns through the 13- and 14-wire circuits. The phase-aligned matrix residual is below $10^{-13}$ and workspace leakage norm below $10^{-13}$ for these sampled columns in floating point. The one-qubit stream is checked on both columns. These are diagnostic tests, not interval enclosures; the exact certificate uses the gate algebra and bridge maps.
+
+\section{R07: A local Wick-renormalized continuum quartic benchmark}
+We now move from the bounded smeared interaction and nonrelativistic contact to a local Wick-ordered quartic field. This section uses the established finite-volume constructive $P(\phi)_2$ Hamiltonian, rather than claiming a new proof of its existence. The finite periodic construction and smooth cylindrical self-adjointness core are described by Aida \cite{aida09,aida08}; see also the Hamiltonian truncation literature \cite{rychkov}. The new result is an explicit operational error and finite circuit for this continuum target, with all unretained momenta and particle sectors included in the error, not a proof of arbitrary interacting QFT.
+
+Choose the circle of length $2\pi$, mass one, and units $\hbar=c=1$. On symmetric Fock space over $\ell^2(\mathbb Z)$, let
+\begin{align}
+ \omega_k&=\sqrt{1+k^2},\qquad H_0=\sum_k\omega_k a_k^\dagger a_k,\\
+ \phi_K(x)&=\sum_{|k|\le K}\frac{a_k e^{ikx}+a_k^\dagger e^{-ikx}}{\sqrt{4\pi\omega_k}},\\
+ C_K&=\sum_{|k|\le K}(4\pi\omega_k)^{-1},\\
+ V_K&=\int_0^{2\pi}\left(\phi_K(x)^4-6C_K\phi_K(x)^2+3C_K^2\id\right)dx.
+\end{align}
+The subtraction is relative to the circle free vacuum and is fixed by Gaussian Wick ordering, not a tunable numerical correction. It specifies a finite-volume renormalization convention; matching a different infinite-line mass convention would be a further calculation. We take $H=H_0+\lambda V$, with $V$ the Wick polynomial limit and $\lambda>0$, in the established self-adjoint realization. The target reference energy in the operational metric is $G=H_0$, not the interacting $H$ or its shifted ground energy. Finite periodic space breaks full infinite-volume Lorentz symmetry, while the underlying local scalar Hamiltonian is the usual $(1+1)$-dimensional relativistic field model.
+
+\begin{lemma}[All-mode Wick kernel bound]\label{lem:r07wick}
+Write $W_{pq}$ for the normally ordered creation-annihilation operator with $p+q=4$, without its binomial factor. Its kernel is
+\[
+ K_{pq}(\mathbf k,\mathbf l)=\frac{\mathbf 1_{\sum k_i=\sum l_j}}{8\pi\sqrt{\prod_i\omega_{k_i}\prod_j\omega_{l_j}}}.
+\]
+Each kernel has Hilbert--Schmidt norm at most $C=27/(8\pi)\le9/8$. For an input in the $n$-particle sector,
+\begin{equation}\label{eq:r07C}
+ \norm{V\psi_n}\le C_n\norm{\psi_n},\quad
+ C_n=C\sum_{q=0}^{\min(4,n)}\binom4q
+ \frac{\sqrt{n!(n+4-2q)!}}{(n-q)!}.
+\end{equation}
+The kernel tail in which at least one index has $|k|>K$ has norm at most $2C K^{-1/8}$ for integer $K\ge1$. In particular the full action on finite-particle vectors is effectively computable in norm, by finite sums and certified tails.
+\end{lemma}
+\begin{proof}
+Set $w_k=\omega_k^{-1}$. It is even and $\sum_k w_k^{4/3}\le1+2(1+\int_1^\infty x^{-4/3}dx)=9$. Spatial integration of the four mode factors gives $2\pi/(4\pi)^2=1/(8\pi)$ and the momentum selection rule. The squared kernel norm apart from this factor is the fourth convolution of $w$ at zero, equal to $\norm{w*w}_2^2$. Young's inequality with exponents $4/3,4/3,2$ bounds it by $\norm{w}_{4/3}^4\le729$. For the tail, mark an index with $|k|>K$ and sum the four choices. Hölder and Young give each contribution at most $\norm{w1_{|k|>K}}_{4/3}\norm{w}_{4/3}^3$. The integral bound $\sum_{|k|>K}w_k^{4/3}\le6K^{-1/3}$ proves the asserted tail after taking square roots.
+
+The $q$-fold annihilation on symmetric tensors has norm factor $\sqrt{n!/(n-q)!}$, contraction with the kernel has operator norm bounded by its Hilbert--Schmidt norm, and symmetric creation of $p$ variables contributes at most $\sqrt{(n-q+p)!/(n-q)!}$. Their product gives the factor in Eq.~\eqref{eq:r07C}; sectors with $q>n$ give zero. Summing the five normally ordered terms with their binomial coefficients proves the estimate. For each fixed $p,q$ the output sectors from different $n$ are orthogonal, so the same argument proves a finite bound $\norm{V\psi}\le16 C\norm{(\mathcal N+4)^2\psi}$, with $\mathcal N$ the number operator. All limits and the tail bound hold on each fixed finite occupation range, rather than on the full unit sphere.
+\end{proof}
+The Gaussian heat regulator can replace the sharp cutoff: multiply each mode factor by $e^{-s k^2}$ and use its own Wick variance. On $|k|\le K$ the product of the four factors differs from one by at most $4sK^2$; outside this box the Hilbert--Schmidt tail estimate applies. Consequently each regulated kernel tends to the same kernel in norm, with a bound $4CsK^2+2C K^{-1/8}$. This is a regulator-independence check on finite-particle graph vectors. It is not a claim of full continuum convergence for arbitrary regulators or dimensions.
+
+The known finite-volume construction makes $H$ self-adjoint on the closure of the smooth cylindrical core. For the finite occupation states used below, their operator-domain membership follows by identifying them with finite-variable Gaussian Hermite polynomials. Multiply the polynomial by a smooth compactly supported cutoff in those variables, and send the cutoff radius to infinity. The free generator acts by a finite-dimensional Ornstein--Uhlenbeck differential expression, so both the function and its free generator converge in $L^2$ by Gaussian moments. The product of the Wick interaction with the polynomial belongs to $L^2$ by Lemma~\ref{lem:r07wick} and agrees with its normally ordered action (finite-regulator multiplication converges on that polynomial by the kernel estimate). Multiplying it by bounded cutoff functions tending to one gives convergence in $L^2$ by dominated convergence. Hence the cutoff sequence converges in the full graph norm and closedness includes the finite occupation states in $D(H)$. This is the only external existence input required for the following quantitative example.
+
+\begin{theorem}[One-qubit finite-circle local quartic certificate]\label{th:r07wick}
+Let $P$ project onto $\ket{\Omega}$ and $\ket{4_0}=(a_0^\dagger)^4\ket\Omega/\sqrt{4!}$, and encode by projection and reset, evolve within $P$ and decode isometrically. The exact compressed generator is
+\[
+ K=\begin{pmatrix}0&a\\a&b\end{pmatrix},\qquad
+ a=\frac{\lambda\sqrt{24}}{8\pi},\quad b=4+\frac{72\lambda}{8\pi}.
+\]
+For $\tr(H_0\rho)\le E\le1$ and $|t|\le T$, the continuum-to-exact-compression channel error is at most
+\begin{equation}\label{eq:r07wick}
+ \min\left\{1,\sqrt E+\frac E2+
+ \lambda\left[TC_0+C_4\left(T\sqrt{E/4}+\frac{aT^2}{2}\right)\right]\right\},
+\end{equation}
+where $C_0,C_4$ are given by Eq.~\eqref{eq:r07C}.
+\end{theorem}
+\begin{proof}
+Momentum conservation and normal ordering give the vacuum diagonal zero, the four-creation matrix element $\sqrt{4!}/(8\pi)$, and the four-boson diagonal $6(4\cdot3)/(8\pi)$. The free part is diagonal $(0,4)$. Let $\psi$ be a purification of the allowed input. Every nonvacuum energy is at least one, so the rejected probability $p=\norm{(1-P)\psi}^2\le E$. The accepted vector is unnormalized. Write $v(s)=e^{-isK}P\psi=\ket\Omega v_0(s)+\ket{4_0}v_4(s)$ with reference-valued coefficients. Its norm is at most one, and $\norm{v_4(0)}\le\sqrt{E/4}$. Integrating the equation for $v_4$ using its diagonal phase gives $\norm{v_4(s)}\le\sqrt{E/4}+a|s|$. Since $P$ commutes with $H_0$, the residual $(H-K)v=(1-P)\lambda Vv$ has norm at most $\lambda[C_0+C_4(\sqrt{E/4}+a|s|)]$ by the all-mode kernel lemma. Differentiate $e^{-i(t-s)H}v(s)$ on the finite domain span and integrate its residual. The initial projection costs $\sqrt p$, while the positive reset branch costs $p/2$ in the unnormalized accepted-vector trace-distance estimate (Lemma~\ref{lem:r05unnorm}). This proves the stated bound, including references and mixed states.
+\end{proof}
+Choose $\lambda=1/100$, $T=1/10$, $E=1/100000$. These are a new low-free-energy, short-time benchmark, not the R06 contact input class. The exact rational midpoint coefficients $A,B$ are
+\[
+ A=\frac{487310500771}{250000000000000},\qquad
+ B=\frac{4028647889756541}{1000000000000000}.
+\]
+Machin-series and integer-square-root enclosures bound the operator coefficient error by $10^{-14}$ (the replay obtains a bound below $10^{-15}$). The Strang circuit $R_z(-Bt/2)R_x(2At)R_z(-Bt/2)$ realizes the compression up to an irrelevant common phase, with product-formula norm error at most $T^3(AB^2/24+A^2B/6)$: the two nested commutator norms are $AB^2$ and $2A^2B$. The rational replay bounds the full continuum residual contribution by $0.00595179935697$, the projection/reset by $0.003167277661$, and the Strang term by $0.000001320727$. The ideal error is at most $0.009120397744356$, and at three hypothetical gate errors of $10^{-6}$ the total is at most $0.009123397744356$. The compressed vacuum transition probability is about $3.7484\times10^{-8}$ in the finite floating-point diagnostic; this very weak transition and the deliberately low free-energy input explain the small circuit. It is not evidence of quantum advantage, efficient strong-coupling simulation, or a general one-qubit representation of the field. The full local interaction, including transitions outside the two-state subspace and arbitrarily high momenta, is charged to the residual; no smearing or spatial lattice replaces it.
+
+\section{R07: Effective graph-core search and its resource boundary}
+We give a separate termination theorem which strengthens the previous strong-topology existence and finite-column tests. It supplies an effective, but not efficient, finite-matrix construction for a specified computable generator with a computable graph core. It is useful when a continuum QFT has already been constructed; it is not a method to create a self-adjoint QFT from formal symbols alone.
+
+\begin{theorem}[Effective finite-matrix approximation]\label{th:r07search}
+Suppose a self-adjoint $H$ has a countable orthonormal basis whose finite rational-complex span is a graph core, and $H$ applied to each rational finite vector can be computed in Hilbert norm with effective tail bounds. Let $G$ be diagonal in that basis, nonnegative, with effectively enumerable finite sublevels, and assume a fixed reference ground label. Then for computable $E,T$ and positive rational tolerance there is a terminating procedure returning a finite basis span $P$ and a rational Hermitian matrix approximating $PHP$, whose projection/reset, evolution and decoding channel approximates the target uniformly on the $G$-mean-energy class for $|t|\le T$.
+\end{theorem}
+\begin{proof}
+First choose a finite $G$ sublevel $Q$ so $2\sqrt{E/L}+E/(2L)$ is smaller than a designated fraction of the tolerance. Put $b=\norm{HQ}$, for which a computable upper bound is obtained from the finite column norms. Choose a finite rational time mesh of maximum nearest-node distance $h_0$; the exact and any finite compressed group on $Q$ have Lipschitz constants at most $b$ each, as in the finite-column test of R05. Thus the uniform error is bounded by the sampled error plus $2b h_0$.
+
+At each mesh time $t$, choose $m$ Cayley steps $s=t/m$ and define $C_s(H)=2(\id+i sH/2)^{-1}-\id$. On a spectral band $|H|\le L_1$, the scalar phase error satisfies $|x-2\arctan(x/2)|\le |x|^3/12$ (integrate the derivative). The tail of a unit vector in $Q$ has norm at most $b/L_1$. Consequently the Cayley product differs from the group on $Q$ by at most $T^3L_1^3/(12m^2)+2b/L_1$. The same bound holds for $PHP$ on $Q$, since $\norm{PHPQ}\le b$ whenever $P\supset Q$. First choose $L_1$ large, then $m$ large.
+
+For every basis column $y_0$ of $Q$ and each mesh time, recursively enumerate rational finite vectors $v_j$ with
+\[
+ \norm{(\id+i sH/2)v_j-y_{j-1}}<\delta,\qquad y_j=2v_j-y_{j-1},\quad 1\le j\le m.
+\]
+Use a dovetailed enumeration and progressively refined norm enclosures, accepting only a strict certified inequality. For $s\ne0$, $(\id+i sH/2)D(H)$ is the whole Hilbert space and the inverse is a contraction; graph-core density proves existence of rational approximants with residual less than $\delta/2$. The enumeration therefore terminates. Zero time needs no search. Let $P$ contain $Q$ and every trial support from the finitely many searches. The projected residual for $PHP$ is no larger than the full residual, and its resolvent is also a contraction. Both $C_s(H)y_{j-1}$ and $C_s(PHP)y_{j-1}$ are within $2\delta$ of $y_j$. Unitarity and telescoping show their $m$-step trajectories on each input column differ by at most $4m\delta$. The finite-column operator error is bounded by $4m\delta\sqrt{\rank Q}$. Choose $\delta$ accordingly. This proof does not require the actual finite resolvent solution to have small full-space residual, an assumption that can fail for naive Galerkin tests.
+
+Combining the Cayley phase bounds, mesh bound, and finite-column estimates gives an arbitrarily small certified group error on $Q$. For full allowed inputs use the projection/reset channel on $P$. The omitted vector outside $Q$ in a purification has norm at most $\sqrt{E/L}$; comparing the exact trajectory with the accepted $P$ trajectory adds at most $2\sqrt{E/L}$ if both tails are retained. The rejected positive branch adds at most $E/(2L)$ as budgeted at the outset. Approximate every matrix coefficient of $PHP$ by rational complex numbers, symmetrize, and bound the operator error by the largest absolute error row sum. A final Duhamel estimate $T$ times that matrix error, and Lemma~\ref{lem:r05unnorm}, give the channel tolerance. All choices involve finite enumeration or computable bounds. Finite-dimensional universal gate synthesis then applies as in earlier sections.
+\end{proof}
+
+For the local quartic example, the kernel tail provides an effective graph-action norm on the finite occupation basis. The standard finite-volume smooth cylindrical core can be approximated by finite Fourier occupation sums: a smooth bounded cylinder with smooth smearing and bounded derivatives belongs to $D(H_0)\cap D(\mathcal N^2)$ by the Gaussian chain rule and finite-dimensional number-operator expression. The commuting mode and number cutoffs converge in both graph norms; the sector bound following Lemma~\ref{lem:r07wick} gives convergence in the interaction graph norm as well. Finite occupation vectors are in the domain by the cutoff argument above; rational approximations to their coefficients preserve graph convergence. Under this standard core characterization from the finite-volume construction, the theorem thus provides an effective search for general finite $E,T$ on this particular $\phi^4_2$ model. The exhaustive search is not run for arbitrary parameters here; only the explicit small benchmark of Theorem~\ref{th:r07wick} is executed. No useful runtime estimate follows from this enumeration, and higher-dimensional or infinite-volume interacting models require their own existence, core and effective graph-tail proofs.
+
+\section{R07: Arbitrary-decoder memory lower bound from energy coherence}
+The fixed decoded-range obstruction of R05 does not apply to all noisy decoders. A reference witness gives a stronger necessary scaling for arbitrary deterministic quantum channels through a finite memory without a classical or quantum bypass.
+\begin{theorem}[Reference-coherence dimension witness]\label{th:r07memory}
+Let $G$ have a zero-energy ground vector $g$ and $d$ orthogonal positive-energy eigenvectors of energies at most $L$. Suppose a channel through a $D$-dimensional quantum memory approximates identity uniformly on inputs of mean energy at most $E$, with arbitrary references, to half trace error at most $\epsilon$. For $p\in(0,1)$ with $pL\le E$, necessarily
+\[
+ \epsilon\ge\sqrt{p(1-p)}\left(1-\min\{1,\sqrt{D/d}\}\right).
+\]
+If $\epsilon<\sqrt{p(1-p)}$, this implies
+\begin{equation}\label{eq:r07mem}
+ D\ge d\left(1-\frac{\epsilon}{\sqrt{p(1-p)}}\right)^2.
+\end{equation}
+\end{theorem}
+\begin{proof}
+Prepare $\psi=\sqrt{1-p}\,g\otimes\ket0+\sqrt p\,\chi$, where $\chi=d^{-1/2}\sum_{j=1}^d\ket{j}\otimes\ket{j_R}$ is maximally entangled on the indicated excited levels and a reference orthogonal to $\ket0$. Its energy is at most $pL$. Write $u=g\otimes\ket0$. The Hermitian witness $W=|u\rangle\langle\chi|+|\chi\rangle\langle u|$ has norm one and expectation $2\sqrt{p(1-p)}$ on the target.
+
+Any decoded output has a decomposition into pure vectors $v_l$ of Schmidt rank at most $D$, with probabilities $r_l$, because encoding through the $D$-dimensional register bounds every pure component's rank, and a local decoder Kraus operator cannot increase it. Let $a_l$ and $b_l$ be the norms of the projections of $v_l$ onto reference label zero and the $d$ excited reference labels, respectively. Then $|\langle u,v_l\rangle|\le a_l$. The projected excited vector still has Schmidt rank at most $D$, and its overlap with $\chi$ is at most $\min(1,\sqrt{D/d})b_l$ by Cauchy--Schwarz on Schmidt coefficients (equivalently the matrix rank bound on its nuclear norm). The reference marginal is preserved by the trace-preserving encoder and decoder, giving $\sum_l r_l a_l^2=1-p$, $\sum_l r_l b_l^2=p$. Hence the absolute decoded witness expectation is at most $2\min(1,\sqrt{D/d})\sqrt{p(1-p)}$. Duality of trace and operator norms, with the factor $1/2$ in the distance, proves the inequality. Rearrangement yields Eq.~\eqref{eq:r07mem}.
+\end{proof}
+For $G=\operatorname{diag}(0,1,2,\ldots)$, $E=1$, $\epsilon=0.01$, evaluate Eq.~\eqref{eq:r07mem} with $p=1/L$ on all integers $2\le L\le10000$ using downward-rounded rational square roots. The largest certified lower bound occurs at $L=2500$ and requires $D\ge625$, at least ten qubits, even for arbitrary trace-preserving encoders and decoders without bypass. The exact spectral projection/reset bound with omitted lowest energy $L+1$ requires $\sqrt{1/(L+1)}+1/[2(L+1)]\le0.01$; integer bisection gives dimension 10100, or 14 qubits, as a sufficient ideal encoding size. These are lower and upper bounds, not an exact optimum. For small error, taking $L\simeq E/(4\epsilon^2)$ and $p=E/L$ yields a lower bound of order $E/\epsilon^2$, matching the projection upper bound in scaling for the oscillator ladder. This improves the earlier orthogonal-state bound which considered only states entirely below $E$. It does not establish gate, runtime, or physical energy optimality.
+
+\section{R07: Integrated logical blueprint and verification ledger}
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{R07_LOGICAL_BLUEPRINT.pdf}
+\caption{Optimized contact grid and one-qubit local quartic circuit. The four geometry labels identify actual independent mathematical roles. Logical connectivity only; not fabrication CAD, device calibration or a physical encoder.}
+\end{figure}
+Both new circuit streams use rational angles in the same abstract primitive model as R06 (the local quartic example additionally uses an $R_x$ primitive). No fixed physical native alphabet, pulse transfer, error correction overhead, state preparation, energy-constrained Fock encoding or measurement hardware is inferred from these logical counts. At a uniform hypothetical per-gate error of $10^{-6}$ the two endpoint circuits meet the one-percent sufficient bound before other unmeasured errors. The available per-gate budgets if all other errors are zero are respectively $1.4273\times10^{-6}$ and $2.9320\times10^{-4}$. These are joint-channel sufficient conditions, not measured randomized benchmarking quantities. In particular no wall-plug energy, physical timing or quantum advantage is established.
+
+\begin{table}[htbp]\centering\small
+\begin{tabularx}{\linewidth}{p{.31\linewidth}X}\toprule
+Obligation & R07 outcome and scope\\\midrule
+Point contact & Single-step, 611 grid primitives; rigorous energy-weighted error for unchanged R06 target. Heuristic placement, not global minimum.\\
+Local relativistic scalar quartic & Finite-circle, Wick-ordered $\phi^4_2$; all-mode residual and a three-rotation low-free-energy example. Established QFT existence invoked, not reproved.\\
+Effective general truncation & Terminating core search theorem for specified effective graph cores, no complexity estimate or arbitrary-model implementation.\\
+Memory lower bound & Reference coherence witness for arbitrary CPTP decoder without bypass. Ten to fourteen ideal qubits for the stated oscillator identity example.\\
+Higher-dimensional and general interacting QFT & OPEN. Model existence, renormalization matching, effective graph cores and convergence for general targets not supplied.\\
+Physical global optimum & OPEN. Real device input/output, gate errors, timing and energy unmeasured. Universal unrestricted gate optimum not established.\\\bottomrule
+\end{tabularx}
+\caption{R07 verification status, distinct from the historical R01--R06 ledgers.}
+\end{table}
+The four tools are not asserted to be mutually equivalent: Gaussian Wick subtraction and the heat regulator apply here; this local field is one-dimensional in space, not $T^3$; earlier $T^3$ periodic Fourier, M\"obius seam and solid-torus transport results remain within their original models. All new arithmetic uses ordinary Python integers and fractions with upward/downward square-root enclosures. NumPy/SciPy diagnostics are recorded separately. No new specialist external solver was required or executed; Deepnote was not used, and the historical R02 GitHub metadata and log excerpt remain unchanged. All source and data are cumulative, without a nested prior ZIP. No peer review or novelty priority is claimed.\par
+\textbf{Final R07 status: PARTIAL / NOT GLOBALLY CLOSED.}
+

@@ -1,0 +1,2 @@
+# QCRYO R07 cumulative package
+Single authoritative English article (A4, 61 pages) and self-contained LaTeX; prior source scripts, figures, data and historical ledgers retained. Run `bash run_r07.sh` with NumPy/SciPy installed; refined gate and local readout runs may take several minutes. `pdflatex QCRYO_R07.tex` twice compiles the article. `sha256sum -c SHA256SUMS.txt` verifies archive contents. Exact theorem domains, numerical limitations and physical blockers: STATUS.md. No actual full-wave chip solve, external solver or measurement represented.

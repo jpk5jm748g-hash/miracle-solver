@@ -1,0 +1,38 @@
+# Optional template: copy into .github/workflows/ in the PRIVATE research repo.
+# Manual dispatch only. Check free Actions allowance before dispatching.
+name: NLHE V10 reproducibility
+on:
+  workflow_dispatch:
+    inputs:
+      workdir:
+        description: Directory containing the extracted private V10 archive
+        required: true
+        default: NLHE_QG_V10_20261130
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      NLHE_WORKDIR: ${{ inputs.workdir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify and reconstruct certificates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$NLHE_WORKDIR"
+          git rev-parse HEAD
+          sha256sum -c SHA256SUMS
+          python -m pip install -r requirements_v10.txt
+          python --version
+          python -c 'import numpy, scipy; print(numpy.__version__, scipy.__version__)'
+          python verify_v9.py
+          python verify_v10_gate.py
+          python verify_v10_contact_bath.py

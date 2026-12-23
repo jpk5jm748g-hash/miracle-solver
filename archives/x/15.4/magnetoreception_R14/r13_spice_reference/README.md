@@ -1,0 +1,2 @@
+# Behavioral SPICE reference decks (unexecuted)
+Each deck mirrors the hot/high-L R13 ODE, with no vendor model, PCB or safety qualification. On a permitted GitHub runner: install ngspice, then `ngspice -b -o X.log X_loop.cir` (repeat for Y/Z). Confirm syntax, integration convergence and match the corresponding ODE output before use. The ideal behavioral source is not an actual power amplifier. No external solver result is claimed.

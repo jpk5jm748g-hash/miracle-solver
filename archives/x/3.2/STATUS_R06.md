@@ -1,0 +1,23 @@
+# QTUR R06 — 2026-12-12 KST
+
+## Baseline and build
+- Canonical R05 ZIP passed all 31 SHA-256 entries. Separately mounted directory was incomplete; three independently mounted PDFs differed from the canonical manifest. Canonical ZIP used. Earlier source, figures, scripts, logs and historical Deepnote evidence retained. `STATUS_R05.md`, `README_R05.md`, `BUILD_R05.txt`, `SHA256SUMS_R05.txt` preserve predecessor metadata; the predecessor manifest describes historical files, not current `main.tex` or `main.pdf`.
+- Prior six verification scripts executed in a temporary copy, all exit code 0: verify.py, verify_r02.py, verify_r03.py, verify_r04.py, audit_witnesses.py, verify_r05.py. Original evidence not overwritten. Integrated manuscript 58 A4 pages; new sections and blueprint rendered and inspected. No older archive nested.
+
+## R06 closure in the explicitly defined architecture
+- CLOSED: exact mixed-qutrit current instrument, full reset to a fresh mixed Gibbs blank via finite-rate ramps and energy-conserving SWAP; mean work/heat, minimum serialized duration for the specified gates. The finite bank uses one fresh ancillary qutrit per cycle. The outgoing ancillas carry heat and correlations; no free regeneration, no error-free pure reset claim.
+- CLOSED: exact stationary current-activity identity and positive-net-output necessary/sufficient threshold, exact choice of largest permissible blank error for unconstrained positive power, compact search reduction.
+- CLOSED: exact finite-N readout precision including temporal correlation and added detector noise; analytical elimination of detector error at specified precision; joint 12-state tilted kernel for net-work/readout statistics, retaining reset boundary terms.
+- CLOSED: complete-path type statistic preserves regular Fisher matrix, reversal KL, and total work-current distribution. Reversible type/rank representation retains full entropy; conditional erasure costs cannot be neglected. Actual finite-rate hardware encoder/decoder costs not optimized.
+- CLOSED within stated normalized inputs: unique global mean net-power optimum, 0.0355009701 < Pmax/(E0/tu) < 0.0355009710, e=0.01, x in [1.45160,1.45163], y in [2.47210,2.47215]. 363 boxes, 33 value and 145 gradient exclusions, 4 retained terminal boxes. Interval Hessian negative definite throughout optimizer rectangle.
+- CERTIFIED enclosure: 100-cycle readout precision >=16, 0.03442470 < Pmax/(E0/tu) < 0.03443500, width 0.00001030. 11825 boxes, 5912 power and 1 feasibility exclusions; explicit feasible lower witness, optimizer uniqueness not established. Numeric search for R=20 did not find a candidate; NOT an infeasibility proof.
+
+## Actual computation and dependencies
+- 160 randomized timing/error cases; 30 explicit quantum matrix checks (12- and 36-dimensional states); maximum moment residual 1.4210854715202004e-14; circuit residual 1.6653345369377348e-16.
+- 864 complete paths, 754 sufficient types, 27 noisy records; KL and finite-difference FI preservation residual 0; max within-type log-ratio spread 4.44e-16; HMM enumeration residual 2.22e-16. Floating checks support analytic proofs, not interval or lab validation.
+- Both interval certificates executed with mpmath.iv 1.3.0, 35 decimal digits, rational box endpoints. Certification relies on outward-rounded interval library; not a proof-assistant formalization. `certificate*.json` contains actual outputs, and verifier code is included. No GitHub action, commit or Deepnote run in R06 (local elementary calculations suffice); historical Deepnote evidence preserved.
+
+## Explicit design decisions and remaining obligations
+- Same R05 exchange and damping architecture and normalized gaps/temperatures; newly selected memory temperature 0.02 E0, max gap 0.2 E0, blank-error cap 0.02, marking norm 10/tu, swap norm 5/tu, ramp slew 2 E0/tu, fixed overhead 0.2 tu and auxiliary loss 0.005 E0 per cycle. These are theoretical design inputs, not measurements. Ideal endpoint control and stipulated bath law are assumed; no absolute SI output or transducer efficiency inferred.
+- OPEN: optimal architecture across arbitrary control hardware, non-number-conserving or unmonitored/feedback devices, finite-bank ancilla regeneration and its controller, real readout electronics and persistent external logging, finite-rate physical sufficient-statistic encoder, calibration of material-dependent noise and bath couplings. Specified architecture's net-power theorem is not universal hardware optimality.
+- OPEN: laboratory validation, independent replication and publication priority. Targeted literature comparison only. No overall 100% efficiency or all-hardware closure asserted.

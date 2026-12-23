@@ -1,0 +1,151 @@
+\clearpage
+\section{R11: Exact memory-limited repeater rates and causal-latency ledger}\label{sec:r11}
+\subsection{Definitions and physical interfaces}
+R10's cut/flow capacity counts \emph{one simultaneous use per network edge}, not seconds, and assumes memories of unbounded duration. R11 provides a separate, exactly solvable two-edge interface between a heralded erasure network and a renewal process with specified memory dephasing. Waiting-time formulae and analyses of repeater decoherence have appeared in earlier work \cite{Shchukin2019,Kamin2023,Goodenough2025}; the following statements are an operational specialization with fully exposed constants and error bounds, not a claim of priority over those results.
+
+Consider a three-vertex path $A-R-B$ embedded in any graph, with independent edge attempts. In each synchronized slot of duration $\Delta>0$ the two elementary links, $A-R$ and $R-B$, independently generate a \emph{perfect, heralded} Bell pair with respective probabilities $q_A,q_B\in(0,1]$. Attempt outcomes are independent between edges and slots. After an edge succeeds, it is held in memory and no longer retried until the \emph{other} edge succeeds. A cycle ends when both links have succeeded, a deterministic Bell measurement at $R$ is made, and an output Pauli frame is delivered in fixed time $t_c\geq0$. Then both links are reset for a fresh independent cycle. All scheduling, heralding, and propagation times associated with an attempt are included in $\Delta$; $t_c$ includes \emph{additional} post-swap communication and reset, with no double counting.
+
+\emph{Microscopic memory interface.} During the mismatch between the two heralding times, only the earlier link's entangled pair undergoes independent $Z$ dephasing: on each stored qubit $j$ the Lindblad generator is $\frac{\gamma_j}{2}(Z_j\rho Z_j-\rho)$, so an off-diagonal matrix element of that qubit decays as $e^{-\gamma_j t}$. Write $\Gamma=\gamma_{\mathrm{earlier},1}+\gamma_{\mathrm{earlier},2}\geq0$ for the assumed \emph{common total rate} on either elementary link (the total must be the same for both choices of the earlier link; otherwise replace it by a link-dependent rate). After the swap, the outer pair dephases with total rate $\Gamma_o\geq0$ for the known interval $t_c$. The Bell measurement and Pauli correction are ideal. Gaussian phase diffusion with variance $2\Gamma t$ yields this Lindblad law exactly; neither static Gaussian disorder nor non-Markovian colored noise is silently identified with it.
+
+The receiver may keep the completion mismatch $D$ as a classical flag, and finished pairs are placed in a \emph{noiseless post-delivery archive}. Later asymptotic hashing/distillation uses ideal LOCC with unbounded classical-processing bandwidth and negligible additional throughput cost. These last two resources are \emph{protocol assumptions}, not effects of the noisy repeater memory; without them our rate is a certified generation-resource throughput, not a full device-level end-user throughput. No operation is allowed before a success herald arrives, and classical heralding cannot violate geometric signalling constraints.
+
+\begin{definition}[Renewal variables]\label{def:r11renewal}
+Let $T_A,T_B$ be independent geometric variables on $\{1,2,\ldots\}$ satisfying $\Pr(T_j=n)=q_j(1-q_j)^{n-1}$. Define the cycle completion slots $M=\max(T_A,T_B)$, the memory holding mismatch $D=|T_A-T_B|$, and elapsed cycle time $L=\Delta M+t_c$. Let $r_j=1-q_j$ and $q_{\cup}=q_A+q_B-q_Aq_B=1-r_Ar_B$.
+\end{definition}
+
+\begin{theorem}[Exact renewal distribution and waiting-time moments]\label{thm:r11waiting}
+For arbitrary $q_A,q_B\in(0,1]$, the mismatch has probabilities
+\begin{equation}\label{eq:r11law}
+\Pr(D=0)=\frac{q_Aq_B}{q_{\cup}},\qquad
+\Pr(D=d)=\frac{q_Aq_B}{q_{\cup}}(r_A^d+r_B^d)\quad(d\geq1).
+\end{equation}
+For every $z\in[0,1]$, its probability generating function and mean cycle length are
+\begin{align}\label{eq:r11moment}
+G_D(z)&:=\mathbb E[z^D]=\frac{q_Aq_B}{q_{\cup}}\left(1+\frac{r_Az}{1-r_Az}+\frac{r_Bz}{1-r_Bz}\right),\\
+\label{eq:r11mean}
+\mathbb E[M]&=\frac1{q_A}+\frac1{q_B}-\frac1{q_{\cup}},\qquad
+\mathbb E[L]=\Delta\left(\frac1{q_A}+\frac1{q_B}-\frac1{q_{\cup}}\right)+t_c.
+\end{align}
+For equal $q_A=q_B=q$ this simplifies to $\mathbb E[M]=(3-2q)/(q(2-q))$ and $\Pr(D=0)=q/(2-q)$.
+\end{theorem}
+\begin{proof}
+For $d\geq1$, sum the two disjoint events $T_B=T_A+d$ and $T_A=T_B+d$ over $T_A\geq1$, obtaining geometric series $q_Aq_Br_B^d/(1-r_Ar_B)$ and $q_Aq_Br_A^d/(1-r_Ar_B)$. The diagonal event $d=0$ is the same series without the factor $r^d$ and occurs only once. Summation with weights $z^d$ gives \eqref{eq:r11moment}, including $G_D(1)=1$. The identity $\max(a,b)=a+b-\min(a,b)$ and $\Pr(\min(T_A,T_B)>n)=(r_Ar_B)^n$ show that $\min(T_A,T_B)$ is geometric with parameter $q_{\cup}$. The known mean of a geometric law gives \eqref{eq:r11mean}. Every expression is finite for the stated parameter domain.
+\end{proof}
+
+\begin{theorem}[Exact Bell-state output under memory Lindbladians]\label{thm:r11bell}
+Conditioned on the observed mismatch $D=d$, ideal Bell swapping and the stated phase-damping maps produce the two-qubit state
+\begin{equation}\label{eq:r11state}
+\rho_{v_d}=\frac{1+v_d}{2}\lvert\Phi^+\rangle\!\langle\Phi^+\rvert+\frac{1-v_d}{2}\lvert\Phi^-\rangle\!\langle\Phi^-\rvert,
+\qquad v_d=\exp[-\Gamma\Delta d-\Gamma_ot_c].
+\end{equation}
+The output Bell fidelity is $F_d=(1+v_d)/2$. Its phase visibility averaged over completion outcomes is exactly
+\begin{equation}\label{eq:r11visibility}
+\mathbb E[v_D]=e^{-\Gamma_ot_c}G_D(e^{-\Gamma\Delta}).
+\end{equation}
+\end{theorem}
+\begin{proof}
+The single-qubit $Z$-dephasing semigroup maps an off-diagonal term to $e^{-\gamma_j t}$ times itself. The two-qubit Bell coherence accumulates the sum $\Gamma$ of the two rates, producing a mixture of $\Phi^+$ and $\Phi^-$ with visibility $e^{-\Gamma\Delta d}$. Expanding a tensor product of Bell states and projecting the two repeater qubits onto each of the four Bell basis vectors, then applying the appropriate Pauli frame at $B$, shows that the end-to-end output carries \emph{the same} phase error. Subsequent dephasing during $t_c$ multiplies the coherence by $e^{-\Gamma_ot_c}$. Taking the expectation via \eqref{eq:r11moment} proves the final formula. The independent $16\times16$ matrix implementation in the package directly checks all four Bell outcomes and their corrections.
+\end{proof}
+
+\subsection{Exact asymptotic entanglement yield with an observed waiting-time flag}
+Define binary entropy $h_2(x)=-x\log_2x-(1-x)\log_2(1-x)$, with $0\log 0=0$, and
+\begin{equation}\label{eq:r11c}
+ c(v):=1-h_2\left(\frac{1+v}{2}\right),\qquad 0\leq v\leq1.
+\end{equation}
+We distinguish the two-way distillable ebits \emph{per produced state}, which are asymptotic resources, from the number of perfect Bell pairs in any single finite cycle.
+\begin{lemma}[Sharp distillable entanglement of the phase-Bell family]\label{lem:r11distill}
+For each $v\in[0,1]$, the asymptotic two-way LOCC distillable entanglement of $\rho_v$ in \eqref{eq:r11state} is exactly $c(v)$ ebits/copy. For independent products of such states with \emph{public} labels $v_i$, the optimal asymptotic distillation yield per input factor is the empirical average of $c(v_i)$, provided ideal post-delivery storage and LOCC are available.
+\end{lemma}
+\begin{proof}
+$\rho_v$ is a two-Bell-state mixture with maximally mixed local state. The one-way hashing protocol achieves its coherent information $S(\rho_B)-S(\rho_{AB})=1-h_2((1+v)/2)$. Conversely the diagonal separable state $\sigma=\frac12(\lvert00\rangle\!\langle00\rvert+\lvert11\rangle\!\langle11\rvert)$ satisfies $D(\rho_v\Vert\sigma)=1-h_2((1+v)/2)$. Relative entropy of entanglement upper-bounds distillable entanglement, so upper and lower bounds coincide. For a product of $n$ labeled factors, the candidate separable comparison $\sigma^{\otimes n}$ gives upper bound $\sum_i c(v_i)$, and hashing by label (or joint conditional typicality) gives the matching asymptotic yield; classically known flags do not contribute entanglement. This argument explicitly uses asymptotic many-copy LOCC and is not a one-shot deterministic Bell-pair claim.
+\end{proof}
+
+\begin{theorem}[Exact throughput for the prescribed renewal-swap protocol]\label{thm:r11rate}
+Under Definitions~\ref{def:r11renewal} and the stated ideal noiseless output archive, the asymptotically distillable end-to-end entanglement throughput, measured in ebits per physical second of repeated link generation, is exactly
+\begin{equation}\boxed{\displaystyle
+R_{11}=\frac{\sum_{d=0}^\infty\Pr(D=d)c\big(e^{-\Gamma\Delta d-\Gamma_ot_c}\big)}{\Delta\big(1/q_A+1/q_B-1/q_{\cup}\big)+t_c}.}\label{eq:r11main}
+\end{equation}
+No strategy that uses only the independent, completed, flagged output pairs of \emph{this fixed acquisition policy} and subsequent LOCC can exceed this rate. This statement does not optimize the link attempt schedule, perform active memory cutoffs and restarts, alter the Bell-pair sources, or use multihop error-corrected quantum repeaters.
+\end{theorem}
+\begin{proof}
+Every cycle starts with independent unused links, hence the $L_i$ are i.i.d. with finite expectation given by \eqref{eq:r11mean}; the state label $D_i$ has law \eqref{eq:r11law}. The strong law of large numbers gives $(\sum_{i=1}^nL_i)/n\to\mathbb E[L]$. The public-label yield in Lemma~\ref{lem:r11distill} and another strong law give $n^{-1}\sum_i c(v_{D_i})\to\mathbb E[c(v_D)]$. Hashing the labeled archive achieves their ratio; the product separable reference state bounds any LOCC extraction from those same output resources by the same numerator. No finite cycle is attributed a fractional physical Bell pair; the ratio is an asymptotic many-cycle statement. The temporal accounting excludes any post-generation archival and LOCC bottleneck by explicit assumption, and therefore does not establish an unrestricted device-level speed limit.
+\end{proof}
+
+\begin{corollary}[Closed moment expression and rigorous finite-sum bounds]\label{cor:r11bounds}
+Let $a=e^{-\Gamma_ot_c}$ and $s=\Gamma\Delta$. The delivered ebits per completed cycle satisfy
+\begin{equation}\label{eq:r11series}
+\mathbb E[c(ae^{-sD})]=\frac1{\ln2}\sum_{k=1}^{\infty}\frac{a^{2k}G_D(e^{-2ks})}{(2k)(2k-1)}.
+\end{equation}
+Furthermore, defining $m_2=a^2G_D(e^{-2s})$, there are elementary computable bounds
+\begin{equation}\label{eq:r11ratebound}
+\frac{m_2}{2\ln2\,\mathbb E[L]}
+\le R_{11}\le\frac{m_2}{\mathbb E[L]},
+\qquad R_{11}\ge\frac{c(aG_D(e^{-s}))}{\mathbb E[L]}.
+\end{equation}
+When truncating \eqref{eq:r11main} after $d=D_\mathrm{max}$, the absolute error in the numerator is no larger than the \emph{exact} omitted probability
+\begin{equation}\label{eq:r11tail}
+\Pr(D>D_\mathrm{max})=
+\frac{q_Br_A^{D_\mathrm{max}+1}+q_Ar_B^{D_\mathrm{max}+1}}{q_{\cup}}.
+\end{equation}
+For the series \eqref{eq:r11series} truncated after $k=K\geq1$, its absolute omitted numerator is bounded above by $1/(2K\ln2)$.
+\end{corollary}
+\begin{proof}
+Direct differentiation yields $c'(v)=\operatorname{arctanh}(v)/\ln2$ for $0\leq v<1$ and $c(0)=0$. Expanding $\operatorname{arctanh}(v)=\sum_{j\geq0}v^{2j+1}/(2j+1)$ and integrating gives $c(v)=\sum_{k\geq1}v^{2k}/[(2k)(2k-1)\ln2]$, including $v=1$ by monotone convergence. Its first term gives $c(v)\geq v^2/(2\ln2)$; positivity of the coefficients together with their sum equal to one gives $c(v)\leq v^2$. Jensen's inequality applies since $c''(v)=1/[(1-v^2)\ln2]>0$ for $v<1$ and extends to endpoints by continuity. Interchange the nonnegative series and expectation to obtain \eqref{eq:r11series}. Formula \eqref{eq:r11tail} follows by summing the two geometric tails. Since $0\le c(v)\le1$, omitting labels beyond $D_\mathrm{max}$ produces at most this probability as an absolute error. Finally $1/[(2k)(2k-1)]\le1/(2k^2)$ and $\sum_{k>K}k^{-2}\le1/K$ give the stated $K$-series remainder.
+\end{proof}
+
+\begin{corollary}[Causal timing separation and exact limiting benchmarks]\label{cor:r11limit}
+For identical links $q_A=q_B=q$, if $\Gamma=\Gamma_o=t_c=0$, the exact throughput in this renewal scheme is
+\begin{equation}\label{eq:r11ideal}
+R_{11}^{(0)}=\frac{q(2-q)}{(3-2q)\Delta}<\frac{q}{\Delta}\quad (0<q<1).
+\end{equation}
+The right-hand side is the ideal R10 minimum-cut rate per second \emph{only if} all elementary links can be attempted in slots of duration $\Delta$ without additional overhead. For $t_c=\Gamma_o=0$ and $\Gamma\Delta\to\infty$,
+\begin{equation}\label{eq:r11infinite}
+ R_{11}\longrightarrow \frac{q^2}{(3-2q)\Delta},
+\end{equation}
+where the surviving contribution comes exclusively from simultaneous first successful slots $D=0$. For any $q_A,q_B>0$ and finite nonnegative rates $\Gamma,\Gamma_o$, the rate \eqref{eq:r11main} is strictly positive.
+\end{corollary}
+\begin{proof}
+When dephasing and post-swap delay vanish, $c(1)=1$, so \eqref{eq:r11ideal} follows from \eqref{eq:r11mean}. Its comparison with $q/\Delta$ is the strict inequality $(2-q)/(3-2q)<1$ for $q<1$. In the large-$\Gamma$ limit, dominated convergence leaves only the $D=0$ event, with probability $q/(2-q)$; multiply this by $1/(\Delta\mathbb E[M])$. For finite dephasing, the $D=0$ event has positive probability and $c(e^{-\Gamma_ot_c})>0$, so the numerator is positive. Any actual slot and correction interval must respect signal-flight and heralding latencies, for example $\Delta\geq\ell/v_{\mathrm{signal}}$ whenever one successful link attempt includes one full propagation of length $\ell$; the model's $\Delta$ and $t_c$ must be set accordingly. No teleportation or entanglement swapping bypasses classical signalling.
+\end{proof}
+
+\subsection{Flagged storage policy, topology, and independent verification}
+An optional post-hoc \emph{acceptance window} $w\in\mathbb N_0$ is defined by keeping completed output states only if their heralded mismatch satisfies $D\leq w$, discarding them otherwise; each full cycle still lasts until both elementary links succeed. This is \emph{not} an optimized early-reset cutoff. Under this explicitly fixed policy,
+\begin{equation}\label{eq:r11window}
+ R_{11}(w)=\frac{\sum_{d=0}^{w}\Pr(D=d)c(v_d)}{\mathbb E[L]}\le R_{11}(\infty),
+\end{equation}
+with equality only when discarded terms have zero yield. If the mismatch flag is suppressed instead, the averaged output is $\rho_{\mathbb E[v_D]}$ and has exact distillable entanglement $c(\mathbb E[v_D])\le\mathbb E[c(v_D)]$ per completed state. Thus the side-information advantage follows constructively from convexity, rather than an assumed numerical gain.
+
+The three spatial tools enter through \emph{grounded graph and timing data}: a 3-torus $T^3$ specifies three periodic lattice directions with their physical edge lengths; a $\mathbb Z_2$ seam swaps internal fibers and may change the two selected links and their heralding rates; a solid-torus backbone identifies toroidal peripheral/core routes. In each case select a \emph{two-edge physical path} $A-R-B$, set its edge-specific $(q_A,q_B,\Delta)$ and dephasing rates, and apply Theorems~\ref{thm:r11waiting}--\ref{thm:r11rate}. A nonorientable seam is not postulated to change local Lindblad dynamics. The exact throughput formulas are topology-independent once their physical path parameters have been specified. They are not a full simultaneous-network maximum-flow law for noisy memories.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.83\linewidth]{../figures/r11_exact_rate.pdf}
+\caption{Exact memory-limited entanglement throughput and the proved $m_2$ lower and upper envelopes from \eqref{eq:r11ratebound}, for symmetric link success $q=0.2$, slot duration $\Delta=1\,\mathrm{ms}$, and no post-swap delay. The horizontal axis is $\Gamma\Delta$; all parameters are synthetic.}\label{fig:r11rate}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.76\linewidth]{../figures/r11_waiting_law.pdf}
+\caption{Exact mismatch probability mass function, not an empirical fit, at three independent heralded success probabilities.}\label{fig:r11wait}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.76\linewidth]{../figures/r11_flagging.pdf}
+\caption{Exact benefit of retaining the waiting-time label when computing asymptotic two-way distillable entanglement. The vertical quantity is a resource yield per completed cycle, not one-shot perfect Bell pairs.}\label{fig:r11flags}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.76\linewidth]{../figures/r11_cutoff.pdf}
+\caption{Post-completion acceptance-window throughput with unchanged cycle length; this is not an early-reset scheduling optimum.}\label{fig:r11cutoff}
+\end{figure}
+
+\paragraph{Numerical reproducibility.}
+The package includes \texttt{source/verify\_r11\_memory\_rate.py} and its JSON, CSV, PDF and PNG outputs. The test computes the geometric distribution directly and by a separate double sum, the exact probability generating function, direct $16\times16$ four-qubit Bell swapping with all four corrected Bell outcomes, rational special cases, expectation-tail certification, and Monte Carlo samples with a fixed random seed. Statistical discrepancies are not conflated with deterministic matrix residuals.
+
+For $q_A=q_B=0.2$, $\Delta=10^{-3}\,\mathrm{s}$, $\Gamma=200\,\mathrm{s}^{-1}$, $t_c=4\times10^{-4}\,\mathrm{s}$, and $\Gamma_o=80\,\mathrm{s}^{-1}$, our machine-readable output reports
+\begin{align}\label{eq:r11numerical}
+\mathbb E[M]&=\frac{65}{9}\approx7.222222,\qquad
+\mathbb E[L]\approx0.007622222\,\mathrm{s},\nonumber\\
+\mathbb E[c(v_D)]&\approx0.289401618,\qquad
+R_{11}\approx37.968142\,\mathrm{ebit/s}.
+\end{align}
+For the implementation's cutoff $D_\mathrm{max}=141$, the exact omitted mass of the finite sum is less than $1.93\times10^{-14}$; this bound applies to the numerator, not to all floating-point operations. The ideal memoryless-storage comparison with $t_c=0$ is $138.461538\,\mathrm{ebit/s}$. These are parameters of a mathematical model, not external quantum-device measurements.
+
+\begin{remark}[Ledger of assumptions, interfaces, and novelty]
+The R11 rate is sharp for the independent Bernoulli attempt process, fixed wait-until-both-succeed policy, specified Lindblad phase noise, deterministic perfect swap, available waiting-time label, ideal post-delivery archival and asymptotic LOCC. It is \emph{not} the exact unconstrained quantum capacity of general open interacting lattices, nor a speed-of-light bypass. Markovian memory dephasing and repeater waiting-time distributions are established subjects \cite{Shchukin2019,Kamin2023,Goodenough2025}; any claim of a journal-level new result must distinguish this explicit specialization from that prior art.
+\end{remark}

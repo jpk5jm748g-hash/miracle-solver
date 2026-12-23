@@ -1,0 +1,83 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=18mm]{geometry}
+\usepackage{tikz,booktabs,amsmath,array,lmodern}
+\usetikzlibrary{arrows.meta,calc,positioning}
+\pagestyle{empty}
+\newcommand{\tileplan}[2]{%
+\begin{tikzpicture}[x=.76cm,y=.68cm,>=Latex,font=\small]
+\draw[fill=blue!7,thick] (0,0) rectangle (7,6);
+\draw[fill=cyan!14,thick] (.45,.45) rectangle (6.55,5.55);
+\foreach \x in {.08,6.66}{\foreach \y in {.08,5.66}{\draw[fill=orange!65!brown,thick] (\x,\y) rectangle ++(.26,.26);}}
+\node[align=center] at (3.5,3){Active face\\#1 $\mu$m square};
+\draw[<->] (0,-.45)--(7,-.45) node[midway,fill=white]{pitch #2 $\mu$m};
+\draw[->] (7.5,4.7) node[right,align=left]{Four 100 nm square\\recessed posts} -- (6.76,5.76);
+\draw[->] (7.5,1.55) node[right,align=left]{Ideal perimeter guide\\100 nm border}--(6.8,1.55);
+\node[anchor=west,font=\bfseries] at (0,6.45){PLAN / tile footprint};
+\end{tikzpicture}}
+\newcommand{\tilesection}[5]{%
+\begin{tikzpicture}[x=.85cm,y=.67cm,>=Latex,font=\small]
+\node[anchor=west,font=\bfseries] at (0,6.05){SECTION / through two posts};
+\draw[fill=red!16,thick] (0,3.85) rectangle (12,4.75);
+\node at (6,4.3){#1};
+\draw[fill=blue!20,thick] (2,2.25) rectangle (10,3.25);
+\draw[fill=blue!11,thick] (0,.5) rectangle (12,2.25);
+\node[align=center] at (6,1.25){#2};
+\foreach \x in {.64,10.96}{\draw[fill=orange!65!brown,thick] (\x,2.25) rectangle ++(.4,1.6);}
+\draw[<->] (6,3.25)--(6,3.85) node[midway,right,fill=white]{#3 nm};
+\draw[->,red!65!black,thick] (4,3.76)--(4,3.34);
+\draw[<->] (11.7,2.25)--(11.7,3.85) node[midway,right,align=left]{#4 nm\\post length};
+\draw[->] (1.1,5.12) node[above,anchor=south west,align=left]{Guided frame; no tilt}--(.82,3.85);
+\node[align=center] at (6,.03){#5};
+\end{tikzpicture}}
+\begin{document}
+\noindent{\Large\bfseries NFTR V8 / cooling-tile witness}\hfill\textbf{B-02A}\par\smallskip
+\noindent 12 December 2026. \textbf{Model-level blueprint; not a fabrication release.} Diagram not to scale. Nominal operating dimensions; the frame, contacts and film properties require validation. No electrical conversion claim is attached to this SiC tile.
+\begin{center}
+\tileplan{9.628}{9.828}
+\vspace{3mm}
+\tilesection{Hot SiC face, 400 K; 1 $\mu$m plate}{Cold SiC receiver, 300 K; recessed seat}{16.035}{1179}{Conduction through four posts is included; other paths are unmodeled.}
+\end{center}
+\small
+\begin{tabular}{@{}p{.40\linewidth}p{.56\linewidth}@{}}\toprule
+Operating quantity&Reduced-model bound or requirement\\\midrule
+Gap interval&12.035--20.035 nm; nominal 16.035 nm; four 1 nm allowances\\
+Post material inputs&$E=200$ GPa, $\kappa=3$ W/(m K), $\alpha=3\times10^{-6}$ K$^{-1}$; allowable stress 500 MPa (stipulated)\\
+Plate/pressure inputs&$E_p=400$ GPa, $\nu_p=0.2$, thickness 1 $\mu$m; ideal-mirror law plus patch $\le0.2$ V and imbalance $\le10$ kPa\\
+Witness constraints&stress $<169.628$ MPa, Euler ratio $>6.97$, contraction $<0.428$; compression $<1$ nm, plate bend $<0.504$ nm, drift 0.3537 nm\\
+Radiative/bypass/score&$\ge307.341$ / $105.375$ / $\ge201.966$ kW/m$^2$; global reduced score upper 202.456 kW/m$^2$\\
+Unvalidated&Real 3D frame, load distribution, optical edges, stress concentrations, material, roughness, thermal contact and actual pressure.\\\bottomrule
+\end{tabular}
+\newpage
+\noindent{\Large\bfseries NFTR V8 / separate TPV stack}\hfill\textbf{B-02B}\par\smallskip
+\noindent 12 December 2026. \textbf{Model-level spectral/mechanical co-design.} The emitter is an explicit Drude constitutive model, the receiver a causal interband oscillator continuum. The drawing does not assert a realizable ITO/InAs device, verified junction or fabrication process.
+\begin{center}
+\tileplan{8.0}{8.2}
+\vspace{2mm}
+\tilesection{Drude emitter, 1000 K; 1 $\mu$m model plate}{Ideal interband receiver, 300 K; recessed seat}{17.0}{868}{Above-gap conversion and post conduction are counted separately.}
+\vspace{3mm}
+\begin{tikzpicture}[>=Latex,font=\small,node distance=6mm]
+\node[draw,rounded corners,align=center,minimum width=3.5cm,minimum height=1cm,fill=red!10] (h){Thermal emitter\\$T_h=1000$ K};
+\node[draw,rounded corners,right=18mm of h,align=center,minimum width=3.7cm,minimum height=1cm,fill=cyan!10] (c){Interband receiver\\$T_c=300$ K};
+\node[draw,rounded corners,right=13mm of c,align=center,minimum width=2.8cm,minimum height=1cm] (out){DC load\\$P_{\rm net}$};
+\draw[->,thick] (h)--(c) node[midway,above]{\scriptsize photons};
+\draw[->,thick] (c)--(out) node[midway,above]{\scriptsize bias};
+\draw[->,orange!80!black] (h.south)--++(0,-.65)-|(c.south) node[pos=.25,below]{\scriptsize post bypass};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{tabular}{@{}p{.32\linewidth}p{.25\linewidth}p{.31\linewidth}@{}}\toprule
+Model parameter&Power witness (drawn)&Efficiency witness\\\midrule
+Nominal / min / max gap (nm)&17 / 10 / 24&26.975 / 19.975 / 33.975\\
+Active side / pitch ($\mu$m)&8 / 8.2&15.98 / 16.18\\
+Post length (nm)&868&1634\\
+Emitter/receiver inputs&\multicolumn{2}{p{.55\linewidth}}{$p=0.50$ eV, $\gamma=0.03$ eV; $E_g=0.35$ eV, $E_b=0.75$ eV}\\
+Bias witness; thermal budget&\multicolumn{2}{p{.55\linewidth}}{0.219581 V; $\Delta T=700$ K, 4 nm drift, $\pm7$ nm gap budget}\\
+Pressure inputs&\multicolumn{2}{p{.55\linewidth}}{Ideal model; patch $\le0.3$ V, imbalance $\le10$ kPa}\\
+Euler ratio / contraction&$>9.47$ / $<0.540$&$>5.03$ / $<0.182$\\
+Heat bypass (kW/m$^2$)&1439.236&196.368\\
+Net output lower (kW/m$^2$)&74.674&37.869\\
+Net efficiency lower&4.686\%&13.762\%\\\bottomrule
+\end{tabular}
+\vspace{2mm}
+\noindent Global reduced-class maximum net power: [74.674,81.324] kW/m$^2$. Global efficiency enclosure: [13.762,16.217]\%; upper is a thermodynamic relaxation. Separate optical-only comparator does not include these post losses. Real material, high-temperature properties, device contacts, carrier collection, fabrication and full coupled 3D validation remain open.
+\end{document}

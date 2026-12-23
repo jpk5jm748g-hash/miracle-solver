@@ -1,0 +1,224 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,amsthm,mathtools,booktabs,array}
+\usepackage[a4paper,margin=24mm]{geometry}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!45!black]{hyperref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\TV}{d_{\mathrm{TV}}}
+\newcommand{\E}{\mathbb E}
+\newcommand{\R}{\mathbb R}
+\newcommand{\eps}{\varepsilon}
+\title{Structural Resolution of the Fermion Sign Problem: R16\\\large Low-Fugacity Spatial Polymers, Positive Auxiliary Products, and Exact-Invariant Global HS Updates}
+\author{Han Jae Jun\\Chungnam National University}
+\date{29 November 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+We derive a spatial-support polymer expansion for the repulsive spinful Hubbard model at sufficiently small fugacity, with no separate upper bound on the repulsion or on the intensive hopping and inverse temperature. The explicit activity window is conservative but volume independent at fixed temperature and couplings. It includes fully itinerant systems with a positive, albeit potentially very small, intensive particle density. A deterministic partition-function approximation, an exact nonnegative product representation with locally computable weights, and charge-sector sampling follow. An enlarged zero-free disk even permits exact auxiliary-product sampling in polynomial expected bit work. For the conjugate-paired class, we upgrade the R15 approximate conditional counting procedure to an exact-invariant global Metropolis kernel, proving a warm-start bound for continuous Gaussian fields and uniform worst-state mixing for a rational two-point HS surrogate. These constructions are contrasted with an explicit exponential strong-coupling lower bound for single-coordinate Gaussian heat baths and a finite-energy HMC nodal obstruction. The two Deepnote live verification runs succeeded; their small-instance oracles are not implementations of the imported polynomial counter. Generic fixed-density, low-temperature, doped repulsive Hubbard simulation remains unresolved.
+\end{abstract}
+\section{Scope and physical convention}
+R16 is an additive supplement to the preserved R15 authority document. Let $G=(\Lambda,E)$ be a finite graph of maximum degree at most $\Delta$, and take $D=\max(2,\Delta)$. A simple nearest-neighbor three-torus has $\Delta\le6$; repeated edges, if present, are combined in the hopping entries. Write
+\begin{align}
+ H&=T+V,\quad T=\sum_{\sigma,x\ne y}t_{xy,\sigma}c_{x\sigma}^\dagger c_{y\sigma},\quad
+ V=\sum_{x,\sigma}v_{x\sigma}n_{x\sigma}+\sum_x U_xn_{x\uparrow}n_{x\downarrow},\label{eq:H}\\
+ Z_\Lambda(z_\uparrow,z_\downarrow)&=\Tr\left(z_\uparrow^{N_\uparrow}z_\downarrow^{N_\downarrow}e^{-\beta H}\right).
+\end{align}
+Here $t_{xy,\sigma}=\overline{t_{yx,\sigma}}$, $|t_{xy,\sigma}|\le t$, $v_{x\sigma}\ge0$, $U_x\ge0$, and $\beta\ge0$. Arbitrary real site potentials bounded below can be shifted to nonnegative values, with the corresponding change in fugacities. The small-fugacity condition concerns these shifted variables. For uniform centered repulsion $U(n_\uparrow-1/2)(n_\downarrow-1/2)-\mu(n_\uparrow+n_\downarrow)$ with zero other diagonal energies, $z=e^{\beta(\mu+U/2)}$ and the omitted scalar in $Z$ is $e^{-\beta NU/4}$. All formulas refer to the nonnegative diagonal convention in \eqref{eq:H} unless noted. Peierls phases, spin-dependent links, and flat $\mathbb Z_2$ boundary twists are allowed. No Trotter approximation is needed in Sections 2--4.
+\section{Spatial-support expansion}
+For $S\subseteq\Lambda$ let $Z_S$ be the same trace on the induced subgraph, with $Z_\varnothing=1$. Define
+\begin{equation}
+ w(S)=\sum_{A\subseteq S}(-1)^{|S|-|A|}Z_A,\quad w(\varnothing)=1.
+ \label{eq:mob}
+\end{equation}
+An occupied trajectory in the absolutely convergent time-ordered hopping expansion has a visited support: the union of its initially occupied sites and all sites occupied during the trace. The term includes every fermionic CAR sign and hopping phase. A term occurs in $Z_A$ exactly when its support is contained in $A$; removal of permanently empty orbitals preserves CAR amplitudes (equivalently use the induced exterior-space embedding). Hence inclusion-exclusion in \eqref{eq:mob} selects exactly trajectories with support $S$. Absolute convergence follows in finite Fock space from the matrix exponential series or the Duhamel expansion. If $S$ has connected components $C$, $w(S)=\prod_C w(C)$: the restricted Hamiltonian and conserved-number fugacities factor over disconnected components, and inclusion-exclusion factors as well. Fermionic even operators on disjoint components commute. Therefore
+\begin{equation}
+ Z_\Lambda=\sum_{\mathcal F\ {
+m compatible}}\prod_{S\in\mathcal F}w(S),\qquad
+ \Xi_\Lambda(y)=\sum_{A\subseteq\Lambda} y^{|A|}w(A).
+ \label{eq:polymer}
+\end{equation}
+Polymers are nonempty connected vertex sets; compatible means disjoint and nonadjacent. The marked gas $\Xi_\Lambda(y)$ has activities $y^{|S|}w(S)$ and $\Xi_\Lambda(1)=Z_\Lambda$. The weights need not be nonnegative.
+\begin{lemma}[Absolute support bound]\label{lem:support}
+For $s=|S|\ge1$, $R>1$, $z=\max_\sigma|z_\sigma|$ and $x=zR e^{R\beta D t}$,
+\begin{equation}
+ |w(S)|\le R^{-s}\big[(1+x)^{2s}-1\big]\le 2s x R^{-s} e^{2sx}.
+ \label{eq:bound}
+\end{equation}
+\end{lemma}
+\begin{proof}
+A path with $k$ particles and $m$ hopping events visits at most $k+m$ sites, since one hop introduces at most one new site. Its diagonal propagation factors have modulus at most one because $V\ge0$. The number of initial occupations on $S$ with $k$ particles is ${2s\choose k}$; from each occupation at most $Dk$ oriented spin-conserving hops are possible. Each nonzero hop amplitude has modulus at most $t$. Ignoring the closing constraint only increases the bound. The ordered simplex volume is $\beta^m/m!$. The empty state contributes only to $w(\varnothing)$. Thus for $k\ge1$ the sum of absolute terms is bounded by
+\[
+ \binom{2s}{k}z^k\sum_{m\ge\max(0,s-k)}\frac{(\beta Dtk)^m}{m!}
+ \le \binom{2s}{k}z^k R^{k-s}e^{R\beta Dtk}.
+\]
+The inequality holds also when $k>s$, since $R^{m+k-s}\ge1$. Sum over $k=1,\ldots,2s$ and use $(1+x)^{2s}-1\le2sx e^{2sx}$. This proof works for complex fugacities and link phases; it does not remove exchange signs.
+\end{proof}
+\begin{theorem}[Volume-independent low-fugacity window]\label{thm:kp}
+Let $Y\ge2$ and $R=16YD^2$. If
+\begin{equation}
+ \boxed{z\le(4R)^{-1}e^{-R\beta Dt},}\label{eq:window}
+\end{equation}
+then $\Xi_A(y)$ has a convergent log-cluster expansion for every induced subgraph $A$ and $|y|\le Y$. With $b_{k,A}=[y^k]\log\Xi_A(y)$,
+\begin{equation}
+ \left|\log Z_A-\sum_{k=1}^m b_{k,A}\right|\le |A|Y^{-(m+1)}.\label{eq:tail}
+\end{equation}
+For positive real fugacities the logarithm is the real one. For complex fugacities it is the analytic branch starting at $y=0$.
+\end{theorem}
+\begin{proof}
+At most $D^{2(s-1)}$ connected $s$-sets contain a given vertex: encode each by a deterministic depth-first traversal of a deterministic spanning tree, of length $2(s-1)$. A fixed vertex ordering makes the encoding injective because its visited set is the original set. With $q=Y e^{1+2x}/R$ and $x\le1/4$, Lemma~\ref{lem:support} gives
+\[
+ \sup_v\sum_{S\ni v}|w(S)|Y^{|S|}e^{|S|}
+ \le\frac{2xq}{(1-D^2 q)^2}.
+\]
+The union of the closed neighborhoods of a polymer $C$ contains at most $(D+1)|C|$ vertices. The Koteck\'y--Preiss (KP) condition \cite{kp,mh} with size penalty $|C|$ therefore follows from
+\begin{equation}
+ \alpha=(D+1)\frac{2xq}{(1-D^2q)^2}<1.\label{eq:alpha}
+\end{equation}
+Indeed $D^2q\le e^{3/2}/16<0.281$, $2x\le1/2$, and $(D+1)/D^2\le3/4$, so $\alpha<0.204$. For $D=6$ and $x=1/4$, $\alpha=0.052547208948\ldots$. The standard KP cluster bound, applied to a zero-activity test polymer of size one at a vertex $v$, bounds the absolute sum of clusters touching $v$ by one after multiplication by $Y^{\sum |S|}$. Summing over vertices bounds the total weighted absolute cluster sum by $|A|$. This yields \eqref{eq:tail} and zero-freeness; repeated polymers in clusters are included in the standard expansion. For real positive fugacity $\Xi_A(y)$ is real and continuous on $[0,1]$ and has no zero there; $\Xi_A(0)=1$ fixes the log branch. The proof invokes the standard KP theorem, not an independent proof of that general theorem.
+\end{proof}
+\begin{corollary}[Deterministic finite-volume counter]\label{cor:fptas}
+For fixed $D,Y$ and condition \eqref{eq:window}, $Z_\Lambda$ has a deterministic relative-error approximation in time polynomial in $N$, $\eps^{-1}$ and numerical thermodynamic strength and input encoding bounds. No bound on $\beta U_x$ is needed for convergence. The same algorithm approximates the complex partition function multiplicatively in absolute complex relative error, with its analytic log.
+\end{corollary}
+\begin{proof}
+Choose $m=\lceil\log_Y(4N/\eps)\rceil$. To obtain $b_{k,A}$, for every connected set $S$ with $|S|\le m$ form
+\[
+ c_k(S)=\sum_{B\subseteq S}(-1)^{|S|-|B|}[y^k]\log\Xi_B(y).
+\]
+The connected-cluster expansion and inclusion-exclusion show that this is precisely the coefficient from clusters whose union is $S$. A cluster's union is connected under the chosen incompatibility relation; if $|S|>k$ it cannot contribute. Consequently $b_{k,A}=\sum_{S\subseteq A\text{ connected},|S|\le k}c_k(S)$. Equations \eqref{eq:mob} and \eqref{eq:polymer} give $\Xi_B$ by restricted Fock traces, and the degree-$m$ formal logarithm is computed from the finite series $\sum_{j=1}^m(-1)^{j+1}(\Xi_B-1)^j/j$ modulo $y^{m+1}$. For each $S$ the restricted Fock dimensions are at most $4^m$. Enumeration costs $N D^{O(m)}$, and the local work is $2^{O(m)}\operatorname{poly}(m,A,b)$ with $A\ge1+\beta(Dt+\max v+\max U)$ and input bit length $b$. Thus fixed $D,Y$ gives polynomial work. For rational parameters and fugacities, approximate each restricted exponential by a rational matrix Taylor polynomial: its argument has norm $O(mA)$, so the elementary factorial tail bound requires polynomial degree in $m,A$ and requested bit accuracy. The number-sector trace with complex fugacity is polynomial in those powers; roots of unity can be approximated to the same certified precision. Dyadic rounding to common precision avoids denominator growth across traces. More explicitly $\|\Xi_B\|_{\ell^1}\le3^m 4^m e^{O(mA)}$ before marking; perturbations of this polynomial's coefficients are at most $3^m$ times the trace error. The finite-log formula has perturbation factor at most $m(1+3^m4^m e^{O(mA)})^m$ in coefficient $\ell^1$ norm. The extra sums over at most $N D^{2m}2^m$ subsets add only $O(\log N+m\log D)$ bits. Polynomial bit precision suffices for log error $\eps/4$ and the final exponential to relative error $\eps/4$ (for positive $z$, $Z\le(1+ze^{\beta Dt})^{2N}$). Equivalently output a log approximation if output representation is preferred. The time assertion is polynomial in numerical $A$, not its logarithm. Together with \eqref{eq:tail}, exponentiation gives relative error $\eps$ for $0<\eps\le1/2$.
+\end{proof}
+\begin{corollary}[Positive intensive carrier density and hole window]\label{cor:density}
+For uniform $v=0$, both species with fugacity $0<z\le1$, and $c=8e^{\beta Dt}$,
+\[
+ \frac{z}{4\log c}\le\frac{\langle N_\uparrow+N_\downarrow\rangle}{N}
+ \le\frac{4z e^{\beta Dt}}{\log2}.
+\]
+These bounds are volume independent. In particular at any fixed $\beta,t,U$ a nonzero $z$ satisfying \eqref{eq:window} gives a positive intensive density. Both-spin particle--hole transformation yields the corresponding near-full regime after the appropriate potential shift.
+\end{corollary}
+\begin{proof}
+Diagonal Jensen restricted to spin-up occupations gives $Z(z)\ge(1+z)^N$ since their diagonal energies vanish. The one-body hopping is bounded below by $-Dt$ and repulsion is nonnegative; in each total-number sector eigenvalue order gives $Z(z)\le(1+ze^{\beta Dt})^{2N}$. Convexity of $\log Z(e^u)$ bounds its derivative from below by the difference quotient between $z/c$ and $z$, and from above by that between $z$ and $2z$. Use $\log(1+z)\ge z/2$, $\log(1+x)\le x$. The two-spin CAR transformation sends $n$ to $1-n$ and hopping to minus its transpose (with optional gauge); $U n_\uparrow n_\downarrow$ maps to the same hole repulsion plus affine terms and a scalar. For uniform centered repulsion the hole fugacity is $e^{\beta(-\mu+U/2)}$. The count does not imply ordinary dopings near half filling are tractable.
+\end{proof}
+\section{Positive auxiliary and number-sector laws}
+\begin{theorem}[Positive auxiliary product and local counting]\label{thm:prod}
+Let $A_i$ contain the first $i$ vertices of any fixed ordering. For positive real fugacities set $r_i=Z_{A_i}/Z_{A_{i-1}}$. Then $r_i\ge1$ and
+\begin{equation}
+ Z_\Lambda=\prod_i r_i=\sum_{s\in\{0,1\}^N}\prod_i(r_i-1)^{s_i},\qquad
+ \pi(s)=\prod_i p_i^{s_i}(1-p_i)^{1-s_i},\quad p_i=1-1/r_i.
+ \label{eq:positive}
+\end{equation}
+Under \eqref{eq:window}, each $\log r_i$ has a local truncation error at most $Y^{-(m+1)}$, independent of $N$. Thus each $p_i$ and the partition function are efficiently approximable, and the full auxiliary law has an independent TV-$\eps$ sampler with polynomial work. The auxiliary variables are not the physical occupations or the original HS fields.
+\end{theorem}
+\begin{proof}
+Use the Hermitian operator $B=-\beta H+\sum_\sigma(\log z_\sigma) N_\sigma$ on the enlarged Fock space. Compress to the subspace where the newly added vertex is empty in both species. Its compressed operator is the previous restricted $B$. For each eigenvector $u$ of the compression, $\langle u,e^Bu\rangle\ge e^{\langle u,Bu\rangle}$ by the scalar spectral Jensen inequality. Summing these inequalities, then the other positive diagonal terms, gives $Z_{A_i}\ge Z_{A_{i-1}}$. The identity and independent probabilities follow. In the cluster difference $\log Z_{A_i}-\log Z_{A_{i-1}}$, exactly clusters whose support contains vertex $i$ remain. The KP test-polymer bound in Theorem~\ref{thm:kp} gives the local tail bound. Only the connected sets containing $i$ need enumeration. Approximate each $\log r_i$ to $\eps/(2N)$, clip a negative estimate at zero, and use the Lipschitz map $u\mapsto 1-e^{-u}$ on $u\ge0$. Coupling independent bits, with additional finite-bit draw error at most $\eps/(2N)$ each, yields TV at most $\eps$. No rare event with probability $e^{-N}$ is required for sampling this product law. The weights are defined through restricted traces, rather than evaluated by the usual local determinant updates; efficient local approximation of these ratios is the substantive computational content.
+\end{proof}
+\begin{corollary}[Exact auxiliary sampling in a smaller fugacity window]\label{cor:exact}
+For fixed $D$, there is a fixed $Y_0(D)$ such that choosing $Y>Y_0(D)$ in \eqref{eq:window} gives an exact sampler of the product law \eqref{eq:positive} with polynomial expected bit work for rational physical inputs and fugacities. The worst-case running time of the exact random comparison is not bounded.
+\end{corollary}
+\begin{proof}
+Local degree-$m$ log-increment approximation with absolute error $2Y^{-m}$ uses at most $C_D^m\operatorname{poly}(m,A,b)$ bit operations for some fixed $C_D$. To see this explicitly, enumerate at most $\sum_{s\le m}D^{2(s-1)}$ sets, at most $2^m$ restricted traces per set, each of dimension at most $4^m$. Naive dense multiplication costs at most $64^m$ scalar operations per Taylor step. Subset transforms and log polynomials cost at most $4^m\operatorname{poly}(m)$ additional operations per set. The precision in Corollary~\ref{cor:fptas} is polynomial in $m,A,b$ and $m\log Y$; common dyadic denominators, with the finite-log denominators dividing $m!$ times a dyadic power, keep bit lengths polynomial. One can take the generous base $C_D=2^{20}D^2$, with polynomial factors absorbing fixed constants (for fixed $Y$). Take an integer $Y>C_D$. With certified tail and rounding, form an interval for $p_i$ of width at most $C Y^{-m}$ for an absolute constant $C$. Compare to a uniform number by revealing enough independent random bits to enclose that number in an interval of width at most $Y^{-m}$. Continue to level $m+1$ only if the intervals overlap. Its probability is at most $(C+2)Y^{-m}$, uniformly in $p_i$. Therefore the expected work per bit is bounded by a convergent geometric-polynomial series in $C_D/Y$, times a polynomial in $A,b$. Once disjoint, the comparison is exact. Draw independent uniforms for all bits. This is an exact auxiliary representation at a very conservative smaller nonzero fugacity, not an efficient exact sampler of arbitrary fermionic observables.
+\end{proof}
+\begin{corollary}[Two-spin number distribution]\label{cor:fourier}
+Within \eqref{eq:window}, the grand-canonical probability of $(N_\uparrow,N_\downarrow)=(p,q)$ can be sampled in TV error $\eps$ in polynomial time. Its exact positive weights are $z_\uparrow^p z_\downarrow^q Z_{p,q}$.
+\end{corollary}
+\begin{proof}
+For $L=N+1$, sample the generating polynomial at $(z_\uparrow e^{2\pi i\ell/L},z_\downarrow e^{2\pi i j/L})$. The modulus condition \eqref{eq:window} is unchanged. The exact discrete Fourier inverse gives every weighted sector coefficient with no aliasing. Since physical coefficients are nonnegative, each complex partition value has modulus at most the real $Z$. Corollary~\ref{cor:fptas} with log error $O(\eps/L^2)$ gives that additive error on the scale of $Z$, including numerical Fourier phases (if necessary use slightly smaller moduli within the certified disk and bound the difference by the degree). Clip negative real estimates to zero, normalize by their sum, and draw from the resulting table. The total $\ell^1$ error and normalization error are $O(\eps)$. No claim of relative accuracy for each exponentially rare individual sector is made.
+\end{proof}
+\section{Torus holonomy and the four structures}
+If two flat boundary holonomies differ only by global fluxes on $T^3$ of periods $L_x,L_y,L_z$, and local contractible Wilson loops agree, every support of cardinality less than $L_{\min}=\min L_a$ admits a gauge transformation between the restrictions. A closed path with nonzero winding has to visit at least $L_a$ distinct sites in a winding direction. Thus on such supports all restricted traces agree. From the coefficient computation above and the KP tail,
+\begin{equation}
+ |\log Z^{(1)}-\log Z^{(2)}|\le 2NY^{-L_{\min}}.\label{eq:hol}
+\end{equation}
+This result is a low-fugacity replacement for the earlier weak-hopping topological bound. It does not imply that all exchange loops are trivial: local plaquette exchange is contractible and can have a negative CAR sign. The $\mathbb Z_2$ twist is an actual flat sign holonomy (M\"obius line bundle on a cycle), and the worldline trace counts noncontractible circulations along toroidal cycles. A tubular neighborhood of an embedded simple cycle in an oriented three-dimensional torus is a solid torus; the complete lattice is not itself a solid torus. Gaussian HS integration below implements the fourth, separate algebraic structure. These identifications do not assume universal cancellation from topology.
+\section{Limits of the original local HS dynamics}
+\begin{proposition}[Strong-coupling single-coordinate lower bound]\label{prop:atom}
+Consider half-filled grand-canonical repulsive atomic Hubbard sites, $t=0$, $a=\beta U>0$ and $M\ge2$. In the original real spin HS channel, the random-scan exact coordinate heat bath on all $NM$ fields satisfies
+\begin{equation}
+ \begin{aligned}
+ t_{\rm mix}(1/4)&\ge \frac{N}{8[p_0+\Phi(-\sqrt a)+\Phi(-\sqrt{a(1-1/M)})]}\\
+ &\ge\frac{N e^{a/4}}{16},\qquad p_0=(1+e^{a/2})^{-1}.
+ \end{aligned}
+ \label{eq:lower}
+\end{equation}
+Here $\Phi$ is the standard normal CDF and mixing is worst-initial-state TV. The integer time can be rounded up. This disproves a polynomial bound uniform in numerical strong coupling for this specified local kernel even though exact line refresh is trivial at $t=0$.
+\end{proposition}
+\begin{proof}
+At one site, the original centered spin HS weight, apart from a scalar, is
+\[2+2\cosh(\sqrt{a/M}\sum_l\phi_l).\]
+Its normalized law is a three-component Gaussian mixture: with latent $s=0$ of probability $p_0$, or $s=\pm1$ each of probability $(1-p_0)/2$, draw independent $N(s\sqrt{a/M},1)$ coordinates. Let $A$ denote positive sum on one selected site; $\pi(A)=1/2$. When one coordinate of that site is resampled, let $S_-$ be the sum of the other coordinates. A change of sign between old and new sums requires at least one sum to disagree in sign with $S_-$. Both old and new are stationary marginally. For $s=\pm1$, the probability of disagreement is bounded by the sum of the two wrong-sign probabilities, $\Phi(-\sqrt a)+\Phi(-\sqrt{a(1-1/M)})$. For $s=0$ use the bound one. Random scan updates the selected site with probability $1/N$. Reversibility and symmetry yield conductance of $A$ at most
+\[2[p_0+\Phi(-\sqrt a)+\Phi(-\sqrt{a(1-1/M)})]/N.\]
+From initial law $\pi(\cdot|A)$ the probability of leaving $A$ by step $k$ is at most $k\Phi_A$ by the stationary union bound divided by $\pi(A)$. Therefore TV is at least $1/2-k\Phi_A$; a worst point is at least as bad as this mixture. Using $\Phi(-u)\le e^{-u^2/2}/2$, $M\ge2$ gives \eqref{eq:lower}. A whole-line update instead samples the displayed three-component mixture directly; it costs $O(M)$ per site. This example concerns growth in $a$, not an exponential-in-volume result at fixed $a$ and nonzero hopping.
+\end{proof}
+\begin{proposition}[Fully connected nodal obstruction for exact HMC]\label{prop:hmc}
+On the real uniform even three-torus of R14, with periods at least four, $t_x,t_y,t_z,U,\beta>0$, $M\ge4$ and half filling $\mu=0$, exact continuous finite-energy HMC for the nonnegative real spin-HS law is not irreducible. It has infinite worst-state TV mixing time for any tolerance less than $1/2$.
+\end{proposition}
+\begin{proof}
+R14's exchange witness is recalled explicitly. Let $E=e^{-\beta K/M}$, $B=ED_M\cdots ED_1$, $f=\det(I+B)$, where $D_l>0$ diagonal. On a unit plaquette, the restricted $E$ is a positive scalar times the matrix with rows $(1,u,uv,v),(u,1,v,uv),(uv,v,1,u),(v,uv,u,1)$ and $0<u,v<1$, by the Kronecker-sum kinetic matrix. The closed sequence of two-site sets $\{0,2\},\{1,2\},\{1,3\},\{2,3\}$ has a product of four minors $-u^2v^2(1-u^2)^2(1-v^2)^2<0$. Repeating the last set if $M>4$ gives only positive principal factors. Put $D_l=L$ on that set and $L^{-1}$ elsewhere. In the exterior-power trace of $I+B$ the unique maximal power $L^{2M}$ has that negative coefficient; all other terms have strictly lower degree. Thus $f<0$ on a nonempty open set for finite $L$, while $f>0$ at zero fields. Bipartite particle--hole pairing gives the exact positive weight proportional to $f^2/\det B$ times the Gaussian density, with $\det B>0$. Both sign regions have positive mass. The potential is infinite at $f=0$; every continuous finite-energy Hamiltonian trajectory, with arbitrary finite momentum refreshes, preserves the sign of $f$. A starting point in a region of mass at most $1/2$ cannot reach its complement; its TV distance is always at least $1/2$. This refers to exact continuous finite-energy HMC, not discrete Metropolis proposals jumping across zeros or every practical discretization. The obstruction is consistent with earlier observations of ergodicity barriers \cite{scalettar}.
+\end{proof}
+\section{Exact-invariant global updates for positive paired HS laws}
+Here the model is the spin-conserving conjugate-paired grand-canonical attractive class of R15 (or its bipartite repulsive particle--hole image). Let $d=NM$, $a_j=\beta U_x/M$, $X_j=e^{\sqrt{a_j}\xi_j-a_j/2}$ with independent standard normals $\xi_j$. The full density is proportional to $|F(X)|^2d\gamma$ where the cyclic single-spin determinant $F$ is multiaffine in $X_j$. R15 shows that integrating a restricted variable with moments $m_0,m_1,m_2$ gives a nonnegative pairing parameter $g=m_0m_2/m_1^2-1\ge0$ and an exact complementary-coefficient counting reduction. We use the R15 rational counting oracle and full-histogram TV approximation, which invoke the Chen--Liu preprint \cite{chenliu}; see also the paired-model papers \cite{rayudu,yang}. The external theorem is not re-proved or executed here.
+\begin{theorem}[Exact-invariant continuous global MH, warm start]\label{thm:warm}
+For every $M\ge1$ and $0<\delta<1/4$, there is a random-seed global independence Metropolis kernel $P$ leaving the original continuous paired Gaussian HS law $\pi$ exactly invariant in ideal real arithmetic. Its per-update work (including generation and evaluation of the proposal) is polynomial in the R15 numerical strengths, $N,M$, input length, and $\delta^{-1}$. For any $C$-warm input $\nu$ with $d\nu/d\pi\le C$,
+\begin{equation}
+ \boxed{\TV(\nu P,\pi)\le(2C+1)\delta.}\label{eq:warm}
+\end{equation}
+No uniform bound from all individual continuous starting states is claimed; exact continuous decisions require ideal uniforms and evaluations.
+\end{theorem}
+\begin{proof}
+Use the R15 rationalized truncated histogram with total TV error $\delta/4$, on a product of $J$ intervals in each coordinate. Evaluate its child prefix weights via the rational counting oracle with relative error $\eta=O(\delta/d)$ and failure probability at most $\delta/(16dJ^{d+1})$ per call. A fixed random tape for each coordinate and child index defines a deterministic proposal tree for all prefixes: the same tape is reused on evaluation of any prefix. Its length is polynomial, since each oracle call has a polynomial budget after amplification, and $\log J^{d+1}=O(d\log J)$. Union bound over the finite tree shows that with probability at least $1-\delta/8$ every prefix count is accurate; correlations between calls do not affect this argument. No enumeration of that tree is performed by the algorithm. Normalize child estimates, with a valid fallback (e.g. uniform) at a failed or zero parent, sample a prefix and then sample uniformly in its box. This defines a piecewise-constant density $q_\omega^0$ for each tape $\omega$. Its pointwise evaluation needs only the $d$ prefixes of the given point and $J$ children per prefix. On a good tape, the sequential conditional probability error bounds from R15 imply TV at most $\delta/2$ to $\pi$ by choosing the constant in $\eta$ sufficiently small. Mix with the full standard Gaussian density with weight $\delta/8$ to get $q_\omega>0$ everywhere and $\E_\omega\TV(q_\omega,\pi)\le\delta$.
+
+For each new update draw $\omega$ independently, propose $y\sim q_\omega$ and accept with probability $\min(1,\pi(y)q_\omega(x)/(\pi(x)q_\omega(y)))$ on the positive target support. The normalization of $\pi$ cancels; its determinant density can be evaluated in polynomial real arithmetic. Each fixed-tape kernel is exactly reversible, including failed tapes, so averaging over tapes preserves invariance. For a fixed $q$ put $\Delta_q=\TV(q,\pi)$. Under stationarity the rejection probability equals $\TV(\pi\otimes q,q\otimes\pi)\le2\Delta_q$. Couple one update from $\nu$ to its proposed sample: the probability of a disagreement is at most $C$ times the stationary rejection probability. Hence $\TV(\nu P_q,\pi)\le2C\Delta_q+\Delta_q$. Average over tapes to obtain \eqref{eq:warm}. This is not the historical local chain and does not assert a worst-state minorization for unbounded continuous fields. The R15 finite-bit bin approximation is not TV equality to a continuous law; exact continuous MH is stated only in the ideal arithmetic model.
+\end{proof}
+\begin{theorem}[Rational two-point HS surrogate and worst-state global mixing]\label{thm:discrete}
+For rational paired one-body transfer data and rational $g_j\ge0$, the nonnegative two-point HS law described below has an exact-invariant rational global MH algorithm. In all $M$, its worst-state mixing obeys
+\begin{equation}
+ P(x,\cdot)\ge\tfrac12\pi_{\rm disc}(\cdot),\qquad
+ t_{\rm mix}(\eps)\le\lceil\log_2(1/\eps)\rceil.
+ \label{eq:minor}
+\end{equation}
+Each update uses polynomial expected bit work in the rational input and $d$, invoking the R15 counter. Zero-weight states are excluded. Approximating physical Gaussian moments and transfer data with sufficiently many bits approximates the corresponding discretized partition function; this law is not the original continuous HS probability.
+\end{theorem}
+\begin{proof}
+For each $g=g_j$ set
+\[
+ X_- =1/2,\quad X_+=1+2g,\qquad
+ p_-={4g\over1+4g},\quad p_+={1\over1+4g}.
+\]
+Their first moment is one and second is $1+g$. The $g=0$ coordinate is deterministic and can be omitted. Multiaffinity of $F$ means that $|F|^2$ is of degree at most two in every real $X_j$. Matching these moments at $g_j=e^{a_j}-1$ integrates exactly the original Gaussian partition weight; rational data define a finite surrogate with weight $w(s)=\prod_j p_{s_j}|F(X(s))|^2$. Every prefix weight still has the R15 complementary-coefficient form, with unrestricted moments $(1,1,1+g_j)$ or fixed-coordinate moments $p_s(1,X_s,X_s^2)$, each having PSD moment matrix. The exact point weights are evaluable by rational determinant elimination in polynomial bit time. Rational rounding of the transfer and the moment triples is covered by the R15 telescoping argument for the partition weight, not by an identification of continuous and discrete samples.
+
+Choose $\eta=1/(16d)$ and amplify the prefix counter so that a fixed seed is correct at all prefixes with probability at least $3/4$ (union bound over at most $2^{d+1}$ calls, using a shared tape as above). The proposal for a fixed good seed satisfies $q_\omega^0(s)\ge[(1-\eta)/(1+\eta)]^d\pi_{\rm disc}(s)\ge e^{-1/4}\pi_{\rm disc}(s)$. Mix with uniform bits at weight $1/16$ and use fallback on failed counts. For each seed exact independence MH is reversible. On a good seed its off-diagonal transition is at least $(15/16)e^{-1/4}\pi_{\rm disc}(y)$, by taking the minimum of the forward proposal and the reverse proposal times the target ratio. The same bound holds for diagonal entries since proposing the identical state is accepted. After averaging over seeds the coefficient is at least $(3/4)(15/16)e^{-1/4}>1/2$. This proves \eqref{eq:minor} by the common-measure coupling. Random draws from rational probabilities and rational MH acceptances use exact random integer rejection, with polynomial expected bit work; the prefix oracle has a polynomial deterministic time cap and amplified error. This result relies on the external counting theorem and is not a certification of the old single-coordinate dynamics.
+\end{proof}
+\section{Independent Deepnote verification and status}
+Two isolated live blocks in the existing Deepnote CPU project were run sequentially, with \texttt{detached=false}; both returned success. The first checks restricted CAR traces on a four-site complex-flux plaquette, Fourier reconstruction, the KP constant and Gaussian-mixture bounds. Its illustrative $z=0.073$ test is outside the deliberately very conservative certified window, and tests the algebraic identities only. The second builds the entire 64-state rational two-point target for $N=2,M=3$, uses an exhaustive prefix oracle with synthetic bounded relative errors, and computes the MH transition matrix. It also checks the truncated support-polynomial log on a three-site free path in the certified small-fugacity window. Neither block executes the imported Chen--Liu counter or proves that practical DQMC has the derived runtime. All values below are double precision. The actual output transcripts and run IDs are archived in \texttt{results/r16\_deepnote\_runs.json}; consolidated reproduction code is in \texttt{code/verify\_r16\_deepnote.py}.
+\begin{table}[h!]
+\centering\small
+\caption{Executed Deepnote live verification. These are independent algebraic checks, not general performance benchmarks.}
+\begin{tabular}{@{}lr@{}}\toprule
+Quantity & Result\\\midrule
+Spatial-support identity, max relative discrepancy & $2.44\times10^{-16}$\\
+Two-spin sector Fourier inverse, max absolute discrepancy & $3.49\times10^{-17}$\\
+$D=6$ KP bound at $x=1/4$ & $0.052547208948$\\
+Two-point first/second moment discrepancy & $4.44\times10^{-16}$\\
+64-state stationarity discrepancy & $2.78\times10^{-17}$\\
+Detailed-balance discrepancy & $1.08\times10^{-19}$\\
+Minimum transition-to-target ratio (test) & $0.976292575449$\\
+Stationary acceptance (test) & $0.995281605740$\\
+Warm-start TV / theoretical bound (test) & $0.00033884/0.01043199$\\
+Truncated three-site log discrepancy & $4.34\times10^{-19}$\\\bottomrule
+\end{tabular}
+\end{table}
+\paragraph{Research verdict.} Theorem~\ref{thm:kp} and Corollary~\ref{cor:fptas} close a new, volume-independent low-fugacity region for arbitrary fixed intensive hopping and repulsion. Theorem~\ref{thm:prod} supplies a positive auxiliary representation and a polynomial approximate sampler in that region; Corollary~\ref{cor:exact} gives exact expected-polynomial sampling in a smaller region. The bound is exceptionally conservative at low temperature: for $D=6,Y=2$, $R=1152$ and $z\le e^{-6912\beta t}/4608$. This is not a claim of access to ordinary dopings or arbitrary fixed nonzero chemical potential. Theorems~\ref{thm:warm}--\ref{thm:discrete} improve the specified paired HS class using a new global update and imported preprint counter, not generic signed HS. Propositions~\ref{prop:atom}--\ref{prop:hmc} separate actual dynamical obstructions from positivity. The original general doped spin-channel full integrand is signed (R14); it is not a probability law. The universal efficient alternative at ordinary low-temperature finite doping remains open. Generic NP-hardness \cite{troyer} is not an impossibility theorem for every Hubbard family. No prior theorem is declared independently re-proved merely because the R15 archive checksum matches.
+\paragraph{Data and code availability.} The cumulative archive preserves the R14 main and R15 supplement sources and contains the R16 source, actual Deepnote outputs, code, audit, status and checksums. The imported FPRAS and exact random-bit auxiliary comparison are analytic algorithms, not implemented as scalable programs in this verification.
+\begin{thebibliography}{9}\small
+\bibitem{kp} R. Koteck\'y and D. Preiss, Cluster expansion for abstract polymer models, \emph{Commun. Math. Phys.} 103, 491--498 (1986), doi:10.1007/BF01211762.
+\bibitem{mh} R. L. Mann and T. Helmuth, Efficient algorithms for approximating quantum partition functions, \emph{J. Math. Phys.} 62, 022202 (2021), doi:10.1063/5.0013689.
+\bibitem{chenliu} X. Chen and K. Liu, An FPRAS for Counting Common Bases of Two Matroids, arXiv:2610.06724 (2026), \url{https://arxiv.org/abs/2610.06724}.
+\bibitem{rayudu} C. Rayudu, J. Takahashi, O. Parekh and A. Zhao, Efficient classical simulation of Fermi-Hubbard models with Kramers symmetry, arXiv:2611.10039 (2026).
+\bibitem{yang} Yang et al., arXiv:2611.26382 (2026), as cited in R15. \url{https://arxiv.org/abs/2611.26382}.
+\bibitem{scalettar} R. T. Scalettar, R. M. Noack and R. R. P. Singh, Ergodicity at large couplings with the determinant Monte Carlo algorithm, \emph{Phys. Rev. B} 44, 10502 (1991).
+\bibitem{troyer} M. Troyer and U.-J. Wiese, Computational complexity and fundamental limitations to fermionic quantum Monte Carlo simulations, \emph{Phys. Rev. Lett.} 94, 170201 (2005).
+\end{thebibliography}
+\end{document}

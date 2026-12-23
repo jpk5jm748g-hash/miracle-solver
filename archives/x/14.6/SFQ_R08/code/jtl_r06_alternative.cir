@@ -1,0 +1,29 @@
+* R06 alternate passive one-trigger 3JJ line; nominal behavioral regression only.
+* Finite 1 fs falling edge approximates the ideal certified rectangular trigger.
+.param ALPHA=3.291059784754533e-16 IC=1.7m RSH=0.047058823529411765 CJ=43.70938776627114p LJ=0.10521290871977407p
+.param P0=0.01400045737367484
+.subckt JJ p n
+Bphase 0 phase I=V(p,n)/{ALPHA}
+Cphase phase 0 1 IC={P0}
+Bsuper p n I={IC}*sin(V(phase))
+Rsh p n {RSH}
+Cj p n {CJ} IC=0
+.ends JJ
+Xj1 a 0 JJ
+Xj2 b 0 JJ
+Xj3 c 0 JJ
+L12 a b {LJ} IC=0
+L23 b c {LJ} IC=0
+Ib1 0 a DC 23.8u
+Ib2 0 b DC 23.8u
+Ib3 0 c DC 23.8u
+Itrig 0 a PWL(0 64.974m 1.97463587085272p 64.974m 1.97563587085272p 0 100p 0)
+.tran 0.005p 100p 0 0.005p UIC
+.control
+set wr_singlescale
+set numdgt=17
+run
+wrdata jtl_r06_alternative.dat v(a) v(b) v(c)
+quit
+.endc
+.end

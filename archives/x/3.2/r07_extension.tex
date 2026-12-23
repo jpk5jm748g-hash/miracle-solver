@@ -1,0 +1,210 @@
+\section{R07: regenerative finite-cell dilation, partial refresh and calibrated precision}\label{sec:r07}
+The remaining resource obligation of R06 is to distinguish the reusable internal working register and its finite contact buffers from the external reservoirs that maintain their temperature. This section constructs an exact microscopic collision model, solves the minimum refresh time for a specified reliability, includes the resulting temporal memory in both work and readout statistics, and supplies global interval bounds for mean power. We also give an exact unbiased-current estimator. Partial thermalizations, finite-bath degradation, monitoring backaction and finite-time erasure have substantial prior literature \cite{baumer19,monitorotto21,finitebatherg21,vu22,reeb14r07}; the new geometric-history heat formula, calibrated readout and joint benchmark here are candidate contributions, not certified priority claims. Recent null-entropy-event TURs provide complementary restrictions \cite{null26}; no claim is made to subsume them.
+
+\subsection{Finite-cell Hamiltonians and exact diagonal dilation}
+We keep the R06 hot and cold gaps $\eps_h,\eps_c$, thermal occupations $p_h,p_c$, signed current $J=X-X'$, and initial register basis $B\in\mathbb Z_3$. The register $M$ is degenerate at the beginning and end of a stroke. The two controlled shifts and the exchange stroke implement the marking sequence of Theorem~\ref{th:r06reset}. The post-marking label is $R=B+J\pmod 3$. Let $S_d$ denote the SWAP on two identical $d$-level systems and define
+\begin{equation}
+ U_\alpha=\exp(-i\alpha S_d)=\cos\alpha\,1-i\sin\alpha\,S_d.
+ \label{eq:r07pswap}
+\end{equation}
+A matching thermal contact cell has the same bare Hamiltonian as the contacted system and a Gibbs diagonal state $q$. The combined Hamiltonian during a contact is $H_0+\hbar f(t)S_d$, with $H_0=H\otimes1+1\otimes H$. Since $[H_0,S_d]=0$, the interaction-picture pulse has angle $\alpha=\int f(t)dt$. Switching the interaction off at the endpoints gives zero net contact-control work: $\langle S_d\rangle$ is constant and $\int\hbar\dot f\langle S_d\rangle dt=0$. Piecewise constant pulses and endpoint switching are ideal bounded-action controls; any additional slew or driver-energy restrictions must be separately specified.
+
+For a diagonal input correlated with an arbitrary classical working label, tracing the fresh cell after the partial SWAP implements the population kernel
+\begin{equation}
+ K_\lambda(r,b')=\lambda\delta_{r b'}+(1-\lambda)q_{b'},\qquad \lambda=\cos^2\alpha.
+ \label{eq:r07refresh}
+\end{equation}
+Indeed, the diagonal reduction is the convex combination of retaining and exchanging the two populations. The commutator contribution to a partial-SWAP reduction vanishes on each diagonal block. The hot and cold contacts use the same construction with $d=2$, $\lambda_h=\lambda_c=a=e^{-y}$. Their tensor product is precisely the R05 population kernel $B_{jk}$; the contacts may operate in parallel with independent norm caps.
+
+In contrast to a fresh full reset, a retained register can be correlated with the next working state. We therefore make nonselective dephasing explicit. A degenerate three-level phase cell $D$ starts in $1/3$ and interacts with the register through
+\begin{equation}
+ U_D=\sum_{r,k=0}^2\omega^{rk}|r,k\rangle\langle r,k|,
+ \qquad \omega=e^{2\pi i/3}.
+\end{equation}
+Tracing $D$ multiplies an off-diagonal register block $r,r'$ by $\frac13\sum_k\omega^{(r-r')k}=\delta_{rr'}$. Its marginal remains maximally mixed, but it can carry correlations; zero marginal heat does not imply zero resource consumption. This gate commutes with the degenerate bare Hamiltonians and has centered-log norm $2\pi/3$. The post-marking working pair is diagonal jointly with $M$: for each fixed diagonal input $(i,b)$ the two possible distinct exchange outputs have different $r$. Thus the full reduced process is exactly classical in these specified bases after dephasing; the coherent exchange and dephasing are actual quantum operations, not a classical dynamics postulate. The phase cell is counted in the finite-bath dilation and its subsequent regeneration.
+
+At each cycle use one matched hot qubit, one cold qubit, one memory qutrit at gap $E_m$, and one phase qutrit. The memory gap ramps from zero to $E_m$ before its partial SWAP and returns to zero afterwards. The R06 register Gibbs law and finite gap are retained:
+\begin{equation}
+ q=(1-2e,e,e),\quad k_e=1-3e,\quad E_m=\theta_m\log((1-2e)/e),\quad \theta_m=\beta_m^{-1}.
+\end{equation}
+The register is reused; no separate fresh working register is required. The finite contact cells still constitute a resource. Section~\ref{sec:r07bank} addresses their restoration and their external thermal supply explicitly.
+
+\begin{theorem}[Sharp worst-case refresh time]\label{th:r07speed}
+Consider a two- or three-level register with a unique ground state and all excited levels at the same positive energy $E_m$. Its single independent matching contact cell has Gibbs ground probability $q_0=1-2e$ for the qutrit. Suppose an arbitrary time-dependent energy-conserving interaction satisfies $\|H_{\rm int}(t)\|\le\hbar h_m$, with centered global phase permitted, and require final register excited probability at most $\delta$ for every input state. If $1-q_0\le\delta<1$, the exact shortest time is
+\begin{equation}
+ t_{\min}=h_m^{-1}\arcsin\sqrt{(1-\delta)/q_0}.
+ \label{eq:r07speed}
+\end{equation}
+The partial SWAP attains it; if $\delta<1-q_0$ the demand is impossible under the given single-cell resources. For a complete independent replacement by $q$, the shortest time is $\pi/(2h_m)$.
+\end{theorem}
+\begin{proof}
+Use a pure excited register input. If the bath cell is excited, the conserved total energy $2E_m$ excludes the final register ground state. If the bath is ground, the initial state is orthogonal to the register-ground subspace of the $E_m$ sector. In the interaction picture the ray angle traversed by a normalized pure state is at most $\int\|H_{\rm int}(t)\|dt/\hbar$. For $h_mt\le\pi/2$ its probability of reaching any subspace initially orthogonal to it is at most $\sin^2(h_mt)$; this follows either from the Fubini--Study path-length bound or integrating the speed of the overlap with the initial ray. Thus the final ground probability is at most $q_0\sin^2(h_mt)$. The demand forces the lower bound in \eqref{eq:r07speed}; if $\delta<1-q_0$ even an unrestricted energy-conserving interaction cannot meet it. For the partial SWAP the ground probability for any input is $\lambda\rho_{00}+(1-\lambda)q_0$; the diagonal of the reduced commutator with diagonal $q$ is zero also for coherent inputs. The worst value is $(1-\lambda)q_0$, achieved by an excited input. Taking $\alpha=h_mt$ yields equality. Complete replacement must meet the worst-case demand $\delta=1-q_0$, hence needs at least $\pi/(2h_m)$; a full SWAP implements exact independent replacement even for an input entangled with a reference. This proof is specific to one matching cell and energy-preserving control; ancillary degeneracies, different spectra or arbitrary work-assisted resetting define other optimization problems.
+\end{proof}
+
+\subsection{Exact renewal formula for dissipated heat and stationary readout}
+Write $M_{ij}=|(U_x)_{ji}|^2$ for the pair work transition (not the register $M$), $B_{jk}$ for thermal recovery, $T=MB$ for the pair transition and $\pi$ for its stationary row law as in R05. Use $\mathcal T$ for cycle duration below to avoid collision with the matrix $T$. The enlarged state is $(i,b)$ with $i$ a pair basis state and $b$ a pre-marking trit. Its kernel is exactly
+\begin{equation}
+ \mathcal P_{(i,b),(k,b')}=\sum_j M_{ij}B_{jk}K_\lambda(b+J_{ij},b'),
+ \qquad J_{ij}=X_i-X_j.
+ \label{eq:r07kernel}
+\end{equation}
+For $x>0,y>0,0<e<1/3,\lambda<1$, the matrix $B$ is strictly positive, $M$ is stochastic, and $K_\lambda\ge(1-\lambda)e$. Hence every row of $\mathcal P$ has strictly positive entries. The unique stationary law $\varpi$ exists by finite positive-matrix theory. Its pair marginal is $\pi$. This proves stability of the specified reduced process without assuming that register and pair are independent. The same finite kernel applies for arbitrary initial diagonal laws, using ordinary matrix iteration. The reset component furnishes a regenerative representation; let $\mathcal P_{\rm keep}$ denote \eqref{eq:r07kernel} with $K(r,b')=\delta_{rb'}$. Then exactly
+\begin{equation}
+ \varpi=(1-\lambda)\sum_{n=0}^{\infty}\lambda^n (\pi\otimes q)\mathcal P_{\rm keep}^n.
+ \label{eq:r07renewal}
+\end{equation}
+The proof is the stationarity equation with pair marginal $\pi$; the full refresh sends any law with that marginal to $\pi\otimes q$. The series has nonnegative terms and its omitted total mass after terms $n=0,\ldots,L-1$ is $\lambda^L$. It is therefore a direct rigorous certificate for finite stationary calculations, without inverting a possibly ill-conditioned stochastic matrix.
+
+\begin{theorem}[Geometric-history heat identity]\label{th:r07heat}
+Under stationary operation define $A_l=\Pr(J_1+\cdots+J_l\not\equiv0\pmod3)$ for $l$ successive pair currents. Let $A_\lambda=(1-\lambda)\sum_{l\ge1}\lambda^{l-1}A_l$. Then
+\begin{align}
+ A_\lambda&=\frac23\left[1-\Re\left((1-\lambda)\pi V(I-\lambda V)^{-1}\mathbf1\right)\right],\quad V=(M\odot \omega^J)B,\label{eq:r07fourier}\\
+ Q_m=W_m&=E_m k_e(1-\lambda)A_\lambda\ge0,\label{eq:r07heat}\\
+ (1-\lambda)(A_1+\lambda A_2)&\le A_\lambda\le(1-\lambda)(A_1+\lambda A_2)+\lambda^2.
+ \label{eq:r07tail}
+\end{align}
+Here $Q_m$ is heat gained by the memory contact cell, and $W_m$ is net work on the memory due to its two gap ramps. These identities retain the correlations left by incomplete refresh.
+\end{theorem}
+\begin{proof}
+In the population process \eqref{eq:r07refresh}, introduce independent refresh flags and independent $q$ labels. In stationarity the number $L$ of work strokes since the last refresh (including the current stroke) has probability $(1-\lambda)\lambda^{l-1}$, independent of the latent pair-current process, because the pair dynamics does not depend on the register or flag. The post-marking trit is the last fresh $q$ label plus the cumulative current modulo three. A nonzero modulo-three displacement lowers its ground probability from $q_0$ to $e$, whereas zero displacement leaves $q_0$ unchanged. Therefore $r_0=q_0-k_e A_\lambda$. A memory contact changes the excited probability from $1-r_0$ to $\lambda(1-r_0)+(1-\lambda)2e$. The gap-up work minus gap-down recovered work is their difference multiplied by $E_m$, equal to heat transferred to the matching bath by conservation. This proves \eqref{eq:r07heat}, including its sign. The finite-character identity $1_{z\not\equiv0}=(2/3)(1-\Re\omega^z)$ and the tilted kernel yield $A_l=(2/3)(1-\Re\pi V^l\mathbf1)$. Since $\|V\|_\infty\le1$, the inverse in \eqref{eq:r07fourier} exists for $\lambda<1$. Finally $0\le A_l\le1$, giving the geometric tail bound \eqref{eq:r07tail}.
+\end{proof}
+
+The first two activity terms admit exact elementary expressions. Put $s=\sin^2x$, $a=e^{-y}$, $d=(1-a)(p_h-p_c)/(1-a+2as)$, and $b=b_0-(p_h-p_c)(p_h-p_c-d)/(1+a)$ as in \eqref{eq:r06act}; $A_1=sb$. Index the pair states $00,01,10,11$ by $0,1,2,3$. Then
+\begin{equation}
+ A_2=2A_1-s^2\left[\tfrac{b+d}{2}(B_{12}+2B_{11})+
+ \tfrac{b-d}{2}(B_{21}+2B_{22})\right].\label{eq:r07A2}
+\end{equation}
+A two-step sum is zero exactly if both currents vanish or if their nonzero signs cancel; same-sign nonzero currents count only once. The first $+1$ has probability $s\pi_2=s(b+d)/2$ and exits to state $1$, with next $+1$ probability $sB_{12}$ and next $-1$ probability $sB_{11}$. The reverse signs give the second term. This proves the formula without an independence approximation.
+
+For any reward $u_{ijbb'}$ on a full transition, construct a first and second moment matrix by weighting the summands of \eqref{eq:r07kernel} by $u$ and $u^2$, respectively. Writing them as $\mathcal U,\mathcal U_2$, an exact $N$-cycle mean and variance follows from the row recursions
+\begin{equation}
+ p'=p\mathcal P,\qquad m'=m\mathcal P+p\mathcal U,\qquad
+ v'=v\mathcal P+2m\mathcal U+p\mathcal U_2.
+\end{equation}
+Start at $(p,m,v)=(\varpi,0,0)$, then $\E Z=m\mathbf1$, $\Var Z=v\mathbf1-(m\mathbf1)^2$. Use $u=J$, raw signed trit $u=(0,1,-1)_r$, or $u=(\eps_h-\eps_c)J-E_m(1_{r\ne0}-1_{b'\ne0})-c_0$ for net work. In particular the R05 true-current marginal moments remain exact, since the pair process is unchanged. The raw signed trit is in general biased for the physical current when $\lambda>0$; its signal-to-noise ratio is not in itself the precision of an unbiased current estimator.
+
+\subsection{Unbiased current calibration with a reusable register}\label{sec:r07cal}
+The detector can retain the immediately preceding trit for calibration. If $r_-$ is the previous post-marking label, conditional on $J=j$ the distribution of the next label is the circulant channel
+\begin{equation}
+ C^{(r_-)}_{jk}=(1-\lambda)q_{k-j}+\lambda 1_{k=j+r_-\pmod3},\qquad j,k\in\mathbb Z_3.\label{eq:r07channel}
+\end{equation}
+One previous stationary-cycle observation is needed at the beginning of a readout block. A warm-up, storage and any persistent downstream accumulator must be paid by the external observer; the device power benchmark excludes this unspecified additional memory, as in R06. The following result separates statistical calibration from that physical cost.
+\begin{theorem}[Exact calibrated current and noise covariance]\label{th:r07cal}
+If $(1-\lambda)k_e>\lambda$, every $C^{(r_-)}$ is invertible. Let the real vector $f^{(r_-)}=(C^{(r_-)})^{-1}(0,1,-1)^T$. With $Z_n=f^{(R_{n-1})}_{R_n}$, and stationary initialization including $R_0$, the estimator $\widehat J_N=\sum_{n=1}^N Z_n$ satisfies
+\begin{align}
+ \E\widehat J_N&=N\mu,\\
+ \Var(\widehat J_N)&=\Var(\textstyle\sum_{n=1}^N J_n)+N\sigma_{\rm cal}^2,\label{eq:r07calvar}\\
+ \sigma_{\rm cal}^2&=\sum_{i,r_-,j}\nu(i,r_-)M_{ij}\left[
+ (C^{(r_-)}(f^{(r_-)})^{\circ2})_{J_{ij}\bmod3}-J_{ij}^2\right],\label{eq:r07calnoise}
+\end{align}
+where $\mu=s d$, $\circ2$ denotes entrywise square, and
+\begin{equation}
+ \nu(k,r_-)=\sum_{i,b,j}\varpi_{ib}M_{ij}B_{jk}1_{r_-=b+J_{ij}\bmod3}.
+\end{equation}
+At $\lambda=0$ this reproduces the exact R06 readout-noise formula. No independence of the physical currents is required.
+\end{theorem}
+\begin{proof}
+The eigenvalues of the circulant channel on the two nonconstant Fourier characters are $(1-\lambda)k_e+\lambda\omega^{\pm r_-}$ up to conjugation, nonzero by the assumed strict inequality. The constant eigenvalue is one. By construction the conditional expectation of $Z_n$ given $J_n$ and the previous label is $J_n$. More strongly, conditional on the entire latent pair path and previous readout history, the new refresh flag and fresh label are independent of that path, so $Z_n-J_n$ is a martingale difference. Conditional mean zero implies no covariance with any function of the latent pair path and zero cross covariance between distinct such errors. The conditional second moment of each error is the term in brackets; averaging over the stationary distribution yields \eqref{eq:r07calvar}--\eqref{eq:r07calnoise}. At full refresh the channel is $k_e I+e\mathbf1\mathbf1^T$, so the signed calibration is $(0,1,-1)/k_e$ and direct evaluation gives $2e/k_e^2+3eA_1/k_e$, as in R06. This is a statistical inference result for the specified observation scheme; it does not claim that an external record can be erased for free.
+\end{proof}
+
+\subsection{Exact internal-buffer regeneration and the finite-reservoir obstruction}\label{sec:r07bank}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{blueprint_r07.pdf}\caption{R07 vector logical blueprint. A reused register is partially refreshed by its matched contact cell; two internal banks alternate, and the idle bank is fully exchanged with independent external Gibbs carriers. All four cell types and their correlations are accounted for. This is a normalized ideal-control circuit, not a fabrication mask.}\label{fig:r07blue}\end{figure}
+A bank contains $H,C,M,D$ contact cells, where the labels refer to the respective thermal/phase contacts, not the working register itself. They can be correlated with the working system and other banks after use. To regenerate the bank exactly, perform a tensor product of full SWAPs between each cell and an independent external matched Gibbs carrier (the phase carrier is maximally mixed and degenerate). For any joint input state $\rho_{BR}$ of a bank and arbitrary reference, and fresh product state $\tau_{B'}$, the output marginal on $BR$ is exactly $\tau_B\otimes\rho_R$, since the swap simply exchanges the two complete bank tensor factors. The outgoing external carriers inherit the old joint state and all its correlations. Each SWAP conserves the corresponding identical bare-Hamiltonian sum. Thus the contact work of regeneration is zero in this ideal control ledger; the energy and entropy resources are transferred to the external carriers, not destroyed. A full refresh of each nondegenerate-ground thermal cell is time-optimal among the single matched-cell energy-conserving operations by Theorem~\ref{th:r07speed}. For the degenerate phase cell full SWAP is a sufficient construction; no global minimum time for arbitrary degenerate phase-cell channels is claimed.
+
+Choose four independent regeneration caps $h_{\rm reg}=5/t_u$ (a total simultaneous cap $20/t_u$ suffices). Four full SWAPs in parallel take $t_{\rm reg}=\pi t_u/10$. Use two banks, alternating at cycle boundaries. A bank used for a cycle of length $\mathcal T$ begins regeneration at the end of that cycle and is ready before its next use whenever $t_{\rm reg}\le\mathcal T$. More generally with $K$ banks and starts separated by a period $L$, this coarse scheduling model is feasible exactly if $L\ge\mathcal T$ and $KL-\mathcal T\ge t_{\rm reg}$, assuming independent concurrent bank-regeneration controls where needed; this follows by the available interval between release and next start and is achieved by immediate regeneration. For the two-bank benchmark $\mathcal T>t_{\rm reg}$, so regeneration introduces no additional cycle delay. The construction needs a constant finite number of internal contact cells; it continues to require external thermal carriers. It does not turn an isolated finite bath into an inexhaustible resource.
+
+\begin{theorem}[Finite-bank energy, entropy and restoration ledger]\label{th:r07finite}
+Let the working system and all internal buffers have cyclic endpoint Hamiltonians and cyclic marginals, with interactions switched off at endpoints. Include external finite cells (and all output-memory and control resources under consideration) in a global unitary dilation. If the external cells start in a product of Gibbs states $\tau_i$ independent of the working system, the exact entropy ledger before any additional record-storage or auxiliary loss is
+\begin{equation}
+ \Delta S_{\rm work}+\sum_i\beta_i\Delta E_i
+ =D(\rho'\Vert\rho'_{\rm work}\otimes\textstyle\bigotimes_i\tau_i)
+ =I_{\rm total}(\rho')+\sum_iD(\rho_i'\Vert\tau_i)\ge0.
+ \label{eq:r07ledger}
+\end{equation}
+A phase cell contributes zero energy but may contribute correlations. For cyclic working-system marginals the mechanical output is $W=-\sum_i\Delta E_i$. If every cell is restored to its initial marginal with no additional consumed resources and all Hamiltonians are cyclic, the total mechanical output is zero. If instead all consumed external cells are restored by a single additional thermostat at temperature $\theta_0=k_BT_0>0$, with no unreturned side information or additional free-energy resource, the entire engine--restoration process cannot have positive net work. For the particular local restoration acting only on the combined external bank, its work cost is bounded by the free-energy difference $F_{\theta_0}(\rho_{\rm bank}^{\rm init})-F_{\theta_0}(\rho'_{\rm bank})\ge W$ when the working-system entropy is cyclic. This is a necessary restoration bound, not an assertion of finite-time reversible attainability.
+\end{theorem}
+\begin{proof}
+For the product input, global von Neumann entropy is the sum of initial marginal entropies and is invariant under the unitary. Substitute $\log\tau_i=-\beta_i H_i-\log Z_i$ into the relative entropy. This proves the first equality. Adding and subtracting the final marginal entropies gives total correlation plus Gibbs-relative entropies, proving the second and positivity. The first law with cyclic internal endpoint energy gives $W=-\sum\Delta E_i$; returning all marginal energies returns the entire energy, since interactions are off, so there can be no output from a closed finite cycle without another resource. For local restoration, group external cells into one bank. Initial product across the working system and bank and global entropy invariance give $S(\rho'_{\rm bank})-S(\rho_{\rm bank}^{\rm init})=I(\mathrm{work}:\mathrm{bank})'\ge0$ for cyclic working entropy. Consequently the specified free-energy increase equals $W+\theta_0 I'\ge W$. The conventional free-energy work inequality follows directly from the Gibbs-relative entropy inequality and first law for a unitary dilation with the additional thermostat. Even if a nonlocal restoration uses correlations, treating the entire engine--restoration system as cyclic and the single thermostat as the only remaining resource yields $Q_{\rm thermostat}\le0$ by the same entropy ledger and thus net work $\le0$. Additional baths at distinct maintained temperatures are genuine resource inputs, so this single-thermostat statement does not prohibit a reservoir-driven engine.
+\end{proof}
+
+For any closed finite collection with fixed initial density spectrum $r_1\ge\cdots\ge r_d$ and cyclic endpoint Hamiltonian spectrum $E_1\le\cdots\le E_d$, its extractable work is bounded by the global ergotropy
+\begin{equation}
+ W_{\rm all}\le \tr(H\rho)-\sum_{i=1}^d r_i E_i.
+\end{equation}
+To prove this, express the final energy-basis diagonal as a doubly stochastic matrix times $r$. By the Birkhoff theorem it lies in the convex hull of permutations; the rearrangement inequality gives the displayed minimum, attained by a passive rearrangement with arbitrary global unitary control. A working-system marginal-return constraint can only reduce this optimum. This exact finite-resource spectral ceiling does not specify an achievable finite-time cyclic-engine work if the marginal-return constraints are imposed. It is complementary to finite-bath ergotropy bounds in \cite{finitebatherg21}.
+
+For a finite batch of $N$ stationary cycles with fresh carriers the mean reservoir energy changes are $-N\eps_h\mu$, $N\eps_c\mu$, and $NQ_m$ for hot, cold and memory respectively. The phase carriers each have zero energy and may be correlated. If a finite reservoir has $N_i$ independent cells initially with the specified Gibbs probabilities, then irrespective of scheduling its accessible energy ranges enforce, for stationary operation with positive $\mu,Q_m$,
+\begin{equation}
+ N\le\min\left\{\frac{N_h p_h}{\mu},\frac{N_c(1-p_c)}{\mu},\frac{N_mE_m(1-2e)}{Q_m}\right\}.
+\end{equation}
+This is an energy capacity ceiling; it does not guarantee that a reused spent cell remains thermal or that this ceiling is attainable. The explicit fresh-carrier implementation guarantees $N$ cycles with $N$ carriers of each type (plus finite internal buffers and an initial stationary working law). Startup preparation and terminal return of working correlations are separate resource tasks. At stationarity the working marginal returns every cycle; the global state, including external carriers, does not. At the benchmark the finite 432-dimensional single-cycle dilation explicitly yields energy changes $(-0.4310040321,0.2155020161,0.0348621756,0)E_0$; total correlation $0.8333561247$ and sum of marginal relative entropies $1.2330056794$ give entropy production $2.0663618041$. The modeled auxiliary loss $c_0=0.005E_0$ is debited from work, but its unspecified entropy sink is not falsely included in this unitary ledger. An arbitrary recording apparatus, clocks and nonideal drivers need a resource specification to close their ledger.
+
+\subsection{Global benchmark power and constrained precision certificates}\label{sec:r07opt}
+Use the normalized R06 gaps, temperatures and caps, and add explicitly selected phase-gate cap $g_d=20/t_u$ and independent hot/cold collision caps $5/t_u$. Keep $t_b=0.2t_u$, which now allocates $2\pi/(3g_d)=0.10471976t_u$ to the phase gate and the remainder to fixed overhead. The hot/cold collision angles are $\arccos(e^{-y/2})$ in time $y/\kappa$. On the search window $y\ge0.1$ they fit the cap since $y=-2\log\cos\alpha\ge\alpha^2$, so $\alpha/y\le1/\sqrt{y}\le\sqrt{10}<5$. Set $w=\pi/2-\alpha_m$ and $\lambda=\sin^2w$; $w=0$ is exact full reset. In normalized units the net power is
+\begin{equation}
+ P=\frac{s d-E_m k_e(1-\lambda)A_\lambda-0.005}
+ {x+y+0.2+4\pi/30+E_m+(\pi/2-w)/5},\label{eq:r07power}
+\end{equation}
+with $E_m$ measured in $E_0$, power in $E_0/t_u$. The denominator includes all specified serialized working strokes and gap ramps; the two-bank regeneration runs in parallel under its separately declared caps. The benchmark restricts $0<x\le\pi/2$, $y>0$, $0<E_m\le0.2$, and worst-case error $2e+\lambda(1-2e)\le\delta=0.02$. This error bound applies after every reset even conditional on prior classical histories, by \eqref{eq:r07refresh}. At fixed $x,y,w$ with positive output, the largest allowed $e$ maximizes $P$: $E_m$ and $k_e$ both strictly decrease with $e$, while $A_\lambda$ does not depend on $e$ and the duration decreases. Hence for unconstrained mean power choose
+\begin{equation}
+ e(w)=\frac{\delta-\lambda}{2(1-\lambda)},\quad e\ge e_{\min}=1/(e^{10}+2),\quad
+ \sin^2w\le\frac{\delta-2e_{\min}}{1-2e_{\min}}.\label{eq:r07elim}
+\end{equation}
+The precision-constrained problem need not use this maximum-error choice.
+
+\begin{theorem}[Globally enclosed mean-power optimum]\label{th:r07cert}
+For the stated finite-control partial-refresh family, including the two-bank pipeline, the maximum normalized mean net power satisfies
+\begin{equation}
+ 0.0355066530<P_{\max}<0.0355066630.\label{eq:r07cert}
+\end{equation}
+In particular, the feasible rational point $(x,y,w)=(1.45156445,2.47189103,0.00790856)$ using \eqref{eq:r07elim} has power greater than the R06 global upper bound $0.0355009710$. No uniqueness or exact symbolic optimizer claim is made for R07.
+\end{theorem}
+\begin{proof}
+With \eqref{eq:r07A2}--\eqref{eq:r07tail}, define $U$ by replacing the heat in \eqref{eq:r07power} by $E_m k_e(1-\lambda)^2(A_1+\lambda A_2)$. If $\mathcal T$ is the denominator then
+\begin{equation}
+ U- E_m k_e(1-\lambda)\lambda^2/\mathcal T\le P\le U.
+\end{equation}
+These are exact analytic bounds. At the rational candidate the interval lower bound is above $0.0355066533047$. A positive point with $P$ or $U$ exceeding this level has $x,y\ge0.1$ and $y\le8$: their numerators are at most $\mu$, and $\mu\le(p_h-p_c)x^2$ and $\mu\le(p_h-p_c)(e^y-1)/2$, while the duration is at least $t_{\rm fixed}=0.2+4\pi/30+0.02\log98+(\pi/2-0.14158)/5$ and also at least $y$. The explicit bounds at the excluded edges are below the incumbent. The allowed $w$ endpoint is less than the rational $0.14158$, at which $e(w)>0$ still holds. Enlarge the domain to this rational endpoint only for the upper bound. At $x=\pi/2$ a positive $U$ cannot be maximal since its numerator depends on $x$ only through $\sin^2x$ and its duration increases with $x$. The remaining $x,y$ edges were excluded above.
+
+The supplied \texttt{certify\_r07.py} uses 35-decimal outward-rounded interval arithmetic on rational boxes in $[0.1,1.6]\times[0.1,8]\times[0,0.14158]$. The true $x$ upper edge is $\pi/2$; the larger rational box contains it. The certificate evaluates $U$, its three interval derivatives by automatic differentiation, and its center-based mean-value enclosure. A box is discarded when its value upper bound is below the incumbent or the final ceiling, when a derivative excludes a maximum (at $w$ boundaries only if it has the admissibly inward-increasing sign), or when its mean-value upper bound is below the ceiling. The physical $x$ and $y$ maximizing point is interior by the preceding compactness and derivative argument; boxes wholly outside the physical $x$ range are immaterial. Bisection continues until all boxes are eliminated. The actual run processed 1,873 boxes, 172 direct value exclusions, 700 gradient exclusions, and 65 mean-value exclusions, with the remainder bisections. The interval candidate enclosure is $[0.0355066533047244592,0.0355066533751137872]$ rounded outward here. The certified upper bound on $U$ proves the result on the physical subset. The certificate is a mathematical reduction plus a replayable interval computation, not a proof-assistant validation of the interval backend.\end{proof}
+
+The feasible candidate has numerical $\lambda=6.2544\times10^{-5}$, $e=0.00996935$, $E_m=0.09176199E_0$, duration $4.94667404t_u$, and net work $0.17563984E_0$. The mean-power gain versus R06 is approximately $0.016008\%$, a small positive theoretical improvement, not a claim of a large practical advantage. More accurately, its certified lower bound exceeds R06's upper bound by more than $5.68\times10^{-6}E_0/t_u$.
+
+\begin{table}[H]\centering\small
+\caption{R07 precision witnesses. Raw and calibrated signal-to-noise ratios are distinct objectives. All values are model results; power excludes additional external recording/estimator memory.}
+\begin{tabular}{p{.35\linewidth}rr}\toprule
+Quantity & Raw-trit witness & Unbiased-current witness\\\midrule
+$x$ & 1.51239323 & 1.51235778\\
+$y$ & 3.05157577 & 3.05091294\\
+$e$ & 0.00862050 & 0.00863865\\
+$w$ & 0.02279134 & 0.01590606\\
+Certified precision lower value & 16.00001179 & 16.00001113\\
+Certified power lower value & 0.03443890 & 0.03443466\\
+Worst blank error (approx.) & 0.01775140 & 0.01752591\\\bottomrule
+\end{tabular}\label{tab:r07witness}
+\end{table}
+
+For the raw signed trit, the rational witness in Table~\ref{tab:r07witness} is strictly feasible at $R_{100}\ge16$ and has $P>0.03443890$, greater than the previous R06 constrained upper $0.03443500$. This does not establish improvement of an unbiased physical-current estimator, because the raw trit can be biased. For that stronger estimator Theorem~\ref{th:r07cal} gives a separate rational witness with $R_{100}^{\rm cal}>16.00001113$ and $P>0.03443466$. It exceeds the earlier R06 feasible lower bound but not its certified upper bound. Both witnesses are independently verified at 45 decimal interval digits by the regenerative series \eqref{eq:r07renewal} with 14 terms and componentwise nonnegative tail, plus exact finite reward recursion or Cramer's rule calibration, respectively. The new constrained global objective is enclosed by each feasible lower bound and the unrestricted ceiling in \eqref{eq:r07cert}; this is not a tight constrained optimum. An attempt to tighten the prior R06 constrained ceiling to $0.03443000$ exceeded a 200-second execution timeout; the attempted script is retained and no additional certificate is claimed. In particular no claim of certified improvement above the R06 upper bound for the calibrated objective is made.
+
+\subsection{Reproducibility, four-geometry correspondence and scope}
+The local floating verification sampled 200 population models and 40 partial-SWAP/phase-dephasing matrices; the maximum moment residual was $1.29\times10^{-14}$ and maximum matrix residual below $5.73\times10^{-17}$. A full finite microscopic cycle on a 432-dimensional Hilbert space was explicitly simulated, including all four contact cells. The working-state return residual was $2.78\times10^{-16}$; the energy-balance residual was $8.33\times10^{-17}$. A further 80 matched-cell exact replacement cases and 80 random energy-block unitary speed-bound cases passed; 100 conditional-channel calibration checks reproduced the full-reset limit. These floating checks support the analytic identities; they are not hardware tests. The three new interval certificates are independent of local optimizer tolerances and report exact numerical enclosures given the interval backend. R06's 49-item canonical manifest was verified before integration. Earlier code and evidence are retained, including the historical external solver log; no GitHub Actions or Deepnote run was needed for R07's small matrix and interval computations. No paid compute was used.
+
+The four tools have concrete but distinct roles. Gaussian describes the covariance and limiting fluctuation law of the positive finite reward kernel (a standard tilted-matrix central limit theorem, when its variance is nonzero) and optional common readout smoothing; it is not an assumed Gaussian distribution of the individual trits. $\mathbb T^3$ is a three-phase lift of exchange, recovery and refresh controls when periodic phases are used; the actual allowed timing interval, not an unrestricted periodic orbit, defines the optimization. The M\"obius-type involution is the record reversal with sign reversal of currents, including the initial and terminal distributions in its paired laws; a literal nonorientable device is not inferred. Solid torus is a tubular representation of the recurring serialized cycle and the alternating-bank schedule, whose recurrence is established by the kernel and explicit SWAP regeneration. It does not imply energy recovery or a topological exemption from the second law.
+
+\begin{table}[H]\centering\small
+\caption{R07 closure ledger; all statements are in their stated mathematical domains.}
+\begin{tabular}{p{.44\linewidth}p{.49\linewidth}}\toprule
+Obligation & Status\\\midrule
+Prior R01--R06 statistical and ideal-control results & Preserved; historical scope ledgers remain authoritative for each result.\\
+Finite-time memory refresh reliability and minimum time & CLOSED for one matched energy-conserving thermal cell.\\
+Partial refresh heat, backaction and temporal correlations & CLOSED for explicit quantum dilation and positive finite kernel.\\
+Unbiased calibrated current variance & CLOSED statistically; external recorder costs not optimized.\\
+Two-bank finite internal regeneration & CLOSED for the specified matched-carrier schedule and independent caps; external Gibbs resources consumed.\\
+All-finite-reservoir restoration & Energy/free-energy obstruction proved; sustained closed-bath positive power is impossible without another resource.\\
+Specified global mean net power & Certified interval width $10^{-8}E_0/t_u$.\\
+Precision-constrained power & Certified feasible witnesses and global enclosure; tight joint optimum for new partial-refresh family remains OPEN.\\
+Arbitrary hardware/feedback and full record-processing cost & OPEN; not specified by abstract thermodynamic data.\\
+Fabrication, calibrated SI parameters, literature priority & OPEN; no lab measurement, external replication or priority proof.\\\bottomrule
+\end{tabular}
+\end{table}
+The finite-bank regeneration gap is resolved at the level of a finite reusable internal contact architecture driven by accounted external reservoirs. The corresponding fully isolated recurrent positive-output goal is mathematically excluded, not left as an engineering conjecture. The remaining physical optimization cannot be closed by relabeling maintained thermal carriers as free resources, by equating a biased readout with current precision, or by ignoring hardware measurement and control costs.

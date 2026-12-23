@@ -1,0 +1,38 @@
+name: Public Cs four component active CI
+on:
+  push:
+    branches: [public-benchmark/cs-dirac-active-ci-20261212]
+    paths:
+      - 'benchmarks/cs_dirac_active_ci.py'
+      - '.github/workflows/cs-dirac-active-ci.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        basis: ['ano-rcc@6s5p3d1f', 'ano-rcc@7s6p4d1f']
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --disable-pip-version-check pyscf==2.8.0 numpy==1.26.4 scipy==1.13.1
+      - run: |
+          set -o pipefail
+          python benchmarks/cs_dirac_active_ci.py ${{ matrix.basis }} | tee cs-dirac-ci.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cs-dirac-ci-${{ matrix.basis }}
+          path: |
+            cs-dirac-ci.json
+            cs-dirac-ci.log

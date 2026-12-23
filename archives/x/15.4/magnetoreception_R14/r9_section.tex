@@ -1,0 +1,93 @@
+\section{R9: exact original-target moments, gated yields, and timing readout}
+\subsection{Arithmetic closure without an auxiliary Hamiltonian grid}
+The R8 fourth-order certificate used a common dyadic-grid auxiliary Hamiltonian and a norm enclosure for the original numerical target. Here the target is instead defined exactly as the Hermitian part of the four original R6 binary64 Hamiltonian matrices (two field directions and two conformations). The binary64 entries are interpreted as exact dyadic rational numbers; this fixes a numerical model, not the true physical interaction tensors. The rational reaction, switching and relaxation rates and the exact spin operators are as in R8. The frozen sparse input matrices and their SHA-256 hashes accompany the archive. In particular, there is no additional grid approximation of the Hamiltonians in this calculation.
+
+Let $D=2^{64}$ and $W=5D=92233720368547758080$. The four Hamiltonians multiplied by $D$ have Gaussian-integer entries. The generator multiplied by $W$ maps Gaussian-integer block matrices to Gaussian-integer block matrices; the factors of two in the reaction anti-commutator and the local spin-one operators are absorbed in this scale. Write $P^{(2)}=2P_S$, $\rho_0=(P^{(2)},0)/(2Z)$, $F=(12P^{(2)},9P^{(2)})/20$, where $Z=864$. For $j=0,\ldots,4$ the derivative $f^{(j)}(0)$ thus has the exact integer numerator
+\begin{equation}
+ n_j=40 Z W^j f^{(j)}(0).
+\end{equation}
+The derivatives can be calculated from two forward and two adjoint generator actions, since $\langle F,L^j\rho_0\rangle=\langle (L^\dagger)^aF,L^{j-a}\rho_0\rangle$ for $0\le a\le j$. We use the real Hilbert--Schmidt inner product on Hermitian blocks. These are the same finite operator identities as in R8, but the arithmetic now preserves all binary64 input bits.
+
+\begin{theorem}[Signed CRT certificate]
+Let $M=1809\,\mu\mathrm{s}^{-1}$ be the integer upper bound on both generators in the Hermitian block trace norm. If the residue of $n_j$ is computed modulo distinct primes with product $Q>96 Z(WM)^4$, signed Chinese-remainder reconstruction uniquely determines every $n_j$, $0\le j\le4$.
+\end{theorem}
+\begin{proof}
+The Hamiltonian spectral norm is bounded by the maximum row sum of the absolute real and imaginary components; the Hermitian commutator contributes at most twice this bound. The loss contributes at most $6/5$, the scaled trace-preserving jump map plus its loss contributes at most $2R$ for $R=137/80$, and the classical switching contributes at most $8/5$, in inverse microseconds. The exact rational row-sum calculation gives $1808.42199758\ldots<1809$. Consequently $|f^{(j)}(0)|\le(6/5)M^j$ and $|n_j|\le48Z(WM)^j$. The stated modulus separates all possible integers in this interval. For the modular implementation each sparse matrix multiplication accumulates at most $d$ products of nonnegative residues less than $p$, so $d(p-1)^2<2^{63}-1$ for $d=3456$ and the chosen primes $p<2^{24}$. Additions, scalar products and real/imaginary combinations reduce after each operation. The sparse inner product reduces each product before summing, with $d^2(p-1)<2^{63}-1$. The integer residues are therefore exact; uniqueness follows from the Chinese remainder theorem. The code verifies primality by trial division, adjoint consistency at orders one to three, Hermiticity and a further unused-prime residue. The latter is a cross-check, not a substitute for the reconstruction bound.
+\end{proof}
+
+\begin{table}[ht]\centering\small
+\caption{Exact original-target derivative differences $d_j=f_{90}^{(j)}(0)-f_0^{(j)}(0)$. Decimal values are rounded displays; the JSON stores the exact rational values and all prime residues. Units are $\mu\mathrm{s}^{-(j+1)}$.}
+\begin{tabular}{cll}\toprule
+$j$ & R9 result & interpretation\\\midrule
+0 & $0$ & exact cancellation\\
+1 & $0$ & exact cancellation\\
+2 & $-6.44521665343882\,10^{-14}$ & binary64-scale difference\\
+3 & $+6.36652459328451\,10^{-13}$ & binary64-scale difference\\
+4 & $+3874795.1424280647$ & exact positive rational\\\bottomrule
+\end{tabular}\end{table}
+Fourteen primes suffice for the signed reconstruction; a fifteenth verifies the reconstructed residues. The exact fourth-order difference is strictly positive and lies inside the R8 perturbation enclosure. The tiny second- and third-order differences, absent in the R8 common-grid auxiliary target, are retained rather than rounded to zero. In the original numerical target the row-sum norms of $[H_{90,s}-H_{0,s},P_S]$ are only $1.510\,10^{-14}$ and $2.931\,10^{-14}$ in inverse microseconds. A common electron Zeeman term and the nuclear Zeeman term commute with the singlet projector in the algebraic spin model. Consequently these tiny noncommuting components arise at the scale of numerical Hamiltonian assembly; they cannot be interpreted as a native molecular mechanism.
+
+\subsection{A paired Taylor remainder that retains original kinetics}
+The full integrated yield at the original rates is not determined by a fourth derivative. To obtain a constructive gated-yield witness without changing the kinetics, we use a paired remainder bound rather than bounding the two signals separately.
+For the switching rates $(0.8,0.3)$, the stationary weights are $\pi=(3/11,8/11)$. Equip forward Hermitian block matrices with $\|X\|_\pi^2=\sum_s\|X_s\|_F^2/\pi_s$ and effects with the dual norm $\|Y\|_{\pi,*}^2=\sum_s\pi_s\|Y_s\|_F^2$. In these Hilbert spaces, the classical switch is symmetric after diagonal similarity and negative semidefinite; the Hamiltonian is skew-adjoint; the Hermitian local Lindblad terms have nonpositive quadratic form; and reaction loss is at least $k_*=0.7$. The transient semigroups therefore contract by $e^{-k_*t}$. The same $M$ bounds the forward and dual generator norms in the weighted spaces: the commutator and reaction estimates are unchanged, the unital trace-preserving scaled jump map is Hilbert--Schmidt contractive, and the classical term has norm $1.1<1.6$. The unweighted Hilbert--Schmidt bound $M$ also holds because the unweighted switch norm is at most $1.6$. These facts allow the exact R8 auxiliary norm bounds to be transferred to the present target.
+
+Let $L_i$ denote the two generators, $X_i=L_i^2\rho_0$, $Y_i=(L_i^\dagger)^2F$, $\delta=\|L_1-L_0\|_{\pi\to\pi}$. Use the same symbols with bars for upper bounds. From the exact row sums $\bar\delta=35.3608535980\ldots$. The initial commutator estimates give upper bounds $u=\|(L_1-L_0)\rho_0\|_\pi$ and $v=\|(L_1^\dagger-L_0^\dagger)F\|_{\pi,*}$. They are calculated with exact integer matrix products involving $2P_S$, and $\sqrt d<59$. In particular,
+\begin{align}
+\|X_1-X_0\|_\pi&\le M\bar u+\bar\delta\,\overline{\|L_0\rho_0\|_\pi}=a_X,\\
+\|Y_1-Y_0\|_{\pi,*}&\le M\bar v+\bar\delta\,\overline{\|L_0^\dagger F\|_{\pi,*}}=a_Y.
+\end{align}
+For the R8-to-R9 norm transfer, if $E=L_i-L_{i,q}$ and $\|E\|\le e_i$ in the unweighted Hilbert--Schmidt norm, then $\|L_i Z\|\le\|L_{i,q}Z\|+e_i\|Z\|$ and $\|L_i^2 Z\|\le\|L_{i,q}^2 Z\|+e_i(M\|Z\|+\|L_{i,q}Z\|)$. Apply to forward and adjoint quantities. Multiplying the resulting forward norm by two and leaving the dual bound unchanged bounds the corresponding weighted norms. Every constant used in the following result is a rational upper bound, saved in the certificate JSON.
+
+\begin{theorem}[Paired gated-yield enclosure]
+Set $g(t)=f_{90}(t)-f_0(t)$, $G(T)=\int_0^T g(t)\,dt$ and $D(\ell)=\int_0^\infty e^{-\ell t}g(t)\,dt$. Let
+\begin{align}
+ C_0 &= a_Y M\bar X_1+\bar Y_0\bar\delta\bar X_1+\bar Y_0 M a_X,\\
+ C_1 &=\bar Y_0 M\bar\delta\bar X_1,
+\end{align}
+where $\bar X_i$ and $\bar Y_i$ bound the respective weighted norms. Then, for $T\ge0$ and $\ell>0$,
+\begin{align}
+\left|G(T)-\sum_{j=0}^4\frac{d_jT^{j+1}}{(j+1)!}\right|
+ &\le \frac{C_0T^6}{6!}+\frac{C_1T^7}{7!},\label{eq:r9gate}\\
+\left|D(\ell)-\sum_{j=0}^4\frac{d_j}{\ell^{j+1}}\right|
+ &\le \frac{C_0}{\ell^6}+\frac{C_1}{\ell^7}.\label{eq:r9loss}
+\end{align}
+\end{theorem}
+\begin{proof}
+For each generator, the fifth derivative is $\langle Y_i,L_i e^{tL_i}X_i\rangle$. Subtract the two expressions, inserting the differences of $Y$, $L$, the semigroup, and $X$ sequentially. By the contraction bound and Duhamel's identity, $\|e^{tL_1}-e^{tL_0}\|_\pi\le t\bar\delta$. Cauchy--Schwarz gives $|g^{(5)}(t)|\le C_0+C_1t$. Integrate Taylor's integral remainder once to bound $G$, or integrate it against $e^{-\ell t}$ using $\int_0^\infty e^{-\ell t}t^m/m!\,dt=\ell^{-m-1}$. All integrals converge; the polynomial bounds also suffice for every $\ell>0$.
+\end{proof}
+
+For the full numerical target, exact arithmetic gives $C_0<2.407070\,10^{13}$ and $C_1<6.065971\,10^{15}$ in the corresponding powers of inverse microseconds. Table~\ref{tab:r9gate} gives outward-rounded enclosures. In particular, at $T=5\,10^{-7}\,\mu$s (0.5 ps) the original, unmodified model has a strictly positive finite-time singlet-product yield contrast. It is a mathematical witness of a time-tagged response, not a prediction of detectable subpicosecond biology. The magnitude is too small to make this bound an experimental sensitivity claim. At $\ell=10^7\,\mu\mathrm{s}^{-1}$ the modified total yield has positive contrast, while at $10^{10}\,\mu\mathrm{s}^{-1}$ it is negative; continuity and rational bisection certify at least one zero in $[7.7500000,7.7578125]\,10^9\,\mu\mathrm{s}^{-1}$. The sign reversal at extreme loss is dominated by binary64-scale moments and is not a physical resonance. The unmodified total contrast $D(0)$ remains uncertified: the remainder in (\ref{eq:r9loss}) is not useful at $\ell=0$.
+
+\begin{table}[ht]\centering\small
+\caption{Certified original-rate gates and modified-loss integrals. All bounds are for the full numerical proxy; units of $T$ and $\ell$ are $\mu$s and $\mu$s$^{-1}$, respectively. Endpoints rounded outward.}\label{tab:r9gate}
+\begin{tabular}{lll}\toprule
+Observable & setting & certified interval\\\midrule
+$G(T)$ & $10^{-11}$ & $[-1.0738800,-1.0738798]10^{-47}$\\
+$G(T)$ & $10^{-9}$ & $[2.1514500,2.1581364]10^{-41}$\\
+$G(T)$ & $10^{-7}$ & $[2.8945721,3.5632050]10^{-31}$\\
+$G(T)$ & $5\,10^{-7}$ & $[4.8668299,15.3143679]10^{-28}$\\
+$D(\ell)$ & $10^7$ & $[1.4676586,6.2819188]10^{-29}$\\
+$D(\ell)$ & $10^8$ & $[3.6334430,4.1148582]10^{-34}$\\
+$D(\ell)$ & $10^{10}$ & $[-2.5728286,-2.5680144]10^{-44}$\\\bottomrule
+\end{tabular}\end{table}
+
+\subsection{Time-resolved Gaussian readout and the limits of integrated detection}
+Extend each nonnegative singlet time density by zero to the negative real axis. It is integrable by transient probability conservation. A direction-independent Gaussian timing instrument of finite standard deviation $\sigma>0$ maps the density difference to $g_\sigma=G_\sigma*g$. This is a genuine Gaussian geometry operation, not an assumption of Gaussian spin dynamics.
+\begin{proposition}[Injectivity of finite Gaussian timing blur]
+For the certified numerical target, $g_\sigma\not\equiv0$ for every finite $\sigma>0$. Thus there exists a finite time interval with different time-tagged singlet probabilities for the two directions, even if their eventual total singlet probabilities coincide.
+\end{proposition}
+\begin{proof}
+The Gaussian Fourier transform is $\exp(-\sigma^2\omega^2/2)$ and is nonzero everywhere. If the convolution vanished identically, the Fourier transform of $g$ would vanish, and injectivity of the Fourier transform on $L^1(\mathbb R)$ would imply $g=0$ almost everywhere, contrary to the certified fourth derivative and continuity for positive time. The convolution is continuous; a nonzero point implies a finite neighboring interval of fixed sign and nonzero integral. Normalized convolution preserves the total integral by Fubini, so it cannot establish the sign of $D(0)$ or restore information discarded by integrating over all times.
+\end{proof}
+The time-tag distribution together with the complementary product outcomes defines a normalized probability measure. Its total variation distance between directions is at least the absolute difference of any gate probability. A detector that reports only total product identity is a coarse graining, so its information cannot exceed that of the time-tagged detector. Conversely, injection of an arbitrary reporter, neural transducer, finite-bin detector or signal-dependent timing kernel is not implied by this proposition. An experimentally accessible contrast and a calibrated reporter must be established independently. The tiny gate bound in Table~\ref{tab:r9gate} is not a credible lower bound on biological performance at accessible time scales. In particular, taking a nominal 95\% error guarantee from independent bounded counts using the positive gate lower bound leads to an impractically enormous sufficient sample count, not evidence of attainable biological readout.
+
+\subsection{Source discrepancy: exact rounding compatibility}
+The public turtle duration and percentage tables remain inconsistent. We test a precise, limited explanation: each printed duration is an independently nearest-rounded value at resolution 0.01 s; each printed percentage is a nearest-rounded value of $100(r/u-1)$ at its printed precision. Let $e=0.005$ s. For positive $u-e$, the possible unrounded percentage lies in
+\begin{equation}
+\left[100\left(\frac{r-e}{u+e}-1\right),\quad
+100\left(\frac{r+e}{u-e}-1\right)\right].
+\end{equation}
+Compare this closed interval to the percentage's printed-precision interval. The intervals are rational and their intersection can be tested exactly. Reanalysis of the 78 previously source-audited rows finds 52 incompatible (cohort counts 7,13,15,10,7 for 2017, 2018, 2019, spring 2020 and fall 2020). All nine sign mismatches remain inconsistent under the duration rounding ranges. This rejects ordinary rounding as a complete explanation under the specified formula, but neither establishes which data file is correct nor excludes a different aggregation or source version. No new animal data were collected. The per-row exact gap and source provenance are retained.
+
+\subsection{Native measurements and remaining reproducibility obligations}
+The 2025 fourteen-nucleus study \cite{dynamic} explicitly uses dynamic hyperfine and dipolar input traces; an Oxford repository copy confirms the article metadata, and the article describes examples of MolSpin inputs in its supplement. The supplement DOI and Figshare resource query were not accessible in this pass. The exact tensor series, model geometry, processing scripts and trajectory hashes are still absent. The 2026 MolSpin tutorial dataset \cite{molspintutorial} is a useful public implementation reference but does not establish that the native fourteen-spin calculation has been reproduced. A recent experimental report demonstrates optical readout and RF manipulation of radical-pair spin chemistry in flavoproteins \cite{meng2026}. It supports a spectroscopy interface for controlled reporter calibration, not evidence that the present proxy is an in-vivo compass. Native receptor identification requires separately measured orientation distributions, reaction time distributions, reporter response, relaxation and receptor-specific interventions with rescue; the existing factorial experiment remains the appropriate causal test. The four geometry modules are retained only in their mathematically justified roles. No new external specialist solver was required for these integer, rational and sparse local computations, no external execution was claimed and no private data were uploaded. The original full integral $D(0)$, fourteen-nucleus reproduction and causal biological closure remain open.

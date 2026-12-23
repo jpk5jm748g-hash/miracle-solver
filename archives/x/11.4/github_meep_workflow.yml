@@ -1,0 +1,62 @@
+name: Standard 3D dielectric-ring FDTD benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/standard-meep-3d.yml'
+permissions:
+  contents: read
+jobs:
+  fdtd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: meep-bench
+          create-args: >-
+            python=3.12
+            pymeep
+            numpy
+            -c conda-forge
+          init-shell: bash
+          cache-environment: false
+      - name: Generic paired dielectric annuli in vacuum
+        shell: bash -el {0}
+        run: |
+          OMP_NUM_THREADS=1 python - <<'PY'
+          import meep as mp
+          import numpy as np, json, platform
+          print("ENV", platform.python_version(), getattr(mp,"__version__","unknown"), np.__version__)
+          for res in (14,18,22):
+              # Dimensionless public solver benchmark; not a calibrated device.
+              geometry=[]
+              for xc,loss in ((-1.08,0.02),(1.08,0.0)):
+                  center=mp.Vector3(xc,0,0)
+                  geometry.extend([
+                      mp.Cylinder(radius=1,height=.5,center=center,
+                         material=mp.Medium(index=3.4,D_conductivity=loss)),
+                      mp.Cylinder(radius=.7,height=.5,center=center,material=mp.air)])
+              sim=mp.Simulation(cell_size=mp.Vector3(5.8,3.6,2.4),
+                  geometry=geometry,boundary_layers=[mp.PML(.6)],
+                  sources=[mp.Source(mp.GaussianSource(.60,fwidth=.4),
+                      component=mp.Ey,center=mp.Vector3(-1.93,0,0))],
+                  resolution=res,dimensions=3)
+              ha=mp.Harminv(mp.Ey,mp.Vector3(-1.93,0,0),.60,.4)
+              hb=mp.Harminv(mp.Ey,mp.Vector3(1.93,0,0),.60,.4)
+              peaks=[0.,0.]; samples=[0]
+              def sample(s):
+                  samples[0]+=1
+                  for k,p in enumerate((-1.93,1.93)):
+                      vals=[abs(s.get_field_point(c,mp.Vector3(p,0,0)))**2
+                          for c in (mp.Ex,mp.Ey,mp.Ez,mp.Hx,mp.Hy,mp.Hz)]
+                      peaks[k]=max(peaks[k],sum(vals))
+              sim.run(mp.at_every(.5,sample),mp.after_sources(ha),mp.after_sources(hb),until_after_sources=150)
+              modes=lambda h:[{"f":float(m.freq),"decay":float(m.decay),
+                "Q":float(m.Q),"error":float(abs(m.err))} for m in h.modes]
+              result={"resolution":res,"samples":samples[0],"peak_field_squared":peaks,
+                 "left_modes":modes(ha),"right_modes":modes(hb)}
+              assert samples[0]>0 and all(np.isfinite(peaks)) and min(peaks)>0
+              print("FDTD_RESULT",json.dumps(result,allow_nan=False),flush=True)
+              sim.reset_meep()
+          print("FDTD_EXECUTION_PASS")
+          PY

@@ -1,0 +1,186 @@
+\section{Exact duality and constructive local testing for diagonal energy predicates}\label{sec:r52}
+\noindent\textbf{Mathematical scope.} We treat every real-valued diagonal target on the Boolean cube, including the OR-projector minimax problem. We retain the precise physical resource model: an explicit finite hypergraph of allowed supports, equal-weight lists of positive contractions, and operator-norm error over the \emph{entire} Hilbert space. The optimization permits noncommuting terms. The main conclusions are an exact primal--dual characterization, an exact deterministic polynomial-time compiler for permutation-invariant targets at fixed locality, and sharp analytic tests for parity and Hamming thresholds. They do not assume or establish QMA-hard constant-relative-gap amplification.
+
+\subsection{Universal positive-local quantum minimax duality}
+\begin{definition}[Local normalized minimax error]\label{def:r52minimax}
+Fix a nonempty family $\mathcal E\subseteq 2^{[n]}$ and a function $f:\{0,1\}^n\to[0,1]$. Write
+\begin{equation}\label{eq:r52target}
+ F_f=\sum_{x\in\{0,1\}^n} f(x)|x\rangle\langle x|,
+ \qquad \epsilon_{\mathcal E}(f)=\inf_{M,(a_j,S_j)}\left\|F_f-\frac1M\sum_{j=1}^{M}a_j\right\|,
+\end{equation}
+where $M\ge1$, $0\preceq a_j\preceq I$, and $\operatorname{supp}(a_j)\subseteq S_j\in\mathcal E$. Each $a_j$ is permitted to be noncommuting and non-diagonal. For $S\in\mathcal E$ and $b\in\{0,1\}^S$, we use $x_S=b$ to denote the restricted word.
+\end{definition}
+\begin{theorem}[Exact primal LP, including noncommuting quantum checks]\label{thm:r52primal}
+The value~\eqref{eq:r52target} equals the following linear program:
+\begin{align}
+\text{minimize }&\epsilon,\label{eq:r52LP}\\
+\text{subject to } &p_S\ge0,\quad\sum_{S\in\mathcal E}p_S=1,\quad 0\le u_{S,b}\le p_S,\nonumber\\
+ &-\epsilon\le\sum_{S\in\mathcal E}u_{S,x_S}-f(x)\le\epsilon
+ \quad (x\in\{0,1\}^n),\qquad\epsilon\ge0.\nonumber
+\end{align}
+If all $f(x)$ are rational, the minimum is attained by a \emph{finite equal-weight} list of commuting diagonal positive contractions with rational entries. For general real data the displayed LP optimum still equals the infimum in~\eqref{eq:r52target}. The number of LP constraints is at most exponential in $n$; no general polynomial-time claim is made.
+\end{theorem}
+\begin{proof}
+Let $\mathcal D$ denote dephasing in the computational basis. It is the unitary average $\mathcal D(B)=2^{-n}\sum_{z\in\{0,1\}^n}Z^z BZ^z$. Thus $\mathcal D$ is positive, unital, fixes $F_f$, preserves the support of each $a_j$, and is contractive in operator norm. Consequently
+\[
+ \|\mathcal D(A)-F_f\|\le\|A-F_f\|,
+ \quad 0\preceq\mathcal D(a_j)\preceq I.
+\]
+For a diagonal list define $p_S$ to be the fraction of its summands assigned to support $S$ (an admissible summand supported on a smaller set may be assigned to any containing allowed $S$), and define $u_{S,b}$ as the sum of their local diagonal responses divided by $M$. Then $0\le u_{S,b}\le p_S$, $\sum_Sp_S=1$, and $A(x)=\sum_Su_{S,x_S}$. The operator norm of a diagonal matrix is the maximum absolute diagonal entry, giving all inequalities in~\eqref{eq:r52LP}. This proves that every physical list yields a feasible LP point of no larger error.
+
+Conversely, for any feasible point with $p_S>0$ set the local diagonal response to $u_{S,b}/p_S\in[0,1]$, extended by the identity outside $S$. The convex combination with weights $p_S$ has the prescribed diagonal and error $\epsilon$. Rational weights can be represented exactly by an equal-weight list using a common denominator and term repetition. Irrational weights can be approximated arbitrarily accurately by rational simplex weights while retaining the local contractions; therefore the infimum over finite lists equals the LP minimum. For rational $f$, rational linear-programming theory supplies an optimal rational vertex, so exact finite attainment follows. No noncommuting implementation can improve the optimum because of the first dephasing step.
+\end{proof}
+
+\begin{theorem}[Signed-measure dual and an exact witness certificate]\label{thm:r52dual}
+For any real signed function $\mu$ on $\{0,1\}^n$, let $\|\mu\|_1=\sum_x|\mu(x)|$, define the marginal $\mu_S(b)=\sum_{x:x_S=b}\mu(x)$, and write $z_+=\max(z,0)$. Then
+\begin{equation}\label{eq:r52dual}
+ \boxed{\quad
+ \epsilon_{\mathcal E}(f)=
+ \max_{\|\mu\|_1\le1}\left\{
+ \sum_x\mu(x)f(x)
+ -\max_{S\in\mathcal E}\sum_{b\in\{0,1\}^S}\bigl(\mu_S(b)\bigr)_+
+ \right\}.\quad}
+\end{equation}
+The maximum is attained. Every admissible $\mu$ provides a certified universal lower bound on the operator-norm error of \emph{all} positive local lists.
+\end{theorem}
+\begin{proof}
+Let $C_{\mathcal E}$ be the compact convex set of diagonal response functions representable by real support weights $p_S$ and local responses in $[0,1]$. For a fixed signed measure $\mu$, the support function of this convex set is
+\begin{align*}
+ \sup_{g\in C_{\mathcal E}}\sum_x\mu(x)g(x)
+ &=\max_{S\in\mathcal E}\sup_{0\le a(b)\le1}
+ \sum_b\mu_S(b)a(b)\\
+ &=\max_{S\in\mathcal E}\sum_b(\mu_S(b))_+.
+\end{align*}
+The dual representation $\|f-g\|_\infty=\max_{\|\mu\|_1\le1}\sum_x\mu(x)(f(x)-g(x))$ and finite-dimensional compact-convex minimax yield
+\[
+ \min_{g\in C_{\mathcal E}}\|f-g\|_\infty
+ =\max_{\|\mu\|_1\le1}
+ \left[\sum_x\mu(x)f(x)-\sup_{g\in C_{\mathcal E}}\sum_x\mu(x)g(x)\right].
+\]
+Insert the calculated support function and Theorem~\ref{thm:r52primal}. Both optimization domains are compact, so the maximum is attained. In particular, the signed witness is independent of whether the original positive quantum terms commute.
+\end{proof}
+
+\begin{corollary}[Sharp global-OR dual certificate]\label{cor:r52or}
+For $f(x)=\mathbf1_{x\ne0^n}$, define the fractional covering rate $t_{\mathcal E}=\max_{p\in\Delta(\mathcal E)}\min_i\sum_{S\ni i}p_S$. Then the dual~\eqref{eq:r52dual} gives exactly
+\begin{equation}\label{eq:r52recover}
+ \epsilon_{\mathcal E}(f)=\frac{1-t}{2-t}.
+\end{equation}
+\end{corollary}
+\begin{proof}
+Finite incidence-matrix minimax gives a distribution $y\in\Delta([n])$ with $y(S)\le t$ for every $S$. Put $\alpha=(2-t)^{-1}$, $\beta=(1-t)/(2-t)$, and take the signed cube measure
+\[
+ \mu=\alpha\sum_{i=1}^{n}y_i\delta_{e_i}-\beta\delta_{0^n}.
+\]
+Its total variation is $\alpha+\beta=1$. For any $S$, the marginal at the zero pattern equals $\alpha(1-y(S))-\beta=\alpha(t-y(S))\ge0$, and its nonzero singleton marginals sum to $\alpha y(S)$. Thus $\sum_b(\mu_S(b))_+=\alpha t$ for \emph{every} allowed $S$. On the other hand $\sum_x\mu(x)f(x)=\alpha$. Formula~\eqref{eq:r52dual} gives the lower bound $\alpha(1-t)=(1-t)/(2-t)$; to attain it, choose a distribution $p$ with every vertex inclusion probability at least $t$ and set $a_S=\epsilon I+(1-\epsilon)O_S$, where $\epsilon=(1-t)/(2-t)$ and $O_S=I-\prod_{i\in S}|0\rangle\langle0|_i$ (identity outside $S$). The vacuum energy is $\epsilon$, and every nonzero word has energy in $[1-\epsilon,1]$. Rational optimal $p$ yields a finite equal-weight list by repetition. This proves equality.
+\end{proof}
+
+\subsection{Exact parity certification and shallow-encoding resource theorem}
+\begin{theorem}[Global parity has exact error one half at any proper locality]\label{thm:r52parity}
+Suppose every $S\in\mathcal E$ is a proper subset of $[n]$. With
+\[
+ F_{\mathrm{odd}}=\frac12\left(I-\bigotimes_{i=1}^{n}Z_i\right)
+ =\sum_{|x|\ \mathrm{odd}}|x\rangle\langle x|,
+\]
+with $f_{\mathrm{odd}}(x)=\mathbf1_{|x|\,\mathrm{odd}}$, we have the exact all-state result
+\begin{equation}\label{eq:r52parity}
+ \boxed{\quad\epsilon_{\mathcal E}(f_{\mathrm{odd}})=\frac12.\quad}
+\end{equation}
+This is attained by $A=I/2$ (one positive zero-local term), and no noncommuting restricted-support list can do better.
+\end{theorem}
+\begin{proof}
+Put $\mu(x)=2^{-n}(-1)^{|x|+1}$. Then $\|\mu\|_1=1$ and $\sum_x\mu(x)\mathbf1_{|x|\,\mathrm{odd}}=1/2$. For each proper $S$, at least one omitted site can be flipped without changing $x_S$, so every signed marginal $\mu_S(b)$ vanishes exactly. The right side of~\eqref{eq:r52dual} is therefore at least $1/2$. The constant positive contraction $I/2$ has distance exactly $1/2$, proving equality.
+\end{proof}
+\begin{corollary}[Sharp encoding light-cone requirement for parity]\label{cor:r52encoded}
+Let $U$ be a depth-$d$ circuit of pairwise-disjoint two-qubit gate layers on $n$ qubits, and let $\widetilde F=U F_{\mathrm{odd}}U^\dagger$. If $A$ is any normalized positive sum of $k$-local terms and $k2^d<n$, then
+\begin{equation}\label{eq:r52encparity}
+ \boxed{\quad\|A-\widetilde F\|\ge\frac12.\quad}
+\end{equation}
+Consequently $\|A-\widetilde F\|<1/2$ requires $k2^d\ge n$. If gates are nearest-neighbor on a cubic three-torus, the stronger geometry-dependent requirement is $k(2d+1)^3\ge n$. No extra input ancillas or general non-isometric encoders are covered by this corollary.
+\end{corollary}
+\begin{proof}
+Conjugate every physical local term by $U^\dagger$. In a disjoint two-qubit layer the backward light cone of any site increases by at most a factor two. The conjugate of a $k$-site term thus has support at most $k2^d$. If this is smaller than $n$, Theorem~\ref{thm:r52parity} applies to $U^\dagger A U$, and unitary invariance of the norm gives~\eqref{eq:r52encparity}. Under nearest-neighbor $T^3$ gates, the backward cone from a site lies in a graph ball of radius $d$ and hence in a coordinate cube containing at most $(2d+1)^3$ sites; union over at most $k$ sites proves the toroidal bound.
+\end{proof}
+
+\subsection{Polynomial-size exact compiler for permutation-invariant diagonal targets}
+\begin{theorem}[Exact symmetric $k$-local LP and polynomial-size realization]\label{thm:r52symmetric}
+Suppose the allowed support family is \emph{exactly} the family of all $k$-subsets of $[n]$, with $1\le k\le n$ (individual checks may have smaller actual support), and $f(x)=f_{|x|}$ depends only on Hamming weight. Define
+\[
+ B_{n,k}(w,j)=\frac{\binom wj\binom{n-w}{k-j}}{\binom nk}
+ \quad(0\le w\le n,\ 0\le j\le k),
+\]
+with out-of-range binomial coefficients equal to zero. The exact noncommuting quantum minimax value is the optimum of
+\begin{equation}\label{eq:r52symmetricLP}
+ \boxed{\quad \min_{0\le a_0,\ldots,a_k\le1,\ \epsilon\ge0}\ \epsilon
+ \quad\text{subject to}\quad
+ \left|\sum_{j=0}^{k}B_{n,k}(w,j)a_j-f_w\right|\le\epsilon
+ \ (0\le w\le n).\quad}
+\end{equation}
+Every optimum is attained with exactly $M=\binom nk$ diagonal positive $k$-local terms: one identical count-dependent response per allowed $k$-subset. For fixed $k$ and rational $f_w$, the optimum, the rational local matrices, and the entire explicit Hamiltonian list are computable in deterministic time polynomial in $n$ and the input bit length.
+\end{theorem}
+\begin{proof}
+Dephase any normalized implementation as in Theorem~\ref{thm:r52primal}. Average its response over the permutation group $S_n$. Because the target and the family of all $k$-supports are permutation invariant, this averaging does not increase the uniform norm error, preserves positivity, and yields an admissible convex mixture. The induced primal LP point is permutation invariant: its support weight is uniform on all $k$-subsets, and its local response depends only on $j$, the number of ones among the chosen $k$ bits. Denote that response by $a_j\in[0,1]$. In a global word of Hamming weight $w$, a uniform $k$-subset sees exactly $j$ ones with hypergeometric probability $B_{n,k}(w,j)$; hence the diagonal response is the expression in~\eqref{eq:r52symmetricLP}. Conversely, for each $k$-subset $S$ place the diagonal contraction whose eigenvalue on a word $b$ is $a_{|b|}$. Averaging the $\binom nk$ resulting terms gives exactly the prescribed $B_{n,k}$ response and so realizes every feasible LP point. There are $k+2$ optimization variables, $2(n+1)+2(k+1)$ elementary inequalities and rational coefficients of polynomial bit length. Standard exact rational LP algorithms and writing out $\binom nk=O(n^k)$ local matrices give the claimed polynomial complexity for fixed $k$.
+\end{proof}
+
+\begin{theorem}[Sharp closed form for all one-local Hamming thresholds]\label{thm:r52threshold}
+For $1\le s\le n$ define $f_s(x)=\mathbf1_{|x|\ge s}$ and set $\mathcal E=\{\{i\}:1\le i\le n\}$. Write $\epsilon_{n,1}(f_s)=\epsilon_{\mathcal E}(f_s)$. Let
+\[
+ D_{n,s}=\max\{2s-1,\ 2(n-s)+1\}.
+\]
+Then the exact noncommuting all-state minimax error is
+\begin{equation}\label{eq:r52threshold}
+ \boxed{\quad \epsilon_{n,1}(f_s)=\frac{D_{n,s}-1}{2D_{n,s}}.\quad}
+\end{equation}
+It is attained by $n$ identical one-qubit response functions, with local values $(a_0,a_1)$ equal to
+\begin{equation}\label{eq:r52thresholdresponse}
+ (a_0,a_1)=\begin{cases}
+ (1-n/D_{n,s},\ 1),&2s-1\le n,\\
+ (0,\ n/D_{n,s}),&2s-1\ge n.
+ \end{cases}
+\end{equation}
+The formulas agree in the equality case.
+\end{theorem}
+\begin{proof}
+Theorem~\ref{thm:r52symmetric} with $k=1$ reduces any implementation without loss to an affine response $g(w)=a+bw$, with $0\le a\le1$ and $0\le a+nb\le1$. If $b<0$, then $g(s)\le g(s-1)$ and the minimax error is at least $1/2$; $A=I/2$ already attains $1/2$, so an optimum may be chosen with $b\ge0$. If its error is $\epsilon$, then $g(s-1)\le\epsilon$ and $g(s)\ge1-\epsilon$, hence $b\ge1-2\epsilon$. Positivity at $w=0$ gives $g(s-1)\ge(s-1)b$, implying
+\[
+ \epsilon\ge\frac{s-1}{2s-1}.
+\]
+The upper contraction bound at $w=n$ gives $1-g(s)\ge(n-s)b$ and so
+\[
+ \epsilon\ge\frac{n-s}{2(n-s)+1}.
+\]
+Taking the larger of these two bounds yields~\eqref{eq:r52threshold}. If $2s-1\le n$, use the first line of~\eqref{eq:r52thresholdresponse}; the average has $g(w)=1-(n-w)/D_{n,s}$, with $g(s-1)=\epsilon$, $1-g(s)=\epsilon$, and $0\le g(0)\le g(n)\le1$. If $2s-1\ge n$, use the second line; then $g(w)=w/D_{n,s}$ and the same two errors are $\epsilon$. Monotonicity shows no other Hamming layer has larger error. Both constructions use exactly $n$ normalized positive one-site terms.
+\end{proof}
+
+\begin{table}[htbp]\centering\small
+\caption{Exact rational optimal positive-local realizations of Hamming thresholds. Each local $k$-site term assigns response $a_j$ when its selected support contains $j$ ones. The lower bounds are independently certified by the primal--dual LP of Theorems~\ref{thm:r52primal}--\ref{thm:r52dual}; the displayed responses attain them.}\label{tab:r52threshold}
+\begin{tabular}{ccclc}\toprule
+$n$&$k$&$s$&$(a_0,\ldots,a_k)$&Optimal error\\\midrule
+$6$&$2$&$3$&$(0,11/17,1)$&$7/17$\\
+$7$&$2$&$4$&$(0,1/2,1)$&$3/7$\\
+$8$&$3$&$4$&$(0,2/9,1,1)$&$17/42$\\\bottomrule
+\end{tabular}
+\end{table}
+\noindent\textbf{Independent exact lower-bound certificates for Table~\ref{tab:r52threshold}.} Let $g_w$ denote the mean energy of the uniform $k$-support list at global Hamming weight $w$, and let $\epsilon$ denote its uniform approximation error. At $(n,k,s)=(6,2,3)$ the local bounds $0\le a_0$, $a_2\le1$ imply $8g_3-9g_2\le1$, hence $8(1-\epsilon)-9\epsilon\le1$ and $\epsilon\ge7/17$. For $(7,2,4)$, $g_4-g_3=(a_2-a_0)/7\le1/7$, hence $\epsilon\ge3/7$. For $(8,3,4)$, $5g_4-4g_3=(-20a_0+60a_2+16a_3)/56\le19/14$, giving $\epsilon\ge17/42$. The listed local responses attain all three bounds exactly. These rational certificates do not depend on numerical LP tolerances.
+
+\subsection{Exact four-geometry interpretation and QMA interface}\label{subsec:r52interface}
+\noindent\textbf{Gaussian.} For every local OR projector $O_S$ and every $\alpha>0$, functional calculus gives
+\[
+ O_S=\frac{I-e^{-\alpha O_S}}{1-e^{-\alpha}}.
+\]
+This identity preserves the support $S$ and does not by itself amplify any energy-density promise.\quad
+\textbf{$T^3$ and solid torus.} The explicitly allowed supports $\mathcal E$ encode local checks on a periodic cubic lattice or a solid-torus core. A change of physical connectivity changes the primal and dual LP via the actual support incidence, not via a topological slogan.\quad
+\textbf{M\"obius.} Boolean M\"obius inversion relates each diagonal local response to its local monomial coefficients, while a seam permutation induces a bijection of supports and bitstrings and therefore leaves the corresponding minimax value invariant after relabeling the target. A seam that physically changes the allowed support family requires a new LP.
+
+If the target is conjugated by a known depth-$d$ quantum circuit, Theorem~\ref{cor:r52encoded} quantifies the resulting support expansion for parity, and direct conjugation of a constructed $k$-local list gives a positive $(k2^d)$-local list for any diagonal target. This is a precise simulation handoff but is not a uniform fixed-$k$ constructor for arbitrary QMA verifier inputs of growing depth. In particular, the full constant-normalized-gap QMA-hard Quantum PCP conjecture still requires a reduction that maintains constant locality, polynomial output, and a constant all-state energy-density separation, none of which follows merely from diagonal pinching, an exact Boolean dual, or a strong spectral filter.
+
+\begin{center}\small
+\begin{tabular}{p{.69\linewidth}p{.22\linewidth}}\toprule
+Mathematical statement & Proof status\\\midrule
+General diagonal-target quantum minimax and exact signed dual & CLOSED\\
+Exact rational finite implementation of rational targets & CLOSED (list length unrestricted)\\
+Arbitrary Hamming-symmetric target, fixed-$k$ polynomial compiler & CLOSED\\
+Closed formula for one-local Hamming threshold, any $n,s$ & CLOSED\\
+Parity $1/2$ minimax and bounded-depth light-cone bound & CLOSED\\
+Arbitrary QMA-hard constant-density bounded-locality reduction & NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}

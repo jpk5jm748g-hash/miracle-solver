@@ -1,0 +1,70 @@
+\section{R10: deterministic full-lifetime residual enclosure and apparatus blueprint}
+\label{sec:r10}
+The unresolved target is the original R9 two-conformation, eight-nucleus, full-lifetime contrast, without additional decay or an ultrashort gate. Both field directions retain their original rates. This section constructs a deterministic alternative to stochastic trajectories. It gives nontrivial bounds on the two complete integrated probabilities and their difference, but does not establish the sign of that difference. The R9 numerical target is not an experimentally identified native protein.
+
+\subsection{Exact dissipative energy ball}
+Let $\tau(X)=\tr(X)/d$, $b=(4P_S,0)$, $F=(k_{S,0}P_S,k_{S,1}P_S)$ and $A=-\Lop$ on the two Hermitian blocks. The normalization is $X=d\rho$; the lifetime-integrated probability is $p=\sum_s\tau(F_s[A^{-1}b]_s)$. Define the real forward inner product $\langle x,y\rangle_\pi=\sum_s\tau(x_sy_s)/\pi_s$, its effect dual norm with weights $\pi_s$, and the unweighted forward--effect pairing $[v,x]=\sum_s\tau(v_sx_s)$. For the R9 switching rates, $\pi=(3/11,8/11)$. The switching form is nonnegative for $A$ by detailed balance. The Hamiltonian commutator is skew-adjoint in this weighted space. The reaction loss form is at least $k_*=7/10$ times the squared norm; indeed $\tau(X\{K,X\}/2)=\tau(KX^2)\ge k_*\tau(X^2)$ for Hermitian $X$. The local Hermitian Lindblad jump forms are nonnegative for $A$.
+
+For each nuclear spin-$1/2$ the local tensor ranks $l=0,1$ have decay rates $0,3/20$; for spin 1 the ranks $l=0,1,2$ have decay rates $0,3/20,9/20$. For the two electron Pauli bases the transverse components decay at rates $1/5,3/10$ respectively; the identity and longitudinal components have rate zero. These are the declared R9 rates, not measured ones. In the tensor-product basis let $D_0$ be diagonal with entries $k_*+$ the sum of all local decay rates. It is positive and identical on the two blocks. Thus
+\begin{equation}\label{eq:r10coerc}
+\langle z,Az\rangle_\pi\ge\|D_0^{1/2}z\|_\pi^2.
+\end{equation}
+This inequality includes all nuclear-correlation orders, not only the projected ones. In finite dimension it implies invertibility of $A$ and of its dual. The program checks the local decay eigenvalues directly using integer-valued matrices, including all rank-two modes.
+
+\begin{theorem}[Residual energy ball and two-sided yield enclosure]\label{thm:r10ball}
+For arbitrary Hermitian trial blocks $x,y$, set $r=b-Ax$, $s=F-A^\dagger y$, where the dagger is taken with respect to the forward--effect pairing. Then
+\begin{align}
+p&\in[c-R,c+R],\\
+c&=[F,x]+[y,r]+\tfrac12[s,D_0^{-1}r],\label{eq:r10center}\\
+R&=\tfrac12\|D_0^{-1/2}s\|_{\pi,*}\|D_0^{-1/2}r\|_\pi.\label{eq:r10radius}
+\end{align}
+The statement holds with the full residuals even when the trial solve is inaccurate or unfinished.
+\end{theorem}
+\begin{proof}
+Let $e=A^{-1}b-x=A^{-1}r$. Coercivity gives $\|D_0^{1/2}e\|_\pi^2\le\langle e,r\rangle_\pi$. Completing the square yields
+\[
+\|D_0^{1/2}(e-\tfrac12D_0^{-1}r)\|_\pi^2\le\tfrac14\|D_0^{-1/2}r\|_\pi^2.
+\]
+The error identity is $p=[F,x]+[y,r]+[s,e]$. Pair the energy ball with $s$ using weighted Cauchy--Schwarz. The center shift and the radius follow. No positivity of trial matrices is needed. Unlike an ordinary two-residual estimate this construction uses the midpoint shift and a factor one half. It is a deterministic bound, not a confidence interval. The square-root bound in the implementation is rounded upward with integer square roots.
+\end{proof}
+
+\subsection{Nuclear-support hierarchy and arithmetic verification}
+Use orthogonal local Hermitian bases. For spin-$1/2$ choose the identity and three Pauli matrices. For spin 1, put $X_{ij}=|i\rangle\langle j|+|j\rangle\langle i|$ and $Y_{ij}=-i|i\rangle\langle j|+i|j\rangle\langle i|$ in the ordered spin basis. The nine matrices are
+\begin{align*}
+&I_3,\ X_{01}+X_{12},\ Y_{01}+Y_{12},\ \operatorname{diag}(1,0,-1),\\
+&X_{01}-X_{12},\ Y_{01}-Y_{12},\ X_{02},\ Y_{02},\ \operatorname{diag}(1,-2,1).
+\end{align*}
+The first four modes have ranks zero and one; the last five have rank two. All entries are Gaussian integers. Orthogonality and local dissipator action are verified exactly. For a product basis element $B_\alpha$, its normalized squared norm $w_\alpha=\tau(B_\alpha^2)$ is a rational product of single-site norms. With the electron pair unrestricted, retain at most $m$ nonidentity nuclear factors. The two-environment dimension is
+\[
+n_m=32\sum_{j=0}^m[z^j](1+8z)^3(1+3z)^5.
+\]
+The dimensions are $32,1280,21824,208128$ at $m=0,1,2,3$. The maximum $m=8$ gives exactly $2d^2=23887872$ real Hermitian coordinates.
+
+To certify against the frozen R9 binary64-derived target, construct an auxiliary Hamiltonian from scalar, one-site, electron--electron and electron--nucleus terms, with coefficients on the $2^{-20}$ grid. The floating-point projection and rounding select the auxiliary input only. Its Gaussian-integer sparse matrix, after scaling by $2^{20}$, is checked against the exact Hermitian part of every frozen input using rational row sums. The largest per-conformation row differences for the parallel and transverse targets are respectively $1.411\,10^{-5}$ and $1.543\,10^{-5}\,\mu\mathrm{s}^{-1}$ (rounded upward). In particular the true yield differs from that of the auxiliary local model by at most $\max_s\|\delta h_s\|/k_*$: Duhamel's formula in the trace-preserving product-sink dilation bounds the trace distance by $\int_0^\infty\max_s\|\delta h_s\|e^{-k_*t}dt$. The product measurement cannot increase that distance. The exact allowances in the numerical tables are approximately $2.015\,10^{-5}$ and $2.204\,10^{-5}$ in probability. This treatment includes the nonlocal assembly-scale residual of the original input, rather than silently discarding it.
+
+Every local commutator or anticommutator transfer is calculated by the trace formula in the orthogonal basis; its rational transfer coefficients are independently reconstructed on a common integer scale. All auxiliary Hamiltonian terms change the nuclear support count by at most one; the reaction and switching terms do not increase it, and the relaxation is diagonal. Consequently the full residual of a trial in order $m$ is supported in order $m+1$, with exactly zero coordinates elsewhere. The code forms the rectangular generator to that entire output space and includes all its rows. A calculation restricted to only the retained rows would not be an error certificate.
+
+The rectangular matrix has a common integer scale $720\cdot2^{20}$. Candidate coefficients are rounded to a $2^{-20}$ grid and the residual vectors are obtained by integer sparse matrix multiplication. Bounds on each row sum times the largest coefficient, plus the source term, prevent signed 64-bit overflow. Norms and cross-pairings are evaluated as Python integer sums and rational fractions. Thus finite precision in the candidate least-squares iteration does not enter the certificate beyond the exact residual. R10 uses ordinary local numerical linear algebra to choose trial vectors, not an external specialist solver. Candidate arrays, frozen input hashes, all exact fractions, program versions and actual logs accompany the archive. The signed-integer transfer identity checks were executed for the final repeated calculation.
+
+\subsection{Full-lifetime numerical enclosures at the original rates}
+The projected Galerkin solve was first attempted at orders zero and one. Its omitted-row residuals are enormous: for the parallel order-one calculation the ordinary product-norm radius exceeds 598 and even the dissipation-weighted product radius exceeds 320. The probability interval is trivial. This unsuccessful path is retained in the archive. It motivates least-squares minimization over the full rectangular residual, with the row weights of $D_0^{-1}$ and the forward or dual stationary weights. Column equilibration helps the candidate solve; the subsequent exact residual computation is independent of its convergence criterion. At order two the iterative candidate reaches the specified 250-iteration limit. The residual theorem is valid for these nonconverged trial vectors.
+
+\begin{table}[ht]\centering\small
+\caption{Deterministic original-target lifetime-integrated probability enclosures. Displayed endpoints rounded outwards; exact rational endpoints are in the JSON. The contrast is transverse minus parallel.}\label{tab:r10res}
+\begin{tabular}{rrrr}\toprule
+Order & Parallel $p$ & Transverse $p$ & Contrast\\\midrule
+0 & $[0.017310,1]$ & $[0.017360,1]$ & $[-0.982640,0.982690]$\\
+1 & $[0.154886,0.828990]$ & $[0.154895,0.828945]$ & $[-0.674094,0.674058]$\\
+2 & $[0.204068,0.647003]$ & $[0.204093,0.646843]$ & $[-0.442909,0.442774]$\\\bottomrule
+\end{tabular}
+\end{table}
+The order-two center difference is about $-6.746\,10^{-5}$. It is not a certified point prediction: the radius is much larger. The true integrated contrast is therefore enclosed by an interval of width less than 0.886 instead of the elementary width 2. This excludes large contrasts but does not establish detectability by total product identity or the direction of the effect. Time-resolved detectability in the declared finite model was proved in R8--R9 and is unaffected. No global sign is inferred from the sequence of centers or from previous stochastic samples. The hierarchy is exhaustive at order eight in principle, but that full solve has not been executed. A higher support order or a different preconditioned full-residual trial may narrow the enclosure, yet no numerical convergence rate is claimed from the three measured orders.
+
+\subsection{Four-geometry experimental implementation}
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{r10_blueprint.pdf}
+\caption{R10 conceptual, dimensioned geomagnetic test bench and readout-chain blueprint. All dimensions and currents are design values, not hardware measurements. The projected coil drawing is schematic rather than a mechanical assembly or a fabrication drawing.}\label{fig:r10blueprint}
+\end{figure}
+The molecular bench uses a nominal $R=0.25$ m and $N=100$ turns per circular coil, Helmholtz separation $R$. The ideal thin-loop gain at the center is $(4/5)^{3/2}\mu_0N/R=359.671\,\mu$T/A, hence a $50\,\mu$T field increment requires $0.139016$ A. Independent bipolar drivers cancel ambient field and generate calibrated directions. Real nested coil pairs must have mechanical clearance (e.g., staggered radii with each separation equal to its own radius), with gains recalculated and measured; equal nominal radii do not establish a mechanically buildable three-axis arrangement. Coil heating, resistance, RF pickup, finite winding thickness and field homogeneity require measurement. Field mapping and simultaneous optical/thermal logging are necessary before applying these gains to a protein assay. Three independent periodic drive phases, when used, have a $T^3$ parameter domain; the static physical orientation remains in $SO(3)$ rather than being identified with $T^3$. Gaussian error models require residual tests; the axial sign-reversal test is a $\mathbb Z_2$ line-bundle operation, not a physical singlet--triplet exchange. The solid-torus module describes winding supports, not a spatially uniform toroidal solenoid field. The optical readout must be independently calibrated for product identity and time response. The existing factorial molecular, cellular, and behavioral intervention and rescue protocol is retained. No new causal or in vivo outcome is implied by the drawing.
+
+The 2025 fourteen-nucleus paper \cite{dynamic} reports nuclear dimension 55296 and a stochastic propagation method for dynamic tensors; its article confirms that a supplement contains tables and example input files. The complete native tensor traces and processing inputs were not obtained in this pass, and the paper's full 14-nucleus result was not reproduced. The source mismatch between the two turtle tables also cannot be attributed to an unverified cause. R10 closes the energy-ball theorem, its exact finite-support implementation, and the stated original-target interval only. The full-lifetime sign, native tensor reproduction, source reconciliation and receptor-specific biological causal calibration remain open.

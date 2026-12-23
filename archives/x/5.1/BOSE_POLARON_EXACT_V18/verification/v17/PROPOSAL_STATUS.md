@@ -1,0 +1,1 @@
+The floating-point residual-minimization proposal is retained as exploratory work only. Its selected vector was separately tested at center -0.0004: approximate residual 0.00040141786857, insufficient for the desired negative-only enclosure. It is not used by the certificate. The actual outward interval calculation uses the inherited V11 trial, not this proposal.

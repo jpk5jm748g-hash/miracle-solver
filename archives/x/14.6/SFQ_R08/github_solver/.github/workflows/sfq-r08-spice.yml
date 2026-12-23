@@ -1,0 +1,38 @@
+name: SFQ R08 nominal receiver regression
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install missing solvers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ngspice python3-numpy
+      - name: Run and preserve raw inputs, environment and outputs
+        working-directory: code
+        run: |
+          mkdir -p ../r08-external
+          cp jtl_r08_receiver.cir verify_r08_spice.py ../r08-external/
+          ngspice --version > ../r08-external/versions.txt
+          python3 --version >> ../r08-external/versions.txt
+          git rev-parse HEAD > ../r08-external/commit.txt
+          set +e
+          ngspice -b jtl_r08_receiver.cir > ../r08-external/ngspice.log 2>&1
+          status=$?
+          cp jtl_r08_receiver.dat ../r08-external/ 2>/dev/null || true
+          if [ "$status" -eq 0 ]; then
+            python3 verify_r08_spice.py > ../r08-external/result.json 2> ../r08-external/postprocess.log
+            status=$?
+          fi
+          (cd ../r08-external && sha256sum * > SHA256SUMS.txt)
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sfq-r08-raw-${{ github.run_id }}
+          path: r08-external/
+          retention-days: 400

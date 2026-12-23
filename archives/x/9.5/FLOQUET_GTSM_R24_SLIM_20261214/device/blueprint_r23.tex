@@ -1,0 +1,89 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=19mm]{geometry}
+\usepackage{amsmath,booktabs,array,xcolor,tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\pagestyle{empty}\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\definecolor{navy}{HTML}{173A54}\definecolor{teal}{HTML}{16877F}\definecolor{gold}{HTML}{BA7620}
+\begin{document}
+{\color{navy}\LARGE\bfseries R23-C | Effective circuit blueprint}\par
+{\small 12 December 2026 \quad Six transmons / periodic digital simulation \quad PRE-EXTRACTION}
+\hrule\vspace{4mm}
+\begin{center}
+\begin{tikzpicture}[scale=1.05,qubit/.style={draw=navy,fill=navy!8,rounded corners=3pt,minimum width=15mm,minimum height=10mm,thick}]
+\foreach \i in {0,...,5}{\node[qubit] (q\i) at ({90-60*\i}:2.45) {$Q_{\i}$};}
+\foreach \i/\j in {0/1,2/3,4/5}{\draw[teal,line width=1.6pt] (q\i)--node[midway,fill=white,inner sep=2pt,font=\small] {$C_{\i\j}$} (q\j);}
+\foreach \i/\j in {1/2,3/4,5/0}{\draw[gold,line width=1.6pt] (q\i)--node[midway,fill=white,inner sep=2pt,font=\small] {$C_{\i\j}$} (q\j);}
+\node[align=center,text=navy] at (0,0) {Alternating E/O/E\\routing\\$M:i\mapsto i+3$};
+\node[anchor=west,text=teal,font=\small] at (3.35,1.1) {Even matching};
+\node[anchor=west,text=gold,font=\small] at (3.35,.5) {Odd matching};
+\node[anchor=west,align=left,font=\small] at (3.35,-.45) {6 edge control modules\\6 XY/Z controls\\6 readout channels};
+\end{tikzpicture}
+\end{center}
+{\large\bfseries Isolated transmon targets}\par
+\begin{tabular}{@{}ll@{}}\toprule
+$f_{01},\alpha/(2\pi)$ & 5.000 GHz, $-250$ MHz\\
+$E_C/h$, $E_J/h$ & 223.110 MHz, 15.347563 GHz\\
+$C_\Sigma$, $I_c$ & 86.819 fF, 30.900 nA\\
+$|n_{12}/n_{01}|$ & 1.37797336\\
+Nominal $T_1,T_\phi$ (assumed) & 100, 150 $\mu$s\\\bottomrule
+\end{tabular}
+\vspace{2mm}
+\begin{center}
+\begin{tikzpicture}[>=Latex, node distance=10mm,blk/.style={draw=navy,rounded corners=3pt,minimum height=9mm,align=center,font=\small,fill=navy!5}]
+\node[blk] (seq) {Clock / AWG\\16-slice IQ};
+\node[blk,right=of seq] (ctrl) {XY/Z + edge\\control signals};
+\node[blk,right=of ctrl] (ring) {6-site ring\\local GKSL model};
+\node[blk,right=of ring] (meas) {Readout\\ADC / energy};
+\draw[->,thick] (seq)--(ctrl);\draw[->,thick] (ctrl)--(ring);\draw[->,thick] (ring)--(meas);
+\end{tikzpicture}
+\end{center}
+{\large\bfseries Edge module targets (angular rates divided by $2\pi$)}\par
+\begin{tabular}{@{}llr@{}}\toprule
+Control & Effective coefficients & Width\\\midrule
+SWAP revival $m=6$ & exchange 11.4465 MHz; $\chi=+21.0697$ MHz & 21.841 ns\\
+Half diagonal $ZZ$ & exchange off; $\chi=-3.8197$ MHz & 10 ns\\
+Fused diagonal $ZZ$ & exchange off; $\chi=-7.6394$ MHz & 10 ns\\
+Local $Z$ & corresponding $n$ rotation & 5 ns\\
+Local transverse & shaped IQ and detuning & 15 ns\\\bottomrule
+\end{tabular}
+\par\small\textbf{Design boundary.} The edge blocks are specified effective controls, not an extracted tunable coupler schematic. Independent signed cross-Kerr and exchange, off-state isolation, coupler parasitics and calibrated transfer functions remain required. No fabrication mask or full-chip EM simulation is supplied.
+\newpage
+{\color{navy}\LARGE\bfseries Timing and waveform specification}\par
+{\small R23-C / $\delta=0.2$, $T=0.4$ dimensionless logical time}
+\hrule\vspace{4mm}
+\begin{center}
+\begin{tikzpicture}[x=.085cm,y=.8cm]
+\foreach \a/\b/\t/\c in {0/5/Z/navy,5/15/E/teal,15/25/O/gold,25/40/X/navy,40/45/Z/navy,45/55/E/teal,55/65/O/gold,65/80/X/navy,80/85/Z/navy,85/95/E/teal,95/105/O/gold}{\draw[fill=\c!20,draw=\c] (\a,0) rectangle (\b,1);\node[font=\scriptsize] at ({(\a+\b)/2},.5){\t};}
+\foreach \a/\t in {105/E,126.8407/O,148.6814/E}{\draw[fill=teal!18,draw=teal] (\a,0) rectangle ({\a+21.8407},1);\node[font=\scriptsize] at ({\a+10.92},.5){SWAP \t};}
+\draw[->] (0,-.4)--(174,-.4) node[right,font=\small]{ns};\foreach \x in {0,25,40,65,80,105,170.52}{\draw (\x,-.3)--(\x,-.5) node[below,font=\scriptsize]{\pgfmathprintnumber[precision=1]{\x}};}
+\node[font=\scriptsize] at (52.5,1.3){middle diagonal block doubled};
+\end{tikzpicture}
+\end{center}
+\textbf{Physical repetition:} 14 layers per period, 170.522 ns. A 20-period actual repetition takes 3.41044 $\mu$s.\par
+\textbf{Endpoint-only emulation:} 40 transverse layers, 41 diagonal blocks, no final SWAP for even 20 periods. 163 layers, 1.625 $\mu$s. For an odd endpoint, append E/O/E. It is not the physical intermediate holonomy.
+\vspace{2mm}
+\par\medskip{\large\bfseries Transverse waveform}\par
+At midpoint $x=(k+1/2)/16$, $k=0,\ldots,15$, define $f=2\sin^2(\pi x)$, $f'=2\pi\sin(2\pi x)$. With $\phi=-0.4$, $\tau_X=0.015\,\mu$s,
+\[
+ u_x=\frac{\phi}{2\tau_X}af,\quad u_y=\frac{\phi}{2\tau_X}bf',\quad u_z=\frac{\phi}{\tau_X}cf^2.
+\]
+\begin{tabular}{@{}lr@{}}\toprule
+Amplitude $a$ & .9997054333\\
+Quadrature $b$ & .0481790069\\
+Detuning $c$ & $-.0112468937$\\
+Slice duration & 0.9375 ns\\\bottomrule
+\end{tabular}
+\par Machine-readable CSV files contain every gate and waveform segment. The 3/4-level combined coherent fit residual is $3.26\times10^{-6}$ (Frobenius norm).
+\vspace{2mm}
+\par\medskip{\large\bfseries Verification gates}\par
+\begin{tabular}{@{}lrr@{}}\toprule
+Model test & overlap & max. layer leakage\\\midrule
+4 repeated nominal & .980019 & .0000553\\
+4 repeated stress & .956828 & .0003989\\
+20 repeated nominal & .885041 & .0002168\\
+20 repeated stress & .714097 & .0033174\\
+20 endpoint nominal & .930567 & .0000029\\
+20 endpoint stress & .901637 & .0000059\\\bottomrule
+\end{tabular}
+\par The all-cutoff adjacent-ladder numerical bound gives endpoint overlaps $\ge.930148$ and $\ge.901061$. Stress 4-period all-cutoff leakage bound .010509 does not meet .01. Numerical data are not interval-certified. No hardware measurement, extracted coupler, non-RWA calibration, or energy efficiency claim.
+\end{document}

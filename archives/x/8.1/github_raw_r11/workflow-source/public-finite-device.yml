@@ -1,0 +1,142 @@
+name: Public finite directional-coupler and open-system references
+on:
+  push:
+    paths: ['.github/workflows/public-finite-device.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  finite-coupler:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        resolution: [14,18]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      RES: ${{ matrix.resolution }}
+    steps:
+      - name: Install Meep and execute finite 3D coupler benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          { apt-get update -qq; apt-get install -y --no-install-recommends python3-meep python3-numpy python3-scipy python3-matplotlib python3-h5py; dpkg-query -W python3-meep python3-numpy python3-scipy libmeep30; } 2>&1 | tee evidence/install.log
+          cat > evidence/finite.py <<'PY'
+          import meep as mp,numpy as np,json,os
+          mp.verbosity(0)
+          # Generic nondispersive dielectric reference, not a material-specific design.
+          res=int(os.environ['RES']);w=.42;h=.30;gap=.10;y0=.9;d=(w+gap)/2
+          L=16.23;lt=2.5;dp=.65;f=1.35
+          edge=L/2+lt;xp=edge+1.0;xs=-edge-2.0
+          sx=2*(edge+2.8+dp);sy=4.4;sz=2.5;par=mp.EVEN_Z
+          mat=mp.Medium(index=2.)
+          def prism(sign):
+              xx=np.r_[-sx/2,-edge,np.linspace(-edge,-L/2,21)[1:],L/2,np.linspace(L/2,edge,21)[1:],sx/2]
+              u=np.clip((np.abs(xx)-L/2)/lt,0,1);yc=sign*(d+(y0-d)*(.5-.5*np.cos(np.pi*u)))
+              verts=[mp.Vector3(float(x),float(y-w/2),-h/2) for x,y in zip(xx,yc)]
+              verts += [mp.Vector3(float(x),float(y+w/2),-h/2) for x,y in zip(xx[::-1],yc[::-1])]
+              return mp.Prism(verts,height=h,axis=mp.Vector3(0,0,1),material=mat)
+          result={};inc=None;data=None
+          for device in [False,True]:
+              geom=[prism(-1),prism(1)] if device else [mp.Block(size=mp.Vector3(mp.inf,w,h),center=mp.Vector3(0,-y0,0),material=mat)]
+              sim=mp.Simulation(cell_size=mp.Vector3(sx,sy,sz),geometry=geom,resolution=res,boundary_layers=[mp.PML(dp)],
+                symmetries=[mp.Mirror(mp.Z,phase=1)],sources=[mp.EigenModeSource(src=mp.GaussianSource(f,fwidth=.20),center=mp.Vector3(xs,-y0,0),size=mp.Vector3(0,1.5,1.15),direction=mp.X,eig_band=1,eig_parity=par,eig_match_freq=True)])
+              left=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(-xp,0,0),size=mp.Vector3(0,sy-2*dp,sz-2*dp)))
+              right=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(xp,0,0),size=mp.Vector3(0,sy-2*dp,sz-2*dp)))
+              ports=[sim.add_mode_monitor(f,0,1,mp.ModeRegion(center=mp.Vector3(xp,s*y0,0),size=mp.Vector3(0,1.5,1.15),direction=mp.X)) for s in [-1,1]]
+              if device:sim.load_minus_flux_data(left,data)
+              sim.run(until_after_sources=100)
+              lf=float(mp.get_fluxes(left)[0]);rf=float(mp.get_fluxes(right)[0])
+              mode=[]
+              for mon in ports:
+                  coeff=sim.get_eigenmode_coefficients(mon,[1],eig_parity=par,direction=mp.NO_DIRECTION,kpoint_func=lambda ff,b:mp.Vector3(1.6*ff,0,0),eig_resolution=2*res)
+                  mode.append([float(x) for x in np.abs(coeff.alpha[0,0])**2])
+              row=dict(device=device,left_flux=lf,right_flux=rf,mode_power=mode)
+              print('ROW '+json.dumps(row),flush=True)
+              if not device:
+                  data=sim.get_flux_data(left);inc=lf;result['reference']=row
+              else:
+                  row['cross_mode_over_reference']=mode[1][0]/result['reference']['mode_power'][0][0]
+                  row['through_mode_over_reference']=mode[0][0]/result['reference']['mode_power'][0][0]
+                  row['reflected_flux_over_incident']=-lf/inc
+                  row['transmitted_flux_over_incident']=rf/inc
+                  row['flux_balance']=row['reflected_flux_over_incident']+row['transmitted_flux_over_incident']
+                  result['device']=row
+              sim.reset_meep()
+          out=dict(solver=mp.__version__,commit=os.environ['GITHUB_SHA'],resolution=res,geometry=dict(L=L,transition=lt,width=w,height=h,gap=gap,index=2.,f=f),**result)
+          print('RESULT_JSON '+json.dumps(out),flush=True)
+          with open('evidence/finite.json','w') as outfp:json.dump(out,outfp,indent=2)
+          assert inc>0 and np.isfinite(out['device']['cross_mode_over_reference'])
+          PY
+          /usr/bin/python3 evidence/finite.py 2>&1 | tee evidence/finite.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: finite-coupler-${{ matrix.resolution }}-raw
+          path: evidence/
+          retention-days: 90
+  noisy-instrument-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: QuTiP generic number-pointer instrument with losses
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          pip install 'qutip==5.2.1' 2>&1 | tee evidence/install.log
+          pip freeze > evidence/versions.txt
+          cat > evidence/instrument.py <<'PY'
+          import numpy as np,qutip as q,json,os
+          # Generic number-conditioned Ramsey interaction, not a physical JC pulse.
+          a=q.tensor(q.destroy(2),q.qeye(2));s=q.tensor(q.qeye(2),q.destroy(2))
+          n=a.dag()*a;e=s.dag()*s;H=np.pi*n*e
+          plus=(q.basis(2,0)+q.basis(2,1)).unit();minus=(q.basis(2,0)-q.basis(2,1)).unit()
+          flag=q.tensor(q.qeye(2),minus.proj());good=n*flag
+          rows=[]
+          for kappa in [0,1e-6,1e-4,1e-2]:
+              for gamma in [0,1e-4]:
+                  for initial in [0,1]:
+                      cs=[np.sqrt(kappa)*a,np.sqrt(gamma)*s]
+                      sol=q.mesolve(H,q.tensor(q.basis(2,initial),plus),[0,1],cs,e_ops=[flag,good,n],options={'rtol':1e-11,'atol':1e-12})
+                      v=[float(x[-1]) for x in sol.expect]
+                      row=dict(kappa=kappa,gamma=gamma,initial=initial,flag=v[0],joint_flag_number_one=v[1],final_number_one=v[2],ledger_error=abs(v[2]-initial*np.exp(-kappa)))
+                      rows.append(row);print('ROW '+json.dumps(row),flush=True)
+                      assert row['ledger_error']<1e-9 and -1e-10<=v[1]<=v[0]+1e-10
+          out=dict(solver=q.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)
+          with open('evidence/instrument.json','w') as outfp:json.dump(out,outfp,indent=2)
+          print('RESULT_JSON '+json.dumps(out),flush=True)
+          PY
+          python evidence/instrument.py 2>&1 | tee evidence/instrument.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: noisy-instrument-raw
+          path: evidence/
+          retention-days: 90
+  provenance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p evidence
+          cp .github/workflows/public-finite-device.yml evidence/
+          git rev-parse HEAD > evidence/commit.txt
+          sha256sum evidence/*.yml > evidence/sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workflow-source
+          path: evidence/
+          retention-days: 90

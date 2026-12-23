@@ -1,0 +1,389 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,booktabs,array,graphicx,siunitx,microtype,hyperref,xcolor}
+\usepackage{float}
+\hypersetup{colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newcommand{\ee}{\mathrm e}
+\newcommand{\dd}{\mathrm d}
+\newcommand{\Tr}{\operatorname{Tr}}
+\title{\textbf{Quantum Transport, Intersubband Emission and Wall-Plug Efficiency of Quantum Cascade Lasers}\\[4pt]\large A four-geometry formulation, certified reduced optimization and multiscale transport benchmarks}
+\author{Han Jae Jun\\Chungnam National University, Republic of Korea}
+\date{14 December 2026 (KST) --- R12}
+\begin{document}
+\maketitle
+\begin{abstract}
+A quantum cascade laser (QCL) converts electrical work into intersubband photons through repeated electron transport. We formulate the envelope-state, scattering, optical-gain and thermal interfaces and derive an exact stationary solution for a resonantly coupled three-state open quantum cycle. Its inversion is strictly decreasing with stimulated transition rate in the positive-inversion region; hence an above-threshold stationary optical branch is unique at fixed temperature and fixed model parameters. A stage-resolved power identity distinguishes gross radiative event counts, net internal photon yield, extraction efficiency, chip wall-plug efficiency (WPE) and auxiliary-inclusive WPE. For a published nominal InGaAs/InAlAs layer sequence, a finite-volume calculation gives a candidate transition of 263.934 meV, wavelength 4.69754 micrometres, and dipole length 1.17960 nm. The computed zero-in-plane-momentum bulk LO emission rate is 0.16548 per picosecond. A deliberately simplified density-matrix and photon model enumerates 1,000 isothermal design points. With a chosen current-density limit of 5 kA/cm$^2$, its numerical optimum yields 52.818\% chip WPE at 300 K; an illustrative lumped thermal closure yields 49.978\% at 338.96 K for that design. These are model outputs, not measured efficiencies or certified fabrication forecasts. The R2 extension computes fixed-population periodic Hartree electrostatics, finite-temperature bulk-phonon rates, a separate conserving elastic NEGF benchmark, vector slab modes and an independent THz reference stack. Exact rational root isolation encloses the 300 K reduced-model outcoupling optimum at 52.8648164\%; an updated reduced electrothermal benchmark gives 47.568862\%. R3 couples multilevel scattering populations to periodic Poisson, implements a separate inelastic projected SCBA benchmark, and certifies a frozen THz single-mode outcoupling optimum of 5.73324\%. The nominal mid-IR pair has negative inversion in the multilevel model; the selected THz thermal surrogate fails CW equilibrium. A spatial heat tail bound, simultaneous layer comparison theorem and lifetime identification limits clarify remaining physical obligations. R4 constructs a two-sided cooled THz cavity and certifies a restricted robust WPE optimum near 3.443\%, including a continuous mirror-loss interval. Independent stimulated multitransition Poisson feedback and energy-resolved Pauli transport test the new design. Exact collision and robustness identities clarify the remaining full-device obligations. R5 obtains positive mid-IR secular gain candidates at reduced density, implements a finite-barrier open-guide THz model, adds an eight-orbital Born transport benchmark and gives 120 exact directed-rate-box certificates. Continuous ridge width and all integer stage counts from 60 to 369 are included in a new frozen-surrogate global certificate. R6 adds a projected screened-exchange two-energy response, an independent nonlinear Coulomb collision graph, finite-conductivity planar Maxwell losses, exact local coupled electron--photon--thermal stability certificates, a restricted mid-IR cooling envelope and a strict finite-activity efficiency bound. The projected optical response is absorptive and does not certify the earlier secular gain branch. No full-stack physical optimum is claimed.
+ R7 audits the projected Poisson zero mode, solves voltage-matched neutral contact sensitivity cases, computes lossy scalar open-port threshold roots and exactly optimizes auxiliary-inclusive WPE on the R6 thermal surrogate. The joint physical device and measured reliability remain unresolved. R8 compares two energy meshes at fixed cutoff, tests common-potential contact covariance, proves a vector power necessity and solves a spatial periodic heat stress test. Exact robust optimization adds simultaneous prescribed relative error boxes; no common physical device is yet certified.
+ R9 reconciles the archived 3841-node response, derives a terminal-inclusive work covariance identity, evaluates positive work for an illustrative weighted AC lead drive, and proves tolerance-aware first-order threshold and spatial electrothermal surrogate bounds. The weighted drive is not a self-consistent optical mode. R10 specifies six engineering test vehicles, independently checks their growth and layout data, distinguishes optical and electrical work ports, and proves a passive termination bound and a periodic-pulse thermal comparison. The fabrication release and full physical simulation remain on hold. R11 gives exact global primal--dual enclosures for independent passive electrical terminations, a uniform matrix perturbation bound, a revised tolerance-aware review mask, and a weighted pulse-temperature comparison. A public GitHub Meep 1.36.0 three-dimensional slab benchmark passes after correcting its transverse boundary conditions. No full-device gain or manufacturing release is claimed. R12 certifies constrained affine terminal work, derives a linear sheet-current crowding gate and exact pulse current--duty screen, and executes a generic three-dimensional open-radiation flux benchmark on GitHub. The optical--transport interface and physical device remain unresolved.\end{abstract}
+\noindent\textbf{Keywords:} quantum cascade laser; intersubband gain; GKSL; quantum transport; optical extraction; thermal feedback; wall-plug efficiency.
+
+\section{Scope and physical architecture}
+QCL operation was demonstrated by Faist et al. \cite{faist}. The active region is a biased stack of semiconductor quantum wells and barriers; an electron may emit at multiple stages before leaving the device. The foundational nonequilibrium Green-function (NEGF) treatment of current and gain is given in Refs.\ \cite{lee,wacker}. Our contribution is an explicit, checkable reduced-cycle derivation, a numerical reference-stack calculation, and a scoped optimization exercise. We do not equate the reduced model with an experimentally calibrated NEGF solution. A physical optimum over all manufacturable QCLs is not established here.
+
+Use positive elementary charge $e$, photon energy $E_\gamma=\hbar\omega$, period length $L_p$, bias drop $V_p>0$ per period, number of periods $N$, ridge footprint $A$, sheet electron density $n_s$ per period, and terminal current $I=JA$. Let $V=NV_p+V_c+R_sI$ denote chip voltage, with nonnegative contact drop and series resistance. Optical output means total power into the designated useful output channels, not merely power in one arbitrary facet. All dimensional quantities are SI except explicitly indicated eV, nm, ps, and inverse centimetres. Temperature in this work means lattice temperature unless otherwise stated.
+
+The four tools are applied only to actual mathematical structures: Gaussian disorder or detuning; the torus $T^3$ of bulk Bloch quasi-momentum; the involution exchanging optical modes (with a genuine twisted boundary only when implemented); and a solid-torus domain for ring waveguides. None is used to assert new conservation laws or to replace material data. In particular, the biased potential is not periodic even though the nominal composition repeats.
+
+\section{From electronic structure to intersubband states}
+\subsection{Microscopic starting point and envelope reduction}
+A microscopic electronic model has kinetic energy, periodic ion potential, Coulomb interactions and external electrostatic potential. The effective-mass description is a band-edge projection, not an exact solution of the many-electron Hamiltonian. Its coefficients must be supplied by a material model or measurement; nonparabolicity, strain, multiband coupling and exchange-correlation may require an enlarged basis. For a conduction-band envelope at in-plane wavevector $\mathbf k$ use
+\begin{equation}
+ H_{\mathbf k}=-\frac{\hbar^2}{2}\partial_z\left[m_z(z)^{-1}\partial_z\right]
+ +E_c(z)-eFz-e\varphi_H(z)+\frac{\hbar^2 |\mathbf k|^2}{2m_\parallel(z)}.
+ \label{eq:ham}
+\end{equation}
+The sign convention chooses the electric potential to increase along $z$, so electron energy decreases. If $\varphi_H$ is the correction to the applied linear potential, its electrostatic equation is
+\begin{equation}
+ -\partial_z(\epsilon(z)\partial_z\varphi_H)=e(N_D^+-n(z)),\qquad
+ n(z)=\sum_a\int\frac{\dd^2k}{(2\pi)^2}g_s f_a(\mathbf k)|\psi_{a\mathbf k}(z)|^2,
+\end{equation}
+where the last density expression assumes a diagonal distribution and $g_s=2$ if spin degeneracy applies; a coherent density matrix contributes off-diagonal terms. Boundary voltage and donor activation are part of the boundary-value problem. The benchmark omits the Hartree correction, not charge conservation in a solved Poisson problem.
+
+\begin{proposition}[Envelope operator and interface matching]
+On a bounded interval with homogeneous Dirichlet endpoints, if $m_z$ is positive and bounded above and below and the potential is real bounded, the quadratic form
+\[
+ q[\psi]=\int\left(\frac{\hbar^2}{2m_z}|\psi'|^2+U|\psi|^2\right)\dd z,\qquad \psi\in H_0^1,
+\]
+defines a self-adjoint, lower-bounded operator with discrete spectrum. At ideal abrupt interfaces the wavefunction and $m_z^{-1}\psi'$ are continuous.
+\end{proposition}
+\begin{proof}
+After addition of a sufficiently large constant times the norm, the form is coercive and equivalent to the $H^1_0$ norm; it is closed. The representation theorem gives self-adjointness. Compactness of $H_0^1\hookrightarrow L^2$ yields compact resolvent. The weak equation integrated across an interface gives continuity of the mass-weighted derivative; $H^1$ continuity gives continuity of the envelope. The normal probability flux $j_z=\hbar\operatorname{Im}(\psi^*m_z^{-1}\psi')$ is then continuous.
+\end{proof}
+For the cell-centred finite-volume grid of width $h_z$, a face connecting cells of masses $m_j,m_{j+1}$ has inverse-mass coefficient $2/(m_j+m_{j+1})$. The off-diagonal kinetic matrix entry is $-\hbar^2/[h_z^2(m_j+m_{j+1})]$; the diagonal is the sum of face coefficients with the positive sign, including half-cell distances at the endpoints, plus the potential. The matrix is real symmetric. Grid eigenvectors $v_a$ are Euclidean-normalized, so $\psi_a(z_j)\simeq v_{ja}/\sqrt{h_z}$. The discretization convergence test is empirical, not an interval enclosure for the continuum eigenvalues.
+
+\subsection{Selection rules and oscillator strength}
+With $\mathbf E(t)$ slowly varying across a period, the dipole interaction is $eE_z(t)z$ for the electron. The relevant matrix element is
+\begin{equation}
+ z_{ul}=\langle u|z|l\rangle,\quad d_{ul}=-ez_{ul},\quad
+ f_{ul}^{(m_*)}=\frac{2m_* (E_u-E_l)|z_{ul}|^2}{\hbar^2}.
+\end{equation}
+For a symmetric well the odd parity of $z$ implies opposite-parity transitions; asymmetry removes the parity restriction. In the ideal separable parabolic model an in-plane uniform field has no intersubband dipole matrix element because of orthogonality of envelopes. A TM mode with longitudinal growth-direction field is therefore required for ordinary intersubband gain. In-plane momentum is approximately conserved for long-wavelength emission, with corrections from photon momentum, disorder and nonseparable bands. The double-commutator sum rule for an eigenstate $a$ is
+\begin{equation}
+ \sum_b(E_b-E_a)|z_{ab}|^2=\tfrac12\langle a|[z,[H,z]]|a\rangle
+ =\frac{\hbar^2}{2}\langle a|m_z^{-1}|a\rangle,
+\end{equation}
+when domains and completeness (including continuum if present) permit the identity. For excited states the sum is signed; it is not an independent upper bound on a single downward oscillator strength.
+
+\section{Transport and scattering interfaces}
+\subsection{Microscopic transition rates}
+A tunnelling pair is represented in a localized diabatic basis by $H_t=\hbar\Omega(|i\rangle\langle u|+|u\rangle\langle i|)$ with a diagonal detuning $\hbar\delta$. At exact resonance the isolated pair splitting is $2\hbar|\Omega|$. A splitting measured in a complete coupled-well calculation must be tracked by localization and anticrossing; no such extraction of $\Omega$ is claimed for the reference stack here.
+
+For weak scattering with continuum final states, the Born/Markov golden-rule kernel for a bulk dispersionless polar optical phonon is
+\begin{align}
+ W^{\rm LO}_{a\mathbf k\to b\mathbf k'}&=\frac{2\pi}{\hbar}\sum_{q_z}|M(\mathbf q)|^2|F_{ba}(q_z)|^2\\[-4pt]
+ &\quad\times\big[(n_{\rm LO}+1)\delta(E_{a\mathbf k}-E_{b\mathbf k'}-E_{\rm LO})
+ +n_{\rm LO}\delta(E_{a\mathbf k}-E_{b\mathbf k'}+E_{\rm LO})\big],\nonumber\\
+ |M(\mathbf q)|^2&=\frac{e^2 E_{\rm LO}}{2\epsilon_0\mathcal V q^2}
+ (\epsilon_\infty^{-1}-\epsilon_s^{-1}),\quad
+ F_{ba}(q_z)=\int\psi_b^*\psi_a\ee^{iq_zz}\dd z,
+\end{align}
+with $\mathbf q_\parallel=\mathbf k-\mathbf k'$, quantization volume $\mathcal V$, and Bose occupation $n_{\rm LO}$. A population equation integrates over occupied initial states and available final states, including Pauli blocking. For $\mathbf k=0$, $E_{ul}>E_{\rm LO}$, constant final in-plane mass $m_w$, and spontaneous LO emission ($n_{\rm LO}=0$), integrate the in-plane delta function:
+\begin{align}
+ q_0^2&=2m_w(E_{ul}-E_{\rm LO})/\hbar^2,\\
+ a_{\rm LO}^{(0)}&=\frac{m_w}{2\pi\hbar^3}\frac{e^2E_{\rm LO}}{2\epsilon_0}
+ (\epsilon_\infty^{-1}-\epsilon_s^{-1})\int_{-\infty}^{\infty}\frac{|F_{lu}(q_z)|^2}{q_0^2+q_z^2}\dd q_z.
+ \label{eq:lo}
+\end{align}
+This is a calculable one-particle kernel under stated conditions, not the full finite-temperature rate. The numerical quadrature uses the FFT of $v_l^*v_u$, comparing two zero-padding lengths. It includes neither interface phonons nor screening.
+
+For electron--electron scattering the two-body matrix element is an antisymmetrized screened Coulomb integral. For unordered final pairs (spin included), a golden-rule transition has the form
+\begin{equation}
+ \frac{2\pi}{\hbar}|\langle cd|V_{\rm scr}|ab\rangle-\langle dc|V_{\rm scr}|ab\rangle|^2
+ \delta(E_a+E_b-E_c-E_d) f_af_b(1-f_c)(1-f_d).
+\end{equation}
+The indices include in-plane momentum, with momentum conservation. Reverse processes must be included. The paired energy and charge ledgers cancel identically for internal electron--electron collisions; they redistribute carriers rather than generate net energy. Actual rate evaluation requires occupations and screening, neither of which is available from the nominal layer sequence alone. Impurity scattering requires the donor profile and screened potential. The interface-disorder kernel follows below.
+
+\subsection{Full NEGF target and conserving handoff}
+In an orthonormal device basis with contact self-energies and a steady-state Fourier convention,
+\begin{align}
+ G^R(E)&=[(E+i0)I-H-\Sigma^R(E)]^{-1},\\
+ G^<(E)&=G^R\Sigma^<G^A,\qquad
+ G^>(E)=G^R\Sigma^>G^A,\\
+ n_{ab}&=-i\int \frac{\dd E}{2\pi}G^<_{ab}(E).
+\end{align}
+The formula for $G^<$ presumes the steady open-system solution with no independent bound-state initial term. The contact current into the device is $I_c=(e/h)\int\dd E\,\Tr[\Sigma_c^<G^>-\Sigma_c^>G^<]$ with transverse modes and spin summed consistently. Its sign is defined positive for electron number entering multiplied by $e$. A conserving collision treatment must make the total particle current and energy transfer balance (including phonon baths and radiation). Linear response requires variation of $\Sigma$ as well as $G$, as emphasized by Wacker \cite{wacker}. A self-consistent solution of Poisson, nonequilibrium occupations and scattering self-energies is the physical handoff required to remove the reduced-rate assumptions. We do not provide a numerical full NEGF solution or claim that a three-state model has this equivalence.
+
+\section{Exact reduced open quantum cycle}
+\subsection{Definition and physical domain}
+States $i,u,l$ denote injector, upper and lower laser levels. The injector is resonant with $u$, and the $l\to i$ reset carries the electron to the next period, represented by recycling the state label. Let $Q=eV_p-E_\gamma>0$. In the bare resonant-cycle energy convention, reset releases $Q$, a nonradiative upper--lower transition releases $E_\gamma$, and a photon transition exchanges $E_\gamma$ with the radiation field. We assume a single such cycle, not all QCL topologies.
+
+Use $a=a_{\rm nr}+a_{\rm sp}$ for irreversible downward nonlasing events, $b$ for the thermal upward nonradiative rate, $k$ for forward reset and $r$ for backward reset. Spontaneous radiation at rate $a_{\rm sp}$ enters non-useful channels; the explicit lasing-mode spontaneous source is set to zero to define a bifurcation threshold. Let $s\geq0$ be the bidirectional stimulated transition rate. All rates are nonnegative and $\Omega,k>0$. For the benchmark $a_{\rm nr}=a_{\rm LO}^{(0)}$ is used as an illustrative constant; it does not represent a validated thermal average. The reverse ratios are phenomenological effective detailed balance, $b=a_{\rm nr}\exp(-E_\gamma/k_BT)$ and $r=k\exp(-Q/k_BT)$. They are not asserted to be the microscopic reverse of Eq.\ \eqref{eq:lo} after averaging. The density operator obeys
+\begin{align}
+ \dot\rho&=-i[H_t/\hbar,\rho]+\sum_m\mathcal D[L_m]\rho,\\
+ \mathcal D[L]\rho&=L\rho L^\dagger-\tfrac12\{L^\dagger L,\rho\},\\
+ L_m&\in\{\sqrt{a+s}|l\rangle\langle u|,\sqrt{b+s}|u\rangle\langle l|,
+ \sqrt{k}|i\rangle\langle l|,\sqrt{r}|l\rangle\langle i|,\nonumber\\[-2pt]
+ &\hspace{36mm}\sqrt{\gamma_\phi}|i\rangle\langle i|,\sqrt{\gamma_\phi}|u\rangle\langle u|\}.
+\end{align}
+This GKSL generator preserves trace and positivity. Injection coherence decays at $\gamma=\gamma_\phi+(r+a+s)/2$. A detuned stationary elimination gives $W=2\Omega^2\gamma/(\gamma^2+\delta^2)$; the resonant model uses $W=2\Omega^2/\gamma$. The exact stationary result below applies to the resonant case. The optical stimulated-rate description itself is a separate closure (rapid optical polarization decay and fixed linewidth); it is not derived from the three-state GKSL generator.
+
+\begin{theorem}[Stationary cycle and inversion]
+Write $U=a+s$, $D=b+s$. The diagonal stationary probabilities are
+\begin{align}
+ w_i&=Wk+Uk+DW, &w_u&=WD+rD+Wk,\\
+ w_l&=rU+WU+rW, &Z&=w_i+w_u+w_l,\qquad p_j=w_j/Z.
+\end{align}
+The forward net cycle flux and inversion satisfy
+\begin{align}
+ j&=W(p_i-p_u)=Up_u-Dp_l=kp_l-rp_i,\label{eq:cycle}\\
+ \Delta(s)&=p_u-p_l=\frac{k-r-a+b-r(a-b)/W}{a+2b+2k+r+3s+[ak+ar+br+(k+2r)s]/W}.
+ \label{eq:inv}
+\end{align}
+If $a\ge b$, $k>r$, and $\Delta(0)>0$, inversion is strictly decreasing wherever it remains positive. For a fixed positive threshold inversion $\Delta_{\rm th}$ there is precisely one positive $s$ solving $\Delta(s)=\Delta_{\rm th}$ if $0<\Delta_{\rm th}<\Delta(0)$, and no positive solution otherwise.
+\end{theorem}
+\begin{proof}
+At resonance the steady $i,u$ coherence equation reads $0=-i\Omega(p_u-p_i)-\gamma\rho_{iu}$, whence $\rho_{iu}=i\Omega(p_i-p_u)/\gamma$. Its insertion into the diagonal equations gives symmetric effective transition rate $W$ between $i,u$. The remaining two coherences have homogeneous equations with damping and vanish at stationarity. Substitution of the three weights verifies the two independent balance equations and normalization. The connected three-state chain has a unique normalized stationary vector, and the coherence equation fixes the off-diagonal part. Subtracting weights yields Eq.\ \eqref{eq:inv}. The reciprocal $1/W=(\gamma_\phi+(r+a+s)/2)/(2\Omega^2)$ increases linearly with $s$. For $a\ge b$ the numerator is nonincreasing and the positive denominator strictly increases. Their quotient strictly decreases in the positive region. If inversion remains positive for all $s$, the denominator diverges and the quotient tends to zero. If it reaches zero at finite $s$, the nonincreasing numerator cannot become positive again. Continuity and the intermediate value theorem give the result.
+\end{proof}
+At fixed $s$ the model's current density is $J=en_sj$ in SI. A ps$^{-1}$ value of $j$ is multiplied by $10^{12}$. The stationary solution is a reduced quantum transport result, not a measured current--voltage curve. A full bias sweep changes detuning, injection, charge, and linewidth simultaneously; these functions must be supplied for a physical threshold current.
+
+\section{Intersubband gain, photon balance and threshold}
+\subsection{Optical response}
+The weak probe with convention $\exp(-i\omega t)$ couples to the intersubband coherence. In rotating-wave, Lorentzian, independent-particle response, with dephasing HWHM in angular frequency $\gamma_\perp$,
+\begin{align}
+ \chi(\omega)&=\frac{(n_l-n_u)|d_{ul}|^2}{\epsilon_0\hbar(\omega_{ul}-\omega-i\gamma_\perp)},\\
+ g(\omega)&=-\frac{\omega}{n_r c}\operatorname{Im}\chi(\omega),\\
+ g(\omega_{ul})&=\sigma\frac{n_s\Delta}{L_p},\quad
+ \sigma=\frac{\omega_{ul}|d_{ul}|^2}{\epsilon_0n_r c\hbar\gamma_\perp}.
+ \label{eq:gain}
+\end{align}
+Here $n_u-n_l=n_s\Delta/L_p$ is the effective volume inversion and $n_r$ is the phase index. $\sigma$ has area units. This is a near-resonant formula for weak absorption/gain relative to the background index, with uniform carrier density averaged over a period. In a real QCL, depolarization shift, many-body broadening, coherences and nonparabolic dispersion can modify Eq.\ \eqref{eq:gain}; see Refs.\ \cite{lee,wacker}. The benchmark fixes the optical linewidth as an input instead of solving the polarization dynamics at high field.
+
+Let $S$ be the total selected-mode photon number divided by the active volume $ANL_p$. The effective confinement $\Gamma$ is defined such that modal intensity gain is $\Gamma g$. Use internal and useful coupling losses $\alpha_i,\alpha_m$ as power attenuation coefficients. Photon rate and the stimulated event rate per population are normalized consistently:
+\begin{align}
+ s&=v_g\Gamma\sigma S,\quad v_g=c/n_g,\\
+ \dot S&=\left[v_g\Gamma\sigma\frac{n_s\Delta(s)}{L_p}-v_g(\alpha_i+\alpha_m)\right]S,\\
+ P_{\rm out}&=E_\gamma v_g\alpha_m S ANL_p.
+ \label{eq:phot}
+\end{align}
+The use of $\Delta(s)$ here assumes electronic variables have relaxed at each $S$. It defines a quasistatic photon model, not a proof of full Maxwell--density-matrix transient stability. At fixed temperature the threshold is
+\begin{equation}
+ \Delta_{\rm th}=\frac{(\alpha_i+\alpha_m)L_p}{\Gamma\sigma n_s},\qquad
+ \Gamma\sigma n_s\Delta(0)/L_p>\alpha_i+\alpha_m\quad\text{for positive lasing branch}.
+\end{equation}
+When varying density alone at fixed other parameters, a model threshold is $n_{s,\rm th}=(\alpha_i+\alpha_m)L_p/(\Gamma\sigma\Delta(0))$ if $\Delta(0)>0$, and $J_{\rm th}^{(n_s)}=en_{s,\rm th}j(0)$. This density path is not the conventional current-sweep threshold at fixed device. In the latter case solve the gain condition along the self-consistent bias curve $J(V)$.
+
+\begin{proposition}[Optical stability in the quasistatic model]
+For parameters satisfying the inversion theorem, the positive optical branch is locally asymptotically stable for the scalar photon equation at fixed $T$. The zero-photon branch is unstable above threshold.
+\end{proposition}
+\begin{proof}
+The coefficient of $S$ in Eq.\ \eqref{eq:phot} is positive at $S=0$ above threshold. Its derivative at the positive root is proportional to $\Delta'(s)\dd s/\dd S<0$. Multiplying by positive stationary $S$ gives negative linearized growth rate. The proof does not cover multimode, electronic-transient or coupled thermal instabilities.
+\end{proof}
+
+\section{Efficiency ledger and physical upper bounds}
+We distinguish the following photon and power metrics. For positive net $j$, the gross downward photon event count per electron per stage is $y_{\rm gross}=(s+a_{\rm sp})p_u/j$. It can exceed unity because stimulated absorption and re-emission recycle photons. The net all-channel generated photon count is $y_{\rm rad}=[s\Delta+a_{\rm sp}p_u]/j$. The useful intracavity net yield is $y_{\rm int}=s\Delta/j$. Total net useful intracavity photons per transmitted electron are $Ny_{\rm int}$. The differential internal quantum efficiency per period is separately $N^{-1}\dd R_{\rm int}/\dd(I/e)$ along a declared fixed-device operating path, where $R_{\rm int}=(I/e)Ny_{\rm int}$. It need not equal the absolute yield. The outcoupling fraction is $\eta_{\rm ext}=\alpha_m/(\alpha_i+\alpha_m)$ for the chosen output channels; it must not be confused with $y_{\rm int}$.
+
+\begin{theorem}[Stage-resolved WPE identity and bound]
+At positive stationary lasing, $p_u>p_l$, $a_{\rm nr}\ge b$, $Q\ge0$, $V_c,R_s\ge0$, and no net external optical or thermal energy source for the bare cycle,
+\begin{align}
+ 0\le y_{\rm int}&\le y_{\rm rad}\le1,\\
+ P_{\rm out}&=\frac{I}{e}NE_\gamma y_{\rm int}\eta_{\rm ext},\\
+ \eta_{\rm WPE,chip}&=\frac{P_{\rm out}}{IV}
+ =\underbrace{\frac{E_\gamma}{eV_p}}_{\eta_V}
+ \underbrace{\frac{NV_p}{V}}_{\eta_{\rm elec}}
+ \underbrace{y_{\rm int}}_{\text{internal net yield}}
+ \underbrace{\frac{\alpha_m}{\alpha_i+\alpha_m}}_{\eta_{\rm ext}}
+ \le\frac{E_\gamma}{E_\gamma+Q}\le1.\label{eq:wpe}
+\end{align}
+For nonnegative auxiliary input $P_{\rm aux}$ (cooler, driver overhead, etc.), using the same useful optical boundary,
+\[\eta_{\rm WPE,system}=\eta_{\rm WPE,chip}\frac{IV}{IV+P_{\rm aux}}.\]
+\end{theorem}
+\begin{proof}
+By Eq.\ \eqref{eq:cycle}, $j=s\Delta+a_{\rm sp}p_u+a_{\rm nr}p_u-bp_l$. Inversion and $a_{\rm nr}\ge b$ imply nonnegative net nonradiative flux. At stationary photon number, $v_g(\alpha_i+\alpha_m)S=s n_s\Delta/L_p$; multiplying by $E_\gamma ANL_p$ gives the output identity and the extraction fraction. Substitute $V=NV_p+V_c+R_sI$ and $eV_p=E_\gamma+Q$. Each remaining factor is at most unity. The auxiliary expression follows from the denominator definition.
+\end{proof}
+An exact bare-cycle energy ledger at steady state is
+\begin{align}
+ IV={}&P_{\rm out}+P_{\rm reset}+P_{\rm nr}+P_{\rm sp}+P_{\rm intloss}+P_{\rm series},\\
+ P_{\rm reset}&=(I/e)NQ,\quad P_{\rm nr}=(I/e)NE_\gamma(a_{\rm nr}p_u-bp_l)/j,\\
+ P_{\rm sp}&=(I/e)NE_\gamma a_{\rm sp}p_u/j,\\
+ P_{\rm intloss}&=(I/e)NE_\gamma y_{\rm int}(1-\eta_{\rm ext}),\quad P_{\rm series}=I(V_c+R_s I).
+\end{align}
+The thermal benchmark assumes all non-useful power becomes heat within the chosen thermal boundary, including spontaneous light outside the useful port; if some light leaves, the heat must be reduced accordingly. The model energies are bare resonant-level energies; the $i,u$ coupling energy has zero stationary expectation in the resonant solution since $\rho_{iu}$ is imaginary. No general detuned coherent heat-current identity is asserted.
+
+The independent physical first law for a stationary device is $P_{\rm out}+P_{\rm other,out}=IV+\dot Q_{\rm in}+P_{\rm other,in}$, with all terms defined at the boundary and no stored-energy change. A $100\%$ purely electrical WPE is an ideal equality only when net non-useful energy export vanishes and there is no other energy source. With heat absorption or another input, optical/electrical ratio alone is not bounded by the same statement; the full energy and entropy ledgers are required. For a single thermal bath and work-like output, heat-assisted extraction is also constrained by the second law; optical entropy and multiple reservoirs must be accounted for. Eq.\ \eqref{eq:wpe} is a sharper bound for the specified dissipative single-cycle topology, not a universal one-phonon theorem for every QCL.
+
+\subsection{Output coupling and stage count}
+For a Fabry--P\'erot cavity of length $L_c$ with power reflectivities $R_1,R_2$, the round-trip intensity multiplication gives
+\begin{equation}
+ \alpha_m=\frac{1}{2L_c}\ln\frac{1}{R_1R_2}.
+\end{equation}
+It represents total facet loss; assign separate useful and parasitic portions if needed. For a ring of round-trip length $L_r$ and power extraction fraction $\kappa$, use $\alpha_m=-\ln(1-\kappa)/L_r$. These formulas assume losses represented by per-round-trip scalar factors. Bend loss, absorption, scattering and metal loss enter $\alpha_i$ separately. In a linearized gain approximation $\Gamma g_0(J)=\mathcal G(J-J_{\rm tr})$ and constant differential yield, at fixed $J$ the output factor is proportional to $\alpha_m[\mathcal G(J-J_{\rm tr})-\alpha_i-\alpha_m]/(\alpha_i+\alpha_m)$ on the positive branch. Differentiation gives an interior maximum at
+\begin{equation}
+ \alpha_m^*=\sqrt{\alpha_i\mathcal G(J-J_{\rm tr})}-\alpha_i,
+\end{equation}
+if $\alpha_i>0$ and $\mathcal G(J-J_{\rm tr})>\alpha_i$. The second derivative is negative there. This conditional optimum shows extraction versus threshold competition; it is not substituted for the coherent-cycle enumeration.
+
+At fixed $I,V_p,V_c,R_s$, increasing $N$ increases the factor $NV_p/(NV_p+V_c+R_sI)$ toward unity, while optical gain, confinement, heat flow, growth defects and series resistance can all change. Thus $N$ is a design variable rather than a proof of arbitrarily high WPE. If thermal limits bound $I$ or change $V_p$, the monotonic electrical factor is not a monotonicity theorem for total efficiency.
+
+\section{Four-geometry operators and limits of their use}
+\subsection{Gaussian: disorder and line-shape averaging}
+For an interface-height field $\zeta(\mathbf r)$ with illustrative Gaussian correlation $C(r)=\Delta_h^2\exp(-r^2/\Lambda^2)$, the two-dimensional Fourier transform under $\tilde C(\mathbf q)=\int C(\mathbf r)\ee^{-i\mathbf q\cdot\mathbf r}\dd^2r$ is
+\begin{equation}
+ \tilde C(q)=\pi\Lambda^2\Delta_h^2\exp(-q^2\Lambda^2/4)\ge0.
+\end{equation}
+At an interface $z_0$ the first-order band-offset perturbation is proportional to $\Delta E_c\zeta\delta(z-z_0)$ (sign depends on interface displacement convention); mass and strain discontinuities require their own shape derivatives. The disorder-averaged golden-rule rate contains the corresponding interface matrix elements and this PSD, with cross-interface correlations retained when present. It is not evaluated numerically without roughness data.
+For a zero-mean Gaussian energy detuning $X$ with standard deviation $\sigma_E$, averaging a unit-peak Lorentzian $\ell(X)=\gamma_E^2/(X^2+\gamma_E^2)$ yields
+\begin{equation}
+ \mathbb E\ell(X)=\sqrt{\frac\pi2}\frac{\gamma_E}{\sigma_E}
+ \exp\left(\frac{\gamma_E^2}{2\sigma_E^2}\right)\operatorname{erfc}\left(\frac{\gamma_E}{\sqrt2\sigma_E}\right)\le1.
+\end{equation}
+This follows by integrating the Gaussian against the Lorentzian (or using its Laplace representation). At HWHM 12 meV and illustrative detuning RMS 3 meV the peak factor is approximately 0.9466 (the code reports the unrounded result). This is a sensitivity result, not measured linewidth or a correction silently applied to the nominal optimum. Nonequilibrium electrons are not assumed to have a Gaussian energy distribution.
+
+\subsection{$T^3$: periodic crystal and biased covariance}
+For a perfect three-dimensional crystal, quasi-momenta are identified modulo reciprocal lattice vectors, so the Brillouin zone is a torus $\mathbb R^3/\Lambda^*\simeq T^3$. The cell-periodic Bloch states define the band structure and, locally, $m^{-1}_{ab}=\hbar^{-2}\partial_{k_a}\partial_{k_b}E(\mathbf k)$. This is the legitimate atomic-to-envelope interface. In an unbiased ideal repeating heterostructure, a growth-direction Bloch phase can also be used. Under finite uniform bias and periodic masses, $U(z+L_p)=U(z)-eFL_p$; a translated localized state has a shifted energy, not the same periodic potential. No periodic boundary in the biased growth direction is imposed in the numerical stack. Full bias-period covariance can be implemented in NEGF by appropriate shifted energy arguments, while charge/contact boundary conditions remain explicit.
+
+\subsection{M\"obius-type exchange: optical coupling}
+For reciprocal degenerate counterpropagating modes in an ideal ring, a two-mode approximation has exchange involution $X=\begin{psmallmatrix}0&1\\1&0\end{psmallmatrix}$ and projections $P_\pm=(I\pm X)/2$. If the optical coupling operator commutes with $X$ it takes the form $aI+bX$, with symmetric and antisymmetric eigenmodes and eigenvalues $a\pm b$. This is exact linear algebra under the stated exchange symmetry. A genuine twisted polarization boundary would require a physical mode transformation $U$ at a seam and condition $\mathbf E(L_r)=U\mathbf E(0)$ in a consistent frame. If $U$ has eigenvalue $-1$, that eigenchannel's longitudinal phase condition is shifted by $\pi$ relative to the untwisted one. Ordinary QCL ridges do not possess a M\"obius geometry, and the benchmark does not use such a seam or claim an efficiency bonus from it.
+
+\subsection{Solid torus: ring cavity and closed transport path}
+A physical ring waveguide with disk-like cross-section is modeled on $D^2\times S^1$ and satisfies the source-free mode equation
+\begin{equation}
+ \nabla\times\mu^{-1}(\omega)\nabla\times\mathbf E=\omega^2\epsilon(\omega)\mathbf E,
+\end{equation}
+with material interface conditions and outgoing/radiation or appropriate port conditions. For real lossless media the eigenproblem is Hermitian on a suitable transverse space; complex dispersive media and open ports require a non-Hermitian mode solver. The energy-normalized confinement and loss must be obtained from mode fields (with dispersive energy density when required). A ring is not the same as the straight-ridge reference stack; the ring-loss equation in Sec. 6 is its scalar handoff. A fully electromagnetic ring optimizer is not numerically implemented here.
+
+\section{Reference design and numerical results}
+\subsection{Material and layer inputs}
+The nominal alternating InAlAs (barrier) and InGaAs (well) sequence is taken from the reported four-well two-phonon-resonance structure in Gutowski et al. \cite{gutowski}, Section 3.5. This is a published growth precedent; our chosen field, material numbers and optical parameters are illustrative and not a reproduction of their measured performance. The 22-layer period totals 59.8 nm; the layer-level CSV and A4 drawing contain all thicknesses. We solve a finite three-period Dirichlet box and compare five periods. The selected pair maximizes $|z_{ul}|$ among computed central-period-localized states with each central weight above 0.65 and $240<E_{ul}<290$ meV. This explicit criterion is a candidate search, not proof of injection selectivity.
+\begin{table}[H]\centering\caption{Nominal reference and reduced-model inputs. Values other than layer sequence are benchmark choices, not measured sample parameters.}\small
+\begin{tabular}{@{}ll@{}}\toprule
+Quantity & Value \\\midrule
+Well / barrier & In$_{0.53}$Ga$_{0.47}$As / In$_{0.52}$Al$_{0.48}$As \\
+Well / barrier mass & $0.043m_e$ / $0.075m_e$ \\
+Band offset; uniform field & 0.52 eV; 50 kV/cm \\
+LO energy; $\epsilon_s,\epsilon_\infty$ & 34 meV; 13.9, 11.6 (relative) \\
+Optical $n_r,n_g$; HWHM & 3.2, 3.4; 12 meV \\
+$k,\gamma_\phi,a_{\rm sp}$ & 4, 1, $10^{-4}$ ps$^{-1}$ \\
+$\alpha_i$; confinement model & 4 cm$^{-1}$; $0.75(1-\exp(-N/18))$ \\
+Ridge footprint & $12~\mu$m $\times$ 3 mm \\
+$V_c,R_s$; $T_s,R_{\rm th}$ & 0.5 V, 0.15 $\Omega$; 300 K, 3 K/W \\
+\bottomrule\end{tabular}\end{table}
+\begin{figure}[H]\centering\includegraphics[width=0.98\linewidth]{figures/active_layer.pdf}\caption{Calculated nominal biased conduction-band profile and selected upper/lower probability densities, displayed with an arbitrary vertical density scaling. Energies are relative to the central coordinate convention. This is not a self-consistent charge or injection calculation.}\end{figure}
+At $h_z=0.025$ nm, the candidate upper and lower energies are 0.486001 and 0.222066 eV, respectively; $E_\gamma=263.9343$ meV, $\lambda=4.69754~\mu$m, $|z_{ul}|=1.17960$ nm. The central-period probabilities are 0.99413 and 0.99996. The estimated bare energy left per period is $Q=35.0657$ meV, which is near the chosen bulk LO energy but does not establish resonant depopulation: the reset final state and actual scattering matrix element must be demonstrated. Eq.\ \eqref{eq:lo} gives $a_{\rm LO}^{(0)}=0.165484$ ps$^{-1}$ (6.04 ps inverse rate) and Eq.\ \eqref{eq:gain} gives $\sigma=8.77015\times10^{-19}$ m$^2$.
+\begin{table}[H]\centering\caption{Three-period finite-volume convergence (five-period data also in convergence.csv). The residual is the Euclidean discrete eigen-equation residual, not a continuum error bound.}\small
+\begin{tabular}{rrrrr}\toprule
+$h_z$ (nm)&$E_{ul}$ (meV)&$|z_{ul}|$ (nm)&LO (ps$^{-1}$)&Residual (eV)\\\midrule
+0.1000&263.848940&1.179236&0.165672&$5.63\times10^{-14}$\\
+0.0500&263.917213&1.179525&0.165522&$2.80\times10^{-13}$\\
+0.0250&263.934260&1.179597&0.165484&$1.73\times10^{-12}$\\
+0.0125&263.938520&1.179615&0.165475&$8.54\times10^{-12}$\\\bottomrule\end{tabular}\end{table}
+At the selected mesh, extending the box from three to five periods shifts the gap by approximately 0.015 microelectronvolts. Halving the mesh spacing changes it by about 4.26 microelectronvolts. These checks support numerical reproducibility for this nominal Hamiltonian, not physical parameter precision. FFT-padding comparison tests quadrature sensitivity, not the omitted high-wavevector continuum tail or bulk-phonon model error.
+
+\subsection{Finite design-space optimization}
+The fully enumerated isothermal domain is
+\begin{align*}
+ N&\in\{20,30,40,50,60\},& \alpha_m\,[\mathrm{cm}^{-1}]&\in\{1,2,4,6,8,10,15,20\},\\
+ n_s\,[10^{11}\mathrm{cm}^{-2}]&\in\{1,2,3,4,5\},& \Omega\,[\mathrm{ps}^{-1}]&\in\{0.3,0.6,1,1.5,2\}.
+\end{align*}
+All 1,000 tuples were evaluated at 300 K. For each, compute the zero-field inversion (zero optical field, not zero bias), choose the unique positive stimulated branch if above threshold, otherwise use $s=0$, and compute the complete power ledger. In the illustrative design restriction $J\le5$ kA/cm$^2$, 385 tuples are feasible. The numerical maximum is a global enumeration within this discrete reduced space only; floating-point comparisons are not formally interval-certified. The highest WPE without this chosen current constraint is 59.263\% at 18.615 kA/cm$^2$, illustrating the necessity of a current and thermal constraint. The constrained winner has $N=60$, $\alpha_m=15$ cm$^{-1}$, $n_s=10^{11}$ cm$^{-2}$, $\Omega=2$ ps$^{-1}$; runner-up WPE is 51.913\%. The injection rate, donor sheet population, optical loss and confinement are independently chosen model controls and have not been co-realized in one structure. The result is not a manufacturing optimum.
+\begin{figure}[H]\centering\includegraphics[width=0.95\linewidth]{figures/optimization.pdf}\caption{Best computed WPE for each stage count and output coupling among enumerated tuples satisfying the chosen current-density bound. Other grid parameters are optimized by enumeration.}\end{figure}
+\begin{table}[H]\centering\caption{Stationary benchmark for the same selected design at prescribed 300 K and at the lumped thermal root. Both columns are model predictions, not measured device performance.}\small
+\begin{tabular}{@{}lrr@{}}\toprule
+Quantity & Isothermal & Thermal root\\\midrule
+Lattice temperature (K)&300.000&338.964\\
+Small-signal inversion $\Delta(0)$&0.295867&0.270984\\
+Clamped inversion $\Delta_{\rm th}$&0.179128&0.179128\\
+Stimulated rate (ps$^{-1}$)&1.270267&1.004600\\
+Current density (kA/cm$^2$)&4.617160&3.867443\\
+Terminal current (A)&1.662178&1.392280\\
+Terminal voltage (V)&18.689327&18.648842\\
+Gross photons/electron/stage&1.614422&1.544360\\
+Net all-channel photons/electron/stage&0.789702&0.745644\\
+Net useful intracavity photons/electron/stage&0.789575&0.745490\\
+Extraction fraction&0.789474&0.789474\\
+Useful optical power (W)&16.407983&12.976369\\
+Electrical input (W)&31.064979&25.964402\\
+Non-useful power (W)&14.656995&12.988033\\
+Chip WPE (\%)&52.818267&49.977538\\\bottomrule\end{tabular}\end{table}
+The absolute internal yield at 300 K corresponds to 47.3745 net intracavity photons per electron across 60 periods and about 37.40 extracted photons per electron across the same stack. These counts are compatible with WPE below unity because the electron traverses the total bias. The per-stage energy factor $E_\gamma/(eV_p)$ is approximately 0.88272 before internal, extraction and contact losses. In the fixed-parameter density path the code reports threshold density and threshold current density; neither is a measured I--V threshold. Within this particular constrained grid the same tuple also maximizes useful optical power (16.408 W); the two objectives need not coincide in general. The density-path threshold is $6.0543\times10^{10}$ cm$^{-2}$, corresponding to $0.68623$ kA/cm$^2$.
+
+\section{Thermal feedback, maximum temperature and lifetime}
+A spatial model requires
+\begin{equation}
+ \rho_m c_p\partial_t T=\nabla\cdot(\mathbf K\nabla T)+q_{\rm heat}(\mathbf x,T),
+\end{equation}
+with anisotropic conductivity, interfacial thermal resistance, heat spreader geometry, contact thermal conditions and the electrical/optical energy ledger mapped into $q_{\rm heat}$. At thermal interfaces the normal heat flux is continuous and a finite contact resistance permits a temperature jump. Thermodynamic entropy generation includes $\mathbf\nabla T\cdot\mathbf K\nabla T/T^2\ge0$ for positive conductivity. A scalar thermal closure is
+\begin{equation}
+ C_{\rm th}\dot T=P_{\rm heat}(T)-(T-T_s)/R_{\rm th},\qquad
+ f(T)=T-T_s-R_{\rm th}P_{\rm heat}(T)=0.
+\end{equation}
+When the electronic and optical fields are assumed quasistatic and $C_{\rm th}>0$, a simple equilibrium with $f'(T)>0$ is locally asymptotically stable. A full-device condition must include the coupled electrical, optical and distributed thermal modes.
+
+For the selected design a scan of 300--650 K in 0.5 K steps followed by Brent root finding locates one sign-changing thermal root at 338.9641 K with $f'(T)\simeq1.12050$ and $|f(T)|<3\times10^{-13}$ K. This identifies a locally stable root of the scalar closure; a sign-change scan cannot rule out all other roots. The input $R_{\rm th}$ is not extracted from the stack. The model holds downward rates and linewidth fixed and includes only effective reverse thermal channels; thus high-temperature extrapolation is not a certified operating limit.
+\begin{figure}[H]\centering\includegraphics[width=.95\linewidth]{figures/thermal.pdf}\caption{Small-signal gain margin at prescribed lattice temperature in the selected reduced model. The indicated thermal root is not a measured junction temperature or maximum operating temperature.}\end{figure}
+An admissible operating point must meet current, gain, temperature, mode stability, optical power, voltage and failure-probability requirements. A physical $T_{\max}$ is the supremum of sink temperatures for which the coupled steady or specified pulsed system has an admissible stable lasing solution, not the highest temperature in a simulated sweep. Lifetime can be defined via survival $\mathcal S(t)=\exp(-\int_0^t h(\tau)\dd\tau)$ for a specified hazard model. Thermally activated defect processes may use Arrhenius rates, but activation energies, prefactors, stress history and competing failure mechanisms must be identified from data. No lifetime or physical $T_{\max}$ is inferred without such inputs.
+
+\section{Mid-infrared versus direct terahertz operation}
+The photon energy scale is set by frequency, not a universal material bandgap. At the computed mid-IR transition the single-cycle voltage fraction is 0.883. As an illustrative contrast, a 3 THz photon has energy 12.407 meV; if a different single-cycle topology is constrained to dissipate one 36 meV reset quantum per period, its voltage factor is $12.407/(12.407+36)\simeq0.2563$. This is a conditional topology comparison, not a universal THz WPE cap; resonant extraction, multiwell and other topologies alter the energy drop. Thermal population backflow is stronger when relevant level spacings are comparable to $k_BT$; the 3 THz photon energy is below $k_BT\simeq25.85$ meV at 300 K. Neither inequality alone proves an operating-temperature ceiling. Metal--metal waveguides can improve confinement but can introduce additional loss.
+
+As literature context, the 2025 review by Razeghi, Bai and Wang \cite{razeghi} reports approximately 22\% room-temperature CW WPE and 31\% room-temperature pulsed WPE in discussed mid-IR devices. These are historical reported experimental values, not a claim of the current absolute record. Khalatpour et al. \cite{khalatpour} reported direct THz QCL operation up to approximately 261 K in 2023. A later design or a difference-frequency-generated THz source must not be conflated with direct THz QCL gain. Our 52.8\% isothermal reduced-model figure is not a demonstrated improvement over these results: the current, cavity, temperatures and model assumptions differ, and the missing physical interfaces could materially lower the prediction.
+
+\section{R1 baseline verification and handoffs}
+\begin{table}[H]\centering\caption{Execution audit. Reported numerical residuals describe the discrete models and machine arithmetic only.}\small
+\begin{tabular}{@{}p{0.58\linewidth}p{0.34\linewidth}@{}}\toprule
+Test & Result\\\midrule
+All enumerated isothermal tuples & 1,000; 944 lasing branches\\
+Current-constrained tuples & 385\\
+Independent stationary 9-component GKSL solve & 1001 cases\\
+Largest stationary population difference & $9.99\times10^{-16}$\\
+Largest GKSL residual (ps$^{-1}$) & $2.66\times10^{-15}$\\
+Smallest checked density-matrix eigenvalue & 0.13138\\
+Largest checked energy ledger residual (W) & $4.27\times10^{-14}$\\\bottomrule\end{tabular}\end{table}
+The full 9-component linear system independently verifies the stationary elimination for every isothermal tuple and the selected thermal root. It is not a separate microscopic device simulation. Energy closure is an algebraic identity tested against the implementation and does not by itself validate assumed parameters.
+\begin{table}[H]\centering\caption{Local proof and engineering closure ledger for the twelve requested interfaces. ``Exact'' refers to declared mathematical scope; ``open'' identifies a concrete missing handoff.}\small
+\begin{tabular}{@{}r p{0.35\linewidth}p{0.50\linewidth}@{}}\toprule
+No.&Interface & Status and remaining obligation\\\midrule
+1&Electronic levels & Numerical nominal envelope states; self-consistent Poisson/multiband continuum error open.\\
+2&Selection rules & Derived within envelope/dipole model; actual modal polarization requires field solution.\\
+3&Scattering and tunnelling & One LO kernel evaluated; injector anticrossing, thermal occupations, screened e--e and disorder kernels open.\\
+4&Population inversion & Exact stationary resonant-cycle theorem; full-device inversion not established.\\
+5&Transport to gain & Consistent reduced response and normalization; conserving NEGF response and vertex/self-energy variation open.\\
+6&Threshold and output & Exact conditional branch, power and bound; bias-dependent threshold and measured output open.\\
+7&Stages and efficiency & Exact conditional ledger; finite discrete numerical optimum.\\
+8&Waveguide/extraction & Scalar round-trip relations; complex full-vector modes, port loss and actual confinement open.\\
+9&Self-heating & Scalar stable root; spatial heat, transport and optical feedback open.\\
+10&Mid-IR/THz comparison & Conditional energy scales and literature context; separate validated THz model open.\\
+11&Global optimization & Exhaustive finite isothermal enumeration; continuous robust electrothermal, spectral and lifetime optimization open.\\
+12&Manufacturable design & Published nominal growth geometry plus selected model targets; co-realization, epitaxial tolerance, packaging and verification open.\\\bottomrule\end{tabular}\end{table}
+A physically predictive completion must (i) extract the injection/extraction matrix elements, material parameters and carrier occupations from a charge-conserving biased stack; (ii) compute the same optical mode's linewidth, confinement, port coupling and parasitic loss; (iii) feed those data into spatial thermal equations with calibrated interfaces; (iv) close the coupled stability and reliability constraints; and (v) optimize the resulting bounded manufacturable design space with error enclosures and validation against measurements. These are explicit missing interfaces rather than a generic demand for more work. Numerical closure of the reduced model does not establish 100\% physical WPE or a universal optimum.
+
+\input{r2_sections}
+\input{r3_sections}
+\input{r4_sections}
+\input{r5_sections}
+\input{r6_sections}
+\input{r7_sections}
+\input{r8_sections}
+\input{r9_sections}
+\input{r10_sections}
+\input{r11_sections}
+\input{r12_sections}
+\section{Conclusion}
+The stationary open quantum cycle, explicit stage-resolved power ledger and rigorously enclosed reduced outcoupling optimum define the mathematical core. The independent R2 electrostatic, collision, open-system, optical and thermal benchmarks extend the nominal mid-IR and THz structures with reproducible results and precise scope. The integrated reduced benchmark does not establish a device record. R3 shows that the R2 reduced high-efficiency optimum cannot simply be transferred to its nominal stack: multilevel mid-IR gain is negative and tested THz CW heat balance fails. R4 replaces the failed thermal boundary geometry with a two-sided idealized cooled THz cavity and obtains restricted robust candidates and phase-resolved stationary numerical branches. R5 adds a continuous-width certificate, explicit open ports and improved mid-IR candidates, and R6 adds explicit self-energy response, nonlinear collision and dynamic stability tests. The projected THz response is absorptive, and the finite-conductivity and cooling models remain restricted; the scoped exact identities do not close the remaining full-device physical interfaces. R7 adds charge-neutral voltage-matched projected response, scalar lossy port thresholds, auxiliary-inclusive continuous optimization and design-selection-safe qualification; these tests still do not establish a common physical lasing device. R8 adds a common-grid contact gauge diagnostic, full-vector power necessity, nonuniform three-dimensional heat profiles and exact model-error-box robust certificates. The tested fixed-lead full optical response remains absorptive, including the recovered 3841-node record. R9 demonstrates a positive normalized work response for a distinct prescribed terminal drive, exact scoped geometric threshold and tolerance gates, and a constructive spatial electrothermal lower-bound certificate. R10 rejects conductive DC sidewall bridges, adds open-side test vehicles, generalized three-port work bounds and a one-sided pulse comparison. R11 sharpens the attainable finite-response envelope, adds a nonzero review-mask tolerance margin, and improves the localized-source heat comparison. The public solver reference test is successful, but the full optical field and electronic transport are not yet jointly certified; no production release is made. R12 provides an exact finite-response affine boundary constraint, a sheet-current crowding and terminal-energy ledger, a current--duty comparison optimization, and a separate successful generic open-radiation diagnostic. The coarse localized contact response has an unresolved continuity defect. Physical gain, production release and the global physical efficiency remain open.
+\section*{Data and code availability}
+The cumulative archive includes the complete source, PDF, design sheets, state arrays, numerical tables and exact rational certificates. Reproduction commands for R1--R12 and dependency versions are listed in the accompanying README and STATUS. No measured data were generated. The nominal layer sequences are credited to Refs.\ \cite{gutowski,thzstruct}; other benchmark inputs are explicitly declared.
+\begingroup\small
+\begin{thebibliography}{17}
+\bibitem{faist} J. Faist et al., ``Quantum cascade laser,'' \emph{Science} 264, 553--556 (1994). \href{https://doi.org/10.1126/science.264.5158.553}{doi:10.1126/science.264.5158.553}.
+\bibitem{lee} S.-C. Lee and A. Wacker, ``Nonequilibrium Green's function theory for transport and gain properties of quantum cascade structures,'' \emph{Phys. Rev. B} 66, 245314 (2002). \href{https://doi.org/10.1103/PhysRevB.66.245314}{doi:10.1103/PhysRevB.66.245314}.
+\bibitem{wacker} A. Wacker, ``Gain in quantum cascade lasers and superlattices: A quantum transport theory,'' \emph{Phys. Rev. B} 66, 085326 (2002). \href{https://doi.org/10.1103/PhysRevB.66.085326}{doi:10.1103/PhysRevB.66.085326}.
+\bibitem{gutowski} P. Gutowski et al., ``Optimization of MBE Growth Conditions of In$_{0.52}$Al$_{0.48}$As Waveguide Layers for InGaAs/InAlAs/InP Quantum Cascade Lasers,'' \emph{Materials} 12, 1621 (2019). \href{https://doi.org/10.3390/ma12101621}{doi:10.3390/ma12101621}.
+\bibitem{khalatpour} A. Khalatpour et al., ``Enhanced operating temperature in terahertz quantum cascade lasers based on direct phonon depopulation,'' \emph{Appl. Phys. Lett.} 122, 161101 (2023). \href{https://doi.org/10.1063/5.0144705}{doi:10.1063/5.0144705}.
+\bibitem{razeghi} M. Razeghi, Y. Bai and F. Wang, ``High-power, high-wall-plug-efficiency quantum cascade lasers with high-brightness in continuous wave operation at 3--300 $\mu$m,'' \emph{Light Sci. Appl.} 14, 252 (2025). \href{https://doi.org/10.1038/s41377-025-01935-6}{doi:10.1038/s41377-025-01935-6}.
+\bibitem{faistbook} J. Faist, \emph{Quantum Cascade Lasers}, Oxford University Press (2013), Ch. 12, \href{https://doi.org/10.1093/acprof:oso/9780198528241.003.0012}{doi:10.1093/acprof:oso/9780198528241.003.0012}.
+\bibitem{iwce} A. Wacker, M. Lindskog and D. O. Winge, ``Modeling of Quantum Cascade Lasers by nonequilibrium Green's functions,'' IWCE (2014), \href{https://in4.iue.tuwien.ac.at/pdfs/iwce/iwce17_2014/IWCE_2014_083-084.pdf}{conference paper}.
+\bibitem{thzstruct} ``Machine Learning Models for Predicting Key Performance Characteristics of High-Temperature THz Quantum Cascade Lasers,'' \emph{Nanomaterials} 16, 651 (2026), \href{https://doi.org/10.3390/nano16110651}{doi:10.3390/nano16110651}; see also \emph{Scientific Reports} (2024), \href{https://doi.org/10.1038/s41598-024-55700-7}{doi:10.1038/s41598-024-55700-7}.
+\bibitem{patch26} ``Ultralow-power-consumption continuous-wave terahertz quantum cascade lasers enabled by few-period patch-antenna arrays, \emph{Appl. Phys. Lett.} 128, 183303 (2026). \href{https://doi.org/10.1063/5.0326325}{doi:10.1063/5.0326325}.
+\bibitem{wire26} C. Tan et al., ``Continuous wave operation of terahertz quantum cascade wire lasers with dual coupled gratings, \emph{J. Infrared Millim. Waves} 45, 294--302 (2026). \href{https://journal.sitp.ac.cn/hwyhmb/hwyhmben/article/abstract/2025045}{article}.
+\bibitem{thermal20} ``Thermal-Dynamics Optimization of Terahertz Quantum Cascade Lasers with Different Barrier Compositions, \emph{Phys. Rev. Applied} 14, 054012 (2020). \href{https://doi.org/10.1103/PhysRevApplied.14.054012}{doi:10.1103/PhysRevApplied.14.054012}.
+\bibitem{facet} ``Influence of the facet type on the performance of terahertz quantum cascade lasers with double-metal waveguides,'' \emph{Appl. Phys. Lett.} 102, 231121 (2013), \href{https://doi.org/10.1063/1.4811124}{doi:10.1063/1.4811124}.
+\bibitem{thzreview} ``Physics and technology of Terahertz quantum cascade lasers,'' \emph{Adv. Phys. X} (2021), \href{https://doi.org/10.1080/23746149.2021.1893809}{doi:10.1080/23746149.2021.1893809}.
+\bibitem{eeMC} ``Modeling of electron--electron scattering in Monte Carlo simulation of quantum cascade lasers,'' \emph{J. Appl. Phys.} 97, 043702 (2005), \href{https://pubs.aip.org/aip/jap/article-abstract/97/4/043702/914706/Modeling-of-electron-electron-scattering-in-Monte}{article}.
+\bibitem{gallacher} K. Gallacher et al., ``Design and simulation of losses in Ge/SiGe terahertz quantum cascade laser waveguides,'' \emph{Opt. Express} 28, 4786--4800 (2020), \href{https://doi.org/10.1364/OE.384993}{doi:10.1364/OE.384993}.
+\bibitem{sachs} R. Sachs and H. G. Roskos, ``Mode calculations for a terahertz quantum cascade laser,'' \emph{Opt. Express} 12, 2062 (2004), \href{https://doi.org/10.1364/OPEX.12.002062}{doi:10.1364/OPEX.12.002062}.
+\bibitem{dm2022} ``Ultrabroadband heterogeneous THz quantum cascade laser,'' \emph{ACS Photonics} (2022), \href{https://doi.org/10.1021/acsphotonics.2c01202}{doi:10.1021/acsphotonics.2c01202}.
+\bibitem{wire2024} ``Coupled terahertz quantum cascade wire lasers,'' \emph{Applied Physics Letters} (2024), \href{https://doi.org/10.1063/5.0230401}{doi:10.1063/5.0230401}.
+\end{thebibliography}
+\endgroup
+\end{document}

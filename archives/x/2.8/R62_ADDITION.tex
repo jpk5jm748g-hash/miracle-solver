@@ -1,0 +1,149 @@
+\section{R62: Endpoint interpolation and ancilla-independent full-space verifier energy}\label{sec:r62}
+\noindent\textbf{Scope and provenance.} We retain \emph{exactly} the physical unary clock, all-at-most-five-local orthogonal projectors, legal/illegal block reduction and $M_1=2T+a$ count of R60--R61 (restated in the standalone paper). The new derivation bypasses the global norm $\|H_{\mathrm{in}}\|\le a$ and the history-kernel projection argument: it controls the full legal-clock vector by its \emph{two endpoint penalties plus its entire path gradient}. The endpoint projector-angle estimate and discrete Cauchy--Schwarz inequality are standard finite-dimensional facts; the quantitative contribution is their explicit, uniform transfer into the physical five-local verifier and normalized-energy/resource ledger. No general constant-relative-gap Quantum PCP conclusion is asserted.
+
+\begin{lemma}[Two endpoint projectors: ancilla-independent angle]\label{lem:r62endangle}
+Let $P$ be the orthogonal projection onto the correct input-ancilla subspace of the full work Hilbert space, put $Q=I-P$, and let $R$ be the Heisenberg-picture output rejection projector. If every valid clean-input witness has rejection probability at least $r$, with $0<r\le1$, then
+\begin{equation}\label{eq:r62angle}
+ PRP\succeq rP,\qquad Q+R\succeq\kappa_r I,\qquad
+ \kappa_r:=1-\sqrt{1-r}>0.
+\end{equation}
+In particular $r\ge1/2$ implies $Q+R\succeq\tfrac14 I$.
+\end{lemma}
+\begin{proof}
+The NO promise on every clean input is exactly $PRP\succeq rP$; polarization extends the statewise inequality to the whole correct-ancilla subspace. Since $R=R^2=R^\dagger$,
+$P(I-R)P\preceq(1-r)P$, hence
+$\|P(I-R)\|^2=\|P(I-R)P\|\le1-r$.
+For any two orthogonal projections $A,B$ and $c=\|AB\|$, the Gram block matrix of the map $x\mapsto(Ax,Bx)$ is $\left(\begin{smallmatrix}A&AB\\BA&B\end{smallmatrix}\right)$; the block-norm bound $\|A+B\|\le1+c$ follows. Thus $(I-A)+(I-B)\succeq(1-c)I$. Applying this estimate to $A=P$ and $B=I-R$ yields
+$(I-P)+R\succeq[1-\|P(I-R)\|]I\succeq\kappa_r I$.
+For $r\ge1/2$, $\kappa_r\ge1-1/\sqrt2>1/4$; the last strict inequality follows by squaring $1/\sqrt2<3/4$.
+\end{proof}
+
+\begin{lemma}[Discrete two-endpoint coercivity with an exact path-length constant]\label{lem:r62path}
+Let $T\ge1$, $L=T+1$, and let $Q,R$ be orthogonal projections on an arbitrary finite-dimensional Hilbert space satisfying $Q+R\succeq\kappa I$ for $0<\kappa\le1$. For arbitrary work vectors $x_0,\ldots,x_T$ define
+\begin{equation}\label{eq:r62E}
+ E(x)=\frac12\sum_{t=1}^{T}\|x_t-x_{t-1}\|^2
+  +\|Qx_0\|^2+\|Rx_T\|^2.
+\end{equation}
+Then
+\begin{equation}\label{eq:r62coercive}
+ \boxed{E(x)\ge\frac{\kappa}{4T(T+1)}\sum_{t=0}^{T}\|x_t\|^2.}
+\end{equation}
+The estimate is dimension-independent; $Q$ and $R$ need not commute, and no restriction to the constant-history kernel is made.
+\end{lemma}
+\begin{proof}
+For each $t$, since $Q+R\succeq\kappa I$ and $\|Q\|=\|R\|=1$,
+\begin{align*}
+ \kappa\|x_t\|^2
+ &\le \|Qx_t\|^2+\|Rx_t\|^2\\
+ &\le 2\|Qx_0\|^2+2\|Rx_T\|^2
+       +2\|x_t-x_0\|^2+2\|x_t-x_T\|^2.
+\end{align*}
+Put $d_s=x_s-x_{s-1}$ and $D=\sum_{s=1}^T\|d_s\|^2$. The finite telescoping sum and Cauchy--Schwarz give
+$\|x_t-x_0\|^2\le t\sum_{s=1}^t\|d_s\|^2$ and
+$\|x_t-x_T\|^2\le(T-t)\sum_{s=t+1}^T\|d_s\|^2$.
+On summing over $0\le t\le T$, the coefficient of each $\|d_s\|^2$ in either of these sums is at most
+$\sum_{t=1}^T t=T(T+1)/2$; therefore
+\begin{equation}\label{eq:r62pathlength}
+ \sum_{t=0}^T\bigl(\|x_t-x_0\|^2+\|x_t-x_T\|^2\bigr)
+ \le T(T+1)D.
+\end{equation}
+Writing $e_{\partial}=\|Qx_0\|^2+\|Rx_T\|^2$ and $e_{\rm p}=D/2$, the preceding inequalities yield
+\[
+ \kappa\sum_{t=0}^T\|x_t\|^2
+ \le 2(T+1)e_{\partial}+4T(T+1)e_{\rm p}
+ \le 4T(T+1)(e_{\partial}+e_{\rm p}),
+\]
+where the last step uses $T\ge1$. The right side is $4T(T+1)E(x)$. This proves the claimed complete-space coercivity.
+\end{proof}
+
+\begin{theorem}[One-copy five-local QMA Hamiltonian: improved all-state energy and resource bound]\label{thm:r62uniform}
+Let a uniform verifier have $T\ge2$ one-/two-qubit unitary gates, $w$ witness qubits, $a\ge1$ ancillas initially $|0^a\rangle$, and one designated output qubit. Assume the NO rejection probability is at least $1/2$ for every clean-input witness. The physical unary-clock Hamiltonian with no repeated terms,
+\begin{equation}\label{eq:r62H}
+ H_1=H_{\rm c}+H_{\rm p}+H_{\rm in}+H_{\rm out},\qquad M_1=2T+a,
+\end{equation}
+has $M_1$ positive orthogonal-projector summands, each supported on at most five physical qubits, and satisfies
+\begin{equation}\label{eq:r62allstates}
+ \boxed{H_1\succeq\frac{1}{16T(T+1)}I}
+\end{equation}
+\emph{on the entire physical Hilbert space}, including every illegal unary-clock configuration.
+For a YES verifier with some clean-input witness having rejection probability $q_{\rm YES}$,
+\begin{equation}\label{eq:r62yes}
+ \lambda_{\min}(H_1/M_1)\le\frac{q_{\rm YES}}{(T+1)M_1}.
+\end{equation}
+Consequently, under uniformly computable standard strong QMA amplification chosen so that $q_{\rm YES}\le1/(32T)$, one has the rational promise
+\begin{equation}\label{eq:r62promise}
+ \boxed{\begin{array}{ll}
+ \mathrm{YES}:&\lambda_{\min}(H_1/M_1)\le\dfrac1{32T(T+1)(2T+a)},\\[5pt]
+ \mathrm{NO}:&\lambda_{\min}(H_1/M_1)\ge\dfrac1{16T(T+1)(2T+a)},
+ \end{array}}
+\end{equation}
+with positive normalized separation
+\begin{equation}\label{eq:r62gap}
+ \boxed{\Delta_{62}=\frac{1}{32T(T+1)(2T+a)}.}
+\end{equation}
+No factor $a+1$ occurs in the \emph{unnormalized} NO operator lower bound.
+\end{theorem}
+\begin{proof}
+The physical clock-valid subspace and its orthogonal complement reduce every local term (R60). The latter has $H_{\rm c}\succeq I$ and the remaining terms are positive, so $H_1\succeq I$ on illegal clocks.
+
+On the legal block, conjugate by the standard gate-unwinding unitary $W$ of the unary-clock propagation construction. An arbitrary legal state has a unique representation $\sum_{t=0}^T x_t\otimes|t\rangle$ with $\sum_t\|x_t\|^2=\|\xi\|^2$. The propagation energy is exactly $\tfrac12\sum_t\|x_t-x_{t-1}\|^2$. At $t=0$, $H_{\rm in}$ is the sum of the $a$ one-ancilla excitation projectors and is bounded from below by the \emph{single analysis-only} projection $Q=I-P$ onto the complement of all clean ancillary states. At $t=T$, the conjugated output penalty is $R=U^\dagger(|0\rangle\langle0|)_oU$, an orthogonal projector. Importantly, $Q$ is \emph{not} implemented as a physical local Hamiltonian term; it is used solely as a lower-bounding operator since $H_{\rm in}\succeq Q$ at the initial clock time.
+By Lemma~\ref{lem:r62endangle} with $r=1/2$, $Q+R\succeq I/4$. Lemma~\ref{lem:r62path} thus gives
+\[
+ \langle\xi,H_1\xi\rangle\ge E(x)
+ \ge\frac1{16T(T+1)}\|\xi\|^2.
+\]
+This constant is at most one, so it also holds on the illegal block, establishing \eqref{eq:r62allstates}. The uniform clean-input accepting history has vanishing $H_{\rm c}$, $H_{\rm p}$ and $H_{\rm in}$ energy and contributes $q_{\rm YES}/(T+1)$ to $H_{\rm out}$. This proves \eqref{eq:r62yes} and the two rational thresholds upon dividing by $M_1$.
+
+For uniform amplification, let the input verifier circuit size be $L_0$ and, for each integer precision $s$, use standard strong QMA amplification with both errors at most $2^{-s}$ and a one-/two-qubit implementation having explicitly countable gate and ancilla resources $T_s,a_s\le\operatorname{poly}(L_0,s)$. Test $s=1,2,4,8,\ldots$ until $2^{-s}\le1/(32T_s)$. Since an exponential in $s$ dominates the fixed polynomial bound on $T_s$, this terminates with $s=O(\log(L_0+2))$ and polynomial total time; the final NO rejection is at least $1/2$ and the final YES rejection is at most $1/(32T_s)$. Selection of $s$ uses only circuit descriptions and gate counts, not the YES/NO answer.
+\end{proof}
+
+\begin{corollary}[Arbitrary NO rejection and a sharp-order clock spectral sandwich]\label{cor:r62sandwich}
+For any NO verifier having clean-input rejection probability at least $r\in(0,1]$ for every witness, the same unit-weight physical Hamiltonian satisfies
+\begin{equation}\label{eq:r62rbound}
+ \frac{1-\sqrt{1-r}}{4T(T+1)}\ \le\ \lambda_{\min}(H_1)
+ \ \le\ 1-\cos\frac{\pi}{T}\ \le\ \frac{\pi^2}{2T^2}.
+\end{equation}
+In particular, with fixed $r\ge1/2$ the NO ground energy is \emph{uniformly of order $T^{-2}$ before normalization} and order $[T^2(2T+a)]^{-1}$ after normalization. The upper bound is the exact R60 sine-clock variational construction at $J=1$; the lower bound is the R62 all-state endpoint estimate. Both bounds are valid for every choice of noncommuting verifier gates, without diagonalizing the full Hamiltonian.
+\end{corollary}
+\begin{proof}
+Use Lemmas~\ref{lem:r62endangle} and~\ref{lem:r62path} in the preceding physical-clock proof with $\kappa_r=1-\sqrt{1-r}$. For the upper bound choose an arbitrary unit work vector $v$ and legal unwound amplitudes $x_t\propto\sin(\pi t/T)v$ for $0\le t\le T$, so both endpoint penalties vanish. The path Laplacian Rayleigh quotient is exactly $1-\cos(\pi/T)$, independently of the gates. The scalar inequality $1-\cos x\le x^2/2$ completes the proof.
+\end{proof}
+
+\begin{corollary}[Uniformly deleting unused ancillas and exact rational output]\label{cor:r62resources}
+Unused zero-initialized ancillas that are touched by no verifier gate and are not the measured output can be deleted before the reduction. Consequently $a\le2T+1$ after a deterministic linear scan of gate supports, so
+\begin{equation}\label{eq:r62list}
+ M_1=2T+a\le4T+1.
+\end{equation}
+For the one-copy promises in Theorem~\ref{thm:r62uniform}, approximate each fixed-size ideal local projector $e_j$ by a rational Hermitian $C_j$ with certified operator error at most $\eta=\Delta_{62}/64$, and apply $d_j=(C_j+\eta I)/(1+2\eta)$. Then $0\preceq d_j\preceq I$ on the same at-most-five-qubit support and the final rational normalized YES--NO promise gap is at least
+\begin{equation}\label{eq:r62rational}
+ \boxed{\Delta_{62}-4\eta=\frac{15}{16}\Delta_{62}.}
+\end{equation}
+For a fixed algebraic universal gate set, all entries have polynomial bit length and the reduction is deterministic polynomial time.
+\end{corollary}
+\begin{proof}
+Every remaining ancillary qubit either is the designated output or is acted on by at least one of the $T$ gates, each with at most two work-qubit operands. Thus at most $2T+1$ ancillary labels can remain, even with repeated operands. An unused ancillary register cannot influence the output; removing it preserves witness acceptance probabilities in both promise cases. The rational affine repair and the two-sector eigenvalue perturbation bound follow directly from the exact affine-repair inequality; the per-term norm discrepancy is at most $2\eta$, the averaged Hamiltonian discrepancy at most $2\eta$, so the two promise thresholds move by at most $4\eta$ in total. Gate and matrix dimensions remain bounded by $2^5$ for fixed local precision.
+\end{proof}
+
+\begin{proposition}[Explicit five-qubit full-clock comparison]\label{prop:r62finite}
+For the R60--R61 physical two-gate NO verifier ($T=2$, $a=2$, one witness and two ancillary qubits, gate sequence Hadamard on the scratch qubit followed by CNOT to the output), the clean-input rejection probability is exactly $1/2$. The one-copy Hamiltonian has $M_1=6$ positive five-local projectors on a $2^5=32$ dimensional physical space. The proved R62 NO lower bound is $1/96$ \emph{unnormalized}, or $1/576$ after normalization, compared with R61's unnormalized $1/648$ and normalized $1/3888$. The actually computed full-space NO ground energy is about $0.0340741737109$ unnormalized, or $0.0056790289518$ normalized. The YES comparator has a zero-energy uniform history state. These finite spectra are independent numerical checks and are not used as the dimension-uniform proof.
+\end{proposition}
+
+\begin{remark}[Correction of the predecessor finite-matrix implementation]\label{rem:r62correctfinite}
+The inherited \texttt{verify\_r60.py} and \texttt{verify\_r61.py} finite examples substituted the \emph{union} projector $Q=I-|00\rangle\langle00|$ for the explicitly specified initialization \emph{sum} $|1\rangle\langle1|_{A_1}+|1\rangle\langle1|_{A_2}$. These operators differ on the doubly excited ancillary sector: the respective eigenvalues are one and two. Accordingly the predecessor scripts' full $32\times32$ matrices are not literally the physical sum-of-$a$-local-terms model described in their theorems. R62 rebuilds the true term-by-term input penalty on \emph{every clock word}. In the concrete Hadamard--CNOT examples, the corrected smallest eigenvalues happen to coincide with the predecessor numerical values to the reported precision, but this coincidence cannot replace the input-contract correction. The R60--R61 universal analytic proofs use $H_{\rm in}\succeq Q$ and hence do not rely on equality of these two operators.
+\end{remark}
+
+\begin{remark}[Precisely delimited Gaussian--$T^3$--M\"obius--solid-torus interface]\label{rem:r62geometry}
+This theorem uses only the established quantum-circuit Hamiltonian and Hilbert-space estimates. A finite $T^3$ labeling of registers or solid-torus mesh embedding, and a fixed M\"obius $\mathbb Z_2$ seam permutation implemented by a global qubit-permutation unitary, conjugate the same five-local operators and hence leave their spectra and certified margins invariant. Such covariance does not prove short-range geometric realizability. The local entire Gaussian calibration of R59 and positive rational repair of R58 may be applied under the independently derived $\Delta_{62}$ budget; neither is assumed to amplify the NO energy. The normalized promise gap here is inverse polynomial; neither the R43 simultaneous QG-3/QG-4 universal decoder certificate nor general constant-relative-gap Quantum PCP follows.
+\end{remark}
+
+\subsection*{R62 exact local proof ledger}
+\begin{center}\small\begin{tabular}{p{.72\linewidth}p{.18\linewidth}}\toprule
+Proof obligation & Status\\\midrule
+Ancilla-independent two-projector endpoint gap & CLOSED\\
+Full-vector discrete coercivity with exact $4T(T+1)$ denominator & CLOSED\\
+Entire physical-clock five-local NO lower and uniform YES amplifier & CLOSED\\
+Two-sided $T^{-2}$ unnormalized spectral-order certificate & CLOSED\\
+Ancilla pruning and polynomial-bit rational local output & CLOSED\\
+Uniform QMA-hard constant normalized gap & NOT CLOSED\\
+General Quantum PCP conjecture & NOT CLOSED\\\bottomrule
+\end{tabular}\end{center}

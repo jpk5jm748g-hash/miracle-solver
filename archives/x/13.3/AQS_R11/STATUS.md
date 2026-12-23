@@ -1,0 +1,20 @@
+# AQS R11 — closure ledger (14 December 2026 KST)
+
+## CLOSED in the declared operational models
+- General 51-site mixed product initial-tangent minimum 209 retained from R9/R10 (parent certificate and source inspected; no new full modular replay). Pure Pauli count upper improved 477 -> 453, lower 210 retained. Full 15-symbol grid count 495 -> 465. All 1275 edges verified by exact trace-erasure reconstruction, 284064 distinct observed pair cells in the compact frame.
+- Exact independent-pair minimax error for all archived 15-symbol full/erased frames: 4 (495 and 465), 6 (477 and 453). Matching integer primal and dual witnesses for every free coordinate of every actual erasure pattern; 3672 tests in total across these four frame audits. This is not a lower bound on joint inference.
+- Full 18-symbol pure Pauli independent-support minimax factor 2^r for a coordinate with r trace indices; worst free coordinate 2^(s-1) for support size s. 683-row deterministic 51-site frame achieves exact pair-only factor 2; 413100 pair grid cells and 216 primal-dual coordinate identities checked. Incident bound (12+312d)e, 15612e at degree 50, for uniform score error e.
+- Balanced k-wise finite-field averaging removes all higher-support contributions exactly. 4096 polynomial rows (4050 distinct) for 51 sites; exact 414018 marginal cells verified. Four-site, 3-local synthetic dictionary: 32768 polynomial rows, 25344 marginal cells, all 14736 free coordinates recovered exactly. Direct coefficient factor 2^r under uniform averaged-score error; two-local incident bound (12+288d)e, 14412e at degree 50. Sufficient stochastic score bound with time-difference bias separate.
+- Exact worst-case finite-gap temporal minimax radius sin(min(2 J_H d, pi/2)) for bounded closed evolution and exact sampled endpoint channels; constructive interval midpoint and matching indistinguishable pair. Exact minimum interval count max(1,ceil(J_H T/arcsin(epsilon))) for positive norm bound and tolerance in (0,1). No claim for arbitrary open-system temporal dynamics.
+
+## EXECUTED and preserved
+- All new computations local NumPy/SymPy integer/rational algebra, no new specialist external solver required; no GitHub writes and no Deepnote use. Prior GitHub/QuTiP provenance retained.
+- R10 ZIP and internal SHA256 manifest passed. All previous code/data/requirements preserved byte-for-byte; R10 README, STATUS, BLUEPRINT copied to historical data. Latest cumulative English PDF and LaTeX; no old PDF or nested parent ZIP.
+- Public Zenodo archive listing rechecked: three data ZIPs and README, no separately listed complete physical setting codebook. New local download of all four files failed DNS, separate Neel ZIP download also failed. Prior aggregate data, original source hashes and replay scripts retained. Raw public archives NOT locally preserved. No new physical generator refit or independent hardware data.
+
+## OPEN
+- Exact pure joint minimum (210--453); practical minimum-209-frame conditioning and joint minimax noise (pair-only factors do not settle it); arbitrary graph/higher locality joint setting optima; optimal joint shots/time/control/computation tradeoffs.
+- Arbitrary unknown non-Markovian generator identification and physical model remainder; codebook, reference calibration, SPAM, leakage, clock, drift, independent target/device comparison. No raw archive or full physical refit acquired in this revision.
+- Universal 100% certification is not established; earlier finite-information and gauge counterexamples and sharp bounded-closed temporal lower bound preclude unrestricted claims.
+
+Decisions: use GF16/Z15 shared diagonal for count and a separate GF19/Z18 full alphabet for robustness; use exact pair-only uniform tangent error as the optimized objective, not stochastic or joint cost; use balanced polynomial marginal averaging for general k-local direct recovery. Update control architecture without asserting fabricated hardware or independent calibration. No novelty priority claim.

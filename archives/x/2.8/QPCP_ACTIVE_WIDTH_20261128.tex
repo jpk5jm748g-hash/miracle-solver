@@ -1,0 +1,162 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,amsthm,mathtools,booktabs,microtype,hyperref}
+\hypersetup{hidelinks}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newcommand{\I}{\mathbb I}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\D}{\mathcal D}
+\title{Clifford--PCP Localization of Streaming Quantum Checks\\\large Active symplectic width and exact energy transfer}
+\author{Han Jae Jun\\Chungnam National University}
+\date{28 November 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+We address the remaining qubit-locality interface in the frozen R62 four-geometry program and its three joint addenda. A streaming rejection effect is a complement of a product of commuting constant-locality projections. We give a polynomial-time, algebraically checkable sufficient condition for compiling a list of such long effects into fixed-qubit-local tests without a factor depending on product length. The condition bounds, per context, the sum of half symplectic ranks of the anticommutation components of the Pauli expansion. Global active dimension and noncommutation between contexts are unrestricted. A constructive Clifford transformation separates the common center from active quantum coordinates. For signed Pauli factors the selector-local representation is exact; for general rational local projections a finite rational dictionary gives a certified constant norm error. The previously proved coherent proximity transfer then supplies a uniform local list, exact recovery, all-state soundness, and an affine ground-energy identity for the represented effect. We also account for a small fraction of wide contexts and exhibit an explicit unbounded-width input showing why the general streaming-QPCP theorem does not automatically meet this condition. The construction gives a constant-gap reduction on the stated class, not an unconditional solution of quantum PCP.
+\end{abstract}
+\section{Input contract and objective}
+Let the explicitly listed rejection effects on $n$ qubits be
+\begin{equation}\label{eq:source}
+ F=\frac1m\sum_{j=1}^m R_j,\qquad R_j=\I-\prod_{\ell=1}^{L_j}(\I-P_{j\ell}),
+\end{equation}
+where every $P_{j\ell}$ is an orthogonal projection supported on at most a fixed $k$ qubits. All projectors within a context $j$ commute; different contexts need not commute. The list lengths and number of qubits are polynomial in the source description. Local matrices have rational real and imaginary parts of polynomial bit length. A special case consists of signed Pauli projections $P=(\I\pm A)/2$, with $A$ a Hermitian tensor Pauli. Zero and identity factors are allowed. Since each context product consists of commuting orthogonal projections, $0\preceq R_j\preceq\I$ and $0\preceq F\preceq\I$. The commuting assumption can be checked exactly in polynomial time by inspecting the union of the supports of each pair of factors within a context (at most $2k$ qubits). The streaming QPCP theorem of Bergamaschi et al.~\cite{stream} supplies a deterministic constant-gap QMA-hard family of long tensor-product tests, not a fixed-qubit-local list. We use the complement-of-acceptance convention in~\eqref{eq:source}.
+
+The 27 November addendum~\cite{reg} supplied a dimension-free register-level consistency estimate, but full-register SWAP is not a fixed-qubit-local test. The direct flag replacement instead lost $1/\max L_j$ in energy density. We pursue a different constructive route, using no witness cloning or simultaneous records of incompatible observables. The goal is to provide actual input data for the 26 November selector-transfer theorem~\cite{exact}, rather than assuming that representation for arbitrary QMA instances.
+\section{A checkable active-width parameter}
+Expand each local projector in its tensor Pauli basis, with coefficients $2^{-s}\Tr(AP)$ on a support of $s\le k$ qubits, padding by identities elsewhere. Coefficients are real rational numbers for Hermitian rational-complex input. Ignore identities and zero coefficients. Collect the distinct nonidentity unsigned Pauli strings into a finite set $\mathcal P$. There are at most $4^k\sum_jL_j$ strings. A string is represented, up to phase, by $(x,z)\in \mathbb F_2^{2n}$, with $X$ and $Z$ coordinates. Its commutation pairing is
+\begin{equation}\label{eq:pair}
+ [u,v]=x_u\cdot z_v+z_u\cdot x_v\pmod 2.
+\end{equation}
+Put an edge between two strings when this pairing is one. For a connected component $C$ of this graph let $V_C$ be the span of its vectors and $2r_C$ the rank of the alternating form on $V_C$. Define
+\begin{equation}\label{eq:width}
+ w_j=\sum_{C:\ C\text{ occurs in a factor of }j}r_C,\qquad w=\max_j w_j.
+\end{equation}
+The graph, components, ranks, and widths are computed using explicit binary elimination; no search over eigenvectors is involved. A component with rank zero contributes no active qubit. For the empty Pauli family put all widths equal to zero.
+
+\begin{lemma}[Component-resolved Clifford form]\label{lem:cliff}
+Write $V=\sum_C V_C$. There is a deterministic polynomial-time algorithm producing a Clifford circuit $U$ and disjoint active coordinate sets $B_C$ with $|B_C|=r_C$, a central coordinate set of size $t$, and unused coordinates such that each source Pauli string belonging to $C$ is sent by conjugation with $U$ to a signed Pauli with $X,Y,Z$ support only on $B_C$, $I,Z$ on the central coordinates, and identity on the other coordinates. Moreover
+\[
+ r=\sum_C r_C,\quad t=\dim V-2r,\quad r+t\le n.
+\]
+Signs and the transformed strings can be computed exactly.
+\end{lemma}
+\begin{proof}
+Distinct component spans are mutually orthogonal for~\eqref{eq:pair}. In each $V_C$, select an independent basis by elimination. Whenever there are $p,q$ with $[p,q]=1$, extract the hyperbolic pair and replace all remaining basis vectors $v$ by $v+[v,q]p+[v,p]q$. This leaves a basis of the orthogonal complement of the pair within the current subspace. Continue until the residual form is zero. The result is $V_C=E_C\oplus Z_C$, where $E_C$ is the nondegenerate span of $r_C$ pairs and $Z_C$ is the radical of $V_C$. The radical vectors are orthogonal also to every other component, so $Z_C\subseteq \operatorname{rad}(V)$. The pair spaces are mutually orthogonal and their sum is direct: pairing a zero linear combination against the partner basis in any $E_C$ forces its coefficients to vanish. Their sum $E$ is nondegenerate. Hence $V=E\oplus Z$, with $Z=\sum_C Z_C=\operatorname{rad}(V)$ (the last equality follows by pairing with all of $E$). Choose a basis of $Z$ by binary elimination. The resulting pair basis and radical basis are independent. The orthogonal complement of $E$ in the ambient nondegenerate $2n$-dimensional symplectic space is nondegenerate of dimension $2(n-r)$; an isotropic subspace in it has dimension at most $n-r$, by $Z\subseteq Z^\perp$. This proves the dimension count.
+
+Here is an explicit circuit elimination. Process pairs successively, reserving a new coordinate $i$ for each. Earlier pairs have already been transformed to $Z_i,X_i$ and all unprocessed basis vectors commute with both, so are identity there. On unreserved coordinates, single-qubit $H$ and $S$ transform the first vector's nonidentity factors to $Z$ up to sign. Swap a nonzero factor to the new coordinate. Controlled-NOT gates with the other occupied coordinates as controls and the new coordinate as target remove their $Z$ factors, leaving only $Z_i$. Its partner anticommutes at $i$ and has $X$ or $Y$ there. An $S$ on $i$ if needed makes it $X_i$ while preserving $Z_i$. On each other occupied coordinate use $H,S$ to make its factor $X$ and a controlled-NOT with control $i$ to clear it. This leaves the partner $X_i$ and preserves the first vector. The residual commuting radical basis is reduced on unused coordinates by the same $Z$ procedure, clearing earlier $Z$ coordinates in the basis by row addition before processing the next vector. These row additions do not change the physical conjugation and preserve the span. The rank and orthogonality guarantee a nonzero factor on a new coordinate whenever needed. The resulting circuit uses $O(n^2)$ elementary gates (a SWAP may be replaced by three controlled-NOTs). Conjugation of Pauli strings and signs is exact by the elementary Pauli multiplication table. This also follows from standard Clifford symplectic synthesis~\cite{clifford}. Each original vector in $V_C$ has its active part in $E_C$ and its residual part in $Z$; the described circuit therefore has the claimed component support property.
+\end{proof}
+\section{Uniform selector compilation of long checks}
+Let $z\in\{0,1\}^t$ be the computational label of the central coordinates. Lemma~\ref{lem:cliff} turns every transformed Pauli term into a signed active Pauli multiplied, in sector $z$, by a readily computed character $(-1)^{z\cdot v}$. Thus every transformed factor is block diagonal in the central register. For each context $j$, its active union $B_j=\bigcup_{C\text{ occurs in }j}B_C$ has size $w_j$. The unused quantum coordinates are retained (with identity action). Write
+\begin{equation}\label{eq:sector}
+ UR_jU^\dagger=\sum_z|z\rangle\langle z|\otimes A_j(z),\quad
+ A_j(z)=\I-\prod_\ell(\I-P_{j\ell}(z)).
+\end{equation}
+Tensor-coordinate order is understood as central labels followed by the quantum register. Each $A_j(z)$ acts only on $B_j$. Because the transformed factors commute and are projections, the same is true sectorwise and $A_j(z)$ is a projection. Evaluation of~\eqref{eq:sector} for a supplied $z$ uses constant-dimensional matrix arithmetic when $w_j$ is bounded, with a polynomial number of factors. Rational bit lengths remain polynomial: use a common denominator for each fixed-dimensional factor, multiply denominators along the product, and bound numerator bit growth by the sum of input bit lengths plus the number of multiplications times the logarithm of dimension. No exponential enumeration of central labels is required.
+
+\begin{lemma}[Fixed finite rational dictionary]\label{lem:dict}
+Fix an integer $w_0$ independent of input size. For $w_j\le w_0$ and signed Pauli factors, the matrix $A_j(z)$ belongs to an explicitly enumerable finite dictionary of rational-complex projections on $B_j$ independent of $n,L_j,m$. Its index is computable in deterministic polynomial time from $z$ and the source list.
+
+For general rational-complex commuting local projections and fixed rational $0<\tau\le1$, there is a fixed finite rational-complex dictionary of positive contractions and a polynomial-time index function producing $E_j(z)$ with
+\[
+ 0\preceq E_j(z)\preceq\I,\qquad \|E_j(z)-A_j(z)\|\le\tau.
+\]
+The dictionary may depend on $w_0,\tau$, but not on input size or the product length.
+\end{lemma}
+\begin{proof}
+For signed Pauli factors the sector factors are zero, identity, or signed Pauli projections on at most $w_0$ qubits. List all such projections, enumerate all subsets of mutually commuting ones, and take the complements of their products (including constant effects). Repetition of an identical projection is immaterial by idempotence; if there are incompatible signs of the same Pauli the product may vanish and this is included. The dictionary is finite with a constant cardinality for fixed $w_0$. The exact sector calculation selects its entry by rational comparison. Here and below the dictionary may be padded by identities on the fixed union support.
+
+For a general rational matrix let $d=2^{w_j}$, $h=\tau/(4d)$, and $s=\tau/2$. Round each real and imaginary part of the upper triangle of $A_j(z)$ to the nearest multiple of $h$, choose real diagonals, and fill the lower triangle by Hermitian conjugation. The matrix $C$ is Hermitian; each entry changes by at most $2h$, so $\|C-A_j(z)\|\le2dh=s$ by the maximum absolute row-sum bound for Hermitian matrices. Since $0\preceq A_j(z)\preceq\I$, it follows that $-s\I\preceq C\preceq(1+s)\I$. Set
+\[
+ E_j(z)=\frac{C+s\I}{1+2s}.
+\]
+This is a positive contraction and
+\[
+ \|E_j(z)-A_j(z)\|\le\frac{\|C-A_j(z)\|+s\|\I-2A_j(z)\|}{1+2s}
+ \le\frac{2s}{1+2s}\le\tau.
+\]
+Enumerate all Hermitian grid matrices with real and imaginary parts in $[-2,2]$ and keep those satisfying the two indicated rational PSD conditions, which are exactly decidable in constant dimension, e.g. by all principal minors. Apply the same affine formula to this finite set. The rounded matrix is necessarily included. Enumeration cost and dictionary size are constants for fixed $w_0,\tau$, even if these constants are large. No promise of polynomial dependence on growing $w_0$ is made. The index is computed from the polynomial-bit sector calculation and rational rounding.
+\end{proof}
+\section{Simultaneous local soundness and completeness}
+The previous 26 November theorem~\cite{exact} has the following precise input contract: an explicit polynomial-size unitary $W$ and a representation
+\[
+ G=W\Bigl(\sum_z |z\rangle\langle z|\otimes\frac1m\sum_j E_{j,\ell_j(z)}\Bigr)W^\dagger,
+\]
+where each slot uses a constant number of explicitly given rational positive contractions of constant qubit locality, selected by a polynomial-time classical function $\ell_j$. The theorem gives $K=\sum_{a=1}^M g_a$, each $0\preceq g_a\preceq\I$ and of fixed qubit locality, with polynomial-size data and circuits $V,\D$, satisfying
+\begin{equation}\label{eq:affine}
+ \D(V\rho V^\dagger)=\rho,\quad K/M\succeq \I/8+\D^*(G)/2,\quad
+ V^\dagger(K/M)V=\I/8+G/2.
+\end{equation}
+For clarity the previous proof uses a common polynomial-length binary codeword for $z$ with a total decoder correct within relative Hamming distance $1/32$. For each slot and option, a classical assignment tester with perfect completeness and an efficient honest proof generator verifies the codeword and selector predicate. The established assignment-tester theorem~\cite{pcpp} supplies constant queries, logarithmic randomness, and constant rejection rate; constant repetition raises rejection to at least $2/3$ for words farther than $1/32$ from every correct codeword for the proposed option. A wrong selector for the decoded word is necessarily far from those codewords. The local test in a valid flag sector $e$ is
+\[
+ g=\I/8+(\I-Q)\otimes E_{j,e}/2+3Q\otimes\I/4,
+\]
+where $Q$ is its diagonal rejection predicate; invalid flags are assigned $7\I/8$. All such tests are positive contractions. Correct flags yield at least $\I/8+E_{j,e}/2$ even on arbitrary proof strings, since replacing an acceptance by rejection increases the operator. Wrong flags yield at least $\I/8+(3/4)(2/3)\I$, dominating any decoded option. A union of the constant number of option supports is still constant. Enumerate all random seeds to obtain an equally weighted polynomial list. Coherently encode the clean word and its honest proofs. The reversible map on complete classical strings $s\mapsto (d(s),s\oplus u(d(s)))$ is injective, where $d(s)$ is the decoded label and $u(z)$ is the clean encoding; on a clean word the garbage is zero. Tracing out garbage yields the decoder and~\eqref{eq:affine} also for superpositions. This is not a measurement-and-reprepare of the logical quantum state. We invoke the previous full proof for the code construction and circuit details. The external assignment-tester theorem is an established mathematical input; the finite verification script here does not implement a general assignment tester.
+
+\begin{theorem}[Active-width localization]\label{thm:main}
+For a family of explicit sources~\eqref{eq:source} with $w\le w_0$ for a fixed $w_0$, there is a uniform fixed-qubit-local positive polynomial-size list, isometry and CPTP decoder satisfying~\eqref{eq:affine} with $G=F$ for signed Pauli projections. For general rational-complex commuting factors the same statement holds for an explicitly represented $G$ with $\|G-F\|\le\tau$, for every fixed rational $\tau>0$. In both cases
+\begin{equation}\label{eq:min}
+ \lambda_{\min}(K/M)=\frac18+\frac12\lambda_{\min}(G).
+\end{equation}
+If the fraction of contexts with $w_j>w_0$ is $\beta$, the construction remains valid with
+\begin{equation}\label{eq:bad}
+ \|G-F\|\le\mathcal E:=\beta/2+(1-\beta)\tau
+\end{equation}
+by replacing precisely those wide contexts by $\I/2$. For signed Pauli factors take $\tau=0$.
+\end{theorem}
+\begin{proof}
+Compute the Clifford circuit by Lemma~\ref{lem:cliff}. For each context within the width bound compute the selector dictionary of Lemma~\ref{lem:dict}, without enumerating $z$. Set $W=U^\dagger$ in the previous theorem (including the qubit permutation that places central coordinates first). For wide contexts the single constant option $\I/2$ differs in norm from the original effect by at most $1/2$, because its spectrum is in $[0,1]$. Averaging the errors, conjugating back, and using the triangle inequality proves~\eqref{eq:bad}. If $t=0$ the constructed $G$ is already a fixed-locality list in Clifford coordinates: take $V=U$ and $\D(\rho)=U^\dagger\rho U$, and use $g_j=\I/8+E_j/2$. This covers the degenerate empty-center case without the code. Otherwise use~\eqref{eq:affine}. The resulting decoder is exact on the encoded logical space. Since $\D$ is CPTP, $\D^*$ is unital and positive, hence $\D^*(G)\succeq\lambda_{\min}(G)\I$. This proves the lower bound in~\eqref{eq:min}; the encoded logical ground state gives the opposite bound by~\eqref{eq:affine}. All resource bounds are polynomial for fixed $k,w_0,\tau$: the factor list, Clifford circuit, selector circuits, number of options per slot, binary code, and assignment-tester seed lists are explicitly polynomial in input size, and the dimension of each local matrix is bounded independently of it. The output has rational-complex entries of polynomial bit length. No assumption on the number of active components, the total rank $2r$, or the original product length was used.
+\end{proof}
+\begin{corollary}[Promise and R43 margins]\label{cor:gap}
+Suppose the original source promise is YES $\lambda_{\min}(F)\le a$, NO $F\succeq b\I$, $b>a$. Then the output thresholds are $1/8+(a+\mathcal E)/2$ and $1/8+(b-\mathcal E)/2$, of separation at least
+\begin{equation}\label{eq:gap}
+ \Delta_{\rm out}\ge (b-a)/2-\mathcal E.
+\end{equation}
+The separation is a positive constant if the input gap is constant and $\mathcal E<(b-a)/2$ by a constant margin. Relative to the R43 target $F$, the simultaneous QG-3 and QG-4 margins are both $1/32-\mathcal E/2$. If $F$ has the R42 thresholds $a=1/4,b=3/4$ and $\mathcal E\le1/64$, the margins are at least $3/128$ and the gap at least $15/64$ (exactly $1/4$ as a certified threshold difference when $\mathcal E=0$). If a different logical filter is the target, its operator-norm discrepancy from the streaming source must be added to $\mathcal E$; the two filters are not identified without such a certificate.
+\end{corollary}
+\begin{proof}
+The min-max principle or the order interval $-\mathcal E\I\preceq G-F\preceq\mathcal E\I$ gives the two threshold shifts in~\eqref{eq:min}. A unital positive map and compression by an isometry preserve this order interval. Substituting it in~\eqref{eq:affine} yields
+\begin{align*}
+ K/M&\succeq 3\I/32+\D^*(F)/2+(1/32-\mathcal E/2)\I,\\
+ V^\dagger(K/M)V&\preceq 5\I/32+F/2-(1/32-\mathcal E/2)\I.
+\end{align*}
+This proves all claimed constants. If real-only local entries are desired, that is a separate encoding restriction; ordinary complex rational Hermitian local Hamiltonians meet the stated quantum-PCP model.
+\end{proof}
+\section{Noncommuting growing families, and the exact limitation}
+Consider $r$ active qubits and $t$ central qubits. For every active qubit $i$ use two contexts containing respectively $(\I-X_i)/2$ and $(\I-Z_i)/2$, together with all $t$ central $(\I-Z_c)/2$ projections. Each product has length $t+1$. Within a context the factors commute; the $X_i,Z_i$ contexts do not commute globally. The nonzero-rank components are the individual pairs of active Paulis, with rank two. All central strings have rank zero. Consequently $w=1$ although $r$ and $t$ may both grow. Any uniform Clifford conjugation of this family preserves the component ranks; if one wants the original factors to be fixed-locality as required above, use a bounded-depth circuit of two-qubit Clifford gates (or the displayed family without conjugation). In the all-zero central sector the operator is
+\[
+ \frac1{2r}\sum_i\bigl((\I-X_i)/2+(\I-Z_i)/2\bigr),
+\]
+with minimum $(2-\sqrt2)/4$; every other central sector has energy one. The signed-Pauli theorem thus gives exact physical minimum $(3-\sqrt2)/8$, regardless of $r,t$. This is a concrete noncommuting, long-product case with no loss depending on product length. It is not evidence of QMA-hardness for this family.
+
+For a contrasting legal input take two contexts containing all $(\I-X_i)/2$ and all $(\I-Z_i)/2$ respectively, with $i=1,\ldots,n$. The global Pauli span is the entire symplectic space, its radical is zero, and the $n$ separate rank-two components occur in each context. Thus $w=n$. Each accepting product is a rank-one projector. Even allowing arbitrary unitary changes on these same $n$ active coordinates, a nonzero rank-one projector cannot be supported on fewer than $n$ of them, since the rank of an operator supported on $q$ qubits is a multiple of $2^{n-q}$. This gives a definite boundary of the direct active-width representation with no central coordinates. It does not exclude other encodings with extra qubits or different promise-preserving reductions. The streaming-QPCP theorem~\cite{stream} does not assert bounded active width, or that wide contexts are sufficiently rare. The further combinatorial-gap theorem~\cite{bnz} does not give that assertion or the necessary quantitative energy transfer either. We cannot deduce the unrestricted compiler from either source.
+
+\section{Verification, geometry, and final status}
+The included Python script implements signed Pauli multiplication, component ranks, binary hyperbolic elimination, and the elementary Clifford circuit. It checks 240 deterministic-seed random symplectic instances and 2,439 signed conjugation round trips, and compares an independently formed exact $16\times16$ Clifford matrix to eight Pauli images, four context projections and four sector reconstructions. Growing cases with $n=10,32,50$ retain $w=1$ and respectively $4,12,20$ active pairs. It also checks an explicit unbounded-width case, 45 rational error-budget inequalities, and four exact PSD inequalities for a non-Pauli rational projection rounded to a finite dictionary. The checks verify the finite algebraic construction and not the asymptotic assignment tester itself. No external numerical solver or inferred numerical proof is used.
+
+The Gaussian component remains the separately established global spectral filter; the comparison in Corollary~\ref{cor:gap} does not assume a new Gaussian locality theorem. The character signs and Pauli commutator form are exact $\mathbb Z_2$ structures (a combinatorial twist, not an asserted geometric M\"obius strip). The finite periodic $T^3$ labeling and tubular solid-torus neighborhoods can be assigned to output supports as abstract labels, invariant under simultaneous qubit permutations; no Euclidean short-range embedding or new topological energy law is implied. In particular the nontrivial locality step here is binary symplectic reduction plus coherent classical proximity verification, not a topological assertion. We preserve the prior 299-page authority and append this independently compiled addendum. Prior historical proofs are not independently re-proved in this pass.
+
+\begin{center}\small
+\begin{tabular}{p{.64\linewidth}p{.27\linewidth}}\toprule
+Obligation & Status\\\midrule
+Uniform component-resolved Clifford reduction & CLOSED\\
+Explicit selector data, bounded active width & CLOSED\\
+Fixed-qubit locality, exact recovery and all-state energy transfer & CLOSED on stated class\\
+Constant normalized promise for a constant-gap input satisfying the width/error bound & CLOSED on stated class\\
+Prove such a representation or another fixed-local constant-gap reduction for arbitrary QMA & NOT CLOSED\\
+Unconditional general quantum PCP & NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}
+The remaining goal is the universal promise-preserving locality reduction; it has not been proved here. The new width criterion is sufficient, not necessary, and is not substituted for a proof of general QMA-hardness. No new public priority claim is made.
+\begin{thebibliography}{9}
+\bibitem{r62} H. J. Han, \emph{Quantum PCP: GTSM R62 cumulative authority}, supplied manuscript, 24 November 2026, pp. 137--139.
+\bibitem{exact} H. J. Han, \emph{Exact local energy transfer with coherent classical controls and unbounded quantum registers}, supplied manuscript, 26 November 2026.
+\bibitem{reg} H. J. Han, \emph{Register consistency for streaming quantum PCP}, supplied manuscript, 27 November 2026.
+\bibitem{stream} T. Bergamaschi, T. Metger, T. Vidick and T. Zhang, Derandomised tensor product gap amplification for quantum Hamiltonians, CCC 2026, Theorem 1.4; \href{https://arxiv.org/abs/2510.01333}{arXiv:2510.01333}. 
+\bibitem{clifford} J. Dehaene and B. De Moor, Clifford group, stabilizer states, and linear and quadratic operations over GF(2), \emph{Phys. Rev. A} 68, 042318 (2003). \href{https://doi.org/10.1103/PhysRevA.68.042318}{doi:10.1103/PhysRevA.68.042318}.
+\bibitem{pcpp} N. Ohsaka, Yet another simple proof of the PCRP theorem, ICALP 2025, Theorem 2.6. \href{https://doi.org/10.4230/LIPIcs.ICALP.2025.122}{doi:10.4230/LIPIcs.ICALP.2025.122}.
+\bibitem{bnz} M. Bafna, Q. T. Nguyen and T. Zhang, Gap amplification for local Hamiltonians with combinatorial soundness, \href{https://arxiv.org/abs/2610.04952}{arXiv:2610.04952} (2026).
+\end{thebibliography}
+\end{document}

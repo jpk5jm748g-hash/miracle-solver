@@ -1,0 +1,164 @@
+% R47 independent proof addition; 10 November 2026 KST.
+% All claims in this module are unconditional within their explicit local model.
+% No claim of QMA-hard constant-density approximation is made.
+\section{R47: Constructive chain-complex Clifford extraction and robust Gaussian energy transfer}\label{sec:r47}
+\noindent\textbf{Scope and main contribution.} R46 required a supplied exact groundspace circuit and its spectral gap. We derive both data directly from any explicitly listed bounded-incidence CSS chain complex, including nonorientable M\"obius-glued cells, and prove a distinct stability theorem in which the designated reference subspace is \emph{not} an exact eigenspace. The constructions are deterministic and the quantum energy inequalities hold on the \emph{full} physical Hilbert space. We continue to distinguish the resulting stabilizer-input theorem from arbitrary QMA-hard source inputs.
+
+\subsection{A constructive Clifford extractor from a finite chain complex}
+Let $\mathcal K$ be a finite, connected cell complex with cellular chain maps over $\mathbb F_2$,
+\begin{equation}\label{eq:r47chain}
+ C_2(\mathcal K;\mathbb F_2)\xrightarrow{\partial_2}
+ C_1(\mathcal K;\mathbb F_2)\xrightarrow{\partial_1}
+ C_0(\mathcal K;\mathbb F_2),\qquad \partial_1\partial_2=0.
+\end{equation}
+Write $v=\dim C_0$, $e=\dim C_1$, $f=\dim C_2$. Place one qubit on each one-cell, and set
+\begin{equation}\label{eq:r47stabilizers}
+ A_a=\prod_{j=1}^{e}X_j^{(\partial_1)_{aj}},\quad
+ B_b=\prod_{j=1}^{e}Z_j^{(\partial_2)_{jb}},\quad
+ H_{\mathcal K}=\sum_{a=1}^{v}\frac{\I-A_a}{2}
+ +\sum_{b=1}^{f}\frac{\I-B_b}{2}.
+\end{equation}
+Identity generators, when present, contribute zero and may be omitted. Repeated commuting generators do not change the stated kernel or lower bound. Let $\mathsf P_{\mathcal K}$ denote the orthogonal projector onto the common $+1$ eigenspace.
+
+\begin{theorem}[Uniform extractor for bounded-incidence CSS Hamiltonians]\label{thm:r47extractor}
+For every finite complex~\eqref{eq:r47chain} with $r:=\operatorname{rank}_{\mathbb F_2}\partial_1+\operatorname{rank}_{\mathbb F_2}\partial_2\ge1$, the Hamiltonian~\eqref{eq:r47stabilizers} is positive, commuting and has an exactly known integer spectrum. More precisely,
+\begin{equation}\label{eq:r47gap}
+ \operatorname{rank}\mathsf P_{\mathcal K}=2^{s},\qquad
+ s=e-r=b_1(\mathcal K;\mathbb F_2),\qquad
+ H_{\mathcal K}\succeq \I-\mathsf P_{\mathcal K}.
+\end{equation}
+There is a deterministic polynomial-time algorithm, taking only the two binary boundary matrices as input, which outputs a Clifford circuit $W_{\mathcal K}$ with
+\begin{equation}\label{eq:r47W}
+ \mathsf P_{\mathcal K}=
+ W_{\mathcal K}\bigl(|0^r\rangle\langle0^r|\otimes\I_{2^s}\bigr)W_{\mathcal K}^{\dagger}.
+\end{equation}
+If the row weight of $\partial_1$ and column weight of $\partial_2$ are bounded by a constant $k_0$, each source term has support at most $k_0$. Feeding $m=r$, $s=e-r$, $B=1$, and the \emph{computed} $W_{\mathcal K}$ into the unchanged R46 compiler produces $N=q^2=O(r^2)$ encoded qubits, $s$ spectator qubits and $M=257N^2/256=O(r^4)$ explicitly listed positive two-local contractions. Their normalized sum $K/M$, perfect decoder $\mathcal D$ and encoder $V$ satisfy
+\begin{equation}\label{eq:r47fullcert}
+ \frac KM-\frac3{32}\I-\frac12\mathcal D^*\bigl(F(H_{\mathcal K})\bigr)
+ \succeq\frac{1403}{131584}\I,\quad
+ \frac5{32}\I+\frac12F(H_{\mathcal K})-V^\dagger\frac KMV
+ \succeq\frac{17}{2056}\I,
+\end{equation}
+where $F(H)=\I-\exp[-(\log16)H^2]$. In particular, neither the exact groundspace circuit nor the source gap is an independent input promise in this class.
+\end{theorem}
+\begin{proof}
+The overlap parity of an $X$-type generator and a $Z$-type generator is the corresponding entry of $\partial_1\partial_2$, hence is zero. Generators of the same Pauli type commute as well. All terms of~\eqref{eq:r47stabilizers} are commuting orthogonal projections. The binary span of the $X$ rows has dimension $r_1=\operatorname{rank}\partial_1$, and the span of the $Z$ rows has dimension $r_2=\operatorname{rank}\partial_2$. Because they are pure $X$ and pure $Z$ operators and have mutually even overlaps, the generated stabilizer group has rank $r_1+r_2$ and contains no $-\I$. Its joint $+1$ space therefore has dimension $2^{e-r_1-r_2}$. The homological identity $b_1=\dim\ker\partial_1-\dim\operatorname{im}\partial_2=e-r_1-r_2$ gives the first two equalities of~\eqref{eq:r47gap}. In the joint eigenbasis, any vector orthogonal to the common kernel violates at least one projector and hence has energy at least one, proving the operator inequality.
+
+Over $\mathbb F_2$, row reduction produces an independent list of $r$ commuting signed Pauli generators. The corresponding independent isotropic vectors in $\mathbb F_2^{2e}$ extend by symplectic Gram--Schmidt to a full symplectic basis. Elementary symplectic column transformations (Hadamard, phase, CNOT and SWAP Clifford gates) map the independent generators to the first $r$ coordinate $Z$ operators; single-qubit Paulis correct the eigenvalue signs. Reversing this explicit elimination circuit gives~\eqref{eq:r47W}; the number of row operations and gates is polynomial in $e+v+f$ (a canonical synthesis algorithm is also described in~\cite{Ostrev2026}). Thus no spectral eigenvector search is required. The bounded-incidence statement follows directly from the support of the Pauli generators.
+
+Finally, $H_{\mathcal K}\mathsf P_{\mathcal K}=0$ and~\eqref{eq:r47gap} imply the exact R46 hypotheses with $B=1$. The already proved R46 full-state and encoded inequalities apply to the \emph{computed} circuit. The field size $q=2^{\lceil\log_2(32r)\rceil}$ is $O(r)$ and $256\mid q^2$ for $r\ge1$, so the listed resources are polynomial and the R46 rational constants are unchanged.
+\end{proof}
+
+\subsection{The four topological geometries, with exact ranks}
+\begin{corollary}[Three-dimensional torus, solid torus and M\"obius mapping torus]\label{cor:r47topological}
+Consider uniformly bounded-incidence cubical cellulations of the following spaces and the CSS source~\eqref{eq:r47stabilizers} on their two-skeleta:
+\begin{equation}\label{eq:r47spaces}
+ T^3=S^1\times S^1\times S^1,\qquad
+ \mathcal S=S^1\times D^2,\qquad
+ \mathcal M=(T^2\times[0,1])/(x,y,1)\sim(-x,y,0).
+\end{equation}
+For the mod-two first Betti numbers one has
+\begin{equation}\label{eq:r47betti}
+ b_1(T^3;\mathbb F_2)=3,\quad
+ b_1(\mathcal S;\mathbb F_2)=1,\quad
+ b_1(\mathcal M;\mathbb F_2)=3.
+\end{equation}
+Thus the respective exact groundspace dimensions are $8,2,8$ and the all-state gap bound and R46 energy certificates hold for every size of their described cellulations. The physical source checks on cubic grids have support at most six. The M\"obius seam is an orientation-reversing gluing, not a conjectured magnetic boundary response.
+\end{corollary}
+\begin{proof}
+The torus has $H_1(T^3;\mathbb F_2)\cong\mathbb F_2^3$. A solid torus deformation-retracts onto its core circle, giving $H_1(\mathcal S;\mathbb F_2)\cong\mathbb F_2$. The third space is the product of a Klein bottle with $S^1$; the Klein bottle has $H_1(-;\mathbb Z)\cong\mathbb Z\oplus\mathbb Z_2$, so mod-two homology and the K\"unneth formula yield $b_1=2+1=3$. The CSS chain formulas are insensitive to orientation sign because they use coefficients in $\mathbb F_2$; importantly, $\partial_1\partial_2=0$ survives the reflection gluing. The generic theorem gives all spectral and algorithmic conclusions. On the periodic $L^3$ cubic torus, $v=L^3$, $e=3L^3$, $\operatorname{rank}\partial_1=L^3-1$ and $\operatorname{rank}\partial_2=2L^3-2$; hence $s=3$ exactly. On the square-cross-section solid torus $S^1\times[0,1]^2$ with $L$ circle cells, $v=4L$, $e=8L$ and $r=8L-1$, giving $s=1$. The reflected periodic cubical complex has the same cell counts and mod-two $b_1=3$ by the preceding topological calculation. All cell supports have the asserted bounded sizes.
+\end{proof}
+
+\noindent\textbf{Independent finite incidence checks.} The accompanying Python verifier generates complete mod-two edge/face incidence matrices for $L=2,3,4$ in each of the three spaces, tests every entry of $\partial_1\partial_2$, computes both ranks by bit-exact elimination, and verifies source locality at most six. These nine finite tests supplement but do not replace the all-size chain-homology proof.
+
+\subsection{A robust certificate without an exact source ground projector}
+The following extension treats a \emph{reference} code sector that need not be an eigenspace of the actual input Hamiltonian. This is a genuine strengthening of the R46 hypothesis $HP=0$ and of its norm-ball perturbation proof.
+
+\begin{theorem}[Block-tested Gaussian localizer for an unknown perturbed groundspace]\label{thm:r47block}
+Let $H\succeq0$ be any finite-dimensional Hermitian source, and let the computationally specified projector $P=WP_0W^\dagger$ have rank $2^s$, with $Q=\I-P$. Suppose there is a positive number $B$ such that
+\begin{equation}\label{eq:r47blockassumptions}
+ \|PHP\|\le a,\qquad \|QHP\|\le v,\qquad QHQ\succeq BQ.
+\end{equation}
+Use the \emph{unchanged} R46 two-local construction $(K,V,\mathcal D)$ derived from $W$. Define the Gaussian filter and its block error as follows:
+\begin{equation}\label{eq:r47eta}
+ F(H)=\I-\exp[-(\log16)H^2/B^2],\qquad\eta=\frac{\log16}{B^2}a^2+
+ 2\sqrt{\frac{\log16}{\pi}}\frac vB.
+\end{equation}
+Then, with no assumption that $[H,P]=0$, both exact operator bounds hold:
+\begin{equation}\label{eq:r47generalbounds}
+ \frac KM-\frac3{32}\I-\frac12\mathcal D^*(F(H))
+ \succeq\left(\frac{1403}{131584}-\frac\eta2\right)\I,
+\end{equation}
+\begin{equation}\label{eq:r47generalbounds4}
+ \frac5{32}\I+\frac12F(H)-V^\dagger\frac KMV
+ \succeq\left(\frac{17}{2056}-\frac\eta2\right)\I.
+\end{equation}
+In particular, the purely rational block-test thresholds
+\begin{equation}\label{eq:r47threshold}
+ \frac aB\le\frac1{64},\qquad \frac vB\le\frac1{256}
+\end{equation}
+ensure the \emph{strict}, full-physical-state and full-logical-state certificates
+\begin{equation}\label{eq:r47rational}
+ \boxed{\quad R_3\succeq\frac{13453}{2105344}\I,\qquad
+ R_4\succeq\frac{8413}{2105344}\I.\quad}
+\end{equation}
+No bound on $\|QHQ\|$, no prior knowledge of the exact ground projector of $H$, and no total-norm proximity to a local reference Hamiltonian are required.
+\end{theorem}
+\begin{proof}
+Define the auxiliary block-diagonal Hermitian operator $H_{\mathrm{bd}}=PHP+QHQ$. With respect to $P\oplus Q$, its difference from $H$ is
+\[
+ H-H_{\mathrm{bd}}=\begin{pmatrix}0&PHQ\\ QHP&0\end{pmatrix},\qquad
+ \|H-H_{\mathrm{bd}}\|=\|QHP\|\le v.
+\]
+Write $f_B(t)=1-\exp[-(\log16)t^2/B^2]$. The noncommutative Gaussian Fourier--Duhamel bound already proved in R44 gives
+\begin{equation}\label{eq:r47duhamel}
+ \|f_B(H)-f_B(H_{\mathrm{bd}})\|
+ \le 2\sqrt{\frac{\log16}{\pi}}\frac vB.
+\end{equation}
+Define an ideal \emph{comparison} filter $F_0=Qf_B(QHQ)Q$ (and zero on $P$); it need not be computed in the compiler. Because $PHP\succeq0$ and $\|PHP\|\le a$,
+\[
+ \|f_B(H_{\mathrm{bd}})-F_0\|=\|f_B(PHP)\|
+ \le 1-e^{-(\log16)a^2/B^2}\le(\log16)a^2/B^2.
+\]
+The block assumption $QHQ\succeq BQ$ implies $0\preceq F_0\preceq Q$ and $F_0\succeq(15/16)Q$. Thus $F_0$ satisfies exactly the \emph{filter} premises used in the R46 proof, including vanishing on $P$, although $H$ itself need not have $P$ as a spectral subspace. Consequently the R46 proof gives the constants $1403/131584$ and $17/2056$ for $F_0$. The preceding two norm estimates yield $\|F(H)-F_0\|\le\eta$. A CPTP decoder has a unital completely positive adjoint, contractive in operator norm on Hermitian operators; therefore each energy certificate changes by at most $\eta/2$. This proves~\eqref{eq:r47generalbounds}--\eqref{eq:r47generalbounds4}.
+
+Finally $\log16<3$ and $\log16<\pi$ imply, under~\eqref{eq:r47threshold}, $\eta<3/4096+2/256=35/4096$. Exact rational subtraction gives
+\[
+ \frac{1403}{131584}-\frac{35}{8192}=\frac{13453}{2105344},\qquad
+ \frac{17}{2056}-\frac{35}{8192}=\frac{8413}{2105344}>0,
+\]
+which completes the proof. Neither an eigenvector of $H$ nor the spectral projection onto its smallest eigenvalues enters the construction.
+\end{proof}
+
+\begin{proposition}[Explicit frustrated noncommuting source beyond the R46 norm ball]\label{prop:r47frustrated}
+Let $\mathcal K_L$ be the cubic toric cell complex with $L\ge2$, $H_0=H_{\mathcal K_L}$ and ground projector $P$. Fix one edge $e$ and define
+\begin{equation}\label{eq:r47source}
+ H_\epsilon=H_0+\epsilon\frac{\I+X_e}{2},\qquad\epsilon=\frac1{128}.
+\end{equation}
+Every summand is a norm-one-or-less positive local check of support at most six. The actual source is noncommuting and frustrated, with $H_\epsilon\succ0$. The known \emph{reference} projector $P$ is \emph{not} an eigenspace of $H_\epsilon$, but it satisfies the block conditions of Theorem~\ref{thm:r47block} with
+\begin{equation}\label{eq:r47exampleblocks}
+ B=1,\quad \|PH_\epsilon P\|=\frac1{256},\quad
+ \|QH_\epsilon P\|=\frac1{256},\quad
+ QH_\epsilon Q\succeq Q.
+\end{equation}
+The entire QG-3 and QG-4 certificates~\eqref{eq:r47rational} therefore hold in every volume. The perturbation has norm $1/128>1/256$, so it lies strictly outside R46's previously certified $B/256$ full-operator-norm perturbation ball.
+\end{proposition}
+\begin{proof}
+Every single-edge $X_e$ anticommutes with at least one neighboring plaquette stabilizer on the closed cubic torus, hence $PX_eP=0$ and $QX_eP=X_eP$. Since $H_0P=0$ and $H_0\succeq Q$, direct compression of~\eqref{eq:r47source} yields the first three numerical equalities and $QH_\epsilon Q\succeq Q$ by positivity of the added projector. The source checks do not commute because $X_e$ anticommutes with a neighboring $Z$-type plaquette. If $H_\epsilon$ had a zero eigenvector, positivity would force it into $\ker H_0=\operatorname{ran}P$, but every unit vector in this space has perturbation expectation $\epsilon/2>0$; thus $H_\epsilon\succ0$. Moreover $QH_\epsilon P=(\epsilon/2)X_eP\ne0$, so $P$ is not invariant under $H_\epsilon$. Finally the difference from the unperturbed source is the positive projector $\epsilon(\I+X_e)/2$ of norm exactly $1/128$, while R46 required at most $1/256$. Apply Theorem~\ref{thm:r47block} and the computationally extracted Clifford $W$ from Theorem~\ref{thm:r47extractor}.
+\end{proof}
+
+\subsection{Computational contract and exact endpoint}
+The new source extractor uses only the supplied local incidence matrices; it does not inspect any exponentially large matrix. The derived physical test list is dense and long-range: \emph{two-local in the Local Hamiltonian sense does not mean nearest-neighbor on the $T^3$ lattice}. As in R46, the output $K$ is determined by code size and the extracted encoder, not by the unknown witness energy of a general QMA-hard instance. Its positive energy-transfer residuals therefore cannot be interpreted as QMA-hardness. Indeed, the small-$P$ block premise itself supplies a low-energy trial state: for each unit $\psi\in\operatorname{ran}P$, $\langle\psi,H\psi\rangle\le a$, so $\lambda_{\min}(H)\le a$. This is an \emph{exact} distinction between a constructive protected groundspace family and general YES/NO QMA promises.
+
+\begin{center}\small
+\begin{tabular}{p{.68\linewidth}p{.22\linewidth}}\toprule
+R47 verified statement and scope & Verdict \\\midrule
+Finite chain-complex Clifford groundspace extraction & CLOSED \\
+$T^3$, solid torus and M\"obius reflection seam, all sizes & CLOSED \\
+General block-tested Gaussian full-state transfer & CLOSED \\
+Strict rational QG-3/QG-4 residues & CLOSED \\
+Frustrated noncommuting toric source outside R46 norm ball & CLOSED \\
+Uniform arbitrary-QMA source-to-constant-gap reduction & NOT CLOSED \\
+General Quantum PCP conjecture & NOT CLOSED \\\bottomrule
+\end{tabular}
+\end{center}

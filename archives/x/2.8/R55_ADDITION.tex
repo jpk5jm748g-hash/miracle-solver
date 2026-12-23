@@ -1,0 +1,141 @@
+\section{R55: Equal-weight localization of the coupled quantum SDP with exact all-state slack}\label{sec:r55}
+\noindent\textbf{Scope.} The R54 coupled program optimizes over a compact convex hull of bounded local effects. A complexity-theoretic Local Hamiltonian instance, in contrast, is presented as an \emph{explicit equal-weight finite list} of positive $k$-local contractions. We close the purely \emph{term-count} interface under a strictly positive R54 margin, including the completeness constraint which may be saturated. The selection and representation of the starting SDP solution are kept distinct from polynomial-time uniformity for succinct QMA inputs.
+
+\subsection{Noncommutative concentration with the sharp bounded-effect exponent}
+\begin{lemma}[Equal-weight matrix approximation of a local convex mixture]\label{lem:r55sampling}
+Let $D\ge2$ and let $0\preceq A_a\preceq\I_D$ be finitely many Hermitian matrices, with probabilities $p_a\ge0$, $\sum_a p_a=1$. Write $A=\sum_a p_aA_a$. For every $\epsilon>0$, if
+\begin{equation}\label{eq:r55Mbasic}
+ M\ge\frac{\ln(4D)}{2\epsilon^2},
+\end{equation}
+there are indices $a_1,\ldots,a_M$ (repetitions permitted) such that
+\begin{equation}\label{eq:r55approx}
+\left\|\frac1M\sum_{j=1}^M A_{a_j}-A\right\|\le\epsilon.
+\end{equation}
+All sampled matrices retain their original support and positive-contraction bounds; no commutativity is required. A finite deterministic exhaustive selection algorithm exists once a finite explicit ensemble is supplied. No polynomial running-time claim in $\log D$ is made.
+\end{lemma}
+\begin{proof}
+Draw independent indices $a_j$ with law $(p_a)$. We derive, rather than assume, the bounded-effect matrix tail exponent. For every real $\theta$ and scalar $x\in[0,1]$, convexity gives
+\[
+ e^{\theta x}\le (1-x)+xe^\theta.
+\]
+Functional calculus consequently yields $\mathbb E e^{\theta A_{a_j}}\preceq\I+(e^\theta-1)A$. The operator-monotonicity of the logarithm and the scalar Hoeffding lemma for a Bernoulli variable with mean $x$ imply
+\begin{equation}\label{eq:r55mgf}
+ \log\mathbb E e^{\theta A_{a_j}}\preceq
+ \log[\I+(e^\theta-1)A]\preceq\theta A+\frac{\theta^2}{8}\I.
+\end{equation}
+The independent-matrix Laplace-transform inequality, itself a consequence of Lieb's concavity theorem, applies with the deterministic shift $-\theta MA$ and gives
+\[
+ \mathbb E\Tr\exp\!\left(\theta\sum_j(A_{a_j}-A)\right)
+ \le\Tr\exp\!\left[-\theta MA+\sum_j\log\mathbb E e^{\theta A_{a_j}}\right]
+ \le D\exp(M\theta^2/8).
+\]
+The analogous bound holds for $-\theta$. Markov's inequality for the maximum eigenvalue of the two signs yields, for $\theta>0$,
+\[
+ \mathbb P\left\{\left\|M^{-1}\sum_jA_{a_j}-A\right\|>\epsilon\right\}
+ \le 2D\exp(-\theta M\epsilon+M\theta^2/8).
+\]
+Taking $\theta=4\epsilon$ gives $2D\exp(-2M\epsilon^2)\le\frac12$ under~\eqref{eq:r55Mbasic}. Thus at least one selection obeys~\eqref{eq:r55approx}. A fixed lexicographic enumeration of all $r^M$ index sequences and a norm comparison finds such a list. For rational finite ensembles, the norm inequality can be certified by exact positive-semidefinite tests of $\epsilon\I\pm(M^{-1}\sum A_{a_j}-A)$. The latter algorithm is finite but can be exponential, including in the input number of qubits.
+\end{proof}
+
+\subsection{R54 positive margin implies a polynomial-length equal-weight Hamiltonian}
+\begin{theorem}[Finite equal-weight QG-3/QG-4 localization without completeness slack]\label{thm:r55round}
+Fix the R54 setting: $N$ physical qubits, the positive target $0\preceq F\preceq\I$, an isometric encoder $V$, a perfect CPTP decoder $\mathcal D$, and a nonempty family $\mathcal E$ of allowed supports, each of size at most $k$. Put
+\[
+ C_F=\frac3{32}\I+\frac12\mathcal D^*(F),\qquad
+ U_F=\frac5{32}\I+\frac12F.
+\]
+Suppose an R54 feasible convex local Hamiltonian $K\in\mathfrak C_{\mathcal E}$ satisfies
+\begin{equation}\label{eq:r55input}
+ K-C_F\succeq\delta\I,\qquad V^\dagger KV\preceq U_F,
+ \qquad 0<\delta\le\frac1{16}.
+\end{equation}
+Then there is a list of $M$ positive contractions $g_j$, each supported on one allowed $S_j\in\mathcal E$, with
+\begin{equation}\label{eq:r55count}
+\boxed{\quad M=\left\lceil\frac{128(N+3)\ln2}{\delta^2}\right\rceil,\qquad
+ K_M=\frac1M\sum_{j=1}^M g_j,\quad}
+\end{equation}
+and the \emph{exact all-state} and encoded bounds
+\begin{equation}\label{eq:r55result}
+\boxed{\quad K_M-C_F\succeq\frac{43\delta}{80}\I,
+ \qquad V^\dagger K_MV\preceq U_F.\quad}
+\end{equation}
+No strict input completeness slack, commutativity, separability of the output state, or nearest-neighbor embedding is assumed. If $\delta$ is constant, $M=O(N)$, with locality $k$ unchanged. If $\delta$ is inverse-polynomial, the number of output terms is polynomial in $N$ and $\delta^{-1}$, although the soundness \emph{density} remains inverse-polynomial.
+\end{theorem}
+\begin{proof}
+By the R54 definition of $\mathfrak C_{\mathcal E}$, $K=\sum_a p_a A_a$ for a finite probability mixture of embedded local positive contractions $A_a$; alternatively finite-dimensional Carath\'eodory gives a representation using at most $D^2+1=4^N+1$ effects, where $D=2^N$. Choose
+\[
+ \epsilon=\frac\delta{16},\qquad\eta=\frac{2\delta}{5},\qquad
+ M=\left\lceil\frac{128(N+3)\ln2}{\delta^2}\right\rceil.
+\]
+Because $\ln(4D)=(N+2)\ln2<(N+3)\ln2$ and $1/(2\epsilon^2)=128/\delta^2$, Lemma~\ref{lem:r55sampling} supplies $A_{a_1},\ldots,A_{a_M}$ with
+$\|M^{-1}\sum_j A_{a_j}-K\|\le\epsilon$. Set
+\[
+ g_j=(1-\eta)A_{a_j},\qquad
+ \left\|K_M-(1-\eta)K\right\|\le\epsilon.
+\]
+Because $0<\delta\le1/16$, we have $0<\eta\le1/40$; all $g_j$ remain positive contractions on the same supports. From $0\preceq K\preceq\I$ and~\eqref{eq:r55input},
+\[
+ K_M-C_F\succeq K-C_F-\eta K-\epsilon\I
+ \succeq(\delta-\eta-\epsilon)\I
+ =\left(1-\frac25-\frac1{16}\right)\delta\I
+ =\frac{43\delta}{80}\I.
+\]
+On the other hand, $U_F\succeq5\I/32$ and the original completeness inequality imply
+\[
+ V^\dagger K_MV\preceq(1-\eta) V^\dagger KV+\epsilon\I
+ \preceq(1-\eta)U_F+\epsilon\I
+ \preceq U_F
+\]
+since $\eta(5/32)=\delta/16=\epsilon$. All inequalities hold on full Hilbert spaces, and neither diagonalization of $K$ nor a code-only soundness argument is used.
+\end{proof}
+
+\begin{corollary}[Positive coupled SDP margin versus polynomial-length tests]\label{cor:r55strict}
+For each fixed R54 instance, $t_*>0$ if and only if a finite equal-weight list of allowed positive local contractions has positive QG-3 slack and obeys QG-4. More quantitatively, any certified lower bound $0<\delta\le\min(t_*,1/16)$ yields the list~\eqref{eq:r55count} with soundness margin $\ge43\delta/80$. The statement concerns the \emph{number} of terms, not uniform polynomial-time computation of their entries from a succinct QMA verifier.
+\end{corollary}
+\begin{proof}
+One direction follows from Theorem~\ref{thm:r55round} and the existence of an R54 optimizer. Conversely every finite equal-weight list is already an element of $\mathfrak C_{\mathcal E}$, so a positive feasible list implies $t_*>0$.
+\end{proof}
+
+\subsection{An exact robust interface for imperfect numerical SDP feasibility}
+\begin{proposition}[Completeness-overshoot repair by positive damping]\label{prop:r55repair}
+Suppose $K\in\mathfrak C_{\mathcal E}$ is a positive contraction with
+\[
+ K-C_F\succeq\delta\I,\qquad
+ V^\dagger KV\preceq U_F+\kappa\I,
+ \qquad\delta>0,\quad\kappa\ge0.
+\]
+Put $\alpha=\frac{\kappa}{5/32+\kappa}$ and $\widehat K=(1-\alpha)K$. Then
+\begin{equation}\label{eq:r55repair}
+\boxed{\quad V^\dagger\widehat K V\preceq U_F,
+ \qquad\widehat K-C_F\succeq(\delta-\alpha)\I.\quad}
+\end{equation}
+Consequently, whenever $\delta>\alpha$, the finite-list theorem applies with $\delta'=\min\{\delta-\alpha,1/16\}>0$. This uses only an explicitly certified \emph{operator-order} overshoot, not an uncontrolled numerical tolerance.
+\end{proposition}
+\begin{proof}
+As $U_F\succeq5\I/32$ and $\alpha(5/32+\kappa)=\kappa$, we have
+$(1-\alpha)(U_F+\kappa\I)\preceq U_F$. This proves completeness. Since $K\preceq\I$,
+$\widehat K-C_F=(K-C_F)-\alpha K\succeq(\delta-\alpha)\I$.
+The convex set $\mathfrak C_{\mathcal E}$ contains $\widehat K$ by scaling every local effect by $1-\alpha$.
+\end{proof}
+
+\subsection{Reproducibility, four-tool covariance, and the uniform complexity handoff}
+\begin{remark}[What is and is not constructed]\label{rem:r55handoff}
+The theorem converts a supplied \emph{positive-margin, finite-dimensional} R54 solution into $O(N/\delta^2)$ standard positive $k$-local terms. It proves term-count sparsification; it does \emph{not} compute the optimal $K$ or its supporting ensemble in polynomial time in $N$. The R54 SDP has a $2^N\times2^N$ all-state semidefinite constraint even if all local supports have size $k=O(1)$; the finite mixture can involve exponentially many effects before rounding. Exhaustive deterministic selection terminates, whereas efficient uniform construction for all succinct QMA inputs is a separate, unproved algorithmic and soundness interface. If an efficiently samplable mixture with the certified uniform margin were supplied, independent sampling would deliver a valid list with probability at least $1/2$ by the displayed concentration calculation, but this does not yield the required unconditional deterministic QMA-hardness reduction. A geometric site permutation carrying a $T^3$, solid-torus or M\"obius support graph to an isomorphic graph preserves all terms and inequalities; it does not convert distant supports into nearest-neighbor ones. Gaussian entire functional calculus enters through $F$, and the proof applies only when its exact positive-contraction and R54 margin properties have already been established.
+\end{remark}
+
+\begin{center}\small
+\begin{tabular}{p{.68\linewidth}p{.20\linewidth}}\toprule
+R55 verified mathematical interface & Verdict\\\midrule
+Positive-contraction matrix sampling with $O(\log D/\epsilon^2)$ list length & CLOSED\\
+R54 convex optimizer $\Rightarrow$ equal-weight $k$-local checks with $43\delta/80$ margin & CLOSED\\
+QG-4 saturation repaired without added input slack & CLOSED\\
+Explicit completeness overshoot $\kappa$ to soundness margin $\delta-\alpha$ & CLOSED\\
+Preservation under specified four-tool support relabelings & CLOSED\\
+Uniform deterministic polynomial-time SDP solution for arbitrary QMA verifiers & NOT CLOSED\\
+Fixed-locality QMA-hard constant-relative-gap quantum PCP & NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}
+\noindent\textbf{Reference for the standard noncommutative Laplace step:}
+J.~A. Tropp, ``User-Friendly Tail Bounds for Sums of Random Matrices,''
+\emph{Foundations of Computational Mathematics} \textbf{12} (2012), 389--434,
+\href{https://doi.org/10.1007/s10208-011-9099-z}{doi:10.1007/s10208-011-9099-z}.

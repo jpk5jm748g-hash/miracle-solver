@@ -1,0 +1,135 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,booktabs,array,microtype}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{theorem}{Theorem}\newtheorem{lemma}[theorem]{Lemma}\newtheorem{corollary}[theorem]{Corollary}\newtheorem{proposition}[theorem]{Proposition}
+\newcommand{\I}{\mathbb I}\newcommand{\F}{\mathbb F_2}\newcommand{\Tr}{\operatorname{Tr}}\newcommand{\rank}{\operatorname{rank}}
+\title{Single-Register Stabilizer Overlap Certificates and the Local Consistency Boundary\thanks{Technical addendum to the frozen 306-page GTSM Quantum PCP authority. This is not a proof of the unrestricted Quantum PCP conjecture.}}
+\author{Han Jae Jun\\Chungnam National University}
+\date{1 December 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+We examine the outstanding simultaneous fixed-qubit-locality and constant normalized energy-gap requirement in the Gaussian--$T^3$--M\"obius--solid-torus program. Two alternatives to register-wide SWAP tests are investigated. For arbitrary signed Pauli commuting-factor contexts, a signed symplectic formula computes pairwise projector norms without forming exponentially large matrices, giving a full-space rejection certificate. When the sum of the ranks of selected accepting projectors is polynomial, a Gaussian-integer orbit Gram construction gives a deterministic, rationally certified ground-energy interval, with an independent norm bound for omitted projectors. This requires no bound on active symplectic width. We also prove an exact erasure-code obstruction to local SWAP replacement on raw witness copies, and construct a fixed-three-local Pauli family with rejection $3/4$ despite maximal pairwise overlaps. These results close specific algorithmic and algebraic interfaces, not general QMA-hard locality reduction. The source archive remains unchanged; exact finite checks accompany the proofs.
+\end{abstract}
+\section{Input contract and the precise remaining target}
+We retain the explicit normalized streaming operator from the preceding addendum~\cite{active},
+\begin{equation} F=\frac1m\sum_{j=1}^m R_j,\qquad R_j=\I-\Pi_j,\qquad \Pi_j=\prod_{\ell=1}^{L_j}(\I-P_{j\ell}).\label{eq:source}\end{equation}
+The factors within each context commute, and the number of qubits, contexts and factors is polynomial in the input description. Here we treat the subclass $\I-P_{j\ell}=(\I+g_{j\ell})/2$ for signed Hermitian tensor Paulis $g_{j\ell}$ of constant support. Zero or identity factors can be handled directly. This is a more restrictive contract than arbitrary commuting-factor streaming projections. The streaming amplification result~\cite{stream} does not assert that this subclass, the rank criterion below, or the previous active-width criterion suffices for arbitrary QMA inputs. We make no such identification. The unrestricted goal is a deterministic polynomial-time reduction to a polynomial-length list of positive contractions of fixed qubit locality, with YES and NO energy densities separated by a universal positive constant. A large symbolic filter or a register-local operator is not such a list.
+
+The method below does not create or assume multiple copies of an unknown witness. It acts on the source descriptions and certifies the spectrum of the original single-register operator. All statements are finite-dimensional and their normalization is explicit. In the preceding exact-transfer approach, an efficient selector-local representation was an input contract; the present low-rank algorithm instead computes a spectral interval and does not assert a coherent isometry satisfying the stronger R43 energy conditions. These are distinct paths toward the promise problem.
+
+\section{Exact signed symplectic overlap}
+Represent a Pauli by $(x,z,p)\in\F^n\times\F^n\times\mathbb Z_4$ as $i^pX^xZ^z$. Its multiplication and commutation form are
+\begin{align}
+ (x,z,p)(y,w,q)&=(x+y,z+w,p+q+2z\cdot y),\
+ [(x,z),(y,w)]&=x\cdot w+z\cdot y\pmod2.
+\end{align}
+The phase is retained in all elimination steps. Hermiticity is equivalent to $p=x\cdot z\pmod2$. For a commuting signed generator list, Gaussian elimination on $(x,z)$, accompanied by multiplication of the original generators, either produces $-\I$ or an independent signed basis. In the first case the accepting projector is zero. Otherwise its group $S$ excludes $-\I$ and the group average $\Pi_S=|S|^{-1}\sum_{s\in S}s$ equals the product of the accepting projections. Indeed the group average is Hermitian, idempotent, fixed by every group element, and is the identity on their common $+1$ eigenspace. Its rank is $2^{n-\dim S}$ by the Pauli trace identity. The dimension of $S$ means the dimension of its binary image.
+
+\begin{theorem}[Pairwise overlap]\label{thm:overlap}
+Let $S,T$ be nonzero stabilizer contexts, with signed independent generators $s_a,t_b$. Let $r$ be the binary rank of $([s_a,t_b])_{a,b}$. Then
+\begin{equation}\label{eq:overlap}
+ \|\Pi_S\Pi_T\|=\begin{cases}0&\exists s\in S,\ t\in T:\ s=-t,\\2^{-r/2}&\text{otherwise}.\end{cases}
+\end{equation}
+Both cases and $r$ are computable in deterministic polynomial time.
+\end{theorem}
+\begin{proof}
+Put $T_0=T\cap S^\perp$, where the perpendicular denotes commutation with every element of $S$. The commutator map on $T$ has rank $r$, so $|T_0|/|T|=2^{-r}$. If $t\notin T_0$, some $s$ anticommutes with $t$ and $s\Pi_S=\Pi_S$, whence $\Pi_St\Pi_S=-\Pi_St\Pi_S=0$. For $t\in T_0$, the product commutes with $\Pi_S$. Consequently
+\begin{equation}\Pi_S\Pi_T\Pi_S=2^{-r}\Pi_S\Pi_{T_0}.\label{eq:compression}\end{equation}
+The last product is a commuting projector. Its range is nonzero precisely when the signed commuting group generated by $S$ and $T_0$ excludes $-\I$: if it excludes $-\I$, its average has positive rank by the trace identity. A sign contradiction is exactly $st=-\I$ for $s\in S,t\in T_0$, equivalently $s=-t$. Any $t\in T$ whose negative is in $S$ automatically commutes with $S$, so restricting to $T_0$ does not alter this test. Taking the norm of (\ref{eq:compression}) and using $\|\Pi_S\Pi_T\|^2=\|\Pi_S\Pi_T\Pi_S\|$ proves (\ref{eq:overlap}). To compute the sign test, solve the binary intersection equations between the independent generator spans. The ratio of the two signed representatives is a character on the common binary subgroup, so it suffices to check a basis of the solution space. This uses polynomially many signed Pauli multiplications and binary elimination. A zero projector has overlap zero with every projector.
+\end{proof}
+
+\begin{theorem}[Whole-space Gram domination]\label{thm:row}
+Let $C_{ij}=\|\Pi_i\Pi_j\|$, with $C_{ii}=1$ for nonzero $\Pi_i$ and zero otherwise. Then
+\begin{equation}F\succeq\left(1-\frac{\|C\|}{m}\right)\I.\label{eq:bound}\end{equation}
+A rational, polynomial-time computable certificate replaces $\|C\|$ by the maximum row sum of the matrix obtained from (\ref{eq:overlap}) by replacing $2^{-r/2}$ for odd $r$ with $(3/4)2^{-\lfloor r/2\rfloor}$; even $r$ and zero entries are exact.
+\end{theorem}
+\begin{proof}
+Define $A:\bigoplus_j\operatorname{ran}\Pi_j\to\mathcal H$ by $A(v_1,\ldots,v_m)=\sum_jv_j$. Then $AA^*=\sum_j\Pi_j$. For $v_j\in\operatorname{ran}\Pi_j$,
+$|\langle v_i,v_j\rangle|\le C_{ij}\|v_i\|\|v_j\|$. Thus $\|Av\|^2\le u^TCu\le\|C\|\|u\|^2$ with $u_j=\|v_j\|$. This proves (\ref{eq:bound}) by positivity. Since $C$ is real symmetric and nonnegative entrywise, its norm is at most the maximum row sum, and $1/\sqrt2<3/4$. All rounded entries are nonnegative rational upper bounds. Neither product-state assumptions nor commutation between contexts is used.
+\end{proof}
+A rational lower bound exceeding a promised YES threshold certifies NO for a promised source; that branch can output the single positive identity effect. This is an actual deterministic certificate, not a universal NO test. It can be combined with the previous explicit bounded-width compiler on inputs whose width is certified, but neither certificate is assumed exhaustive.
+
+\section{Compressed orbit Gram algorithm}\label{sec:algorithm}
+We next compute the energy itself, not merely a pairwise lower bound, when the retained accepting rank is polynomial. The stabilizer representation and efficient manipulations are standard~\cite{gottesman,ag}; we give the needed phases, Gaussian-integer summation and rational spectral certificates explicitly.
+
+\begin{lemma}[Explicit orbit basis]
+For any nonzero stabilizer $S$ of rank $s$, binary elimination on the $X$ coordinates yields $p$ generators $g_1,\ldots,g_p$ with linearly independent $X$ parts $x_1,\ldots,x_p$, and $s-p$ diagonal generators $i^{p_j}Z^{z_j}$. Let $\mathcal A$ be the affine set of computational strings satisfying $z_j\cdot a=p_j/2\pmod2$ for the diagonal generators, and $L=\operatorname{span}\{x_i\}$. Choose one representative $a$ of each coset of $L$ in $\mathcal A$. Then
+\begin{equation}\label{eq:orbit}
+ v_a=2^{-p/2}\sum_{u\in\F^p} g_1^{u_1}\cdots g_p^{u_p}|a\rangle
+\end{equation}
+is an orthonormal basis of $\operatorname{ran}\Pi_S$, consisting of $2^{n-s}$ vectors. The descriptions of these vectors, as orbit data rather than amplitude lists, can be enumerated in time polynomial in $n$ and their number.
+\end{lemma}
+\begin{proof}
+The signed elimination retains the original group. The diagonal generators are independent and commute with each $g_i$, so $L$ is in the kernel of the diagonal parity equations. The consistent affine set has dimension $n-(s-p)$. The quotient therefore has dimension $n-s$, and an affine representative and quotient basis follow by binary elimination. Each orbit has $2^p$ distinct computational strings, with unit-modulus coefficients; hence the vector is normalized. Multiplication by any $g_i$ permutes the summands because they are commuting involutions. Every diagonal generator fixes every orbit string by construction. Different cosets have disjoint supports. Their number agrees with the rank of $\Pi_S$ and proves completeness. Only generator data and quotient representatives need be stored.
+\end{proof}
+For an orbit represented by $a$ and $g_i=(x_i,z_i,p_i)$, its unnormalized amplitude at $a+\sum_i u_i x_i$ is $i^{q_a(u)}$, where
+\begin{equation} q_a(u)=\sum_i(p_i+2z_i\cdot a)u_i+2\sum_{i<j}(z_i\cdot x_j)u_i u_j\pmod4.\label{eq:phase}\end{equation}
+This follows from ordered multiplication of the Paulis. The normalizing squared norm is $d_a=2^p$. An inner product between two unnormalized orbits is the sum of $i^{q_b(v)-q_a(u)}$ over the solutions of $a+\sum_i u_ix_i=b+\sum_jv_jy_j$. Solve this affine binary system. If it is inconsistent the inner product is zero. Otherwise parameterize the solutions by free binary variables $w$. Substitution in (\ref{eq:phase}) gives a quadratic polynomial mod 4 with even mixed coefficients. This follows because binary parity written mod 4 satisfies $\bigoplus_j w_j=\sum_jw_j-2\sum_{j<k}w_jw_k\pmod4$, and all products multiplied by 2 need only be expanded mod 2. All coefficients may equivalently be recovered by evaluation at zero, each unit vector, and each pair of unit vectors.
+
+\begin{lemma}[Polynomial Gaussian-integer sum]\label{lem:gauss}
+For $q(w)=c+\sum l_iw_i+2\sum_{i<j}b_{ij}w_iw_j\pmod4$, the sum $\sum_{w\in\F^d}i^{q(w)}$ is computable exactly in polynomial time in $d$ with Gaussian integer arithmetic.
+\end{lemma}
+\begin{proof}
+Eliminate the last variable $v$, writing $q=q_0+l v+2vL(w)$ with $L$ a binary linear form. If $l=1$ then $1+i(-1)^L=(1+i)i^{-L}$; if $l=3$ then $1-i(-1)^L=(1-i)i^L$. In either case eliminate $v$, extract the constant Gaussian integer multiplier, and add the indicated signed parity to $q_0$. If $l$ is even the sum over $v$ is 2 on the affine equation $L=l/2$ and zero off it. Solve this equation by eliminating one more binary variable if $L$ is nonzero; if $L=0$, the sum vanishes for $l=2$ and otherwise gives a factor 2. Affine substitution and parity additions preserve the quadratic form with even mixed coefficients by the preceding observation. Each step reduces the number of variables and operates on polynomially many coefficients; all Gaussian integer intermediate multipliers have $O(d)$ bits because each elimination contributes at most a factor 2 in modulus. With no variables left, the remaining sum is $i^c$. This completes the exact recursion.
+\end{proof}
+
+\begin{theorem}[Rational ground-energy interval from selected rank]\label{thm:compress}
+Let $J$ be any explicitly selected subset of contexts with $D_J=\sum_{j\in J}\rank\Pi_j$ polynomial in the input size. Let $B$ be the $D_J$-dimensional Gram matrix of the unnormalized orbit vectors, and $D_0$ the diagonal matrix of their squared norms. Then
+\begin{equation}\lambda=\left\|\sum_{j\in J}\Pi_j\right\|=\lambda_{\max}(D_0^{-1/2}BD_0^{-1/2}).\label{eq:gram}\end{equation}
+For rational $t$, $t\ge\lambda$ if and only if $tD_0-B\succeq0$. Hence for any $\epsilon>0$ a rational interval $[\lambda_-,\lambda_+]$ of width at most $m\epsilon$ is computable in deterministic time polynomial in the input size, $D_J$ and $\log(1/\epsilon)$. If $u$ is the rational row-sum norm bound from Theorem~\ref{thm:row} for the omitted contexts, then
+\begin{equation}\boxed{\lambda_{\min}(F)\in\left[\max\{0,1-(\lambda_++u)/m\},\,1-\lambda_-/m\right].}\label{eq:interval}\end{equation}
+In particular the interval has width at most $\epsilon+u/m$. No bound on active width is required.
+\end{theorem}
+\begin{proof}
+Form the matrix $W$ whose columns are all normalized orbit basis vectors from the retained contexts. Algebraically $WW^*=\sum_{j\in J}\Pi_j$ and $W^*W=D_0^{-1/2}BD_0^{-1/2}$. Their nonzero eigenvalues agree by singular value decomposition, giving (\ref{eq:gram}), including the zero-matrix case. Lemma~\ref{lem:gauss} computes every entry of $B$ as an exact Gaussian integer; each has polynomial bit length because it sums at most $2^{2n}$ unit-modulus terms. The diagonal entries of $D_0$ are powers of two at most $2^n$. Congruence gives the claimed PSD equivalence, avoiding square roots completely. For a Hermitian rational-complex matrix $H$, realification into $\left(\begin{smallmatrix}\Re H&-\Im H\\\Im H&\Re H\end{smallmatrix}\right)$ is PSD exactly when $H$ is PSD. Rational Schur elimination tests PSD: a negative diagonal fails; a zero diagonal requires a zero row and column; a positive diagonal permits an exact Schur complement. Bit sizes in elimination are polynomial by the minor formulas for Schur complements (or fraction-free elimination), since the original rational matrix has polynomial dimension and bit size. Bisection on $[0,m]$ therefore yields the claimed interval after $\lceil\log_2(1/\epsilon)\rceil$ steps for $0<\epsilon<1$. An empty selected set has $\lambda=0$. The omitted sum is positive and bounded above by $u\I$ by Theorem~\ref{thm:row}. Monotonicity and subadditivity of maximum eigenvalues give $\lambda\le\|\sum_j\Pi_j\|\le\lambda+u$. Substitution into (\ref{eq:source}) proves (\ref{eq:interval}).
+\end{proof}
+\begin{corollary}[Explicit promise compiler on a certified class]
+If the total accepting rank is polynomial, take $J$ to be the whole list, so $u=0$. More generally, suppose a polynomial-time selected $J$ satisfies $D_J\le\operatorname{poly}(|x|)$ and $u/m\le\epsilon$ with $\epsilon$ strictly smaller than one fourth of a fixed promise gap. A rational midpoint $e$ of (\ref{eq:interval}) is within $\epsilon$ of the true minimum (taking bisection error at most $\epsilon$). Output the one-qubit positive effect $e\I$. It preserves the promise with thresholds $a+\epsilon,b-\epsilon$, without any restriction on active width.
+\end{corollary}
+This compiler computes the promised energy to the required precision on the stated class. It is not an operator simulation on all logical states and supplies no general QMA-hardness. In particular a polynomial-time decision algorithm for a QMA-hard family would imply $\mathsf{P}=\mathsf{QMA}$. No such assertion is made. For two rank-one full $X$ and full $Z$ contexts on $n$ qubits, the Gram matrix has diagonal 1 and off-diagonal $2^{-n/2}$. Equation (\ref{eq:gram}) gives minimum rejection $(1-2^{-n/2})/2$; the preceding active width is $n$, whereas $D_J=2$.
+
+\section{Exact boundary of pairwise certification}
+Pairwise overlaps cannot certify every NO instance even for constant-locality signed Pauli factors. A particularly strong counterexample is explicit. Over $\mathbb F_8=\F[t]/(t^3+t+1)$, take one context for each $c\in\mathbb F_8$ with constraint
+\begin{equation} y=cx+c^2,\qquad x,y\in\mathbb F_8.\label{eq:line}\end{equation}
+Encode $x,y$ by six bits. Each equation consists of three binary affine parity constraints. Any binary parity equation of length greater than three can be replaced by a chain of ternary parity equations using fresh auxiliary bits reserved for that equation and context: $v_1=u_1\oplus u_2$, $v_2=v_1\oplus u_3$, and so on, ending with the required parity. Each ternary equation is the $+1$ eigenspace of a signed product of at most three $Z$ Paulis. The chain is satisfiable for given data precisely when the original parity holds, and auxiliary assignments of distinct contexts do not interfere.
+
+For $c\ne d$, the two equations have the common point $x=c+d$, $y=cd$ in characteristic two; the chains for both can be satisfied. Hence all pairwise accepting overlaps equal one, and $C$ is the all-ones $8\times8$ matrix. On the other hand, for any fixed $x,y$, equation (\ref{eq:line}) is the quadratic equation $c^2+xc+y=0$ in $c$ and has at most two solutions. Two distinct contexts have a common point, so the maximum number simultaneously accepted is exactly two. Since every projector is diagonal, this basis-state count also determines the full quantum spectrum minimum: $\lambda_{\min}(F)=1-2/8=3/4$. The bound (\ref{eq:bound}) gives zero. This is a legitimate three-local commuting-factor input, not a refutation of QPCP. Adding unrelated free qubits increases accepting rank without improving the pairwise bound. Consequently neither the rank nor the overlap criterion may be silently assumed for arbitrary inputs.
+
+\section{Local consistency of raw quantum copies}\label{sec:swap}
+The 30 November conversation proposed context-specific coordinate changes $U_i$ and the exact global conjugate of SWAP. Conjugation preserves the projector property but not qubit locality. We prove a stronger model-specific boundary that does not assume that a candidate local replacement is diagonal, commuting, or positive.
+\begin{theorem}[Erasure-code equality of local consistency energies]\label{thm:swap}
+Let two registers each contain $n\ge s^2$ qubits, $s\ge2$. There is an identical-copy state $\phi=|0_L\rangle|0_L\rangle$ and an antisymmetric state $\chi=(|0_L\rangle|1_L\rangle-|1_L\rangle|0_L\rangle)/\sqrt2$ such that every Hermitian sum $H$ of terms supported on fewer than $s$ qubits across both registers satisfies
+\begin{equation}\langle\phi,H\phi\rangle=\langle\chi,H\chi\rangle.\label{eq:equal}\end{equation}
+In particular for $Q=(\I-\mathrm{SWAP})/2$, any such $H$ has $\|H-Q\|\ge1/2$. The constant effect $H=\I/2$ attains equality. If both registers undergo fixed depth-$d$ disjoint two-qubit-gate circuits (which may differ), the energy equality persists for all output $k$-local sums whenever $k2^d<s$, with the antisymmetric and identical states interpreted in the corresponding decoded coordinates.
+\end{theorem}
+\begin{proof}
+Use $s$ blocks of $s$ qubits and put $|\pm_s\rangle=(|0^s\rangle\pm|1^s\rangle)/\sqrt2$. Choose $|0_L\rangle=|+_s\rangle^{\otimes s}$ and $|1_L\rangle=|-_s\rangle^{\otimes s}$, padding unused qubits with identical fixed zeros. The states are orthonormal. On any subset of fewer than $s$ sites, no block is entirely observed; tracing out an unobserved qubit in each block removes the internal off-diagonal terms and makes the two reduced diagonal states equal. At least one block is entirely unobserved, so tracing it out kills the cross logical operator since $\langle-_s|+_s\rangle=0$. Thus every local operator on fewer than $s$ sites compresses to a scalar on this two-dimensional code. For an operator on fewer than $s$ sites across both registers, expand it into a sum of elementary tensor products over the two supports. Each component compresses to a scalar on the corresponding code, hence the full operator compresses to a scalar on the tensor product code. This proves (\ref{eq:equal}) for all logical two-register states. The SWAP penalty is zero on $\phi$ and one on $\chi$, giving the norm lower bound by the triangle inequality, and the upper bound is immediate. Finally, a depth-$d$ circuit of disjoint two-qubit gates grows a backwards support of size $k$ to at most $k2^d$; apply the same compression to each pulled-back term. No constraint is claimed for arbitrary deep encoders, auxiliary witness-dependent states, or a different promise-preserving reduction.
+\end{proof}
+For a consistency test demanded to accept every identical raw witness with energy at most $a$ and reject every antisymmetric raw witness with energy at least $b>a$, (\ref{eq:equal}) is an exact contradiction when $n\ge(k+1)^2$. This rules out that specific replacement of the register SWAP. It does not imply that general QPCP is false or that the more limited set of honest low-energy witnesses of a particular instance cannot be encoded differently.
+
+\section{Reproducibility, four structures and closure ledger}
+The accompanying \texttt{verify\_overlap.py} implements signed elimination, orbit descriptions, the Gaussian-integer elimination in Lemma~\ref{lem:gauss}, and rational PSD bisection. Deterministic finite checks cover 220 quadratic sums, 150 exact Pauli overlap identities, 4,395 orbit inner products, and 748 erasure-subset identities; 16 full and 16 residual Gram intervals are also compared with small dense numerical diagonalizations. The latter comparisons are diagnostics, not exact eigenvalue proofs. For the 80-qubit example the stored Gram numerator and norm data are computed without a $2^{80}$-dimensional matrix. The affine-line example checks all 64 data points. The general proofs do not depend on these tests. The program uses Python integer and rational arithmetic and NumPy only for finite matrix cross-checks, without an external solver or a GitHub run. No publication or external independent peer review is claimed.
+
+The original Gaussian spectral filter remains a separately established construction; Gaussian integers here refer to $\mathbb Z[i]$ and are not a new Gaussian heat-kernel localization argument. The exact commutator signs supply the combinatorial $\mathbb Z_2$ structure associated with the M\"obius component. Finite $T^3$ and solid-torus labels may be carried as support labels under qubit permutation, but this does not prove geometric short-range realization or create a new energy inequality. The actual new algebraic steps are signed symplectic overlap, orbit Gram compression, and erasure compression. The frozen 306-page source is preserved rather than altered. Historical claims are not independently re-proved in this addendum.
+\begin{center}
+\small\begin{tabular}{p{.65\linewidth}p{.25\linewidth}}\toprule
+Obligation&Status\\\midrule
+Exact signed Pauli pair overlap and full-space row certificate&CLOSED\\
+Orbit Gram compression, integer phases, exact rational spectral intervals&CLOSED\\
+Fixed-qubit-local promise output for polynomial-rank or certified-tail input&CLOSED on stated class\\
+Raw-copy SWAP replacement with universal completeness and soundness&Excluded in the stated model\\
+All-input quantum consistency with efficient encoded locality and constant energy-density gap&NOT CLOSED\\
+General QMA-hard Quantum PCP reduction&NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}
+The outstanding theorem is not a better constant in a clock bound. It is a uniform all-input construction that avoids both the raw-copy locality boundary and the restricted rank/overlap contracts. The current streaming and combinatorial-gap amplification results~\cite{stream,bnz} do not supply this missing quantum energy transfer. The present results give verified progress and exact failure cases, not a new conditional claim of full resolution.
+\begin{thebibliography}{9}
+\bibitem{active} H. J. Han, \emph{Clifford--PCP Localization of Streaming Quantum Checks}, supplied manuscript, 28 November 2026, and frozen R62 cumulative authority.
+\bibitem{gottesman} D. Gottesman, \emph{Stabilizer Codes and Quantum Error Correction}, Caltech PhD thesis (1997), \href{https://arxiv.org/abs/quant-ph/9705052}{arXiv:quant-ph/9705052}.
+\bibitem{ag} S. Aaronson and D. Gottesman, Improved simulation of stabilizer circuits, Phys. Rev. A 70, 052328 (2004), \href{https://doi.org/10.1103/PhysRevA.70.052328}{doi:10.1103/PhysRevA.70.052328}.
+\bibitem{stream} T. Bergamaschi, T. Metger, T. Vidick and T. Zhang, Derandomised tensor product gap amplification for quantum Hamiltonians, CCC 2026, \href{https://arxiv.org/abs/2510.01333}{arXiv:2510.01333}.
+\bibitem{bnz} M. Bafna, Q. T. Nguyen and T. Zhang, Gap amplification for local Hamiltonians with combinatorial soundness, \href{https://arxiv.org/abs/2610.04952}{arXiv:2610.04952} (2026).
+\end{thebibliography}
+\end{document}

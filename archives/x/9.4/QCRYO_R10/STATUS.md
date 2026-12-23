@@ -1,0 +1,21 @@
+# QCRYO R10 — 2026-12-13 KST
+Authority: QCRYO_R10.tex/pdf, cumulative R01–R10. R09 manifest verified before extension. This is not a fabricated-device certificate or unrestricted optimum.
+
+## CLOSED in stated mathematical domains
+- Exact nearest-neighbor 48-node charging obstruction: Rx=36781/110880, Rz=1094/3465, disjoint-edge virtual transfer cross coefficients as large as 13.70310 GHz at isolated branch capacitance. Grounded rational inverse and independent T3 Fourier sum agree. This coefficient is not logical ZZ.
+- Ideal complete capacitance matrix with balanced branches and Cb=0.008070929 fF, differential shunts adjusted, inactive Josephson potentials exactly zero. Exact 24-pair factorization each of six slots on ideal logical inputs, full 144-edge half-diamond <5.68224e-5; telescope without assuming leakage reset. R09 isolated exact certificate remains the input. Actual readout/control loading, physical pulse and stray/offset data excluded.
+- Floating zero-charge star Schur complement, exact nonedge partition coverage, additional capacitor count 3936 ->1436; 127 stars, greedy not global minimum. Direct and reduced netlists are ideal capacitance topologies.
+- Unbounded common-charge mismatch residual: exact candidate weighted moments, sufficient worst-case coefficient <=1.702828e6 times delta/(1-delta). Balanced inactive branch bounded potential. Equal split of selected hardware allowance yields sufficient delta<=4.9846e-10 and off coefficient <=0.5863 Hz; NOT necessary physical tolerances; no actual acceptance.
+- Correlated Lindblad branch leakage theorem and dephased instrument composition theorem, including physical dephasing requirement or classical word-plus-branch metric. Chosen 50%-efficiency error allocation (gate-only .002936823, Gaussian .000272839, joint QND .003395169, receiver TV .001697584, hardware .001697584). No independence or double counting of readout hazard. Physical membership and optional phase overhead unverified.
+- Perfect-coupling finite-inductance shunt compensation identity; uncompensated series-transformer relative-impedance obstruction (illustrative 1% test). Not a physical full-band transformer certificate.
+- Added cold-load simplex and explicit exergy/conditional wall-energy accounting, no measured cooling curve or global optimum.
+
+## Numerical diagnostics only
+- All 12 local 125-state adjacent RWA grouped-jump runs, L26 J5, dt=.5 ns, completed with explicit BLAS conjugations. Sum 0.0028790541, maximum endpoint branch error 1.780343e-4, maximum cutoff trapezoid estimate 2.728436e-7, trace defect <=1.612e-10. First tone dt=.25 ns: excited error 1.7498651e-4, cutoff estimate 1.469493e-6; observed time sensitivity, not rigorous error enclosure. 24 finite branch norm diagnostics have vacuous worst-state leakage bounds (coherent drive dominates). Actual full joint quantum record/channel, transmon level truncation and time certification remain open.
+- Finite perfect-coupling shunt numerical relative AC comparison 1.58e-11, no full-wave or SPICE run. 6.67–15.05 uH series magnetizing targets only for uncompensated lossless k=1 at 4.9 GHz and chosen 1% test.
+
+## NOT CLOSED
+Physical fabrication and simultaneous operation of the completed gate network; verified perturbation membership (offsets, inactive coupling, address and control loading); actual joint driven QND/receiver instrument; real series filter, complete Maxwell package, cryo-CMOS PDK; measured coupled cooling and total facility wall power; unrestricted physical optimum. No 100% physical resolution claim.
+
+## Execution and decisions
+All new computations local Python/NumPy/SciPy/BLAS and exact integer/Fraction. No Deepnote, GitHub Actions, SPICE, external specialist solver, full-wave CAD or physical measurements. Initial large batched run was terminated after >388 seconds without output; all 12 were subsequently completed with optimized BLAS and first channel refined. Logs retained. The completion, greedy stars, budget split, 1% impedance criterion and example junction process are research design choices, not measured user inputs. Prior evidence preserved, superseded standalone PDF/TeX replaced by cumulative authority. The old manifest is historical only. See run_r10.sh.

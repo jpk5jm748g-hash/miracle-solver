@@ -1,0 +1,145 @@
+\section{R10: Three-dimensional dielectric electrostatics, controlled parent Zeeman response, and scattering-error certificates}\label{sec:r10}
+
+The R09 finite positive graph kernel is now replaced by the inverse of an explicit \emph{three-dimensional finite-volume Poisson operator}. The full phase-constrained $192\times192$ parent--nanowire Hamiltonian and the two normal leads are kept unchanged apart from the explicitly specified electrostatic input. Neither a fitted materials dielectric tensor nor a field-to-tesla calibration is introduced. This section separates exact operator identities, the finite numerical solve, and the conditional infinite-bulk conclusion.
+
+\subsection{Dirichlet discretization and exact projected Green operator}
+Let $\Omega_h$ be the set of interior cells of a rectangular three-dimensional grid. Every nearest-neighbor interior edge $\{p,q\}$ has strictly positive conductance $w_{pq}=w_{qp}>0$, with, for example, the harmonic face-average of two positive dielectric constants divided by the squared mesh spacing. Every interior-to-Dirichlet-boundary face has conductance $w_{pb}>0$. Define the real symmetric finite-volume matrix $A$ by
+\begin{equation}\label{eq:r10A}
+ x^TAx=\sum_{\{p,q\}\subset\Omega_h}w_{pq}(x_p-x_q)^2+
+ \sum_{p\in\Omega_h,\ b\in\partial_D\Omega_h}w_{pb}x_p^2.
+\end{equation}
+Let $B\in\R^{N_g\times N_w}$ place the $N_w$ electronic-site charges into the $N_g$ Poisson cells. The reference model has $N_g=10\cdot7\cdot5=350$ and $N_w=8\cdot3=24$ with different point-support columns. Write $g=-eB^T A^{-1}b_D$ for the electron potential energy induced by the specified boundary gate. We absorb the positive electrostatic scale into $\lambda=e^2>0$ and set
+\begin{equation}\label{eq:r10K}
+ K=\lambda B^TA^{-1}B,\qquad v=g+K\bigl[n(v)-\mathbf 1\bigr].
+\end{equation}
+Here $n_i(v)$ is the spin-summed electronic occupancy at wire site $i$ calculated from the finite-temperature full parent-plus-wire BdG matrix. Thus $0\le n_i(v)\le2$, and the reference $\mathbf 1$ represents one electron per spinful site. The Dirichlet boundary source $b_D$ is assembled from the face terms $w_{pb}\phi_b$; this is the discrete standard Gauss-law equation rather than a phenomenological graph Green kernel.
+
+\begin{theorem}[Three-dimensional electrostatic projection and exact Hartree uniqueness]\label{thm:r10electro}
+Suppose all interior conductances are positive, each connected component meets a positive-weight Dirichlet face, and $B$ has full column rank. Then $A$ and $K$ in \eqref{eq:r10A}--\eqref{eq:r10K} are strictly positive definite. For any finite $\beta>0$, finite Hermitian class-D BdG matrix whose normal block depends affinely on the real site potentials $v_i$ and whose pairing matrix is held fixed, the Poisson--BdG fixed-point equation \eqref{eq:r10K} has exactly one solution. For two different gate vectors $g_1,g_2$ and corresponding solutions $v_1,v_2$,
+\begin{equation}\label{eq:r10nonexp}
+ \|v_1-v_2\|_{K^{-1}}\le\|g_1-g_2\|_{K^{-1}},\quad
+ \|v_i-g_i\|_\infty\le\|K\|_\infty,\quad
+ \|v_i\|_\infty\le\|g_i\|_\infty+\|K\|_\infty.
+\end{equation}
+No small-Coulomb-coupling or spectral-gap hypothesis is necessary for these finite-dimensional conclusions.
+\end{theorem}
+\begin{proof}
+Every term in \eqref{eq:r10A} is nonnegative. Vanishing of $x^TAx$ makes $x$ constant on each connected component and zero at all Dirichlet-adjacent cells, hence $x=0$. Therefore $A>0$. For $y\ne0$, full column rank gives $By\ne0$, and
+$y^TKy=\lambda(By)^TA^{-1}(By)>0$; thus $K>0$.
+The electronic density map is continuous. More precisely, after removing its constant Nambu trace term, $n(v)$ is the negative gradient of the convex function $\beta^{-1}\operatorname{tr}\log(1+e^{-\beta\HH(v)})$ in the site potentials; convexity follows from the standard spectral trace convexity of $X\mapsto\operatorname{tr}f(X)$ for scalar convex $f$. Consequently
+$(v-w)^T[n(v)-n(w)]\le0$.
+For existence, $n(v)-\mathbf1\in[-1,1]^{N_w}$ for every $v$, so the continuous map $v\mapsto g+K[n(v)-\mathbf1]$ maps the nonempty compact convex box $\|v-g\|_\infty\le\|K\|_\infty$ into itself. Brouwer's fixed-point theorem applies.
+For uniqueness, if $v-w=K[n(v)-n(w)]$ then
+$\|v-w\|^2_{K^{-1}}=(v-w)^T[n(v)-n(w)]\le0$, so $v=w$. For two gates, let $\delta v=v_1-v_2$, $\delta g=g_1-g_2$ and $\delta n=n(v_1)-n(v_2)$. The fixed-point equations give
+$\|\delta v\|^2_{K^{-1}}=\delta v^TK^{-1}\delta g+\delta v^T\delta n\le\|\delta v\|_{K^{-1}}\|\delta g\|_{K^{-1}}$, proving the first inequality in \eqref{eq:r10nonexp}. The final two bounds follow componentwise from $|n_i-1|\le1$ and the induced row-sum operator norm.
+\end{proof}
+
+The reference 3D input has strictly positive spatially varying harmonic-face dielectric coefficients, an electrostatic bottom gate, grounded remaining faces including the parent-superconductor-facing top plane, and one charge injection in each of 24 distinct cells. The projected inverse has $\lambda_{\min}(K)=0.007630385088244906$ and $\|K\|_\infty=0.05624316248514861$; the gate obeys $\|g\|_\infty=0.02507810714161724$. All are dimensionless synthetic inputs, not measured InAs/Al dielectric or voltage parameters. The exact occupancy bound in Theorem~\ref{thm:r10electro} therefore gives
+\begin{equation}\label{eq:r10potbudget}
+ \boxed{\ \|v\|_\infty\le0.08132126962676585\,t\ },
+\end{equation}
+where $t=1$ is the simulation's electronic hopping energy unit. This is a deterministic bound for any finite-temperature fixed-pairing solution of this particular discretized system, irrespective of the convergence algorithm.
+
+\subsection{A conditional, explicitly budgeted three-channel bulk certificate}
+This subsection treats a separately defined \emph{infinite bulk reference} and does not identify the finite closed parent-coupled ring with that bulk. Let $H_0(k)$ be the clean spinful class-D lattice Hamiltonian of Section~\ref{sec:spinful} with
+\begin{equation}
+ (t,\alpha,\Delta,\mu,V_Z)=(1,3/5,2/5,-1,9/5).
+\end{equation}
+The exact rational Sturm argument of Section~\ref{sec:rational} proved a global positive gap $g_0>19t/100$ and the nontrivial index $\mathcal Q(H_0)=-1$. Three uncoupled copies with arbitrary \emph{constant} superconducting gauge phases $\vartheta_m\in S^1$ define $H_{3,0}=\bigoplus_{m=1}^3 U_mH_0U_m^\dagger$ with $U_m=e^{i\vartheta_m\tau_z/2}$.
+
+\begin{theorem}[Three-channel gap and class-D parity under bounded perturbations]\label{thm:r10bulk}
+Let $V=V^\dagger$ be a bounded, local, particle--hole-symmetric perturbation on the infinite three-channel BdG Hilbert space, with $\|V\|\le\delta<19t/100$. Then the homotopy $H_{3,0}+sV$ is gapped for every $0\le s\le1$, with
+\begin{equation}\label{eq:r10bulkcert}
+ \operatorname{dist}(0,\sigma(H_{3,0}+sV))>\frac{19t}{100}-s\delta,
+ \qquad \mathcal Q(H_{3,0}+V)=(-1)^3=-1.
+\end{equation}
+The index is the standard infinite-bulk class-D invariant, not the finite system's Pfaffian sign.
+\end{theorem}
+\begin{proof}
+Each $U_m$ is unitary, hence the direct sum has the same gap lower bound $g_0>19t/100$. For every real $E$ with $|E|<g_0-s\delta$, the unperturbed resolvent obeys $\|(H_{3,0}-E)^{-1}\|\le(g_0-|E|)^{-1}$, so $\|sV(H_{3,0}-E)^{-1}\|<1$ and the perturbed resolvent exists by the Neumann series. The path preserves particle--hole symmetry and remains gapped, so homotopy invariance of the class-D $\mathbb Z_2$ index applies. The class-D index multiplies under direct sums; three identical nontrivial blocks give $(-1)^3=-1$.
+\end{proof}
+
+For illustration of the budget, consider a separately defined infinite reference perturbation. Require operator-norm contributions no larger than $0.081321270t$ (electrostatics), $0.020t$ (transverse channel mixing), $0.010t$ (pairing variation), $0.010t$ (additional magnetic correction), and $0.050t$ (Gaussian site event). By the triangle inequality,
+\begin{equation}\label{eq:r10budget}
+\begin{aligned}
+ \delta &\le (0.081321270+0.020+0.010\\
+ &\qquad\quad +0.010+0.050)t\\
+ &<0.171322\,t.
+\end{aligned}
+\end{equation}
+retains a gap $>0.018678\,t$. The first number is actually certified for the finite 3D Green-function model in Eq.~\eqref{eq:r10potbudget}; the remaining tolerances are precisely \emph{conditions on a different infinite effective model}, not independently measured or consequences of the finite 192-dimensional ring simulation. In particular this paragraph makes no extrapolation from a 24-site Poisson solution to a physical thermodynamic limit. On the finite 24-site reference disorder event, if each Gaussian potential has marginal standard deviation $0.012t$ and $|\delta\mu_j|\le0.050t$, the union bound (without independence) gives
+\begin{equation}\label{eq:r10gauss}
+ \PP\!\left(\max_{1\le j\le24}|\delta\mu_j|\le0.050t\right)
+ \ge1-48\exp\left[-\frac{(0.050)^2}{2(0.012)^2}\right]
+ =0.9918468795250523\ldots.
+\end{equation}
+The infinite Gaussian chain has unbounded support; this finite event does not certify its uniform bulk gap.
+
+\subsection{Quantified contact-scattering sensitivity}
+Let $H_a=H_a^\dagger$ for $a=0,1$, and let $W$ be an identical energy-independent normal-lead coupling matrix for the two comparisons. Define the standard wide-band scattering matrix
+\begin{equation}
+ S_a(E)=I-2iW^\dagger M_a(E)^{-1}W,
+ \qquad M_a(E)=EI-H_a+iWW^\dagger.
+\end{equation}
+
+\begin{theorem}[Exact nonasymptotic contact-response error bound]\label{thm:r10scat}
+For real $E$ such that $M_0(E)$ and $M_1(E)$ are invertible, let $m_a=\sigma_{\min}(M_a)>0$. Then
+\begin{equation}\label{eq:r10Sbound}
+ \boxed{\ \|S_1(E)-S_0(E)\|_2
+ \le\frac{2\|W\|_2^2\,\|H_1-H_0\|_2}{m_1m_0}.\ }
+\end{equation}
+For a given lead/channel block $P_aS P_b$, the corresponding Frobenius-norm block difference is at most $\sqrt{r}\,\|S_1-S_0\|_2$, where $r$ is the smaller block dimension. Consequently an experimentally specified scattering tolerance can be propagated through the full parent--wire Hamiltonian if $m_0,m_1$ are certified.
+\end{theorem}
+\begin{proof}
+The matrix inverse identity gives
+$M_1^{-1}-M_0^{-1}=M_1^{-1}(H_1-H_0)M_0^{-1}$. Substituting in $S_1-S_0=-2iW^\dagger(M_1^{-1}-M_0^{-1})W$ and applying submultiplicativity, with $\|M_a^{-1}\|_2=m_a^{-1}$, proves \eqref{eq:r10Sbound}. Each subblock compression cannot increase the operator norm; the stated Frobenius estimate follows by the rank bound $\|X\|_F\le\sqrt{r}\|X\|_2$.
+\end{proof}
+
+\begin{corollary}[Exact contact-space Cayley reduction]\label{cor:r10cayley}
+If $E\notin\sigma(H)$ and $Q(E)=W^\dagger(EI-H)^{-1}W$, then $Q(E)=Q(E)^\dagger$ and
+\begin{equation}\label{eq:r10cayley}
+ S(E)=\bigl[I-iQ(E)\bigr]\bigl[I+iQ(E)\bigr]^{-1}.
+\end{equation}
+Thus the full finite $192\times192$ inversion can be replaced, after one spectral decomposition, by an exact $8\times8$ contact-space inverse for each real probe energy not coinciding with an isolated eigenvalue. This is an algebraic reorganization of the identical lead model, not a new physical approximation.
+\end{corollary}
+\begin{proof}
+Woodbury's identity gives $W^\dagger(E-H+iWW^\dagger)^{-1}W=Q(I+iQ)^{-1}$. Substitute this expression in the scattering definition and simplify $I-2iQ(I+iQ)^{-1}=(I-iQ)(I+iQ)^{-1}$. The Hermiticity of $Q$ follows because $(E-H)^{-1}$ is Hermitian for real $E$ outside the spectrum.
+\end{proof}
+The 41-energy-point curves of each closure were recomputed with Eq.~\eqref{eq:r10cayley}. At three comparison energies per closure the $8\times8$ result agrees with the direct $192\times192$ full-inverse scattering formula to within $1.04\times10^{-13}$ in operator norm.
+
+For two fixed-pairing self-consistent gate solutions in the R10 3D geometry, an independent numerical calculation at $E=0.08t$ gave
+\begin{align}
+ \|H_1-H_0\|_2&=0.0024747343776536646\,t,\\
+ \|S_1-S_0\|_2&=0.018997670582390377,\\
+ \frac{2\|W\|_2^2\|H_1-H_0\|_2}{m_1m_0}&=1.2644644951102533.
+\end{align}
+The bound is verified, but it is \emph{not sharp} for these parameters and cannot be advertised as an experimentally decisive discriminator.
+
+\subsection{Computed 3D gate, parent response and NSN conductance}
+We use a $10\times7\times5$ interior dielectric grid; one electron-charge injection site for every one of 24 wire locations; $N=8$ angular cells; $M=3$ channels; spin; separate parent and wire orbital sectors; four phase-biased superconducting islands; and independent normal leads on the two terminal cells. The boundary joining the angular ends is respectively open, ordinarily periodic, or a $\mathbb Z_2$ channel exchange. The complete Nambu dimension is $192$. For each geometry, the phase-constrained parent BCS amplitudes and 24 Hartree variables were jointly updated at finite temperature. For the two closed geometries a parent-only Zeeman perturbation $+0.15t\,\sigma_x$ was also applied; it is a \emph{defined model coefficient}, not a calibrated field in tesla.
+
+\begin{table}[htbp]\centering\small
+\caption{R10 synthetic self-consistent full BdG results. $E_{\min}$ is the smallest $|E|$ in the complete finite BdG matrix. $g_{\rm SC}$ is the positive spectral gap of the parent block, not an infinite-bulk order parameter. Conductances are in $e^2/h$.}
+\begin{tabular}{lrrrr}\toprule
+Closure & $E_{\min}/t$ & $g_{\rm SC}/t$ & $G_{LL}$ & $G_{RL}$\\\midrule
+Open &0.043035&1.044124&0.024278&-0.007834\\
+Ordinary &0.007010&1.043757&0.448812&-0.311953\\
+Exchange &0.017312&1.044370&0.466917&-0.335124\\
+Ordinary, parent Zeeman $0.15t$ &0.018377&0.890920&0.292056&-0.213774\\
+Exchange, parent Zeeman $0.15t$ &0.026049&0.891795&0.281231&-0.207426\\\bottomrule
+\end{tabular}\label{tab:r10}
+\end{table}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.93\linewidth]{figures/r10_transport_3d.pdf}
+\caption{Computed 3D-Poisson-screened two-contact NSN conductance of the \emph{same} fully specified $192\times192$ BdG models as Table~\ref{tab:r10}. The flux and contacts of the closed ring are local across the seam; their response is not by itself a long-range Majorana-pair witness.}\label{fig:r10transport}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.93\linewidth]{figures/r10_potential_gap.pdf}
+\caption{Self-consistent finite energies for five geometric/parent-Zeeman choices (left) and the 3D Dirichlet gate projection versus screened onsite energies (right). All inputs are synthetic.}\label{fig:r10gap}
+\end{figure}
+
+The phase-constrained BCS--Poisson updates converged in 30--31 iterations with $\ell_\infty$ charge residuals below $1.8\times10^{-9}t$ and real pairing-amplitude residuals below $4.7\times10^{-9}t$. The imaginary anomalous response in the parent remains at $\sim2.5\times10^{-3}t$, representing externally imposed phase-bias constraints; it was not set to zero by a free-phase minimization. The maximal scattering unitarity residual on the three 41-point spectra was $2.35\times10^{-15}$. Numerical convergence is verified locally for the five tested inputs; uniqueness or free-energy minimality of the simultaneous pairing-and-Hartree map has not been proved.
+
+\paragraph{Exact simulation handoff.}
+The R10 construction supplies a genuine 3D finite-volume inverse, but uses synthetic dielectric faces and boundary voltages, not device-matched measured electrostatics, oxide thicknesses, atomistic subband wavefunctions, or calibrated gate capacitances. The 192-dimensional parent model includes an explicit Zeeman variation but not the Maxwell--London vector-potential problem, a derived bulk material critical field, or vortex minimization. The independent 3-channel infinite-bulk theorem cannot be assigned to this finite phase-biased parent ring without an operator-norm bridge from the parent-derived low-energy self-energy and an infinite-volume 3D electrostatic extension. Exact two-lead conductance is computed but, as proved by the R04 and R07 ambiguity constructions, is not an experimental MZM identity certificate in the absence of additional structural information.

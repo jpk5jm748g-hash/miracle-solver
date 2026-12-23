@@ -1,0 +1,137 @@
+% R14 new module: all predecessor R01--R13 modules are preserved.
+\section{R14: Globally optimal herald-quality-aware memory retention}
+\label{sec:r14}
+
+\subsection{An explicit microscopic channel and its observed classical flag}
+We extend the two-link Bernoulli repeater of the R11--R13 repeater model without changing its two-qubit Hilbert space or assuming that a numerical quality indicator is magically available. Every successful elementary-link generator must supply a \emph{trusted classical herald label} $z\in\mathcal Z_j$ by a specified instrument. Its conditional classical distribution is $\pi_j(z)>0$ with $\sum_z\pi_j(z)=1$. The link-success indicators are independent from slot to slot with fixed success probabilities $q_A,q_B\in(0,1)$; conditional on each success the label is sampled independently from $\pi_j$. We assume the physical heralded output conditioned on $z$ is the explicitly specified two-Bell-state mixture
+\begin{equation}\label{eq:r14phasebell}
+ \rho(\nu_{j,z})=\frac{1+\nu_{j,z}}2\lvert\Phi^+\rangle\!\langle\Phi^+\rvert
+ +\frac{1-\nu_{j,z}}2\lvert\Phi^-\rangle\!\langle\Phi^-\rvert,\qquad 0<\nu_{j,z}\le1.
+\end{equation}
+The conditional generator is a completely positive quantum instrument because the corresponding unnormalized successful outcomes are $q_j\pi_j(z)\rho(\nu_{j,z})$ and a failure flag carries the complementary probability $1-q_j$. The label is a classically supplied \emph{input} of the chosen device model, not a measurement of an unknown arbitrary quantum state. When a link $j$ succeeds first, its memory suffers independent Markovian phase damping at rate $\Gamma_{j,z}>0$; the other link is attempted each subsequent time slot of duration $\Delta>0$. After both success, a deterministic ideal Bell-state measurement with corrections swaps the two Bell pairs; a final delay $t_c\ge0$ incurs known output dephasing $\Gamma_o\ge0$. Both classical labels and the total waiting time are retained as public flags for subsequent distillation. All discarded links reset instantaneously at a slot boundary and the next episode starts with both links attempted in parallel. No quantum error-correction operation is inserted during storage.
+
+The swapping identity follows directly from composition of the phase error bits: if their probabilities are $r_1,r_2$, the output phase-error probability is $r_1+r_2-2r_1r_2$, whence its visibility is $(1-2r_1)(1-2r_2)$. A phase-damping semigroup multiplies its off-diagonal entry by $e^{-\Gamma t}$. Consequently, in the first-success-$A$ branch, the exact visibility conditional on the second herald $u$ and storage age $d$ is
+\begin{equation}\label{eq:r14visibility}
+ v_{A,z;B,u}(d)=\nu_{A,z}\nu_{B,u}\exp[-\Gamma_{A,z}\Delta d-\Gamma_ot_c].
+\end{equation}
+The $B$-first formula uses $\Gamma_{B,z}$ instead. For the maximally correlated state \eqref{eq:r14phasebell}, one-way hashing achieves $1-h_2((1+v)/2)$ ebits per flagged output copy, and its relative entropy of entanglement gives the matching upper bound on distillation of these \emph{specified} flagged states. Thus, in the protocol that pools independently generated states by their public flags, the average achievable (and within this resource class exact) asymptotic distillation yield is the following explicit function:
+\begin{align}\label{eq:r14w}
+ w_0&=\sum_{z,u}\pi_A(z)\pi_B(u)
+ \Big[1-h_2\Big(\frac{1+\nu_{A,z}\nu_{B,u}e^{-\Gamma_ot_c}}2\Big)\Big],\\
+ w_{A,z}(d)&=\sum_u\pi_B(u)
+ \Big[1-h_2\Big(\frac{1+v_{A,z;B,u}(d)}2\Big)\Big],\quad d\ge1,\\
+ w_{B,z}(d)&=\sum_u\pi_A(u)
+ \Big[1-h_2\Big(\frac{1+\nu_{B,z}\nu_{A,u}e^{-\Gamma_{B,z}\Delta d-\Gamma_ot_c}}2\Big)\Big].
+\end{align}
+Every sequence $w_{j,z}(d)$ is positive, nonincreasing and tends to zero as $d\to\infty$, since $\Gamma_{j,z}>0$. The proof uses $h_2((1+v)/2)$ decreasing in $v\in[0,1]$. Without classical access to the herald flags, averaging this expression would be an operationally different protocol.
+
+\subsection{Exact renewal ledger, conditioned on the quality flags}
+Write $a=1-q_A$, $b=1-q_B$ and $s=1-ab$. A quality-aware deadline policy is a pair of maps $K_A:\mathcal Z_A\to\mathbb Z_{\ge0}$, $K_B:\mathcal Z_B\to\mathbb Z_{\ge0}$. For a first solo herald $(A,z)$, only the missing $B$-link is attempted, for at most $K_A(z)$ additional slots; the symmetric rule holds for $(B,z)$. A zero deadline means immediate discard of a solo herald. Define the following exact episode quantities (one episode is one attempt beginning with both links empty and ending in acceptance or reset):
+\begin{align}\label{eq:r14ledger}
+ P_{\mathbf K}&=\frac{q_Aq_B}{s}\left[1+\sum_z\pi_A(z)\sum_{d=1}^{K_A(z)}b^d
+ +\sum_z\pi_B(z)\sum_{d=1}^{K_B(z)}a^d\right],\\
+ L_{\mathbf K}&=\frac1s\left[1+q_Ab\sum_z\pi_A(z)\sum_{d=0}^{K_A(z)-1}b^d
+ +q_Ba\sum_z\pi_B(z)\sum_{d=0}^{K_B(z)-1}a^d\right],\\
+ W_{\mathbf K}&=\frac{q_Aq_B}{s}\left[w_0+
+ \sum_z\pi_A(z)\sum_{d=1}^{K_A(z)}b^d w_{A,z}(d)
+ +\sum_z\pi_B(z)\sum_{d=1}^{K_B(z)}a^d w_{B,z}(d)\right],\\
+ B_{\mathbf K}&=\Delta L_{\mathbf K}+t_cP_{\mathbf K},\qquad
+ \mathcal R_{\mathbf K}=\frac{W_{\mathbf K}}{B_{\mathbf K}}.
+\end{align}
+Empty sums are zero. Here $P$ is the accepted-output probability per episode, $L$ is the mean number of generation slots per episode, $W$ is expected distilled ebits per episode, and $B$ is mean physical seconds per episode. In particular, the pre-first-herald waiting time contributes exactly $1/s$ slots, not one slot. A post-herald path with $d\ge1$ additional slots has probability $q_Aq_B\pi_A(z)b^d/s$ (or $q_Aq_B\pi_B(z)a^d/s$), as derived by multiplying the first-solo-herald probability by the waiting geometric law. No discarded episode is charged the final output delay $t_c$.
+
+\begin{theorem}[Sharp herald-quality-aware throughput theorem]\label{thm:r14rate}
+Under the completely specified instrument, Lindblad memory and renewal rules above, the rate $\mathcal R_{\mathbf K}$ of \eqref{eq:r14ledger} is achieved by the flagged distillation protocol. Within that protocol and those public flagged phase-Bell output resources, its expected ebits per physical second equals the displayed ratio. The formula includes R13 by taking each $\mathcal Z_j$ to be a singleton. For finite label alphabets, independent episodes and finite deadlines, the strong law of large numbers makes the empirical yield/time ratio converge almost surely to $\mathcal R_{\mathbf K}$.
+\end{theorem}
+\begin{proof}
+Condition on the first nonempty Bernoulli slot, which has success probability $s$ and geometric mean $1/s$. A simultaneous herald has conditional probability $q_Aq_B/s$. An $A$-only first herald with label $z$ has probability $q_Ab\pi_A(z)/s$; the chance that the missing $B$ link first succeeds after $d\ge1$ subsequent slots is $q_B b^{d-1}$. Multiply these factors and sum up to $K_A(z)$ to obtain its contributions to $P$ and $W$. The expected number of subsequent attempted slots is $\sum_{d=0}^{K_A(z)-1}b^d$. The $B$-only case is symmetric. Adding the constant pre-herald time gives $L$. A classical delay is paid exactly when an episode accepts, producing $B$. The phase-error and hashing calculations preceding the theorem give each conditional $w$, and the relative-entropy-of-entanglement converse for maximally correlated output states rules out a higher distillation yield from the indicated independent flagged outputs. The renewal reward theorem gives $W/B$ and almost-sure convergence.\qedhere
+\end{proof}
+
+\subsection{Necessary and sufficient finite global optimality certificate}
+Define the positive marginal-time increments and their benefit/cost quotients
+\begin{equation}\label{eq:r14marg}
+ m_{A,z}(d)=\frac{q_Bw_{A,z}(d)}{\Delta+q_Bt_c},\qquad
+ m_{B,z}(d)=\frac{q_Aw_{B,z}(d)}{\Delta+q_At_c},\quad d\ge1.
+\end{equation}
+For an additional admitted attempt in branch $(A,z)$, the exact increments in expected ebits and expected seconds are
+\begin{equation}\label{eq:r14increments}
+ \delta W_{A,z}(d)=\frac{q_Aq_B\pi_A(z)}{s}b^dw_{A,z}(d),\quad
+ \delta B_{A,z}(d)=\frac{q_A\pi_A(z)}s b^d(\Delta+q_Bt_c).
+\end{equation}
+The $B$-first increments exchange $A\leftrightarrow B$ and $b\leftrightarrow a$. Since $\delta W/\delta B=m$, the effect of increasing a deadline by one is completely explicit.
+
+\begin{theorem}[Globally optimal state-dependent stopping and finite certificate]\label{thm:r14global}
+Assume finite nonempty label sets, $q_A,q_B\in(0,1)$, $\Delta>0$, $t_c\ge0$ and $\Gamma_{j,z}>0$. A finite deadline vector $\mathbf K^*$ maximizes $\mathcal R_{\mathbf K}$ over \emph{every} finite or unbounded quality-dependent deadline vector if and only if, with $r^*=\mathcal R_{\mathbf K^*}$, for each $j\in\{A,B\}$ and $z\in\mathcal Z_j$,
+\begin{equation}\boxed{
+ K_j^*(z)\ge1\ \Longrightarrow\ m_{j,z}(K_j^*(z))\ge r^*,\qquad
+ m_{j,z}(K_j^*(z)+1)\le r^*.}\label{eq:r14certificate}
+\end{equation}
+At a zero deadline, the left condition is omitted. Such a maximizing \emph{finite} deadline vector exists. The same maximum is attained over every randomized, history-dependent, causal continue/discard policy restricted to: (i) simultaneous independent attempts while both memories are empty; (ii) after one solo herald, repeated attempts on only the missing link; (iii) classical access to the first herald's quality and age, with no new observations on failures beyond their occurrence; (iv) mandatory immediate ideal swapping and output upon second success; (v) immediate reset when discarded. Quantum operations, multiplexing and quality-dependent link-success probabilities during storage are not added to this action set.
+\end{theorem}
+\begin{proof}
+For arbitrary $r\ge0$, consider $F_r(\mathbf K)=W_{\mathbf K}-rB_{\mathbf K}$. By \eqref{eq:r14increments}, its increase on admitting a $d$-th post-herald attempt in a fixed class $(j,z)$ is the positive factor $\delta B_{j,z}(d)$ times $m_{j,z}(d)-r$. The $m$ sequences are nonincreasing, so each such increment is positive before one threshold and negative thereafter. Because \eqref{eq:r14ledger} is a sum of independent class contributions, $\mathbf K$ maximizes $F_r$ exactly when the inequalities \eqref{eq:r14certificate} hold. At $r=\mathcal R_{\mathbf K}$ we have $F_r(\mathbf K)=0$. These local inequalities thus imply $F_r(\mathbf K')\le0$ for every other policy $\mathbf K'$, equivalently $\mathcal R_{\mathbf K'}\le r$, and the reverse direction follows by changing just one coordinate of $\mathbf K$ by $\pm1$. Since $m_{j,z}(d)\to0$ but $\mathcal R_{\mathbf0}>0$, a maximizing policy cannot need infinitely many retained waiting slots.
+
+For general admissible causal controllers, fix $r$ and condition on a first solo herald $(j,z)$, including the entire preceding history. The future missing-link attempts are fresh, independent Bernoulli trials. If the controller would accept an additional attempt at age $d$, the \emph{conditional} expected reward-minus-$r$-time increment is
+\[q_{\mathrm{miss}}w_{j,z}(d)-r(\Delta+q_{\mathrm{miss}}t_c).\]
+Because these increments are nonincreasing in $d$, retaining exactly the nonnegative prefix is optimal even against randomized stopping times depending on previous failures. More precisely, any randomized continuation rule weights the incremental value of age $d$ by a survival/continuation probability between zero and one; the preceding nonnegative prefix and subsequent nonpositive tail maximize their signed sum. At the optimal ratio $r^*$ the class-conditioned maximizing prefix is the $\mathbf K^*$ above, and its total expected $F_{r^*}$ per episode is zero. Other admissible policies have conditional expected $F_{r^*}$ nonpositive in every episode. Summation of this supermartingale-difference inequality over completed episodes, followed by standard renewal or average-reward stopping arguments under the uniformly geometric tails, proves that no such controller has long-run expected ebits per physical second above $r^*$. The fixed policy achieves equality by Theorem~\ref{thm:r14rate}.\qedhere
+\end{proof}
+
+\begin{corollary}[One-dimensional root and quality ordering]\label{cor:r14root}
+Set $\mathfrak F(r)=\max_{\mathbf K}(W_{\mathbf K}-rB_{\mathbf K})$. This finite, continuous, strictly decreasing function has a unique zero $r^*>0$; bisection finds the optimal rate, and at a trial $r$ the maximizing deadline in each quality class is the number of integers $d\ge1$ satisfying $m_{j,z}(d)>r$. If $\nu_{j,g}\ge\nu_{j,p}$ and $\Gamma_{j,g}\le\Gamma_{j,p}$ for two quality labels, with unchanged independent properties of the other link, there is an optimal policy with $K_j(g)\ge K_j(p)$.
+\end{corollary}
+\begin{proof}
+All $B_{\mathbf K}$ lie between $\Delta/s$ and the finite upper bound $\Delta(1/q_A+1/q_B-1/s)+t_c$, and $0\le W_{\mathbf K}\le1$, so the argument of Corollary~\ref{cor:r13root} applies verbatim. The visibility ordering implies $w_{j,g}(d)\ge w_{j,p}(d)$ at every $d$, hence the same ordering of marginal values, and the threshold construction yields ordered cutoffs.\qedhere
+\end{proof}
+
+\subsection{Exact completion-time distribution and truncation control}
+\begin{proposition}[Label-resolved first-acceptance generating function]\label{prop:r14pgf}
+Let $W$ be the total integer number of generation slots until a successful output, including discarded episodes. For $\zeta$ near one define
+\begin{align*}
+ S_{\mathbf K}(\zeta)&=\frac{\zeta q_Aq_B}{1-ab\zeta}\left[1+\sum_z\pi_A(z)\sum_{d=1}^{K_A(z)}(b\zeta)^d+\sum_z\pi_B(z)\sum_{d=1}^{K_B(z)}(a\zeta)^d\right],\\
+ F_{\mathbf K}(\zeta)&=\frac{\zeta}{1-ab\zeta}\left[q_A\sum_z\pi_A(z)b^{K_A(z)+1}\zeta^{K_A(z)}
+ +q_B\sum_z\pi_B(z)a^{K_B(z)+1}\zeta^{K_B(z)}\right].
+\end{align*}
+Then
+\begin{equation}\label{eq:r14pgf}
+ \mathbb E[\zeta^W]=\frac{S_{\mathbf K}(\zeta)}{1-F_{\mathbf K}(\zeta)},\qquad
+ \mathbb E W=\frac{L_{\mathbf K}}{P_{\mathbf K}}.
+\end{equation}
+The physical completion time, with one final successful-output latency, has Laplace transform $e^{-ut_c}S_{\mathbf K}(e^{-u\Delta})/[1-F_{\mathbf K}(e^{-u\Delta})]$. For every $\zeta>1$ within the transform's convergence domain, the tail satisfies
+$\Pr(W\ge n)\le\zeta^{-n} S_{\mathbf K}(\zeta)/[1-F_{\mathbf K}(\zeta)]$.
+\end{proposition}
+\begin{proof}
+The first nonempty Bernoulli event contributes the factor $\zeta/(1-ab\zeta)$; subsequent successful or discarded branches have exactly the powers of $a\zeta$ and $b\zeta$ shown. Every discarded episode restarts independently, giving the renewal generating function $S(1+F+F^2+\cdots)$. The normalization $S(1)+F(1)=1$ and differentiation at $1$ yield $\mathbb E W=L/P$. The real-time transform follows from one final output delay; the tail bound follows from Markov's inequality on $\zeta^W$.\qedhere
+\end{proof}
+
+For numerical truncation, any deadline whose value exceeds an integer $H$ may be clipped to $H$. The resulting expected reward change is no greater than
+\begin{equation}\label{eq:r14tail}
+ \varepsilon_H=\frac{q_Aq_B}s\left(\frac{b^{H+1}}{1-b}+\frac{a^{H+1}}{1-a}\right).
+\end{equation}
+Since $B_{\mathbf K}\ge\Delta/s$ and clipping reduces physical time, taking a supremum over arbitrary label policies gives the rigorous finite-search inequality
+\begin{equation}\label{eq:r14truncate}
+ \max_{\mathbf K:\ K_j(z)\le H}\mathcal R_{\mathbf K}
+ \ \le\ \sup_{\mathbf K}\mathcal R_{\mathbf K}
+ \ \le\ \max_{\mathbf K:\ K_j(z)\le H}\mathcal R_{\mathbf K}+\frac{s}{\Delta}\varepsilon_H.
+\end{equation}
+The sharp finite certificate \eqref{eq:r14certificate} is stronger than this generic geometric truncation bound and is used for the numerical optimum below.
+
+\subsection{Synthetic four-class example and independently checkable certificate}
+Take $q_A=3/10$, $q_B=1/5$, $\Delta=1/1000\,\mathrm s$, $t_c=1/2500\,\mathrm s$, and $\Gamma_o=80\,\mathrm s^{-1}$. The two herald qualities of $A$ have probabilities $(1/2,1/2)$, initial visibilities $(1,47/50)$, and storage loss rates $(50,450)\,\mathrm s^{-1}$. The two labels of $B$ have probabilities $(13/20,7/20)$, visibilities $(1,24/25)$ and rates $(20,300)\,\mathrm s^{-1}$. These exact rational parameter values define a synthetic device, not hardware measurements. The globally optimal quality-aware deadlines, ordered (good, poor), are
+\begin{equation}\label{eq:r14numerics}
+ \boxed{K_A^*=(4,0),\quad K_B^*=(18,1),\quad
+ \mathcal R^*=88.1406388187\ldots\ \mathrm{ebit/s}.}
+\end{equation}
+Suppressing the herald labels and optimizing over one cutoff for each link gives $K_A=1,K_B=11$ and $\mathcal R_{\rm blind}=77.9106792644\ldots\ \mathrm{ebit/s}$, a gain of $13.13036\ldots\%$ for quality-aware classical control. The no-early-reset reference is $65.4898462069\ldots\ \mathrm{ebit/s}$. The rigorous statement of global optimality does \emph{not} rely on floating-point maximization: the source uses outward interval arithmetic with exact rational input to certify all seven applicable strict sides of \eqref{eq:r14certificate}, including one zero-cutoff constraint, and separately certifies the two quality-blind switch conditions. Exactly rational renewal and probability-generating-function checks establish $P+P_{\rm fail}=1$ and the mean-duration identity over many parameter samples; independent finite-horizon Bellman recursions verify the stopping logic. The checked numbers and strict interval lower margins are stored in \texttt{results/r14\_verified\_results.json}.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.70\linewidth]{figures/r14_quality_cutoffs.pdf}
+\caption{Globally certified separate stopping deadlines for the four recorded Bell-pair quality classes. Unlike an unobserved latent state, a usable quality label is explicitly part of the specified heralding instrument.}\label{fig:r14cutoffs}\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.70\linewidth]{figures/r14_rate_comparison.pdf}
+\caption{Synthetic physical-time output rate with globally optimal quality-dependent deadlines, optimal quality-blind deadlines, and unbounded retention. All policies use the same two-link generator, memories, swapping and final latency.}\label{fig:r14rates}\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.70\linewidth]{figures/r14_marginal_certificate.pdf}
+\caption{Class-dependent marginal benefit/cost curves and the optimal-rate threshold. Every optimal deadline occurs precisely where the corresponding marginal curve crosses the rate level.}\label{fig:r14marg}\end{figure}
+
+\paragraph{Relation to the four geometric tools and existing work.}
+A local Gaussian phase-damping semigroup is the physical dephasing model here; the four statistical quality labels are classical instrument outputs. A nearest-neighbor chain, a $T^3$ periodic graph, a $\mathbb Z_2$ seam-exchange network, and a solid-torus graph may all supply the two-link success probabilities and quality-conditioned visibilities \emph{after an independent quantum-channel calculation}. The stopping theorem is invariant under reembedding because its only microscopic inputs are the specified $q_j,\pi_j,\nu_{j,z},\Gamma_{j,z},\Delta,t_c$. It does not claim that twisting produces extra capacity or that the quality flag can be inferred without measurement. Quantum repeater cutoffs, Markov decision processes, and fidelity-aware adaptive policies are established prior research \cite{Inesta2023,Haldar2024,LiCoopmansElkouss2021}; the present statement is an exact finite switching certificate for a particularly specified flagged phase-Bell renewal model, not a claim of priority for adaptive repeaters in general.

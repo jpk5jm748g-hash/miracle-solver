@@ -1,0 +1,25 @@
+# Bose polaron V12 verification ledger — 2026-12-01 KST
+
+## CLOSED within explicit stated mathematical scopes
+- Fixed-range repulsive Gaussian insertion energy: operator comparison via particle deletion, when the impurity potential dominates a positive multiple of the bath pair potential and the mass comparison holds. For sigma>=tau the explicit c is min(1,m/M,(g/u)(tau/sigma)^3). Uniform positive lower edge at positive fixed density; exact rational example 2619/16000 at rho>=1/2, L>=6, u=3/4, g=12, sigma=tau=m=M=1. Not uniqueness of insertion energy.
+- Joint g->infinity, L->infinity fixed-positive-density scaled RF law: volume-uniform O(g^-1/2) Laplace error relative to the Gaussian-smoothed initial point density. Every accumulation law is the law of a stationary integer point process convolved with a Gaussian; no atom at positive scaled energy. Possible zero atom bounded by 1-rho^2/B_*. At fixed finite volume all scaled atom weights vanish. Not a theorem about fixed-g dressed poles.
+- Real-time coupling stability, ground or Gibbs initial state, via passivity and conservation of energy: |C_g-C_h|<=rho_L |g-h||t|; Hilbert-Schmidt squared state difference <=2rho_L|g-h||t|. Uniform compactness on coupling/time rectangles. Ground momentum and mass perturbation bounds; explicit mobile-to-static finite-time Laplace limit.
+- Exact matched-particle tagged curvature/counterflow relation; fixed-range Fourier-positive momentum-tail bound. Neither establishes a positive limiting relative stiffness nor zero-mode macroscopic occupation.
+- Subthreshold elastic Borromean Hamiltonian: all negative-energy pair channels absent; incoming free-channel states have zero projection onto negative-energy trimer subspace by spectral intertwining. Not a real multichannel Feshbach loss rate.
+- Same trimer as V11: E3 in [-0.060,-0.00017812). New lower certificate uses distance-dependent positive correlation factor, integer outward interval arithmetic, 995773 nodes, 497885 accepted boxes, 506 scalar intervals, two incompatible pruned boxes, two analytic tail cases. Old upper bound retained; not a new upper-bound rerun. Earlier intermediate -0.080 log also retained. Width reduced approximately 50.9%; bracket remains wide relative to upper-energy magnitude.
+- All 38 public 2025 processed Ramsey curves: 152 exact rational weighted positive-kernel tests at actual observed time differences. Representative k=3 error-envelope bounds S3 0.333589, S10 0.487309, S11 0.398095 (outward decimals). These are constraints on normalized nonnegative candidate spectral laws satisfying chosen contrast envelopes, not confidence intervals, not direct measured residue, and not a calibration of loss or finite-pulse effects.
+
+## NOT CLOSED — original fixed-range interacting research target
+1. Unique order-one ground insertion energy limit at arbitrary fixed positive coupling and density, plus dense thermal uniqueness.
+2. Uniform infrared dressed curvature and uniqueness/existence of the full thermodynamic quasiparticle branch. Finite-time estimates and counterflow identity are not a positive mass limit.
+3. Generic fixed-g poles or absence, resonance continuation, and intrinsic linewidth/lifetime. Scaled strong coupling is a different limit.
+4. Fixed-range low-temperature bulk ODLRO/BEC at general density. A finite-radius momentum ball contains macroscopically many modes; its occupation is not a condensate proof.
+5. Narrow exact trimer ground-energy bracket and actual multichannel recombination coefficients.
+6. Dense fixed-range interacting unique thermodynamic real-time response with certified finite-size and numerical errors.
+7. 2026 public data acquisition, shot-level data/covariance, and calibrated same-Hamiltonian experiment comparison. Current direct DOI/DataCite web requests did not acquire data; earlier actual V11 GitHub log returned 404. Official publisher/article record identifies dataset DOI 10.17863/CAM.134561, distinct from article record. 2025 processed archive retained unchanged.
+
+## Verification and decisions
+- Verified all 178 entries in V11 manifest before modification; log preserved. Prior proofs/results retained, not independently exhaustively re-audited or rerun.
+- Executed V12 integer trimer checker, rational insertion-gap checker, public Ramsey rational-weight tests. Local Python arbitrary integers/Fraction, NumPy/SciPy proposal optimization. No new external solver required; no Deepnote, paid compute or new GitHub job used in V12. V11 source-access run is preserved and not relabeled a V12 run.
+- The new trimer proposal parameters, fixed-density benchmark, and y+k*reported-error envelope choices are explicit analyst decisions; mathematical and statistical evidence separated. No inferred experimental shot data or independent peer review.
+- A4 English cumulative PDF compiled twice; 82 pages rendered; no page-edge text blocks, undefined references or overfull boxes detected in final compilation. No efficiency functional defined for this spectral problem. Global result NOT CLOSED.

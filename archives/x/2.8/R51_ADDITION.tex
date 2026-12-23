@@ -1,0 +1,182 @@
+\section{R51: Exact hypergraph covering duality and deterministic positive local implementation}\label{sec:r51}
+\noindent\textbf{Central problem and scope.} R50 solved the positive normalized local approximation of the rank-one code complement when arbitrary supports of size at most $k$ are allowed, using $n$ translated cyclic windows. In an actual lattice, toroidal core, or twisted identification, the permitted supports can be an arbitrary \emph{explicit finite hypergraph}. We solve that constrained minimax problem exactly, generalize the code-escape lower bound to the same incidence geometry, and give a deterministic polynomial-term near-optimal implementation with a certified rational algorithm. None of these results assumes or proves QMA-hardness at constant relative gap.
+
+\subsection{The support hypergraph and its exact covering parameter}
+\begin{definition}[Normalized positive implementation and fractional vertex covering]\label{def:r51hypergraph}
+Let $[n]=\{1,\ldots,n\}$ and let $\mathcal E\subseteq 2^{[n]}$ be a nonempty finite family of allowed supports (possibly including the empty set). An admissible implementation is
+\begin{equation}\label{eq:r51admissible}
+ A=\frac{1}{M}\sum_{j=1}^{M}a_j,\qquad
+ 0\preceq a_j\preceq\I,\qquad
+ \supp(a_j)\subseteq S_j\in\mathcal E,
+\end{equation}
+with $M\ge1$ finite and no commutativity hypothesis. For a probability distribution $p$ on $\mathcal E$, put
+\begin{equation}\label{eq:r51coverage}
+ q_i(p)=\sum_{S\in\mathcal E:\,i\in S}p_S,\qquad
+ t_{\mathcal E}=\max_{p\in\Delta(\mathcal E)}\min_{i\in[n]}q_i(p).
+\end{equation}
+This is a rational linear program with $0\le t_{\mathcal E}\le1$.
+\end{definition}
+\begin{theorem}[Exact hypergraph-constrained noncommuting minimax theorem]\label{thm:r51sharp}
+On $n$ qubits let $Q_n=\I-|0^n\rangle\langle0^n|$. Then, with the infimum taken over \emph{all} finite normalized positive local lists~\eqref{eq:r51admissible},
+\begin{equation}\label{eq:r51sharp}
+\boxed{\quad
+ \inf_A\|A-Q_n\|=\frac{1-t_{\mathcal E}}{2-t_{\mathcal E}}
+ =:\varepsilon_{\mathcal E}.\quad}
+\end{equation}
+The infimum is attained by a finite list of commuting positive contractions. Thus allowing arbitrary noncommuting interactions does not lower this operator-norm optimum. The incidence parameter also has the exact dual expression
+\begin{equation}\label{eq:r51dual}
+\boxed{\quad t_{\mathcal E}=
+ \min_{y\in\Delta([n])}\max_{S\in\mathcal E}\sum_{i\in S}y_i.\quad}
+\end{equation}
+Both the primal and the dual admit rational optimal solutions.
+\end{theorem}
+\begin{proof}
+Let $\eta=\|A-Q_n\|$, $|v\rangle=|0^n\rangle$, and $|v_i\rangle=X_i|v\rangle$. Write $c_j=\langle v|a_j|v\rangle\in[0,1]$ and $c=M^{-1}\sum_jc_j$. The variational inequalities give
+$c\le\eta$ and $x_i:=\langle v_i|A|v_i\rangle\ge1-\eta$ for every $i$. If $i\notin S_j$, then $X_i$ commutes with $a_j$; if $i\in S_j$, the expectation of $a_j$ cannot exceed one. Consequently, for every site probability vector $y$,
+\begin{equation}\label{eq:r51weighted}
+ \sum_i y_i\langle v_i|a_j|v_i\rangle
+ \le c_j+(1-c_j)\sum_{i\in S_j}y_i.
+\end{equation}
+The finite minimax theorem for the incidence matrix $(\mathbf1_{i\in S})_{i,S}$ gives~\eqref{eq:r51dual}. Choose a dual minimizer $y^*$, so $y^*(S_j)\le t_{\mathcal E}$ for every $j$. Summing~\eqref{eq:r51weighted} over $j$ yields
+\begin{equation}\label{eq:r51lowerchain}
+ 1-\eta\le\sum_i y_i^*x_i
+ \le t_{\mathcal E}+(1-t_{\mathcal E})c
+ \le t_{\mathcal E}+(1-t_{\mathcal E})\eta.
+\end{equation}
+Rearranging proves $\eta\ge(1-t_{\mathcal E})/(2-t_{\mathcal E})$ for \emph{all} positive lists, including noncommuting ones.
+
+For the converse choose an optimal primal distribution $p^*$. For each $S\in\mathcal E$ define the $S$-local OR projector
+\begin{equation}\label{eq:r51or}
+ O_S=\I-\prod_{i\in S}|0\rangle\langle0|_i,
+ \qquad a_S=\varepsilon_{\mathcal E}\I+
+ (1-\varepsilon_{\mathcal E})O_S,
+\end{equation}
+where $O_\varnothing=0$ and omitted tensor factors are identities. Each $a_S$ is a positive contraction. For the weighted operator $A^*=\sum_Sp^*_Sa_S$, the all-zero word has energy $\varepsilon_{\mathcal E}$. Every nonzero computational word $x$ has a one at some $i$, so the probability of a hyperedge meeting $\supp(x)$ is at least $q_i(p^*)\ge t_{\mathcal E}$. Therefore its energy is in
+\begin{equation}\label{eq:r51interval}
+ \left[\varepsilon_{\mathcal E}+(1-\varepsilon_{\mathcal E})t_{\mathcal E},\ 1\right]
+ =\left[1-\varepsilon_{\mathcal E},\ 1\right].
+\end{equation}
+The diagonal spectrum shows $\|A^*-Q_n\|=\varepsilon_{\mathcal E}$. Standard rational linear-programming theory supplies rational $p^*$; taking a common denominator and repeating $a_S$ exactly $Mp^*_S$ times converts this weighted expression to the finite \emph{equal-average} list~\eqref{eq:r51admissible}. No polynomial bound on that exact common denominator is asserted. This proves attainment and both formulas.
+\end{proof}
+
+\begin{corollary}[R50 recovered and geometric incidence sharpened]\label{cor:r51recover}
+If every permitted support has at most $k$ sites, then $t_{\mathcal E}\le k/n$. Hence
+\begin{equation}\label{eq:r51r50}
+ \|A-Q_n\|\ge\frac{n-k}{2n-k}.
+\end{equation}
+For the $n$ cyclic windows of length $k$ on a periodic solid-torus core, uniform weighting has $q_i=k/n$ for every $i$; thus equality holds, recovering R50. For irregular allowed supports, $t_{\mathcal E}<k/n$ may make the exact lower bound strictly stronger.
+\end{corollary}
+\begin{proof}
+For any $p$, $n\min_iq_i(p)\le\sum_iq_i(p)=\sum_Sp_S|S|\le k$.
+The function $(1-t)/(2-t)$ is strictly decreasing on $[0,1]$; substitute $t\le k/n$. Regular cyclic windows attain equality by direct counting.
+\end{proof}
+
+\subsection{Universal code-escape extension: no product-code assumption}
+\begin{theorem}[Hypergraph-sensitive code-complement lower bound]\label{thm:r51escape}
+Let $V:\mathcal H_L\to(\mathbb C^q)^{\otimes n}$ be an isometry, $P=VV^\dagger$, $Q=\I-P$, and $0\preceq F\preceq\I$. Assume that $F|\psi\rangle=a|\psi\rangle$, $a\in[0,1]$, and that for \emph{each} site $i$ a unitary $U_i$ supported on that site satisfies $PU_iP=0$. For any $A$ of the form~\eqref{eq:r51admissible},
+\begin{equation}\label{eq:r51escapebound}
+ \boxed{\quad \|A-(VFV^\dagger+Q)\|
+ \ge (1-a)\frac{1-t_{\mathcal E}}{2-t_{\mathcal E}}.\quad}
+\end{equation}
+The code, the interactions and the escaped states may be arbitrarily entangled; neither bounded site degree nor commutativity is needed. If $\eta< (1-a)/2$ is an intended uniform approximation error, the necessary hypergraph resource condition is
+\begin{equation}\label{eq:r51needcoverage}
+\boxed{\quad t_{\mathcal E}\ge
+ \frac{1-a-2\eta}{1-a-\eta}.\quad}
+\end{equation}
+\end{theorem}
+\begin{proof}
+Take $|v\rangle=V|\psi\rangle$ and $|v_i\rangle=U_i|v\rangle$. By $PU_iP=0$, every $v_i$ lies in $Q\mathcal H$ and hence has ideal energy $1$, whereas $v$ has ideal energy $a$. For $\eta=\|A-(VFV^\dagger+Q)\|$, $c=\langle v|A|v\rangle\le a+\eta$ and $\langle v_i|A|v_i\rangle\ge1-\eta$. Since $U_i$ commutes with every $a_j$ whose support excludes $i$, the weighted inequality~\eqref{eq:r51weighted} applies to these (possibly entangled) vectors unchanged. With the same dual optimizer,
+\[
+1-\eta\le t_{\mathcal E}+(1-t_{\mathcal E})c
+\le t_{\mathcal E}+(1-t_{\mathcal E})(a+\eta).
+\]
+Thus $(1-a)(1-t_{\mathcal E})\le(2-t_{\mathcal E})\eta$, proving the first bound. Solving it for $t_{\mathcal E}$ gives the second whenever $\eta<(1-a)/2$; its denominator is positive. No assumption about the signs of cross terms of $A$ was used.
+\end{proof}
+
+\subsection{Polynomial-size \emph{deterministic} near-optimal implementation}
+\begin{theorem}[Exact-rational constructive sparsification]\label{thm:r51sparsify}
+Let $\mathcal E$ be explicitly listed with $m=|\mathcal E|$, let $n\ge1$, and let $\delta\in\mathbb Q$ with $0<\delta\le1$. An exact-rational deterministic algorithm, given $\mathcal E$, computes a positive-contraction list supported on $\mathcal E$ with
+\begin{equation}\label{eq:r51samplecount}
+ M=\left\lceil\frac{4(1+\lceil\log_2 n\rceil)}{\delta^2}\right\rceil,
+ \qquad
+ \boxed{\ \|A_M-Q_n\|
+ \le\varepsilon_{\mathcal E}+(1-\varepsilon_{\mathcal E})\delta.\ }
+\end{equation}
+Every term is a translated and positively shifted OR projector~\eqref{eq:r51or}. The run time and all intermediate rational bit lengths are polynomial in the explicit input, $M$, and the bit length of the rational LP solution. In particular the construction is polynomial time for inverse-polynomial (or fixed) $\delta$ and polynomial-size explicit hypergraphs. It never uses a probabilistic success event.
+\end{theorem}
+\begin{proof}
+Solve the rational primal LP to obtain $p^*$ and $q_i=\sum_{S\ni i}p^*_S\ge t_{\mathcal E}$. Set $\beta=1+\delta\in\mathbb Q$, $\lambda=\log\beta$, and
+\[
+ R_i=\sum_Sp^*_S\beta^{-\mathbf1_{i\in S}}
+ =1-q_i+q_i/\beta\in\mathbb Q.
+\]
+We choose $M$ hyperedges $S_1,\ldots,S_M$ by the following fully rational greedy method. After $\ell$ choices define counts $c_i(\ell)=\sum_{s=1}^{\ell}\mathbf1_{i\in S_s}$ and the potential
+\begin{equation}\label{eq:r51potential}
+ \Phi_\ell=\sum_{i=1}^n\beta^{-c_i(\ell)}R_i^{M-\ell}.
+\end{equation}
+At step $\ell+1$, evaluate exactly for every candidate $S\in\mathcal E$ the value
+\[
+ \sum_i\beta^{-c_i(\ell)-\mathbf1_{i\in S}}R_i^{M-\ell-1}
+\]
+and choose the least value, breaking ties in a fixed order. Since the $p^*$-weighted average of all these candidate values equals $\Phi_\ell$, the chosen sequence satisfies $\Phi_M\le\Phi_0$.
+
+For a Bernoulli variable $W$ with mean $q$, the exponential form of Hoeffding's lemma gives
+\[\mathbb E\exp[-\lambda(W-q)]\le\exp(\lambda^2/8).\]
+Applied to the exact rational $R_i=\mathbb E\exp(-\lambda W)$, this implies
+\begin{equation}\label{eq:r51hoeffding}
+ \Phi_0=\sum_iR_i^M
+ \le n\exp[-Mt_{\mathcal E}\lambda+M\lambda^2/8].
+\end{equation}
+For $0<\delta\le1$, $\delta/2\le\lambda\le\delta$, so
+$\delta\lambda-\lambda^2/8\ge7\delta^2/16$. The chosen $M$ is at least $4\log(2n)/\delta^2$, and hence
+\begin{equation}\label{eq:r51strict}
+ \Phi_M\le\Phi_0
+ <\exp[-M(t_{\mathcal E}-\delta)\lambda]
+ =\beta^{-M(t_{\mathcal E}-\delta)}.
+\end{equation}
+(Indeed the ratio is at most $n(2n)^{-7/4}<1$.) Every summand of $\Phi_M=\sum_i\beta^{-c_i(M)}$ is nonnegative. Therefore $c_i(M)>M(t_{\mathcal E}-\delta)$ for \emph{every} site $i$.
+
+Take $a_{S_\ell}$ from~\eqref{eq:r51or} with the \emph{same} $\varepsilon_{\mathcal E}$ and let $A_M=M^{-1}\sum_\ell a_{S_\ell}$. The vacuum has energy $\varepsilon_{\mathcal E}$. Any nonvacuum word has a one at some site $i$, and the empirical fraction of windows detecting that one is $>t_{\mathcal E}-\delta$. Therefore its energy is at least
+$\varepsilon_{\mathcal E}+(1-\varepsilon_{\mathcal E})(t_{\mathcal E}-\delta)
+ =1-\varepsilon_{\mathcal E}-(1-\varepsilon_{\mathcal E})\delta$,
+while it is always at most one. The operator-norm bound follows from the complete diagonal spectrum. The greedy criterion, all LP data, and all powers used by the algorithm are rational; the logarithms in the proof only bound its \emph{integer} sample count and are not evaluated by the implementation. The polynomial bit-complexity statements follow from rational LP algorithms and repeated integer arithmetic at exponents at most $M$.
+\end{proof}
+
+\subsection{Worked exact test networks and four-tool interpretation}
+\begin{center}\small
+\begin{tabular}{p{.38\linewidth}p{.32\linewidth}cc}\toprule
+Explicit support hypergraph & Optimal support distribution & $t_{\mathcal E}$ & $\varepsilon_{\mathcal E}$\\\midrule
+Six-site cyclic nearest-neighbor pairs & Uniform on six translated edges & $1/3$ & $2/5$\\
+Five-site star, four center--leaf edges & Uniform on four edges & $1/4$ & $3/7$\\
+Five sites, three disjoint blocks & Uniform on the three blocks & $1/3$ & $2/5$\\
+One uncovered physical site & Arbitrary allowed-edge weighting & $0$ & $1/2$\\
+Four-site full-body support & All weight on the full support & $1$ & $0$\\\bottomrule
+\end{tabular}
+\end{center}
+\noindent\textbf{Gaussian.} Since $O_S^2=O_S$, the entire Gaussian identity
+\begin{equation}\label{eq:r51gaussian}
+ O_S=\frac{16}{15}\bigl(\I-\exp[-(\log16)O_S]\bigr)
+\end{equation}
+holds exactly; it does not change the physical support $S$.\quad
+\textbf{M\"obius inversion.} If $n_i=|1\rangle\langle1|_i$, Boolean inclusion--exclusion gives
+\begin{equation}\label{eq:r51mobius}
+ O_S=\sum_{\varnothing\ne J\subseteq S}(-1)^{|J|+1}\prod_{i\in J}n_i.
+\end{equation}
+The alternating expansion is an \emph{operator identity}; the implemented $O_S$ is itself a positive projector and the individual alternating terms need not be positive.\quad
+\textbf{$T^3$ and solid torus.} A cyclic core embedded in a periodic three-torus gives $n$ translated $k$-site windows, attaining $t=k/n$. More general toroidal incidence restrictions are handled by the full LP without treating all supports as interchangeable.\quad
+\textbf{M\"obius seam.} Relabeling physical sites by a $\mathbb Z_2$ seam permutation $\pi$ maps $\mathcal E\mapsto\pi(\mathcal E)$ and leaves $t_{\mathcal E}$ exactly unchanged. A genuine change of the incidence hypergraph may change $t$, which must be recomputed; no topological enhancement is inferred merely from the name of the seam.
+
+\begin{remark}[Exact implication for the R49 strong-norm interface; no general quantum-PCP conclusion]\label{rem:r51endpoint}
+If a proposed positive normalized approximation of $G_F=VFV^\dagger+Q$ has operator error at most $\eta<(1-a)/2$ and a one-site-escaping eigenstate of $F$ with eigenvalue $a$, the incidence LP must satisfy~\eqref{eq:r51needcoverage}. At $a=0$, $\eta=1/16$, the necessary condition is $t_{\mathcal E}\ge14/15$. For constant-size supports, $t\le k/n$, giving the R50 condition $k>14n/15$ under the \emph{strict} target $\eta<1/16$ (at equality one obtains $k\ge14n/15$). This is an exact obstruction to a \emph{strong operator-norm code-complement approximation} on the stated family. It does not obstruct reductions using different encodings or weaker QG-3/QG-4 certificates. No fixed-locality constant-relative-gap QMA-hard compiler is produced here. A proof for general Quantum PCP would still need a uniform, polynomial-time, all-state-sound reduction from arbitrary QMA instances that maintains a constant normalized gap; the LP cover construction alone does not achieve that transfer.
+\end{remark}
+\begin{center}\small
+\begin{tabular}{p{.69\linewidth}p{.21\linewidth}}\toprule
+Exact R51 proof ledger item & Status\\\midrule
+General incidence LP duality and noncommuting minimax equality & CLOSED\\
+Universal code-escape lower bound for arbitrary allowed supports & CLOSED\\
+Deterministic rational polynomial-term additive approximation & CLOSED\\
+Geometry-respecting cyclic/star examples and exact Gaussian/M\"obius identities & CLOSED\\
+Uniform QMA-hard source-to-constant-density bounded-locality compiler & NOT CLOSED\\
+General fixed-locality, constant-relative-gap Quantum PCP & NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}

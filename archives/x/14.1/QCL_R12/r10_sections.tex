@@ -1,0 +1,112 @@
+\section{R10: fabrication-oriented redesign and coupled-port validation gates}
+\subsection{Engineering scope and electrical isolation}
+The R9 archive was used as the cumulative input authority. Its external ZIP digest and internal manifest were checked. A closed conductive rectangular wall that touches both biased electrodes cannot be treated as an electrically isolated QCL: in the ideal PEC/DC limit it constrains their potential difference to zero, and with finite conductivity it introduces a parallel bypass. Thus the R9 first-order cutoff optimum is not transferred to fabrication. We specify open-sided double-metal THz test vehicles, plus a separate mid-IR ridge. Double-metal transfer, etched facets and flip-chip contact carriers have published precedents \cite{thzstruct,khalatpour,facet,dm2022,wire2024}; the present dimensions and process splits are engineering selections. The review layout, exact growth order, contact geometry, material assumptions and process traveler are stored in \texttt{fabrication/}. No wafer has been ordered or processed.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrr}\toprule
+Parameter& THz primary & Mid-IR primary\\\midrule
+Period thickness (nm)&27.09&59.8\\
+Period count&263&60\\
+Active thickness ($\mu$m)&7.12467&3.588\\
+Ridge width ($\mu$m)&14&12\\
+Cavity length ($\mu$m)&250&3000\\
+Nominal field (kV/cm)&25.5&90\\
+Active voltage (V)&18.1679085&32.292\\
+Sheet doping (cm$^{-2}$)&$4.5\times10^{10}$&$8.0\times10^{10}$\\
+Drive compliance ceiling (V)&20&35\\
+Receiver/substrate thickness ($\mu$m)&150&150\\\bottomrule
+\end{tabular}\caption{R10 test-vehicle dimensions. The THz 27.09-nm growth sequence is a published nominal design; the contact and package selections are new. The mid-IR 60-stage structure and donor placement are unqualified changes to the 30-stage literature reference \cite{gutowski}.}
+\end{table}
+The THz sequence has six shutter segments per period, including the undoped/doped/undoped subdivisions of the last well. A $3$-nm segment at $1.5\times10^{17}$ cm$^{-3}$ integrates to $4.5\times10^{10}$ cm$^{-2}$. The mid-IR proposed donor placement is the entire 2.9-nm well at layer 20, with $2.75862\times10^{17}$ cm$^{-3}$ nominal intentional doping. This placement was not extracted from the published device and must be recomputed with the actual injector prescription. The CSV growth files contain 1581 and 1324 segments including the respective caps, waveguides and stop layer. Six cells and 64 rectangles at 1-nm database units were independently decoded from GDSII and matched to the CSV coordinates. These checks concern geometry, not foundry DRC, mask tone, overlay or wafer yield.
+
+\subsection{Separate optical and terminal response ports}
+At a fixed real frequency, define a complex drive vector $u=(b,a_c,a_d)^T$ with a normalized device perturbation $b B$ and lead drives $a_L=a_c+a_d/2$, $a_R=a_c-a_d/2$. In this section the device perturbation and terminal energies share the inherited R9 normalization. Let $q=(\Tr B\delta\rho,-C_L-C_R,-(C_L-C_R)/2)^T=Ku$, with the lead number responses $C_j$ as in R9. The common lead drive relative to the device is an independent electrical excitation; a common shift of device and leads is a gauge, but deleting the common lead drive alone changes the experiment. Define $W=(K-K^\dagger)/(2i)$. The total extracted work in the R9 sign convention is proportional to $u^\dagger W u$. The comparison factor $\kappa$ converts this quantity to the inherited cm$^{-1}$-equivalent normalization; it is not a calibrated electromagnetic modal overlap.
+\begin{theorem}[Passive electrical termination work bound]\label{thm:r10port}
+Partition $W$ into an optical scalar block $W_{oo}$ and electrical block $W_{ee}$. If $W_{ee}\prec0$, any linear electrical termination that absorbs nonnegative cycle-averaged work obeys, at $b=1$,
+\begin{equation}
+ g_{\rm opt}\leq\kappa\bigl(W_{oo}-W_{oe}W_{ee}^{-1}W_{eo}\bigr).
+\end{equation}
+If both electrical generalized responses vanish, and $K_{ee}$ is invertible, the normalized optical work is $\kappa\operatorname{Im}(K_{oo}-K_{oe}K_{ee}^{-1}K_{eo})$. This is a floating response at the chosen frequency, not an electromagnetic boundary condition derived for the actual contacts.
+\end{theorem}
+\begin{proof}
+The electrical power removed from the system is nonnegative under the stated passive termination, hence the optical extraction is at most the total extraction. Write $u=(1,v)^T$ and complete the Hermitian square:
+\begin{equation}
+ u^\dagger Wu=W_{oo}-W_{oe}W_{ee}^{-1}W_{eo}+
+ (v+W_{ee}^{-1}W_{eo})^\dagger W_{ee}(v+W_{ee}^{-1}W_{eo}).
+\end{equation}
+The final term is nonpositive. The floating solution follows by elimination of $K_{eo}+K_{ee}v=0$. The bound does not imply a passive termination realizes the optimizing $v$, or that a frequency-dependent load and optical mode are dynamically stable.
+\end{proof}
+Ten new two-energy response solves at 16.875 meV on the 961- and 1921-node grids reconstruct the full $3\times3$ generalized response. For each grid, a device-only solve, two terminal-only solves, and two simultaneous solves recover all entries by linearity. The maximum observed flow superposition defect is $3.70\times10^{-11}$. The R9 weighted response is reconstructed without modifying its input. The electrical principal blocks are negative definite: the rationalized numerical matrix entries pass the exact two-by-two Sylvester test. This sign check certifies the rationalized computed matrices, not an enclosure of the continuum NEGF operator.
+\begin{table}[H]\centering\small
+\begin{tabular}{lrr}\toprule
+Normalized work (cm$^{-1}$ equivalent)&961 nodes&1921 nodes\\\midrule
+Fixed leads&-4.681054&-0.902092\\
+R9 weighted prescribed drive&56.118514&58.292044\\
+Differential floating, common grounded&-2.841116&0.936547\\
+Common floating, differential grounded&59.667224&61.180488\\
+Both electrical responses floating&65.294611&66.773711\\
+All passive electrical terminations: upper bound&65.667763&67.155636\\
+Largest electrical-block eigenvalue&-18.114268&-17.982912\\\bottomrule
+\end{tabular}\caption{Projected three-port work response. The two meshes differ and no directed continuum error enclosure is available. Optical generation, passive electrical load and contact capacitance must be solved jointly. In particular, the R9 weighted drive is not a free-lasing solution.}
+\end{table}
+For a single differential terminal with fixed common lead drive, writing its load as $Z$ with $\operatorname{Im}Z\geq0$, the elimination $v=-K_{do}/(K_{dd}-Z)$ gives the optical susceptibility $K_{oo}-K_{od}K_{do}/(K_{dd}-Z)$. When $d=-\operatorname{Im}K_{dd}>0$, $1/(K_{dd}-Z)$ lies in the closed disk centered at $i/(2d)$ with radius $1/(2d)$. This follows by inversion of the half-plane $\operatorname{Im}(K_{dd}-Z)\leq-d$. Thus the 961-node single-port passive work interval has upper endpoint $-2.455590$ cm$^{-1}$ equivalent. The independently sampled 707 load points fall inside the disk range. This distinguishes the common port from the differential one; omitting it does not capture the weighted drive. Neither interval is a physical QCL gain certificate.
+
+\subsection{Open-side scalar waveguide and test-vehicle selection}
+As an intermediate benchmark, extend two ideal parallel plates over a lateral slab of index $n$ and air outside. The growth-oriented electric component obeys the scalar lateral Helmholtz equation at propagation constant $\beta$. Write $a=w/2$, $k_0=\omega/c$, $V=k_0a\sqrt{n^2-1}$, $u=a\sqrt{n^2k_0^2-\beta^2}$ and $v=a\sqrt{\beta^2-k_0^2}$. Continuity of the field and derivative gives
+\begin{equation}
+ u^2+v^2=V^2,\qquad u=m\pi/2+\tan^{-1}(v/u),\quad m\geq0.
+\end{equation}
+For $m\pi/2<V$, the difference between the two sides increases strictly with $u$ on $(m\pi/2,\min(V,(m+1)\pi/2))$ and has opposite limiting signs. Each allowed index gives a unique confined scalar mode. In particular, no higher lateral mode exists in this benchmark if $V\leq\pi/2$ (a cutoff state with $v=0$ is not square-integrable). At 3.8--4.4 THz, the 9-$\mu$m control meets this condition; the 14-$\mu$m primary does not. This is not a theorem for finite plates, carrier dielectric, facet or non-scalar modes.
+
+Let $\Gamma=\int_{|x|<a}|E_z|^2 dx/\int_{\mathbb R}|E_z|^2 dx$. Integration of the lateral ODE gives $\int|E'_z|^2/\int|E_z|^2=k_0^2(n^2\Gamma+1-\Gamma)-\beta^2$. The surface-resistance power attenuation of two plates in this restricted benchmark is
+\begin{equation}
+ \alpha_m=\frac{2R_s}{\omega\mu_0t\beta}\,k_0^2(n^2\Gamma+1-\Gamma),\qquad R_s=\sqrt{\pi f\mu_0/\sigma}.
+\end{equation}
+The scalar Fresnel estimate $R=[(\beta/k_0-1)/(\beta/k_0+1)]^2$ is used only as a screening proxy; it is not the aperture reflection of a real subwavelength facet. The material-equivalent threshold in this model is $(\alpha_m-\log R/L)\beta/(n k_0\Gamma)$. A total of 123 mode records over five THz test geometries, three frequencies and three conductivities were generated. The maximum dispersion residual is below $2\times10^{-10}$.
+\begin{table}[H]\centering\small
+\begin{tabular}{rrrrr}\toprule
+Width ($\mu$m)&Length ($\mu$m)&$n_{\rm eff}$&$\Gamma$&Threshold (cm$^{-1}$)\\\midrule
+14&250&3.15041&0.908995&74.9033\\
+14&500&3.15041&0.908995&49.5817\\
+30&500&3.45929&0.984175&47.3461\\
+50&1000&3.54143&0.995768&35.5520\\
+9&500&2.81386&0.790480&53.9610\\\bottomrule
+\end{tabular}\caption{Fundamental scalar benchmark at 4.080356846 THz, $\sigma=2\times10^7$ S/m. The 14-$\mu$m ridge also has an odd lateral solution at the target frequency. Wider controls lower the scalar threshold but do not certify single-mode operation. The 9-$\mu$m control is a scalar single-lateral-mode test, not a measured optimal laser.}
+\end{table}
+Even the favorable projected terminal work cannot be equated to these material thresholds: it has a different normalization and unresolved Maxwell-field/contact coupling. No actual output or WPE is predicted for the fabrication vehicles. A full-vector passive PEC cavity input for Meep is included as a staged benchmark in \texttt{external\_solver/}; actual finite Au impedance, caps, carrier, facet radiation and electronic self-consistency are still missing.
+
+\subsection{One-sided package thermal screen and rigorous pulse ceiling}
+The R10 receiver is cooled from the substrate side, not by the two identical Robin sinks of R9. For a rectangular receiving slab of height $H$, bottom at the bath temperature and insulated lateral sides, a specified top flux can be expanded in cosine modes. At lateral wavenumber $k_\perp$, the exact through-thickness surface impedance is $\tanh(k_\perp H)/(k_s k_\perp)$, with zero-mode limit $H/k_s$. The code uses a cell-average top-hat footprint and 128, 256 and 512 cosine nodes in each direction. At $k_s=20$ W/(m K), the 14 by 250-$\mu$m receiver surface peak response is 216.472, 247.980 and 253.615 K/W respectively. These are finite-projection values, not a continuum-error enclosure or a real measured interface resistance. For the separate one-dimensional column model, the active layer is heated uniformly and the bottom bath is held fixed. A positive finite-volume conductance matrix with heat-capacity mass matrix yields exact modal propagation for a square pulse. Ninety-six numerical pulse cases (three meshes, four currents and four pulse widths per material) were run. At 5 kA/cm$^2$, 100 ns on and 1 ms period, the finest-column sampled peak rises are 35.1116 K (THz) and 40.5016 K (mid-IR). These are sampled temperatures in a constant-coefficient column, not material failure temperatures. Longer pulses and continuous drive can violate the declared temperature limits by very large margins; constant-property results outside the model's material validity range are rejection diagnostics, not physical temperature forecasts.
+
+\begin{theorem}[Repetitive pulse comparison on the declared conduction domain]\label{thm:r10pulse}
+Let the passive linear heat equation on the ridge and receiver have positive heat capacity $C$, conductivity, nonnegative interface resistance, insulated free surfaces, and fixed bath at the receiver bottom. Assume zero initial temperature rise and heat source satisfying $0\leq Q(x,t)/C(x)\leq M p(t)$, where $p$ is a rectangular periodic pulse of width $\tau$ and period $P$. Let $U$ be a nonnegative stationary supersolution for the spatially uniform heating rate $M$, with maximal value $U_{\max}$. Then at all phases and all times,
+\begin{equation}
+ T(x,t)\leq T_s+M\tau+(\tau/P)U_{\max}.
+\end{equation}
+For the two-layer column with active thickness $t$, receiver thickness $H$, conductivities $k_a,k_s$, volumetric heat capacities $C_a,C_s$ and interfacial areal resistance $r_b$, a valid column comparison value is
+\begin{equation}
+ U_{\max}=M\left[\frac{C_at^2}{2k_a}+r_b C_at+\frac{C_atH+C_s H^2/2}{k_s}\right].
+\end{equation}
+It remains a stationary supersolution on the ridge-only geometry over the same receiver when the exposed receiver surface is insulated: restriction of the column solution gives nonnegative outward temperature derivative there. Other real layers must be incorporated or bounded independently.
+\end{theorem}
+\begin{proof}
+For the homogeneous heat semigroup $S(s)$, positivity and the passive boundary imply $0\leq S(s)1\leq1$ and $S(s+h)1=S(s)S(h)1\leq S(s)1$. The Duhamel solution is bounded by $M\int_0^t p(t-s)S(s)1\,ds$. The most recent partial or full pulse contributes at most $M\tau$. Each older complete pulse in age coordinates occupies the last $\tau$ portion of a length-$P$ interval, with nonoverlapping such intervals. Since $S(s)1$ is pointwise decreasing, its integral over that tail is at most $\tau/P$ times the integral over the full interval. Truncation by initial time cannot increase the bound. Hence the earlier contributions are bounded by $(\tau/P)M\int_0^\infty S(s)1\,ds\leq(\tau/P)U$. The latter inequality follows from comparison with the stationary supersolution; the fixed bath makes the constant-rate equilibrium finite. For the column, integrate the stationary heat flux $M C_a z$ through the active slab, add the interfacial jump $r_b M C_a t$, and integrate $M(C_at+C_s z)$ through the receiver. Each term is nonnegative. Its restriction has zero side normal derivative and at the uncovered top of the receiver a nonnegative outward derivative, appropriate for a supersolution of the insulated condition. This proves the stated bound for the declared geometry and constitutive inputs.
+\end{proof}
+Use the conservative local heat-rate limit $M=J_{\max} V/(t C_a)$ with $J_{\max}=5\times10^7$ A/m$^2$, $V=20$ or 35 V, $H=150\,\mu$m and $r_b=5\times10^{-8}$ m$^2$K/W. Selected constant $k_a,k_s,C_a,C_s$ are respectively $(3,20,4\times10^5,4\times10^5)$ for THz and $(20,30,1.2\times10^6,1.2\times10^6)$ for mid-IR in SI. These are declared inputs, not validated lower/upper bounds on real temperature-dependent material properties. Contact-localized heat and the neglected layers are not automatically covered. Exact rational evaluation gives:
+\begin{table}[H]\centering\small
+\begin{tabular}{lrr}\toprule
+Quantity& THz&Mid-IR\\\midrule
+Bath (K)&77&275\\
+Chosen temperature ceiling (K)&150&400\\
+Upper bound, 100 ns/1 ms (K)&120.8581915&334.8343230\\
+Maximum pulse from this sufficient bound (ns)&166.4455&208.9102\\
+Geometric contact current at 5 kA/cm$^2$ (A)&0.1625&1.495\\
+Current with assumed 1.25 crowding factor (A)&0.130&1.196\\\bottomrule
+\end{tabular}\caption{Exact rational pulse gate for the specified comparison model. The pulse-duration maximum here is the exact optimum of the affine sufficient bound for fixed period, current and selected material constants; it is not a safe-operation rating. Actual local current concentration, contact heating, carrier and thermal interfaces must be qualified.}
+\end{table}
+For a fixed $P$ and $J_{\max}$ the bound is strictly affine increasing in $\tau$; hence $\tau\leq(T_{\rm limit}-T_s)/(M+U_{\max}/P)$ is both necessary and sufficient for this particular comparison inequality. This closes the pulse-width optimization of the declared sufficient screen. It does not close CW or physical WPE optimization. A conservative initial test schedule is 100 ns, 1 ms repetition, hardware current and voltage compliance; even this schedule is HOLD until measured inputs and qualified facility procedure support it.
+
+\subsection{Manufacturing disposition and four-geometry interfaces}
+The design sheets and process traveler separate epitaxy, wafer transfer, ridge etch, isolated contact fanout, carrier clearance, mounting, thermal/optical metrology and qualification. Gaussian roughness remains a modeled uncertainty and requires interface measurements. The crystal $T^3$ Bloch description and repeated growth coordinate do not justify periodic optical end facets. The common/differential port transformation is a $\mathbb Z_2$-type exchange decomposition only; no literal M\"obius twist is inserted in a biased ridge. Solid-torus circulation remains a distinct closed-path comparison, not the topology of these open Fabry--P\'erot test vehicles. The four mathematical tools are used only where the correspondence is valid.
+
+The manufacturing gates are: G0 geometry files checked; G1 growth and donor calibration HOLD; G2 foundry DRC, transfer and contact validation HOLD; G3 actual coupled Maxwell/NEGF positive optical modal gain HOLD; G4 thermal/current qualification HOLD; G5 pulsed optical test HOLD; G6 CW and lifetime HOLD. For 99\% survival at 95\% simultaneous confidence across the six candidates, the independent zero-failure binomial Bonferroni gate is 477 representative mission tests per candidate. No lifetime or yield data exist in this work. The primary evidence is 123 scalar mode records, 30 receiver screens, 96 pulse solutions, two exact rational pulse bounds, 10 three-port response solves and 64 decoded layout rectangles. R9 and R10 independent verifiers pass. No specialized external simulation was executed; the private GitHub repository was accessible but the connector did not expose fresh workflow dispatch or general run listing, and free private-run entitlement was not verified. The bundled Meep workflow is unexecuted; no data were uploaded and no runner costs incurred. Production release, physical global optimum and 100\% physical completion remain OPEN.

@@ -1,0 +1,282 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,amsthm,mathtools,booktabs,array}
+\usepackage[a4paper,margin=24mm]{geometry}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!45!black,citecolor=blue!45!black]{hyperref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\E}{\mathbb E}
+\newcommand{\TV}{d_{\mathrm{TV}}}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\ZB}{Z_{B,q}}
+\newcommand{\ZF}{Z_{F,q}}
+\title{Structural Resolution of the Fermion Sign Problem: R19\\\large Dense-Majority Counting, Positive Minority Marginals, and Coupling-Oracle Equivalence}
+\author{Han Jae Jun\\Chungnam National University}
+\date{2 December 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+The unresolved R18 problem is relative partition counting and efficient positive representations of the low-temperature, ordinary-density doped repulsive Hubbard model. We derive a constructive extension which permits an extensive, genuinely mobile majority species while controlling the minority by a free bosonic permutation-cycle guide. A determinant evaluates the entire majority trace along a minority trajectory; noncommutative H\"older bounds its modulus uniformly in the number of slices. The relative second moment depends on the minority particle number and a computable free boson-to-fermion ratio, not the majority population. A conditional-permutation permanent recursion converts this signed estimator into an exact nonnegative representation of the physical minority occupation marginal, with a certified polynomial-cost approximate independent sampler for logarithmically many minority particles at fixed intensive strengths. We also eliminate one continuous coordinate of the R18 positive coupling representation and give a stable sampler using a relative partition oracle. A replicated free-dimer probe establishes a converse reduction from evaluation of the original squared-norm kernel to relative partition counting on a class closed under adding decoupled probes. These results isolate, rather than assume away, the remaining ordinary-density complexity barrier. All new identities are checked against independent finite CAR calculations. No claim of universal sign removal or ordinary-density FPRAS is made.
+\end{abstract}
+
+\section{Scope, notation and inherited claims}
+Let $\Lambda$ be a finite graph of $N$ sites, in particular a cubic periodic $T^3$ lattice. Both spin species hop, with independent Hermitian matrices $K_u,K_d\in\mathbb C^{N\times N}$; diagonal energies include chemical potentials when appropriate. Arbitrary Peierls phases and flat $\mathbb Z_2$ boundary holonomies are allowed. In the sector with $p$ up and $q$ down particles, let
+\begin{equation}
+ H=H_f+V,\quad H_f=d\Gamma(K_u)+d\Gamma(K_d),\qquad
+ V=\sum_x U_x n_{xu}n_{xd},\quad U_x\ge0.
+ \label{eq:H}
+\end{equation}
+The vacuum-zero convention differs from the centered Hubbard convention only by explicit constant and one-body shifts. In particular no change of physical interaction is made. Set $U_*=\max_x U_x$ and $\beta\ge0$. We primarily consider $1\le q\le N$, $0\le p\le N$; $q=0$ is a free canonical trace. The proofs do not assume a bipartite graph or particle-hole symmetry. The complexity regime will include $p/N$ bounded away from both zero and one, with $q=O(\log N)$, rather than restricting both species to a sparse sector.
+
+The R18 authority (134 pages) is preserved. Its 250 file hashes were checked, but its entire historical proof corpus is not re-proved here. The R18 coupling identity and the obstruction for the original-basis Kramers cone are distinct from general complexity lower bounds. The general sign problem has a worst-case NP-hardness result \cite{troyer}; that result does not itself settle this particular uniform Hubbard regime. Recent symmetry-based counting work \cite{rayudu} and finite-density normalizing-flow studies \cite{schuh} are relevant but do not supply a general ordinary-density repulsive counting theorem used in this supplement. No external counting theorem is needed for the new dense-majority algorithm below.
+
+\section{Permutation-cycle guide and the exact all-slice identity}
+\subsection{Minority comparison operator}
+Let $\overline K$ have the diagonal of $K_d$ and off-diagonal entries $-|K_{d,xy}|$. At $\tau=\beta/M$ put
+\begin{equation}
+ E_u=e^{-\tau K_u},\quad E_d=e^{-\tau K_d},\qquad G=e^{-\tau\overline K}.
+\end{equation}
+Here $G\ge0$ entrywise, and $|(E_d)_{xy}|\le G_{xy}$. To see this, choose $a\ge\max_x K_{d,xx}$ and expand $e^{-\tau K_d}=e^{-\tau a}e^{\tau(aI-K_d)}$ in powers. Taking absolute values term by term gives the exponential of $aI-\overline K\ge0$ entrywise. Zero guide entries therefore cause no lost terms.
+
+Use the symmetric step with the interaction at the cuts,
+\begin{equation}
+ S_M=e^{-\tau V/2}e^{-\tau H_f}e^{-\tau V/2},\quad Z_M=\Tr_{p,q} S_M^M.
+\end{equation}
+It is positive definite. The unsymmetrized $e^{-\tau H_f}e^{-\tau V}$ is similar to $S_M$ and gives the same trace. For a labelled minority path $x_{i,\ell}$, $i=1,\dots,q$, $\ell=0,\dots,M$, let $x_{i,M}=x_{\sigma(i),0}$ for a permutation $\sigma\in S_q$ (the symmetric group). To avoid confusion, $S_M$ in the preceding display denotes an operator, not a group. Define the majority one-body factors
+\begin{equation}
+ D_\ell=\operatorname{diag}_x\exp[-\tau U_x m_{x,\ell}],\quad
+ m_{x,\ell}=\sum_{i=1}^q\mathbf1_{x_{i,\ell}=x},\qquad
+ B_u=E_uD_{M-1}\cdots E_uD_0 .
+\end{equation}
+The scalar $e_p(B_u)=[w^p]\det(I+wB_u)$ is the canonical majority trace. All minority collisions are allowed in the labelled auxiliary space, even though antisymmetric physical states have no collisions.
+
+\begin{theorem}[Exact labelled worldline identity]\label{thm:identity}
+Let $Z_u=\Tr_{\wedge^p}e^{-\beta d\Gamma(K_u)}$ and let $\ZB=\Tr_{\mathrm{Sym}^q}e^{-\beta d\Gamma(\overline K)}$. The probability of a guide path, with sum over all permutations and cut coordinates, is
+\begin{equation}
+ \mathbb P_B(\sigma,\boldsymbol x)=\frac{1}{q!\ZB}
+ \prod_{i=1}^q\prod_{\ell=0}^{M-1}G_{x_{i,\ell+1},x_{i,\ell}} .
+ \label{eq:guide}
+\end{equation}
+Define, on its support,
+\begin{equation}
+ Y=\operatorname{sgn}(\sigma)\frac{e_p(B_u)}{Z_u}
+ \prod_{i,\ell}\frac{(E_d)_{x_{i,\ell+1},x_{i,\ell}}}{G_{x_{i,\ell+1},x_{i,\ell}}} .
+ \label{eq:Y}
+\end{equation}
+Then, for every $M\ge1$,
+\begin{equation}
+ \boxed{\E_B Y=\frac{Z_M}{Z_u\ZB},\qquad |Y|\le1.}
+ \label{eq:mean}
+\end{equation}
+\end{theorem}
+\begin{proof}
+On the tensor product of $q$ labelled one-particle down spaces, the antisymmetrizer is $(q!)^{-1}\sum_\sigma\operatorname{sgn}(\sigma)P_\sigma$. The extended Hamiltonian and each transfer step commute with permutations of these labels. The interaction on a path cut is $\sum_x U_xm_{x,\ell}n_{xu}$; on the antisymmetric subspace this is exactly the physical $V$. Insert down position resolutions between steps, then trace the up Fock sector. The exterior-power functor is multiplicative, so that trace is $e_p(B_u)$. This is the CAR trace with its exact permutation signs, not a distinguishable-particle approximation. Replacing the antisymmetrizer by the symmetrizer and using the comparison one-body evolution gives \eqref{eq:guide} and its normalization. The ratio of the two integrands gives \eqref{eq:Y}.
+
+For the modulus, use the Schatten H\"older inequality for the $M$ factors $\wedge^p E_u$ in Schatten norm $M$ and the $M$ factors $\wedge^p D_\ell$ in operator norm. Each latter norm is at most one, since the interaction is repulsive. Thus $|e_p(B_u)|\le(\Tr[(\wedge^p E_u)^M])=Z_u$. The minority ratios have modulus at most one, completing the proof.
+\end{proof}
+The same identity has a continuous-time version: write the down evolution with diagonal energies and off-diagonal hops, expand the hops in time-ordered integrals, and impose the same permutation endpoints. The comparison path weights are obtained by replacing each off-diagonal hopping coefficient $-K_{d,xy}$ by its modulus. All diagonal factors are real positive and identical. In the up sector insert the piecewise-constant operators $d\Gamma(K_u)+\sum_x U_xm_x(t)n_{xu}$. If intervals have durations $d_j>0$ summing to $\beta$, the trace H\"older exponents $\beta/d_j$ give a product of powers of $\Tr_p e^{-\beta (d\Gamma(K_u)+\sum_x U_xm_x(t_j)n_{xu})}\le Z_u$. This proves the same modulus bound. Absolute convergence follows from the finite-dimensional exponential expansion and its nonnegative comparison. The implementation below uses finite cuts and a controlled Trotter limit rather than an exact continuous jump-time sampler.
+
+\subsection{Sampling the guide without enumerating permutations}
+For $l\ge1$ define $t_l=\Tr G^{lM}$. The bosonic cycle expansion and its coefficient recurrence are
+\begin{equation}
+ B_0=1,\quad B_k=\frac1k\sum_{l=1}^k t_l B_{k-l},\qquad B_q=\ZB.
+ \label{eq:cycle}
+\end{equation}
+Indeed the exponential generating product $\sum_{k\ge0}B_k w^k=\exp(\sum_{l\ge1} t_l w^l/l)$ is obtained by grouping permutations according to cycle lengths. Differentiation proves the recurrence. If $k$ labels remain, the cycle of the smallest label has length $l$ with probability $t_l B_{k-l}/(kB_k)$. Select its other ordered labels uniformly and recurse. A cycle of length $l$ is an $lM$-edge closed bridge of $G$. Choose its initial site $x$ with probability $(G^{lM})_{xx}/t_l$, and at a bridge step with $r$ edges remaining and endpoint $y$, choose the next site $z$ with probability $G_{zx}(G^{r-1})_{yz}/(G^r)_{yx}$. Split the cycle into $M$-edge pieces for its labels. Telescoping verifies \eqref{eq:guide}. This costs polynomially many matrix operations: precompute powers up to $qM$ and use $O(qMN)$ arithmetic for the bridge probabilities after preprocessing. The determinant coefficient can be computed by the characteristic polynomial or elementary symmetric recursion, never by enumerating all majority Fock states.
+
+\section{Relative counting and the controlled continuous limit}
+\begin{theorem}[Minority-controlled relative variance]\label{thm:variance}
+For the free fermionic down partition $\ZF=\Tr_{\wedge^q}e^{-\beta d\Gamma(K_d)}$, put
+\begin{equation}
+ \mu_*=e^{-\beta qU_*}\ZF/\ZB.
+\end{equation}
+For all cuts $M$ and for the exact continuous Gibbs trace,
+\begin{equation}
+ 0<\mu_*\le \E_B Y\le1,\qquad
+ \frac{\E_B|Y|^2}{|\E_B Y|^2}\le\mu_*^{-2}.
+ \label{eq:var}
+\end{equation}
+Moreover
+\begin{equation}
+ \frac{\ZB}{\ZF}\le
+ \frac{\binom{N+q-1}{q}}{\binom Nq}
+ e^{\beta q(\|\overline K\|+\|K_d\|)} .
+ \label{eq:dim}
+\end{equation}
+Consequently the relative partition function admits a polynomial-time randomized approximation in the volume and inverse accuracy for $q=O(\log N)$ at bounded intensive $\beta U_*$ and $\beta(\|\overline K\|+\|K_d\|)$, uniformly in $p$. The finite-cut runtime is polynomial also in $M$. No positivity of each $Y$ is asserted.
+\end{theorem}
+\begin{proof}
+On the physical sector, $0\le V\le q U_*I$. The operator $e^{-\tau H_f/2}e^{-\tau V}e^{-\tau H_f/2}$ has the same eigenvalues as $S_M$ (the two positive products are $LL^\dagger$ and $L^\dagger L$ for an invertible $L$). It lies between $e^{-\tau q U_*}e^{-\tau H_f}$ and $e^{-\tau H_f}$ in Loewner order. Min-max comparison of each eigenvalue raised to the positive integer $M$ gives
+\begin{equation}
+ e^{-\beta qU_*}Z_u\ZF\le Z_M\le Z_u\ZF .
+\end{equation}
+For the exact Gibbs trace use the same min-max argument on $H_f\le H\le H_f+qU_*I$. Equation \eqref{eq:mean} gives \eqref{eq:var}. Bounding the energies in the $q$-particle free boson and fermion sectors by $q\|\overline K\|$ and $q\|K_d\|$ proves \eqref{eq:dim} using their dimensions. For $q\le N/2$, the dimension ratio is $\prod_{j=0}^{q-1}(N+j)/(N-j)\le e^{2q^2/(N-q+1)}$, by $\log(1+x)\le x$. This is bounded when $q=O(\log N)$. The remaining exponential is polynomial in $N$ under the stated intensive bounds. Taking real parts of $Y$ preserves the real mean and the absolute bound. Hoeffding's inequality gives $O(\mu_*^{-2}\eps^{-2}\log(1/\delta))$ independent samples for relative accuracy $\eps$ and failure probability $\delta$; multiplication by the free normalizers restores $Z_M$. The following Trotter and bit-precision steps complete the algorithm for the exact trace.
+\end{proof}
+For a fixed-degree graph, the assumed bounded intensive norms follow from bounded $\beta$ times the onsite energies and absolute hopping row sums. All onsite interactions may be nonzero, even strong on the intensive scale; there is no small-hopping condition. This differs from bounding the *total* interaction norm or making both species sparse. If $q=\Theta(N)$, the bound can still be exponential, and hence this proof does not close the ordinary-density regime.
+
+\begin{lemma}[Explicit polynomial Trotter resolution]\label{lem:trotter}
+Let $L\ge\|H_f\|+\|V\|$, for instance $L=p\|K_u\|+q\|K_d\|+qU_*$. If $M\ge4\beta L$ then
+\begin{equation}
+ |\log Z_M-\log Z|\le 4(\beta L)^2/M.
+ \label{eq:trotter}
+\end{equation}
+Writing $\rho_M=S_M^M/Z_M$ and $\rho=e^{-\beta H}/Z$, every common projective measurement has outcome-law TV distance at most $2\beta L/\sqrt M$.
+\end{lemma}
+\begin{proof}
+The case $\beta L=0$ is exact. Otherwise set $v=\tau L\le1/4$, $X=e^{-\tau H}$. Each of $X$ and $S_M$ equals $I-\tau H$ plus a remainder of norm at most $e^v-1-v\le v^2 e^v/2$ by their absolutely convergent power series. Since $X\succeq e^{-v}I$, the relative Loewner error of $S_M$ is at most $d=v^2e^{2v}<1/2$. Thus $e^{-2d}X\preceq S_M\preceq e^{2d}X$, with $2d\le4v^2$. Operator monotonicity of the logarithm (from its resolvent integral) gives $\|H_{\rm eff}-H\|\le4v^2/\tau$ for $H_{\rm eff}=-\tau^{-1}\log S_M$. Min-max gives \eqref{eq:trotter}. In addition the quantum relative entropy is
+\[
+ D(\rho\|\rho_M)=\beta\Tr\rho(H_{\rm eff}-H)+\log(Z_M/Z)\le8(\beta L)^2/M.
+\]
+Quantum Pinsker, or classical Pinsker after measurement and relative-entropy monotonicity, proves the measurement bound. Thus $M$ can be chosen polynomial in $N$ and inverse accuracy, even though $\|H_f\|$ is extensive. No norm bound exponential in the full volume is hidden in the Trotter step.
+\end{proof}
+
+\subsection{Bit precision and worst-case resource accounting}
+Take rational input entries (real and imaginary parts), nonnegative rational $\beta,U_x$, and polynomial numerical bounds on $\beta\|K_u\|,\beta\|K_d\|,\beta U_*$; the variance claim additionally uses the intensive bounds above. For finite $M$, approximate $E_u,E_d$ by rational Hermitian positive definite matrices and $G$ by a symmetric nonnegative rational matrix $G'$ dominating the entrywise modulus of the rounded $E_d$. This is possible by Taylor approximation with certified entry error $\zeta$, rounding and adding a few multiples of $\zeta$ to every guide entry. Positive definiteness is retained by choosing error below half the exact lower eigenvalue. Use rational $r_x\in(0,1]$ approximating $e^{-\tau U_x}$, and cut factors $r_x^{m_{x,\ell}}$. The rounded model is still a positive symmetric transfer in the physical sector: the interaction is a positive diagonal contraction, and the free transfer is the tensor exterior product of positive definite matrices. Its signed trace identity, guide sampling and modulus bound hold algebraically.
+
+Here are explicit precision-growth controls. Let $A\ge1+\beta(\|K_u\|+\|K_d\|+\|\overline K\|+U_*)$. Each one-body factor has entries of modulus at most $2e^A$ after sufficiently accurate rounding, and all exact physical free factors have eigenvalues at least $e^{-A}$. The exact symmetric $M$-cut trace has lower bound $e^{-M(2N+q)A}$, a deliberately coarse bound from the smallest transfer eigenvalue and sector dimension at least one. Both exact and rounded traces and guide sums have at most $q!N^{qM}$ labelled minority terms and at most $2^N$ exterior-power diagonal terms; a minor of order $p$ of a product of $2M$ matrices has a crude bound $p!(N(2e^A)^2)^{2Mp}$ by entry multiplication and the Leibniz formula. Product and determinant telescoping bound the total absolute perturbation of all cut weights, and hence of any summed marginal, by $\zeta e^{P(N,q,M,A)}$, where $P$ is a fixed polynomial (factorials contribute only $O(N\log N+q\log q)$ to the logarithm). The same argument with the guide terms and free traces gives a common precision sufficient for a relative error and normalized marginal TV error $\eps$ by taking $\log(1/\zeta)$ polynomial in $N,q,M,A,\log(1/\eps)$. Matrix exponentials at this accuracy use a polynomial Taylor truncation and rational arithmetic. For example the exponential tail after degree $j$ is bounded by $e^a a^{j+1}/(j+1)!$ for operator argument norm $a\le A$. All these estimates use the logarithm of the potentially large trace, not its dimension as a bit-count surrogate.
+
+With rational matrices the guide recurrences and bridge probabilities are rational; all powers, products, and characteristic polynomial coefficients have polynomial bit length (clear denominators before multiplying; numerator growth is bounded by the same entry/Leibniz estimates). Determinant coefficients can be evaluated by polynomial interpolation of $\det(I+wB_u)$ at $N+1$ rational nodes. Sampling a rational categorical probability uses uniform integers of polynomial bit length and rejection with at least one-half success per trial. A union bound after truncation at a logarithmic number of such trials controls failures. The real parts of \eqref{eq:Y} can likewise be computed rationally. Round the physical and guide sums to small *relative* error as above, so the rounded lower mean differs by at most a constant factor from $\mu_*$. This yields polynomial bit complexity, including the logarithm of failure probability, whenever $\mu_*^{-1}$ is polynomial in $N$ and $2^q$ is polynomial for the conditional sampler in the next section. The explicit estimates are conservative; the floating-point prototype is not a certified implementation of these precision bounds.
+
+\section{Positive physical minority-occupation representation}
+\begin{theorem}[All-slice positive marginal and independent sampling]\label{thm:positive}
+Let $X=(x_{1,0},\ldots,x_{q,0})$ be the ordered initial minority tuple under the bosonic guide. Write $b(X)=\mathbb P_B(X)$ and
+\begin{equation}
+ w(X)=\E_B[\operatorname{Re}Y\mid X].
+\end{equation}
+Then $0\le w(X)\le1$, and $w(X)=0$ whenever a tuple has duplicate sites. The exact representation and physical marginal are
+\begin{equation}
+ \boxed{Z_M=Z_u\ZB\sum_X b(X)w(X),\qquad
+ \pi(X)=\frac{b(X)w(X)}{\E_B Y}.}
+ \label{eq:positive}
+\end{equation}
+Upon forgetting order, $\pi$ is exactly the down occupation measurement distribution of $\rho_M$. At fixed $X$, sample the conditional guide permutation by a subset permanent recursion in $O(q^2 2^q)$ arithmetic, then sample $q$ independent bridges of length $M$. With $h$ independent conditional samples put $\widehat w=\min(1,\max(0,h^{-1}\sum\operatorname{Re}Y_j))$. Proposing $X\sim b$ and accepting with probability $\widehat w$ gives an independent approximate sample with
+\begin{equation}
+ \TV(\pi_h,\pi)\le \frac{1}{\mu_*\sqrt h},\qquad
+ \mathbb P(\text{accept})\ge \mu_*-h^{-1/2} .
+ \label{eq:tv}
+\end{equation}
+In particular $h\ge4/(\eps^2\mu_*^2)$ ensures TV at most $\eps/2$ and acceptance at least $\mu_*/2$ for $0<\eps\le1$. The entire sampler, including approximation of the true Gibbs law via Lemma~\ref{lem:trotter}, is polynomial in the same logarithmic minority regime.
+\end{theorem}
+\begin{proof}
+Fix a tuple in the labelled space before inserting the antisymmetric projection. For distinct sites its antisymmetric projection has squared norm $1/q!$ and is the normalized physical wedge state up to this factor. For duplicate sites the projection annihilates the tuple. Summing its signed path weights therefore equals $1/q!$ times the physical diagonal minority occupation trace, or zero for duplicates. With the interaction-cut similarity used above, the occupation projector commutes with $e^{-\tau V/2}$; its trace with the unsymmetrized power is its trace with the positive $S_M^M$. The result is nonnegative, and the $q!$ ordered representatives of a distinct unordered set contribute equally. Dividing by the positive guide mass proves positivity and the marginal claim. The modulus estimate gives the upper bound.
+
+For a fixed tuple the guide permutation weight is proportional to $\prod_i (G^M)_{x_{\sigma(i),0},x_{i,0}}$. This is the permanent of a nonnegative $q$ by $q$ matrix, computable by summing over unused column subsets: if $A$ is the set already assigned to the first $i$ rows, let $f(A)=\sum_{j\notin A}M_{ij}f(A\cup\{j\})$, with $f([q])=1$. Using the summands as probabilities samples the permutation; duplicates need not be sampled since their physical weight is zero. Endpoints fixed, the product guide law separates into bridges. This proves the advertised complexity, without enumerating $q!$ permutations.
+
+The conditional sample mean has variance at most $1/h$ and mean $w$. Projection to $[0,1]$ is nonexpansive relative to $w\in[0,1]$. Hence $\E|\widehat w-w|\le h^{-1/2}$. Put $f_h(X)=\E[\widehat w\mid X]$. The accept-reject loop samples exactly the law proportional to $b f_h$, with no approximation of a conditional ratio on exponentially rare prefixes. We have $\sum_X b|f_h-w|\le h^{-1/2}$, so the normalizer differs by at most that amount. For two nonnegative unnormalized densities $a,c$, with $\int a=\mu>0$, their normalized TV distance is at most $\|a-c\|_1/\mu$ by adding and subtracting $c/\mu$. This gives \eqref{eq:tv}. Independent proposals and inner draws give independent accepted samples. A cap of $\lceil2\mu_*^{-1}\log(1/\delta)\rceil$ attempts per sample bounds the probability of failure by $\delta$. The rational implementation described above preserves the positive marginal before sampling and can budget its TV perturbation along with the Trotter and conditional sampling errors.
+\end{proof}
+This representation is exact as a sum over minority tuples with an internal conditional expectation. Its polynomial sampler approximates that expectation, not each original signed path weight by a nonnegative number. It is not a distribution on the full HS field or on all imaginary-time occupation trajectories; diagonal positivity at one time is essential.
+
+\section{R18 coupling representation: removing the internal time coordinate}
+\subsection{Positive one-dimensional law and a stable partition-oracle sampler}
+Let $H(s)=H_0+sT$ with $H_0$ the block-decoupled Hamiltonian, $T$ the interblock hopping, and $Z(s)=\Tr e^{-\beta H(s)}$ in a fixed sector or grand canonical space. The block-number symmetry gives $Z'(0)=0$. R18 proved the exact identity with nonnegative kernel
+\begin{equation}
+ F(s,u)=\Tr(T e^{-\beta(1-u)H(s)}T e^{-\beta uH(s)}),\quad
+ Z''(s)=\beta^2\int_0^1 F(s,u)du.
+\end{equation}
+Consequently the atom plus scalar density
+\begin{equation}
+ \Pi(\{\star\})=Z(0)/Z(1),\qquad
+ g(s)=\frac{(1-s)Z''(s)}{Z(1)},\quad 0\le s\le1
+ \label{eq:density}
+\end{equation}
+is normalized and nonnegative. Its continuous cumulative including the atom is exactly
+\begin{equation}
+ \boxed{\Pi(\{\star\}\cup[0,r])=\frac{Z(r)+(1-r)Z'(r)}{Z(1)}.}
+ \label{eq:cdf}
+\end{equation}
+This follows by one integration by parts, not by assuming small interaction. Thus the extra imaginary-time coordinate is unnecessary if the target is this scalar law.
+
+\begin{theorem}[Relative counting oracle implies efficient scalar sampling]\label{thm:oracle}
+Let $B=\beta\|T\|$, and suppose relative partition approximations are available in polynomial time at real $s\in[-h,1+h]$ for polynomially small positive $h$, at arbitrary inverse-polynomial relative accuracy. Then \eqref{eq:density} has a polynomial-cost independent approximate sampler in $B,N,\eps^{-1}$ and the oracle cost, without a relative oracle for the two-variable kernel $F$. The exact scalar identity itself needs no counting hypothesis. In particular, the algorithm of Theorem~\ref{thm:variance} supplies this oracle in its dense-majority regime (where the interpolation preserves the same minority number and bounded intensive strengths).
+\end{theorem}
+\begin{proof}
+For every integer $k\ge0$, ordered Duhamel differentiation gives
+\begin{equation}
+ |Z^{(k)}(s)|\le B^kZ(s).
+ \label{eq:derivative}
+\end{equation}
+In each trace use Schatten H\"older with exponents reciprocal to the imaginary-time fractions, and operator norm for each $T$. The $k!$ multiplier cancels the simplex volume. Since $Z''\ge0$ and $Z'(0)=0$, $Z(s)\le Z(1)$ on $[0,1]$. Eigenvalue perturbation extends this to $Z(s)\le e^{Bh}Z(1)$ on $[-h,1+h]$. Taylor's formula for the centered second difference then gives
+\begin{equation}
+ \left|\frac{Z(s+h)-2Z(s)+Z(s-h)}{h^2 Z(1)}-\frac{Z''(s)}{Z(1)}\right|
+ \le \frac{B^4h^2 e^{Bh}}{12}.
+ \label{eq:fd}
+\end{equation}
+If all four partition oracle values have relative error at most $d$, the difference numerator divided by $h^2 Z(1)$ has additional error at most $4d e^{Bh}/h^2$; using the approximate denominator adds at most $d/(1-d)$ times the absolute normalized value. For a target $0<\eta\le1/8$, take $B_0=\max(1,B)$,
+\[
+ h=\min\big\{1/(2B_0),\sqrt{\eta/(8B_0^4)}\big\},\qquad
+ d=\eta h^2/[128(1+B^2)].
+\]
+The above inequalities give pointwise additive error at most $\eta$ after multiplication by $1-s$ and clipping at zero. By \eqref{eq:derivative}, $|g'(s)|\le B^2+B^3$. Partition $[0,1]$ into $J\ge\max(1,4(B^2+B^3)/\eta)$ equal cells and approximate $g$ at midpoints. The piecewise constant density has $L^1$ error at most $2\eta$. Approximate the atom weight by the ratio of partition estimates, with absolute error at most $4d\le\eta$. The total unnormalized mass error is at most $3\eta$. Renormalize and sample the atom or cell, then uniformly within a chosen cell. The normalized TV bound is at most $3\eta$. Choose $\eta\le\eps/6$ and use a union bound on the $O(J)$ oracle calls with total failure probability $\le\eps/2$ (or a separately specified confidence budget). All precisions, grid counts and inverse failure logarithms are polynomial. For discrete finite-bit output sample the cell index; continuous within-cell sampling uses ideal real uniforms, as a finite discrete law cannot converge in TV to a continuous one without a continuous randomization kernel.
+\end{proof}
+This algorithm avoids evaluation of $F(s,u)$, but it cannot by itself turn a hard relative counting problem into an easy one. We now quantify the converse obstacle for the pointwise kernel.
+
+\subsection{Replicated-probe reduction from the two-variable kernel}
+\begin{theorem}[Inner-weight evaluation is at least as demanding as relative counting on a probe-closed family]\label{thm:probe}
+Fix $s_0\in(0,1)$ and $u\in[0,1]$, with $s_0$ a constant, and consider a grand-canonical model class closed under adjoining polynomially many decoupled free dimers. Suppose $F(s_0,u)$ for such extended systems can be approximated to relative error in polynomial time, including evaluation of the known free factors. Then $Z_A=\Tr e^{-\beta H_A(s_0)}$ of the original system can also be approximated to relative error in polynomial time in the volume, numerical strengths and inverse accuracy. This applies to a class allowing disconnected Hubbard components (or extra decoupled orbitals); it is not an NP-hardness reduction for the single uniform connected torus.
+\end{theorem}
+\begin{proof}
+Write $T_A=\partial_s H_A(s)$ and let $B$ be a free two-site dimer with $H_B(s)=sT_B$, $T_B$ hopping both spin species with one-body hopping amplitude $t_b>0$. The probe commutes with its own evolution. Define known scalars
+\[
+ Z_b=\Tr e^{-\beta s_0 T_B},\quad
+ a=Z_b^{-1}\Tr(T_Be^{-\beta s_0T_B}),\quad
+ c=Z_b^{-1}\Tr(T_B^2e^{-\beta s_0T_B}).
+\]
+For $\beta>0$, choose $\beta s_0t_b=1$, giving $a=-2t_b\tanh(1/2)\ne0$ and $b=\|T_B\|=2t_b$. The partition is $Z_b=[(1+e^{-1})(1+e)]^2$. The choice fixes $b/|a|$ as a constant. The case $\beta=0$ is trivial counting. Even fermionic operators on disjoint subsystems factorize in trace, regardless of the ordering convention of their modes. For $m$ probe copies put $F_m=F_{A\sqcup B^{\sqcup m}}(s_0,u)$ and $D_A=\Tr(T_Ae^{-\beta H_A(s_0)})$. Expanding the two insertions, tracing spectators, and using the commuting probe Hamiltonians gives exactly
+\begin{equation}
+ \frac{F_m}{Z_b^m}=F_A+2maD_A+Z_A[mc+m(m-1)a^2].
+ \label{eq:probe}
+\end{equation}
+It follows that
+\begin{equation}
+ \boxed{Z_A=\frac{F_{2m}/Z_b^{2m}-2F_m/Z_b^m+F_0}{2m^2a^2}.}
+ \label{eq:reduction}
+\end{equation}
+Choose $m\ge1$ the ceiling of a known upper bound for $\|T_A\|/|a|$ (and at least one). This is polynomial when $\beta\|T_A\|$ is polynomial. R18's spectral convexity bound gives $F_j/Z_b^j\le (\|T_A\|+jb)^2 Z_A$ for $j=0,m,2m$. Relative errors at most $d$ in the three normalized evaluations cause absolute error in the numerator at most $4d m^2(|a|+2b)^2Z_A$. Division yields relative error at most $2d(1+2b/|a|)^2$, a constant amplification; errors in the known positive normalizers and $a$ can be included by choosing them at comparable relative precision. In particular $d=O(\eps)$ suffices. If a term is zero, a relative approximation must return zero (or a certified zero bound); when $T_A=0$ the original reference is already decoupled. The dimension and numerical bounds of the auxiliary system grow only polynomially, and evaluating $Z_b^m$ in binary to relative accuracy has polynomial cost. Thus the reduction is stable. The test in Section~\ref{sec:validation} uses a canonical target and fixed one-particle probe sectors, for which the same factorization holds with $Z_b=2\cosh(\beta s_0t_b)$ and $a=-t_b\tanh(\beta s_0t_b)$; this is a finite algebraic cross-check, not a claim about unrestricted canonical count convolution.
+\end{proof}
+In particular, an oracle that evaluates the R18 inner Frobenius norm uniformly on the stated extended class would solve its relative counting task. This explains why polynomial *outer* variance or a positive integrand does not by itself close the computational gate. It is a reduction and not a proof of computational intractability for ordinary-density Hubbard models.
+
+\section{Four-geometry ledger and independent verification}\label{sec:validation}
+Gaussian auxiliary fields remain part of the prior R18 framework. The new guide integrates the majority through an exact exterior-power trace and uses the minority permutation representation instead of asserting nonnegativity of the original spin-channel HS determinant. The $T^3$ geometry enters through its actual finite hopping matrix and periodic bonds. A flat $\mathbb Z_2$ (M\"obius line-bundle) twist multiplies a path winding around direction $a$ by $(-1)^{\alpha_a w_a}$; the guide takes absolute moduli and the factor remains in the exact ratio \eqref{eq:Y}. A closed path on a tubular/solid-torus subdomain retains its permutation sign and boundary holonomy in the same way. The worldline identity needs no artificial topological modification of exchange statistics. These geometries are compatible with the proof, not additional assumptions of positivity.
+
+The accompanying \texttt{code/verify\_r19.py} builds independent CAR matrices by bit-string hopping, evaluates symmetric Trotter traces, enumerates labelled paths in small sectors, and runs the actual cycle guide and clipped marginal accept-reject prototype. Python 3.13.5, NumPy 2.3.5 and SciPy 1.17.0 were used with a fixed pseudorandom seed and single BLAS thread. No specialized external solver is required. These are numerical cross-checks, not formal or interval certificates. The 8-site $2^3$ torus uses one bond for each distinct coordinate neighbor, with nontrivial phases in all three directions; it is a small periodic graph test, not a thermodynamic-limit benchmark.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{rrrrrr}
+\toprule
+$N$&$p$&$q$&$M$& relative trace error & marginal max. error\\\midrule
+4&3&1&1&$4.56\times10^{-18}$&$2.22\times10^{-16}$\\
+4&3&1&3&$6.20\times10^{-16}$&$2.78\times10^{-16}$\\
+3&2&2&2&$1.09\times10^{-15}$&$2.22\times10^{-16}$\\
+3&2&1&5&$9.11\times10^{-16}$&$1.05\times10^{-15}$\\
+8&4&1&3&$3.74\times10^{-16}$&$3.89\times10^{-16}$\\\bottomrule
+\end{tabular}
+\caption{Independent finite CAR versus labelled permutation sums. The largest errors are floating-point differences; no all-volume proof is inferred from them.}
+\end{table}
+For the four-site $p=3,q=1,M=5$ test with $\beta=0.8$, $U_x$ ranging from $1.9$ to $5.1$, and distinct complex spin hoppings, 12,000 guide samples give mean $0.29874581$ with empirical standard error $0.00050088$, versus exact $0.29915533$. The measured relative $Z_M$ error is $0.00136892$. Using 12 conditional inner draws per proposal, 2,500 accepted independent marginal samples required 8,133 proposals; the empirical TV discrepancy is $0.011662$. No negative real parts occurred in this particular stochastic test; the algorithm and proof do not require them to be absent. The two-minority exact enumeration includes all permutation signs. The observed TV discrepancy is not the rigorous error budget in \eqref{eq:tv}, which is much more conservative. For the probe and scalar tests, the relative partition recovery error is $1.02\times10^{-15}$, the integration-by-parts CDF error is $3.89\times10^{-15}$, and the centered second-difference error $2.97\times10^{-9}$ is below the calculated $2.64\times10^{-8}$ bound. Raw values are in \texttt{results/r19\_results.json}.
+
+\section{Final status of the two remaining R18 gates}
+\begin{center}\small
+\begin{tabular}{p{.55\linewidth}p{.37\linewidth}}
+\toprule
+Claim & Status\\\midrule
+Dense-majority, logarithmic minority, arbitrary fixed intensive hopping and repulsion & Relative counting proved; all cuts and controlled Gibbs limit\\
+Physical minority occupation law in the same regime & Exact nonnegative marginal; polynomial approximate independent sampling proved\\
+R18 coupling scalar marginal & Exact identity; oracle-to-sampler reduction proved\\
+R18 pointwise two-variable kernel & Stable converse counting reduction for probe-closed class; no general efficient oracle\\
+Ordinary-density doped repulsive Hubbard with both mobile species extensive & Open: no relative FPRAS or efficient alternate full-field law proved\\
+Original signed HS law and local mixing & Not a probability target in general; prior scoped results unchanged\\\bottomrule
+\end{tabular}
+\end{center}
+The two open gates have not been replaced by a claim that the narrower model is equivalent to the full ordinary-density problem. In particular $q=\Theta(N)$ may make \eqref{eq:var} exponential. The probe reduction rules out a purely outer-variance argument for closing the inner-cost gate, but does not establish a general lower bound against new algorithms. The old signed HS law cannot be assigned a stochastic mixing time without first constructing a nonnegative target. The exact positive minority marginal is a meaningful physical distribution, but is not such a full-field replacement. Further verification is required for both extensive species. The complete historical proof corpus and the external preprint algorithms have not been independently formally certified in this revision.
+
+\begin{thebibliography}{9}
+\bibitem{r18} H. J. Han (Han Jae Jun), \emph{Structural Resolution of the Fermion Sign Problem: R18}, cumulative internal research record, 1 December 2026. Included in the accompanying authority and archive.
+\bibitem{troyer} M. Troyer and U.-J. Wiese, Computational complexity and fundamental limitations to fermionic quantum Monte Carlo simulations, \emph{Phys. Rev. Lett.} \textbf{94}, 170201 (2005), \href{https://doi.org/10.1103/PhysRevLett.94.170201}{doi:10.1103/PhysRevLett.94.170201}.
+\bibitem{rayudu} C. Rayudu, J. Takahashi, O. Parekh and A. Zhao, Efficient classical simulation of Fermi-Hubbard models with Kramers symmetry, preprint, 5 November 2026, \url{https://arxiv.org/abs/2611.10039}. Cited for context only.
+\bibitem{schuh} D. Schuh, L. Funcke, J. Kreit, T. Luu and S. Singh, Tackling the sign problem in the doped Hubbard model with normalizing flows, \emph{Phys. Rev. B} \textbf{114}, L231117 (2026), \href{https://doi.org/10.1103/93pv-5hlm}{doi:10.1103/93pv-5hlm}. Cited as numerical context, not a complexity theorem.
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,26 @@
+# Collective radiation R05 — 2026-12-03 KST
+
+**Global physical device: NOT CLOSED.** R05 closes eight new mathematical statements (51 cumulative theorem/lemma/proposition/corollary statements), not the universal device target. The new gold torus, localized smooth axial source ring and free-space output now form one specified outgoing three-dimensional local-continuum Maxwell problem. This is not a fabricated optical resonator or a material-specific identified quantum emitter.
+
+## Verified R05 additions
+1. Real-frequency volume-integral inverse: bounded full dyadic operator with distributional longitudinal term; strict passivity coercivity; unique outgoing solution; local limiting absorption and residual-to-Green observation error. No frequency-uniform inverse at zero is claimed.
+2. Constructive contraction iteration and dense Galerkin convergence. No discrete full-wave solution or residual evaluation was actually run.
+3. Real-frequency shape continuity in symmetric-difference measure and inverse susceptibility perturbation estimates. Quantitative fabrication tolerances require actual fields in the changed regions.
+4. Exact radiated-plus-absorbed power bound and strict positivity at the design frequency, using nonzero exterior point-equivalent fields, passivity, and Maxwell uniqueness. Exact total darkness is excluded in this geometry.
+5. Exact rotational spatial-port selection and fixed-schedule ideal Markov memory efficiency formula. The mathematical matched mode occupies the whole radiation sphere; actual optics, bright branching and finite-band control not evaluated.
+6. Complex-angle Cauchy upper bound on alternating-mode incident field, with total material absorption and outgoing radiation included via passivity. Standard-library exact Fraction arithmetic and outward integer square roots. For N=32: nominal upper endpoint 3.199e-10 Gamma0; uniform over declared Drude tau=11..17 fs upper endpoint 3.884e-10 Gamma0. Markov electromagnetic-only lifetime >2.57e9/Gamma0. No intrinsic emitter lifetime claim.
+7. Phase-only perturbation bound: for N=32 operator norm <3062 Gamma0 over the declared tau interval; instantaneous electromagnetic rate <5.632e-9 Gamma0 for max phase error 1e-6 rad. Not a dynamic disorder survival guarantee.
+8. Inhomogeneous full-band spectral integrability in the mathematical all-frequency local Drude model. Neutral electrostatic conductor construction removes the naive infrared inverse singularity; G(q)=O(q), with explicit smooth-source high-frequency weight bound. Quantitative actual band memory kernel and microscopic model validity not evaluated.
+
+## Reproduction and data distinction
+- R04 input archive all 44 SHA-256 entries checked. Historical status, manifest, code, figures, exact certificates and R01 external Deepnote output retained. Latest source includes all earlier article content with revised abstract/conclusion; standalone R04 PDF and LaTeX omitted for slim package.
+- Geometry: k0 units, emitter radius 1.25, gold torus major radius .25, minor radius .05, radial source support .01; photon energy .8 eV; nominal literature Drude plasma energy 8.45 eV, tau 14 fs. Declared 11..17 fs interval pertains to the model only. Bulk film fit may fail at nanoscale. No actual emitter species or intrinsic noise rates selected.
+- `r05_certificate.py`: PASS, exact rational majorants for N=8,16,24,32,48,64, robust tau and phase. Decimal upper endpoints rounded outward. No full-wave discretization is needed for the analytic upper bound.
+- `verify_r05.py`: PASS, independent NumPy quadrature of incident field ONLY at orders 10,16,24; N32 squared incident norm (h=1) ~9.80732e-23, last relative change 3.50e-9. Independent mpmath 80-digit sample check absolute discrepancy ~1.00e-17. Not an enclosure; not a solve of induced polarization or actual decay.
+- No R05 external specialist solver execution, GitHub commit, Deepnote call or paid resource. The elementary exact arithmetic and incident-field diagnostic are internal calculations. Full-wave solution remains a required separate numerical obligation.
+- Compiled 61 A4 pages; 51 theorem/lemma/proposition/corollary statements, 21 references; no unresolved-reference or overfull warnings in final compile. Contact sheets and last page inspected. Proposed device blueprint with labeled geometry and output scope included.
+
+## Remaining obligations
+- Actually solve and certify the induced material polarization across the frequency band (including bright and dark projected Green matrices and coherent shifts) with a conforming full-wave discretization or tighter analytic enclosure. The proven inverse formula and convergence are not numerical values of those entries.
+- Choose a specific localized emitter and physical collector; incorporate actual measured nanoscale dielectric response, atom/solid level structure, thermal and dephasing reservoirs, drive-induced scattering, control electronics and fabrication tolerances. Current smooth profiles are prescribed transition densities, not a material-derived oscillator strength.
+- Compute actual bright branching, finite-band memory-kernel errors, realistic write/switch/store/read performance, and test against experiment. Prior R03/R04 separate 99% benchmarks must not be transferred to R05. No measured data or universal 100% claimed.

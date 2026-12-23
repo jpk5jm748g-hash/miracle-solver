@@ -1,0 +1,6 @@
+# TOPO-QPIC R4 SLIM
+One cumulative English A4 paper; R1–R4 in main.pdf, no separate supplementary manuscript. Author line retained. Build using `pdflatex -interaction=nonstopmode -halt-on-error main.tex` three times. All included source sections and original figures are supplied.
+
+R4 external tests: exact GitHub workflow snapshots `github_mpb_R4.yml` and `github_arb_R4.yml`. For Arb reproduction install `python-flint==0.8.0`, then run `python arb_fourier_R4.py`; to repeat the independent elementary exact rational endpoint checks run `python verify_rational_R4.py`. For MPB reproduction install Ubuntu noble `mpb` and `mpb-scm`, then execute the workflow's shell step. GITHUB_R4.json and GITHUB_R4.log give actual external solver run IDs, version, commits and selected output excerpts. Workflow hashes were matched against GitHub blob SHAs. R1–R3 verification data and historical reports remain in the archive. STATUS.md states what is proved and what is not.
+
+The continuum spectral gap is for an invariant TM sector of a public square-rod reference, not a three-dimensional Chern semiconductor chip. No private manuscript was committed publicly. No laboratory or material-specific validation is claimed.

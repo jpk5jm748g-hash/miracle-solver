@@ -1,0 +1,27 @@
+# NAT R07 — simulation and design verification ledger
+Date: 2026-12-03 KST. Basis: R06 slim archive. 39/39 SHA-256 entries PASS on archive extraction. Standalone attachment directory was incomplete and contained two different figure versions, so the verified ZIP was selected as the authority. No historical source/PDF changed in its original archive. R01–R06 manuscript body preserved; R07 added in section 35. Prior source/PDF omitted from new slim release, retained in R06 archive. Historical manifests preserved.
+
+| Research obligation | Result |
+|---|---|
+| 1–6 bounded negative Gibbs states, entropy, inversion, heat flow and response | Prior exact theorems retained. Transmon reference realizes effective transition inversion only, not global negative Gibbs equilibrium. |
+| 7–8 stability and unbounded modes | Prior named-model proofs retained; R07 local open-system sensitivity, 1-us hold and ideal reset specification; material bath calibration OPEN. |
+| 9–11 engine, prep/restoration, thermodynamic consistency | Prior resource-complete proofs retained. R07 explicit signed work/heat ledger and dissipative line scenario. Closed quantum cycle has positive net input, not net generation. Local phenomenological dissipator does not establish a microscopic global second-law certificate. |
+| 12 equal-resource advantage | Executed direct battery-charging comparator. Mediated architecture is inferior in the stated matched-line scenario; universal superiority REFUTED. |
+| 13 device design | Lumped circuit, junction/capacitance targets, drive pulse, flux sequence, readout targets, Purcell suppression target, thermal envelope, BOM and acceptance tests. Fabrication mask, calibrated control, microscopic bath and EM sign-off OPEN. |
+| General non-reflected efficient transfer | PROVED for matched replica registers: exact full swap and N pairwise SWAPs. This is not compact classical work extraction or a physical native-gate certificate. |
+| Physical numerical reference | PASS for stated projected models. Original fixed-flux 4-level RWA eta 0.8788721392; refined 0.9061445582; combined with ideal recovered signed flux work 0.9967144829; battery p1 0.9930392136. No empirical data. |
+| Robustness | 11 initial sensitivity cases, 6 refined convergence/corner cases, 4 initial convergence cases, two beyond-RWA integrations. Sampled corners not interval certificate. |
+| Gross power | Specified 50-ohm matched-line flux/XY scenario storage ratio 3.07768e-11; direct charging 4.22981e-6. Controller/fridge/readout costs and recovery not calibrated. No physical 100% efficiency. |
+| Independent external verification | OPEN; no Deepnote, GitHub job, paid compute, public disclosure. Ordinary local NumPy/SciPy integration and exact integer checks used. Specialist EM/physical modeling requires a process stack and boundary data; no run asserted. |
+
+## Execution evidence
+- `design_r07.py` diagonalizes charge-basis tridiagonal Hamiltonians, performs C matrix synthesis and eigenvalue cutoff checks.
+- `blueprint_r07.py` generates schematic PDF/SVG and readout/flux targets; preliminary circuit parameter synthesis preceded the initial run, graphical schematic completed before final replay/refinement. Final schematic updated to refined setpoint.
+- `simulate_r07.py` implements multilevel RWA dynamics, independent work and heat derivatives and idle matrix exponential. Initial attempt had a misplaced SciPy `initial_simplex` argument; corrected. The first long run reached tool timeout after optimization and convergence cases. `optimization_attempt_r07.log` retains those outputs; isolated pulse optimizer reached iteration cap, not a certified optimum. Final checkpoint replay completed all reported cases (`run_r07.py`, `replay_r07.log`).
+- `refine_r07.py` obtains a one-excitation-sector calibration using a separate 2x2 propagator and validates with open multilevel dynamics; full static capacitive Hamiltonian compared to RWA. `refine_r07.log` PASS.
+- `crosscheck_r07.py` includes non-nearest charge matrix elements, counterrotating drive and coupling terms and projected moving-basis derivative, plus direct charging and integer SWAP checks. `crosscheck_r07.log` PASS.
+- `thermal_r07.py` calculates linearized circuit modes, conditional Purcell estimates, explicit reset channel and pulsed heat envelope. `verify_r07.py` checks numerical residuals, cutoff sensitivity, source input, exact SWAP algebra, thermal recurrence and comparator. Numerical tolerances not formal interval integration.
+- Max main-run energy residual 6.23e-9 h GHz; trace residual 1.06e-12; min density eigenvalue -3.24e-13 (roundoff/integration tolerance); four/five-level refined eta difference 3.36e-8; beyond-RWA four-level difference 1.83e-7. Full data in JSON. Pulse waveform is a sampled model trajectory, not oscilloscope data.
+- Actual simulation values use design inputs EC=250 MHz, B=5 GHz, S=5.5 GHz idle, g/2pi=5 MHz, bath=50 mK, T1=100 us, Tphi=150 us. All are selected, not measured. Actual source and storage are always weakly coupled at idle; marginal exergy is not an autonomously extracted work certificate.
+
+FINAL: Exact matched-replica transfer theorem and specified reference-circuit numerical preflight PASS. All-hardware design validation, physical fabrication, microscopic bath parameters, global efficient work extraction and independent replication NOT CLOSED. A real 100% net cycle is not obtained.

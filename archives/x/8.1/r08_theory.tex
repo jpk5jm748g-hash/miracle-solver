@@ -1,0 +1,169 @@
+\section{R08: exact joint clock and heterogeneous common-mode control}
+\label{sec:r08}
+The R07 fixed-stage example is not an optimum with a prescribed total cycle duration. Moreover, independently optimizing heterogeneous emitters need not produce the same optical waveform. We solve these two optimization problems separately and then impose finite sampled actuator constraints and an explicit readiness-to-output ledger. All probabilities refer to one excitation or vacuum. The fixed scalar storage model does not describe every solid-state defect or its microscopic control apparatus.
+
+\begin{theorem}[Unique joint time allocation for identical gated cells]
+Let $L(t)$ and $S(t)$ be the loading and resonant SWAP probabilities in Sec.~\ref{sec:r07}, with $r,a,g,G,k>0$. Let the shape-free release probability be $R(t)=K(1-e^{-(K+\alpha)t})/(K+\alpha)$, $K>0$, $\alpha\ge0$. For a prescribed finite total duration $T>0$, the global maximum of $L(t_c)S(t_s)R(t_r)$ over nonnegative times with sum $T$ occurs at a unique triple of positive durations. It lies strictly before the individual loading and SWAP maxima, and is characterized by the unique $\lambda>0$ satisfying
+\begin{equation}
+ \frac{L'(t_c)}{L(t_c)}=\frac{S'(t_s)}{S(t_s)}=\frac{R'(t_r)}{R(t_r)}=\lambda,
+ \qquad t_c+t_s+t_r=T.
+\end{equation}
+\end{theorem}
+\begin{proof}
+A positive value is possible with three short positive durations; no zero-duration allocation is optimal. If the loading or SWAP time exceeds its first global maximum, replacing that duration by the maximum time and transferring the excess to the release strictly improves the product, because $R$ is strictly increasing. At either individual maximum, a small shortening has only a second-order loss while the increase in release is first order. Thus an optimum is in the open increasing intervals.
+Writing $b=|r-a|$ and $d=\min(r,a)$, for unequal rates $L(t)$ is a positive constant times $e^{-dt}(1-e^{-bt})$. Its logarithmic derivative is $-d+b/(e^{bt}-1)$, strictly decreasing from infinity to zero on the increasing interval. For $r=a$ it is $1/t-r$, also strictly decreasing. For the underdamped SWAP, with notation $D=(G+k)/2$, $v^2=g^2-(G-k)^2/16>0$, the derivative of $\log S$ is $2v\cot(vt)-D$ and its derivative is $-2v^2\csc^2(vt)<0$. The critical case gives $2/t-D$; the overdamped case gives $2w\coth(wt)-D$ with derivative $-2w^2\operatorname{csch}^2(wt)<0$. Each decreases to zero at its first maximum. Finally $(\log R)'=(K+\alpha)/(e^{(K+\alpha)t}-1)$ decreases strictly from infinity to zero. Strict concavity of the log product on the restricted convex domain gives global uniqueness. The three inverse logarithmic derivatives are positive continuous strictly decreasing functions of $\lambda>0$, with sum ranging from infinity to zero, so there is exactly one multiplier for every $T>0$. The equality of derivatives gives the stationary point of the strictly concave objective and therefore the claimed maximizer.
+\end{proof}
+In particular, if $r>a$ and the swap is underdamped, the three durations are
+\begin{align}
+ t_c(\lambda)&=\frac{\log[1+(r-a)/(\lambda+a)]}{r-a},\\
+ t_s(\lambda)&=v^{-1}\arctan[2v/(\lambda+D)],\\
+ t_r(\lambda)&=\frac{\log[1+(K+\alpha)/\lambda]}{K+\alpha}.
+\end{align}
+For $r=a$, use $t_c=(\lambda+r)^{-1}$; the analogous overdamped inversion uses $w^{-1}\operatorname{artanh}[2w/(\lambda+D)]$. All rates are in inverse time. This is a one-dimensional monotone root problem, not a search over a grid of allocations. For the R07 normalized rate values, with total time $T=2$, the optimum is $(0.05643483,1.39610862,0.54745654)$ with success $0.89323774$. Using the individually maximizing loading and SWAP times and the leftover time for the same free-shape release gives $0.80726753$. The improvement is about 8.597 percentage points. This comparison does not use the R07 Gaussian pulse as the baseline. The free-shape release can have discontinuous control; finite slew is addressed below and may reduce the optimum.
+
+\subsection{Common output mode without assuming identical material rates}
+Let cell $i$ contain an excitation with initial probability $q_i\in(0,1]$; otherwise it is vacuum. Its inaccessible loss and maximum desired-port rate are $\alpha_i\ge0$ and $K_i>0$. If the phase has been aligned, identical unconditional output intensity $f(t)$ in each cell gives the same normalized packet $\psi(t)=\sqrt{f(t)/p}\,e^{i\theta(t)}$, $p=\int_0^T f(t)\,\dd t>0$. The controller may select distinct coupling rates for different cells. This makes matching a constructive constrained control problem rather than a requirement that the bare material spectra already coincide.
+
+\begin{theorem}[Exact globally optimal common intensity]
+For every finite set of scalar storage cells as above and any finite horizon $T>0$, the maximum common unconditional single-photon probability is attained by
+\begin{equation}
+ \dot x_i=-\alpha_i x_i-f_*,\quad x_i(0)=q_i,\qquad
+ f_*(t)=\min_i K_i x_i(t),\qquad u_i(t)=f_*(t)/x_i(t).
+ \label{eq:r08common}
+\end{equation}
+For any other admissible common intensity $f\ge0$, its cumulative probability is dominated pointwise by the solution of \eqref{eq:r08common}:
+\begin{equation}
+ \int_0^t f(s)\dd s\le \int_0^t f_*(s)\dd s\quad(0\le t\le T).
+\end{equation}
+The same maximum is the maximum of the minimum per-cell success probability among protocols constrained to a common normalized intensity but permitted different unconditional probabilities.
+\end{theorem}
+\begin{proof}
+The minimum of finitely many linear functions is Lipschitz, hence the ODE is uniquely solvable. In the positive orthant, $0\le f_*\le K_i x_i$ for all $i$. Until a first possible boundary contact, $x_i(t)\ge q_i e^{-(\alpha_i+K_i)t}>0$ by the integrating factor inequality. Thus no such contact is possible at finite time; the proposed $u_i$ is admissible and the ledger is exact.
+For any common intensity put $F(t)=\int_0^t f$, $z_i(t)=\int_0^t\alpha_i e^{-\alpha_i(t-s)}F(s)\,\dd s$. Integration by parts gives
+\begin{equation}
+ x_i(t)=q_i e^{-\alpha_i t}-F(t)+z_i(t),\qquad \dot z_i=\alpha_i(F-z_i).
+\end{equation}
+Hence every admissible protocol obeys
+\begin{equation}
+ \dot F\le\min_i K_i(q_i e^{-\alpha_i t}-F+z_i),\qquad \dot z_i=\alpha_i(F-z_i).
+\end{equation}
+The greedy protocol has equality. The right-hand vector field in $(F,z_1,\ldots,z_m)$ is uniformly Lipschitz and each component is nondecreasing in every other coordinate (the off-diagonal or cooperative comparison condition). To see the comparison explicitly, write the difference of a subsolution and the equality solution, sum the positive parts of its coordinates, and use the Lipschitz bound: at coordinates where the difference is positive, replacing every negative difference in another coordinate by zero can only increase the corresponding right-hand side. At almost every time the derivative of the sum of positive parts is consequently at most a constant times that sum. The sum is initially zero; Gronwall's inequality gives componentwise domination for all $t$. This proves optimality, including when the active bottleneck changes. If normalized intensities agree but success probabilities are $p_i$, any $p=\min_i p_i$ can be made common: scaling each flux $p_i w$ down to $pw$ increases the remaining $x_i$ by the variation-of-constants formula and never increases the required rate. The converse is immediate by taking all probabilities equal. This establishes the max--min claim, not necessarily a maximizer of the product of unequal individual probabilities.
+\end{proof}
+The optimal intensity is not generally the pointwise minimum of the separately optimized emitted intensities, since each independent control consumes its memory differently. As an illustration set $q=(0.98,0.93,0.90)$, $\alpha=(0.02,0.20,0.01)$, $K=(1.2,4,2.2)$ and $T=4$ in dimensionless time. Independent maxima are $(0.9566114,0.8857142,0.8957979)$; the best common probability is $0.82766884$ (ODE diagnostic). The bottleneck moves from cell 1 to cell 2 around time 1.323. The three output modes have ideal conditional HOM overlap one if their deterministic phases match; this does not mean unit brightness, nor does it prove spectral conversion, noise-free control or material matching. Frequencies and transverse modes must be aligned by a physical, energy-accounted optical interface.
+
+\begin{theorem}[Exact heterogeneous common-bin optimum]
+For cells with initial probabilities $q_i>0$, per-bin intrinsic survival $0<a_i\le1$, and maximum extracted fraction $0<m_i<1$, let $x_{i,0}=q_i$. All desired output bins are common; intrinsic survival precedes extraction. Then the recursion
+\begin{equation}
+ y_j^*=\min_i m_i a_i x_{i,j-1},\qquad x_{i,j}=a_i x_{i,j-1}-y_j^*
+\end{equation}
+is admissible and maximizes the cumulative common output at every bin. It gives an exact finite-time optimal time-bin distribution for this architecture without a specified target waveform or inter-bin slew constraint.
+\end{theorem}
+\begin{proof}
+Inductively $x_{i,j}\ge(1-m_i)a_i x_{i,j-1}>0$. For another common schedule put $F_j=\sum_{k=1}^j y_k$, $F_0=0$. By expanding the intrinsic survival recurrence and summing by parts, the bound $y_j\le m_i a_i x_{i,j-1}$ is equivalent to
+\begin{equation}
+ F_j\le (1-m_i a_i)F_{j-1}+m_i a_i^j q_i+
+ m_i(1-a_i)\sum_{k=1}^{j-2}a_i^{j-k-1}F_k
+\end{equation}
+for every $i$ (empty sums are zero). The greedy protocol takes the minimum of these upper bounds. All coefficients of previous $F_k$ are nonnegative; induction gives $F_j\le F_j^*$ simultaneously for every $j$. Thus no other admissible schedule can increase final common probability.
+\end{proof}
+The discrete proof remains valid with a different number of cells and does not require an asymptotic clock limit. The continuous and discrete optima have different within-bin ordering. For the preceding continuous example, using $a_i=e^{-\alpha_i T/J}$ and $m_i=1-e^{-K_i T/J}$, the numerical common probabilities for $J=40,160,640,2560$ are $0.82058115$, $0.82592550$, $0.82723414$, $0.82756027$. These are refinement diagnostics, not a general interval estimate of the time discretization. The local regression checks 209 feasible rational competing schedules and 100 independently generated finite linear programs against the greedy optimum. After tightening the internal LP feasibility tolerances from their defaults, the largest observed LP objective difference is $8.62\times10^{-12}$ (rounded upward). These computations supplement, rather than replace, the induction proof.
+
+\section{R08: finite actuator phases and correlated release dephasing}
+The R07 scalar continuous coupling limit is insufficient for a real finite-bandwidth control circuit. We now impose a sampled actuator limit directly on the ideal two-port Mach--Zehnder angle. This is a finite algebraic design problem, not a claim that the fabricated electro-optic transfer function has been measured.
+\begin{theorem}[Necessary and sufficient finite-step phase feasibility]
+Use the preceding discrete storage model with prescribed normalized nonnegative time-bin weights $w_j$, $\sum_j w_j=1$, and common output probabilities $p w_j$. Let a two-port coupler implement $t_{ij}=\sin^2(\phi_{ij}/2)$ for $\phi_{ij}\in[0,\pi]$; require $t_{ij}\le m_i$, phase increments of magnitude at most $\delta_i\in(0,\pi)$, and closed initial and final settings $\phi_{i0}=\phi_{i,J+1}=0$. Define $b_{ij}=a_i^{-j}w_j$, $c_{ij}=\sum_{k<j}b_{ik}$, $D_{ij}=q_i-pc_{ij}$. For a specified $p>0$, feasibility is exactly
+\begin{equation}
+ D_{ij}>0,\qquad 0\le t_{ij}=p b_{ij}/D_{ij}\le m_i,
+\end{equation}
+and, for each adjacent pair $l=t_{ij},h=t_{i,j+1}$ (including zero endpoints),
+\begin{align}
+ d&=\cos\delta_i-(1-2l)(1-2h),\\
+ &d\le0\quad\text{or}\quad16l(1-l)h(1-h)\ge d^2. \label{eq:r08phase}
+\end{align}
+\end{theorem}
+\begin{proof}
+The exact survival recurrence forces $a_i x_{i,j-1}=a_i^j(q_i-pc_{ij})$; hence the prescribed output fixes the fractions uniquely. Under the upper caps and positive initial population, remaining probabilities stay positive, so the formula is necessary and sufficient for the intensity. The inverse angle is unique on $[0,\pi]$. Since the phase difference is in $[-\pi,\pi]$, the step bound is equivalent to $\cos(\phi_{ij}-\phi_{i,j+1})\ge\cos\delta_i$. Its exact expansion is $(1-2l)(1-2h)+4\sqrt{l(1-l)h(1-h)}$. Moving the nonradical term to the right gives \eqref{eq:r08phase}; squaring is equivalent only on the branch $d>0$. Thus no spurious roots are introduced. The admissible settings explicitly recover the prescribed packet, provided the separate optical phase compensation works.
+\end{proof}
+For rational $q_i,a_i,m_i,w_j$ and $\cos\delta_i$, every test reduces to a Boolean combination of rational polynomial inequalities of degree at most four in $p$: clear the positive denominators, retaining the branch $d\le0$. The exact feasible set can in principle be obtained by isolating all real polynomial roots and checking intervals and endpoints. No monotonicity of the phase-increment constraint is assumed. For a simpler attaining certificate, the caps give an upper bound $p\le\min_{i,j}q_i/(c_{ij}+b_{ij}/m_i)$ over $b_{ij}>0$. End bins replace $m_i$ by $\sin^2(\delta_i/2)$ if that is smaller. If the upper bound is feasible in all the exact rational tests, it is the exact global optimum for the specified weights and phase caps.
+
+For three illustrative cells choose
+\begin{align*}
+ q&=(0.98,0.93,0.90), & a&=(0.999,0.99,0.999),\\
+ m&=(0.30,0.40,0.35).
+\end{align*}
+Use 16 bin weights proportional to $(1,2,\ldots,8,8,\ldots,2,1)$, with $\cos\delta_i=9/10$. The upper bound from the second cell's last bin is
+\begin{equation}
+ p_* = \frac{71267015440641091038287706283061637}
+ {107265643404573553107053348302123750}
+ \simeq0.6643974079551592.
+\end{equation}
+The code verifies every cap and every phase step using exact rational arithmetic, including equality of the last-step cosine with $9/10$. Hence this is a global optimum for this fixed packet and sampled model, not merely a numerical optimizer. The angle values plotted in Fig.~\ref{fig:r08blueprint} are rounded values of the exact inverse settings. Actual round-trip delays, differential phase drive, voltage limits, electro-optic insertion loss, temporal-bin orthogonality and carrier alignment remain device inputs.
+
+\subsection{Gaussian correlated phase fluctuations during active release}
+The fixed initial storage Fock projector removes classical capture-time information from the mode only if release does not introduce new which-source information. For a useful explicit noise extension, suppose the storage frequency undergoes a classical jointly Gaussian stochastic detuning, commuting with the number operator, with no modification of the intensity or extra emission channel. Set $X_i(t)$ to the accumulated random phase and $w$ to the common normalized intensity. The random normalized packet is $\sqrt{w(t)}e^{i\theta_i(t)+iX_i(t)}$. Let
+\begin{equation}
+ D_{ij}(t,s)=\operatorname{Var}[(X_i(t)-X_i(s))-(X_j(t)-X_j(s))].
+\end{equation}
+\begin{theorem}[Same-shot indistinguishability with Gaussian phase correlations]
+For zero-mean phase increments, the two-photon HOM overlap averaged over the joint phase process is
+\begin{equation}
+ I_{ij}=\int_0^T\int_0^T w(t)w(s)e^{-D_{ij}(t,s)/2}
+ \cos[\theta_i(t)-\theta_j(t)-\theta_i(s)+\theta_j(s)]\,\dd t\dd s.
+\end{equation}
+For equal deterministic phases,
+\begin{equation}
+ I_{ij}\ge \exp\left[-\frac12\int\!\!\int w(t)w(s)D_{ij}(t,s)\,\dd t\dd s\right].
+\end{equation}
+The marginal single-source purity has the analogous integral with exponent $-\operatorname{Var}[X_i(t)-X_i(s)]$. Perfectly common phase fluctuations therefore cancel in same-shot interference, even when each marginal photon state is mixed.
+\end{theorem}
+\begin{proof}
+Expand the squared random inner product, exchange bounded integrals and expectation, and use the characteristic function $\mathbb E e^{iZ}=e^{-\operatorname{Var}Z/2}$ for a centered real Gaussian $Z$. The imaginary part integrates to zero by symmetry in $t,s$. Jensen's inequality for the convex exponential proves the lower bound for matched deterministic phases. The marginal density kernel follows by averaging one photon amplitude product, and its squared Hilbert--Schmidt norm gives the stated purity. For correlated photons the same-shot averaged HOM probability must not be replaced by $\Tr(\rho_i\rho_j)$; that expression pertains to independent marginal draws.
+\end{proof}
+For equal Brownian phase diffusion $\operatorname{Var}[X_i(t)-X_i(s)]=2\gamma|t-s|$ and correlation coefficient $\rho$, $D_{ij}=4\gamma(1-\rho)|t-s|$. With the 16-bin intensity above and normalized per-bin $\gamma=0.01$, direct discrete summation gives HOM overlaps $0.9258352$, $0.9618107$, $0.9960767$, and $1$ for $\rho=0,0.5,0.95,1$. The independent marginal purity remains $0.9258352$. These values are synthetic phase-noise diagnostics. The formula is exact for the specified classical Gaussian noise model, not a derivation of the quantum bath, electron--phonon spectral density or nonradiative couplings of a particular defect. Such inputs must be supplied independently; noncommuting noise, bath backaction and frequency-converter noise require a larger channel.
+
+\section{R08: herald-before-route architecture, control latency and yield}
+The independent-site manufacturing yield and time-bin success are distinct. Redundancy only removes failures that can be observed before the irreversible optical output. A destructive detection of the delivered photon cannot serve as a nondestructive readiness flag for that same photon.
+\begin{theorem}[Exact noisy-readiness selection and simultaneous delivery]
+A tile contains $M$ identical independent candidate memories. Each is ready with probability $q\in(0,1)$, and a readiness flag is positive with sensitivity $s$ and false-positive probability $b$. The candidate--flag pairs are independent. A selection of $n\le M$ positive-flag candidates, based only on the flags (not on any additional correlated information), is routed before release. Suppose reading the flag is nondestructive in the sense of leaving the advertised ready state available, and the selected true-ready memories then succeed independently at a fixed downstream probability $h\in[0,1]$. An unready memory cannot deliver a desired photon. For $a=qs+(1-q)b>0$, put $\pi=qs/a$. The exact all-$n$ success probability is
+\begin{equation}
+ P_{M,n}=\Pr\{\operatorname{Bin}(M,a)\ge n\}(\pi h)^n.
+\end{equation}
+For $B$ independent equal tiles it is $P_{M,n}^B$. In particular, adding arbitrarily many candidates cannot exceed $(\pi h)^{Bn}$.
+\end{theorem}
+\begin{proof}
+The positive flag count is binomial. Bayes' formula gives $\pi$ as the conditional true-readiness probability of each positive flag. Conditional on the full flag vector, readiness indicators are independent because the original pairs are independent. Whenever selection is possible, exactly $n$ selected positive flags have conditional probability $(\pi h)^n$ of delivering the requested outputs, regardless of the selection rule under the stated information restriction. Averaging over the flag vectors gives the formula. The tile product follows from independence and the cap from the binomial tail being at most one.
+\end{proof}
+In the R07 normalized example the loading--SWAP probability before release is about $0.98739365$, not the earlier complete-cycle probability $0.97180469$. Using $B=100$, $n=100$, the following diagnostic chooses the smallest $M$ for the union-bound availability target $1-0.005$; it then evaluates the independent exact binomial probability. The downstream release probability is the R07 illustrative shaped-release value $0.984212008$, with no further route or detector loss. This example deliberately grants nondestructive readiness flags; their physical realization remains unverified.
+\begin{table}[htbp]\centering\small
+\begin{tabular}{rrrrrr}\toprule
+$s$ & $b$ & $M$ & Availability & $\pi^{10000}$ & $\log_{10}P_{\rm all}$\\\midrule
+1 & 0 & 108 & 0.9989772 & 1 & $-69.1139$\\
+0.999 & 0.001 & 108 & 0.9981675 & 0.8800294 & $-69.1697$\\
+0.99 & 0.01 & 110 & 0.9961207 & 0.2753966 & $-69.6751$\\\bottomrule
+\end{tabular}
+\caption{Exact binomial model evaluated numerically, with normalized illustrative readiness and downstream inputs. Availability is not all-photon delivery.}\label{tab:r08herald}
+\end{table}
+For perfect flags and $M=108$, achieving $P_{\rm all}\ge0.99$ requires $h\ge (0.99/0.99897722445)^{1/10000}\simeq0.9999990973$ (before any additional imperfections). With $s=0.999,b=0.001$, even perfect downstream delivery cannot reach 0.99 for this same selection model: the limiting cap is $\pi^{10000}\simeq0.88003$. This quantitatively distinguishes correctable readiness failures from unheralded loss. It does not exclude protocols with repeated nondestructive verification, different encoding, error correction, or less demanding output tasks.
+
+\subsection{Connected logical tile, control information and thermal budget}
+For the ideal 108-candidate case, 100 tiles provide 10,800 cells. Each tile embeds the R03 rearrangeable 128-port switch network (13 stages, 64 switches per stage). The new \texttt{tile\_netlist\_r08.json} is an explicit logical connectivity description with 832 switches and 1,536 internal wires per tile, all terminals and edges checked. Twenty unused inputs are initialized to vacuum and 28 unused outputs are terminated. The previous constructive Bene\v{s} permutation algorithm supplies the switch settings. Every connection is stage-adjacent; the checked wire endpoint counts establish absence of duplicated or dangling internal ports. This is not a geometric mask, and it does not certify optical phase, polarization, loss, waveguide crossings, switch conflicts outside the ideal network, or foundry design rules.
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{blueprint_r08.pdf}
+\caption{R08 system blueprint: separate pre-release readiness flags and optical data plane, continuous common-mode controller, and exact finite-bin angle design. The prior R07 single-cell and programmable coupler blueprints are retained. Panels B and C are distinct examples, not a single physical device simulation.}\label{fig:r08blueprint}
+\end{figure}
+For a centralized fixed-length control message specifying any $n$-subset among $M$ candidates, with no pre-shared information identifying the actual selection, at least $\lceil\log_2\binom{M}{n}\rceil$ bits are required: there are that many distinct choices. This lower bound is attained by encoding the lexicographic or combinatorial rank of the subset. For sorted excluded indices $0\le a_1<\cdots<a_8<108$ the colex rank is $\sum_{j=1}^8\binom{a_j}{j}$, ranging bijectively over $0,\ldots,\binom{108}{8}-1$ by the greedy binomial unranking identity. The local code checks 1000 rank/unrank inversions. Here $\binom{108}{8}=352025629371$ gives 39 bits per tile or 3836 bits for a joint fixed-length message for 100 independent choices. These are information bounds on this communication architecture, not lower bounds for arbitrary distributed controllers, compressed typical messages, or optical switch timing.
+
+If there is a further unheralded storage delay $\tau_d$ with loss rate $\alpha_i$, each selected photon has survival $e^{-\alpha_i\tau_d}$. With independent such losses, the all-delivery probability is at most $\exp(-\tau_d\sum_i\alpha_i)$ even if all other components succeed perfectly. A target $P_0$ requires
+\begin{equation}
+ \tau_d\le-\log P_0/\sum_i\alpha_i.
+\end{equation}
+For $N$ equal rates the delay limit scales as $N^{-1}$. A serialized controller carrying $B_c$ bits through a channel of capacity $C_b$ bits/s requires $\tau_d\ge B_c/C_b$ in the corresponding fixed-length transmission model; combine the inequalities for a required communication rate. For illustration only, $N=10000$, $P_0=0.99$ and an assumed storage lifetime 1 ms give $\tau_d\le1.0051$ ns with all other losses absent. It is not a prediction of any candidate material lifetime. A real design can use local precomputed routing to change this latency model, but must still account for its own preparation, processing and storage durations.
+
+The actual thermal ledger must include every candidate drive, readout, optical modulator and routing control (83,200 ideal switching elements in the illustrative network), pump conversion, quiescent electrical power, loss heating and refrigeration. In a conventional non-energy-recovering resistive capacitive driver, a full $0\to V\to0$ charging cycle dissipates $CV^2$; multiply by the toggle count and repetition rate, then add static and other losses, rather than assuming a universal switching-energy lower bound for all drivers. With interface and layer areal resistance $R$ and Robin cooling as in R07, the allowable boundary heat flux at a temperature ceiling $\Theta$ is $(1/R+h-\beta)\Theta$ in that one-dimensional linear model. The actual voltage, capacitance, heat generation distribution, interfacial thermal resistance, cryogenic heat capacity and fabrication footprint are unknown. Consequently no numerical wall-plug efficiency or safe wafer temperature is claimed. This explicitly links the required resource measurements to the prior stability theorem, without substituting generic reference thermal values.
+
+\section{R08: seed-identity audit and material-specific boundaries}
+The historical R03 geometry file \texttt{GaN\_Nantisite\_VN.xyz} contains no carbon even though the R02 candidate table names a ternary complex. These cannot be identified. The old file remains a separate binary-complex seed; a new explicit carbon-containing seed, \texttt{GaN\_NGa\_VN\_CN\_r08.xyz}, contains Ga$_{95}$N$_{95}$C. Likewise the AlN antisite-vacancy seed does not represent the separate divacancy candidate. The latter is now added as Al$_{95}$N$_{95}$. The small public hBN $V_B^-$ calculation contains no carbon and cannot certify the historical $V_BC_N$ seed. A larger unrelaxed bare-vacancy seed B$_{63}$N$_{64}$ is now included separately. Each new geometry records its changed and removed lattice sites and a minimum-distance diagnostic. No pseudopotential, relaxed geometry or electronic spectrum is inferred by construction. The WSe$_2$ vacancy seed still lacks a calibrated strain potential and excitonic manifold; the SiC sites and diamond split vacancy lack charge/spin and full relaxation; the III--V seed does not specify a measured dot composition or strain. These defects remain open, not automatically filled by using data from a different host or charge state.
+
+The negative boron vacancy is known to have spin-dependent excited-state and intersystem-crossing physics, requiring a many-electron spin-orbit/phonon description~\cite{vbcorrelation}. A spin-constrained PBE free-energy difference in a finite charged supercell is not a multiplet splitting or an optical transition. In a planar reflection-symmetric reference Hamiltonian, the minimized free energy at the mirrored nuclear configuration is the same (provided the admissible electronic spin sector and charge convention are invariant under the reflection); an even buckling curve has zero derivative at the planar point if differentiable. This establishes a genuine $Z_2$ operation, not a M\"obius topology or a guarantee that a particular SCF local branch respects it. The solver data below check a separate breathing-fixed buckling coordinate. The exact curvature of the isolated defect and the other Hessian directions remain undetermined.
+
+\paragraph{Material integration precedent and limits.} Published foundry work demonstrates tunable InAs/InP chiplets on 300 mm silicon photonics~\cite{foundry}, and a lithium-niobate hybrid platform demonstrates 20 quantum-dot single-photon sources and a two-source on-chip interference visibility of 0.73~\cite{ln}. These are actual external experimental precedents, not measurements of the R08 architecture. They support a heterogeneous optical/control interface but do not certify our readiness flags, all seven material classes, nor a 10,000-photon simultaneous clock. The Gaussian analysis concerns real stochastic phase covariance, the $T^3$ periodic cell is a computational model for bulk with $T^2$ appropriate to an isolated layer, the planar $Z_2$ reflection is an actual symmetry where applicable, and the solid-torus return supplies sampled storage and extraction. No geometry by itself imposes vanishing material loss or universal yield.

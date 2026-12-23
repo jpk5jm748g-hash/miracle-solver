@@ -1,0 +1,23 @@
+# R13 proof-scope audit — 26 November 2026 (KST)
+
+## Baseline and reproducibility
+- R12 input archive SHA-256: 5d26d718a0ba8fe773acb85220034f2139317d02c3ae8bb1b7ef905d0ac31a3f. The supplied internal checksums were verified before updating the archive.
+- The prior cumulative proof body and R11/R12 ledgers are retained. `results/R13_theorem_inventory.csv` enumerates declarations in the source. This is a declaration inventory, not a formal proof of every historical theorem. The five R13 declarations have local proofs.
+- `verify_r13.py`: 18 sector/time-slicing cases; independent signed-CAR construction, exact-in-form Gaussian channel, reflection and overlap determinant identities; separate Gauss–Hermite quadrature, 36,000 Haar frame proposals and 6,000 retained-layer joint proposals. Numerical tests use double precision, not interval certificates.
+- `coherent_boundary_qmc.py`: actual finite positive nested determinant estimator, with four retained-layer branches and independent three-site Gaussian-channel expectation comparison. All demonstrated weights nonnegative. Large finite-sample fluctuations and finite-inner-budget positive bias are retained, not treated as successful universal relative-accuracy tests.
+- `verify_r12.py` was rerun successfully. Older historical regressions were not all rerun.
+- Final PDF: 93 A4 portrait pages; all extracted text blocks inside page boundaries; pages 84–93 rasterized and inspected. The final compile log has no overfull or undefined-reference warnings. No claim of a fresh visual inspection of every old page.
+
+## Exact local proof interfaces
+1. The two independent spin-sector Haar twirls use irreducible exterior powers and their Cartan components. The rectangular highest-weight dimension gives c(N,k)=(k+1)(N-k+1)/(N+1); the two-boundary relative second moment is bounded by C=[c(N,p)c(N,q)]^2. These are standard representation-theoretic ingredients. No priority claim or independent formalization of all representation theory is made.
+2. The boundary law is positive for the exact Gibbs trace and arbitrary extensive density. The Metropolis coupling proves a proposal-initialized, not arbitrary-initial-state, polynomial bound on calls to an exact interacting-amplitude oracle. No polynomial implementation of that oracle has been assumed or established.
+3. For finite M, the retained-layer laws are exact for zero layers at even M, one at odd M, and two opposing layers at even M. The retained-layer second moment is C_j=C exp(j tau R). These laws are not the original full Gaussian field. The old full-field sign witness is not bypassed by relabeling it positive.
+4. The normalized positive Gaussian transfer has a completely positive self-adjoint noise map bounded on all Schatten norms by exp(tau R). Hӧlder accounts for every transfer factor, yielding the half-amplitude variance bound exp(r tau R)-1, with r tau <= beta/2. This does not require operator monotonicity of matrix powers.
+5. The finite-inner-budget estimator is nonnegative but biased upward; its exact relative bias is bounded by eta. The nested TV and mean-error bounds follow from conditional mean-square error, Cauchy–Schwarz, and the normalized empirical-mass comparison. Determinant work is O((M+1)N^3) per path in ideal arithmetic. The physical Trotter interface uses the operator norm of the logarithm remainder. Finite-bit accuracy and worst-case polynomial full-field complexity are not established.
+
+## Remaining gate ledger
+- Arbitrary hopping and extensive strong local interactions: exact positive boundary representation and polynomial outer sample complexity CLOSED; actual worst-case polynomial counting NOT CLOSED. The inner upper bound exp(beta R/2) may be exponential in N. This is a sufficient cost bound, not a lower bound for every possible algorithm.
+- General doped repulsion: coherent boundary positivity and the specified exact retained marginals CLOSED. Configuration-wise positivity of the unchanged original full HS law is not established and R11's explicit negative-weight witness remains applicable. The positive finite-h approximation is not exact at finite h.
+- General strong-interaction full HS rapid mixing: NOT CLOSED. The new initialized oracle bound and independent approximate generation concern the new boundary or retained marginal distribution. Exact full-field mixing and total polynomial work are not inferred.
+
+The three unrestricted goals are not jointly closed. The new contribution is a separation of the polynomial outer concentration problem from the remaining interacting-amplitude integration problem, with a proved time-uniform inner variance bound and an executable finite approximation.

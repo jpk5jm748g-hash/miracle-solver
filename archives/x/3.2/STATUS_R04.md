@@ -1,0 +1,19 @@
+# QTUR R04 — 2026-12-02 KST
+
+## Baseline
+- R03 canonical ZIP extracted; all 16 SHA-256 entries matched. R01–R03 manuscript sections, original numerical scripts and result logs, R01 external Deepnote run, earlier figure and optional CI recipes preserved. R03 status retained separately; single updated authority PDF and source.
+- R04 changes: exact full-control action threshold, permutation time; activity-resolved forward/symmetric entropy and precision; randomized raw-moment polytope, coarse-record Fisher feasibility with retained labels; short-time relaxation gap, exact matching case, finite-net enclosure, semialgebraic characterization and exact decision/optimization for algebraic inputs; exact two-qutrit rational frontier. No modification of earlier theorem statements was required in the reviewed portions; this is not a complete independent audit of every earlier proof.
+
+## Analytic results and exact certificate
+- CLOSED: finite-dimensional fully controlled unitary action geometry, including global phase and shortest monomial cycle action.
+- CLOSED: action/activity-resolved paired entropy bounds and current precision ceiling under stated TPM preparation/reversal and endpoint assumptions.
+- CLOSED: sufficient-action independent randomized TPM moment region; linear/semidefinite optimization with fixed means; lower coarse-record Fisher feasibility when the parameter enters the diagonal preparation and the controller label is kept. Single deterministic constrained problems are not identified with this polytope.
+- CLOSED: finite-net metric error for any action, exact semialgebraic feasibility and compact optimum algorithm for algebraic inputs (both deterministic and randomized). No CAD execution, generic complexity improvement, or explicit solution for every instance claimed. General nonalgebraic coefficient input and no-margin equality-constrained numerical convergence are not certified by this result.
+- CLOSED: specified two-qutrit frontier (independent randomized protocols, sufficient time, ideal switching, fixed mean 1/7). Eleven exact rational primal-dual certificates, five exact permutation reconstructions, one exact 2x2 rational action witness. Solver-independent standard-library audit passes. Frontier minimum variance 8/49, minimum dimensionless entropy 1/14, entropy at maximum precision 3/7 (units ln 2).
+- Floating point: 500 arbitrary norm-capped controls, 19 cycles; min diagonal slack 0.0001661612498813476, min precision slack 2.7668833929013152e-11, symmetric-activity entropy minimum slack -9.992007221626409e-16 (roundoff), grid bound min slack 0.013251855234563903, maximum cycle residual 1.3322676295501878e-15. Not interval arithmetic or formal verification.
+- R04 local SciPy/HiGHS only proposes rational LP witnesses; Fraction and independent audit verify exact feasibility and equality. No GitHub commit, Actions or new Deepnote run; no external specialist solver necessary. Generic exact CAD algorithm proved but not executed. R01 Deepnote success preserved; no new external result.
+
+## Remaining
+- OPEN: arbitrary physical device architecture (locality, restricted controls, strong-coupling endpoint constraints beyond the stated TPM case, controller noise and energy costs, actual memory/reset timing and fluctuations, arbitrary parameter-dependent Hamiltonian sensors and incompatible simultaneous measurements). Explicit hardware data are necessary for a unique full-device optimum. No apparatus experiment.
+- OPEN: publication priority. Targeted literature comparison (Chesi et al. 2023, Hasegawa 2021, Sundelin et al. 2026 preprint, Honma/Vu 2026); no claim of exhaustive novelty or reproduction of their experiments.
+- Full arbitrary-hardware 100% closure not claimed; mathematical results close the stated ideal model, not a physical laboratory implementation.

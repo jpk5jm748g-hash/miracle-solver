@@ -1,0 +1,201 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,amsthm,mathtools,booktabs,array}
+\usepackage[a4paper,margin=24mm]{geometry}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!45!black]{hyperref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\E}{\mathbb E}
+\newcommand{\TV}{d_{\rm TV}}
+\title{Structural Resolution of the Fermion Sign Problem: R23\\\large Unbiased Recursive Thermal Amplitudes and a Logarithm-Free Surface Exponent}
+\author{Han Jae Jun\\Chungnam National University}
+\date{13 December 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+We strengthen the charge-resolved recursive separator construction of R22 by replacing its clipped, progressively more accurate child approximations with independent unbiased child averages. Conditional on fixed, sufficiently accurate normalization tables, the tensor-product estimator is exactly unbiased and its path second moment is bounded by $16e^{B_C}$, where $B_C$ is the dimensionless absolute hopping strength at the current cut. Descendant RMS tolerances can therefore remain constant. For rectangular three-tori the arithmetic resource bound becomes $\exp\{O(\beta t_{\max}N^{2/3}+\log^2(2N))\}\operatorname{poly}(N,\varepsilon^{-1},\log(1/\delta),A_{\rm in})$, removing the depth factor in the leading surface exponent. We give a global failure-probability cap, bottom-up partition tables, positive boundary and occupation sampling, and an integrated coupling-law interface. A grand-canonical corollary identifies hierarchical weak-cut families with polynomial cost. A balanced-cut lower bound and a solvable dimer variance example delimit the remaining obstacle. The ordinary symmetric Trotter interface is improved to second order. The original signed HS law and unrestricted polynomial-time counting are not solved. Numerical regressions and historical source preservation are reported separately from the analytic theorem.
+\end{abstract}
+
+\section{Model and normalization audit}
+Use the spin-conserving, finite-volume Hubbard Hamiltonian of R22, with Hermitian nearest-neighbor hopping of magnitude at most $t_{\max}$ per directed spin term, arbitrary real local fields and finite on-site interactions. The two spin charges $Q=(p,q)$ are separately conserved. The proof permits complex Peierls phases, flat $\mathbb Z_2$ seam twists, and any valid charge sector, including fixed nonzero doping and two extensive populations. We do not assume high temperature or dilute carriers. All resource statements below use ideal real/complex arithmetic and ideal randomness with polynomial bookkeeping in the numerical input-size parameter $A_{\rm in}$; they are not a certified bit-complexity implementation.
+
+Bisect the longest side of each rectangular region $C$ down to single sites. Let $n=|C|$, $H_C=H_{C_1}+H_{C_2}+\sum_j h_j O_j$, where the cut terms are site-factorized directed hopping operators including their Jordan--Wigner parity strings, and $\|O_j\|\le1$. Write $S_C=\sum_j|h_j|$ and $B_C=\beta S_C$. The contiguous recursive mode ordering makes each even child Hamiltonian act on its own tensor factor. The two possible cut planes have total area at most $2n^{2/3}$, so $B_C\le8\beta t_{\max}n^{2/3}$. A child has at most $2n/3$ sites. Thus a depth-$d$ bound is
+\begin{equation}
+ b_d=8\beta t_{\max}N^{2/3}(2/3)^{2d/3},\qquad
+ \sum_{d\ge0}b_d=O(\beta t_{\max}N^{2/3}).
+\end{equation}
+The depth is $O(\log(2N))$. If $\beta=0$ the canonical dimension and uniform occupation law are explicit; henceforth $\beta>0$.
+
+For completeness, the two R22 ingredients needed here are rederived. In each parent sector, the decoupled Gibbs state is diagonal in child charges, so the cut hopping has zero expectation. The Gibbs variational principle and the operator norm bound give
+\begin{equation}
+ Z_C^0(Q)=\sum_{a+b=Q}Z_{C_1}(a)Z_{C_2}(b)
+ \le Z_C(Q)\le e^{B_C}Z_C^0(Q).\label{eq:reference}
+\end{equation}
+A query $A_C$ is a sequence of thermal factors with nonnegative durations $\tau_i$ totaling $\beta/2$, with bounded site-product insertions of definite local charge changes. Sector projectors are inserted at all intervals, and maps are extended by zero outside their initial and final sectors. Invalid charge paths give the zero map. Put $D_C=\prod_i Z_C(Q_i)^{\tau_i/\beta}$. Schatten H\"older with exponents $\beta/\tau_i$ (and infinity for insertions) gives $\|A_C\|_F\le D_C$. When cut hops are inserted, each compatible initial child charge allocation $a$ induces charges $a_i,b_i$ with $a_i+b_i=Q_i$. The maps from $a$ to $a_i$ are translations. For refined durations $d_i$, generalized H\"older gives
+\begin{align}
+ \sum_a D_1(a)^2D_2(b)^2
+ &=\sum_a\prod_i[Z_1(a_i)Z_2(b_i)]^{2d_i/\beta}\nonumber\\
+ &\le\prod_i[Z_C^0(Q_i)]^{2d_i/\beta}
+ \le D_C^2.\label{eq:alloc}
+\end{align}
+The durations combine back into the original parent intervals. Different allocations have disjoint initial child-sector supports and hence orthogonal Hilbert--Schmidt products. This remains true for rectangular maps with intermediate charge transport.
+
+Fix positive numerical normalization tables $\widehat Z_C(Q)$ having $|\log(\widehat Z_C/Z_C)|\le\zeta=1/10$. These are not assumed to be free oracles: Section~\ref{sec:tables} constructs them. For an ordinary query the exact normalized target is $L_C=A_C/\widehat D_C$ using these fixed tables. Its squared norm is at most $e^\zeta$. In the table-building root query use the alternative denominator $\sqrt{\widehat Z_C^0(Q)}$, formed from its child tables, and no own table. In both cases the squared sum of child-normalized allocation coefficients is at most $4$. Indeed, each $\widehat D/D$ lies between $e^{-\zeta/2}$ and $e^{\zeta/2}$; the analogous bound holds for the convolution reference denominator. Combining these ratios with (\ref{eq:alloc}) gives at most $e^{3\zeta}<4$. The weaker constant $4$ is used throughout. The table-building root may have norm greater than one, but its descendants are ordinary queries.
+
+\section{Unbiased recursive path estimator}
+For each thermal interval of duration $\tau$, sample an ordered Poisson path of intensity $S_C$: its length is Poisson with mean $\tau S_C$, labels have probabilities $|h_j|/S_C$, and the times are sorted uniform draws. Replace evolution between events by child reference evolution, insert $O_j$ with phase $-h_j/|h_j|$, and multiply by $e^{\tau S_C}$. If $S_C=0$ no events are used. The Duhamel expansion proves the mean identity, absolutely convergent in finite dimension. Retain all pre-existing insertions and their parity factors. The resulting normalized operator for a fixed path is
+\begin{equation}
+ e^{B_C/2}\theta\sum_a w_a L_1(a)\otimes L_2(b),
+ \quad |\theta|=1,\quad \sum_a|w_a|^2\le4.\label{eq:path}
+\end{equation}
+All coefficient weights are determined by the path and the fixed tables. Child maps are embedded in the correct tensor order.
+
+\begin{theorem}[Unbiased recursive averages]\label{thm:unbiased}
+Conditional on good fixed descendant tables and an own good table for ordinary queries, choose a desired root tolerance $0<\eta\le1/4$. At every strict descendant use the constant RMS tolerance $1/4$. For each independent sampled parent path replace every child factor in (\ref{eq:path}) by a fresh, independent recursive average in its own charge sectors. Average
+\begin{equation}
+ h_C=\lceil16e^{B_C}/\eta_C^2\rceil
+\end{equation}
+paths, with $\eta_C=\eta$ at the root and $1/4$ otherwise. Do not clip any internal estimate. At a leaf evaluate the four-dimensional query exactly. The uncapped estimator satisfies
+\begin{equation}
+ \E\widehat L_C=L_C,\qquad
+ \E\|\widehat L_C-L_C\|_F^2\le\eta_C^2.
+\end{equation}
+\end{theorem}
+\begin{proof}
+Induct on height. The leaf is exact with the selected denominator. At an ordinary child, unbiasedness and the MSE identity give
+\begin{equation}
+ \E\|\widehat L_i\|_F^2=\|L_i\|_F^2+
+ \E\|\widehat L_i-L_i\|_F^2\le e^\zeta+1/16<2.
+\end{equation}
+For every fixed parent path, child draws are independent conditional on that path, on the fixed tables and on the specified child query. Consequently $\E[\widehat L_1\otimes\widehat L_2]=L_1\otimes L_2$. Charge supports are exact for each realization, not merely in expectation. Orthogonality between allocations and independence inside each tensor product therefore yield
+\begin{align}
+ \E[\|Y_C\|_F^2\mid\text{path}]&=e^{B_C}\sum_a |w_a|^2
+ \E\|\widehat L_1(a)\|_F^2\E\|\widehat L_2(b)\|_F^2\nonumber\\
+ &\le16e^{B_C}.
+\end{align}
+This uniform second moment ensures integrability. Taking the Poisson expectation gives the exact normalized target via Duhamel. For $h_C$ independent paths, the MSE of their mean is $h_C^{-1}(\E\|Y_C\|_F^2-\|L_C\|_F^2)\le\eta_C^2$. The same bound applies to an unclipped table-building root, because the required second-moment cap concerns its ordinary children, not the root. This proves the induction. Clipping, correlated child estimates, or resampling random normalization tables within a path would invalidate this proof in general.
+\end{proof}
+
+\section{Resource bound and finite runtime cap}
+\begin{theorem}[Surface exponent without a depth multiplier]\label{thm:cost}
+In the stated arithmetic model, the unbiased recursion with a global failure cap has resource bound
+\begin{equation}
+ \exp\{O(\beta t_{\max}N^{2/3}+\log^2(2N))\}
+ \operatorname{poly}(N,\eta^{-1},\log(1/\delta),A_{\rm in},r),\label{eq:cost}
+\end{equation}
+where $r$ is the input insertion count and $\delta$ bounds the cap failure probability. The root precision contributes only a polynomial factor. The uncapped estimator obeys Theorem~\ref{thm:unbiased}; the capped version couples to it except on an event of probability at most $\delta$.
+\end{theorem}
+\begin{proof}
+At a node of size $n$ there are at most $(n+1)^2$ initial allocations. Each path contributes a sum of at most this many tensor products of child trees. If $L_C$ counts stored nodes, it obeys $L_C\le1+h_C(n+1)^2(L_1+L_2)$ using the largest child size over queries. With constant descendant tolerance, the log of the number of factors along a branch is bounded by
+\begin{equation}
+ \sum_d[b_d+2\log(n_d+1)+O(1)]+2\log(1/\eta)
+ =O(\beta t_{\max}N^{2/3}+\log^2(2N)+\log(1/\eta)).
+\end{equation}
+The total number of stored nodes and Poisson path draws is bounded by a deterministic integer $J$ with this logarithmic bound. One can use the explicit product of levelwise maxima to compute such a $J$. A path's total event count across the query intervals is Poisson with mean $B_C/2\le b_0/2$, even conditional on preceding paths. Set a common cap
+\begin{equation}
+ K=\left\lceil e^2 b_0/2+\log(J/\delta)+2\right\rceil.
+\end{equation}
+For $k\ge e^2 b_0/2$ the Poisson Chernoff bound is at most $e^{-k}$. A union bound over the adaptive path draws proves the claim. On overflow abort the entire query with a flagged failure; do not substitute a zero path inside the recursion. This distinction avoids a bias repeated at each ancestor. Each retained insertion list has length at most $r+O(K\log(2N))$ on a branch. For implementation one can sample the total count first, then place events into intervals according to their durations, which avoids any unbounded generation before checking the cap. Polynomial bookkeeping handles charges and times.
+
+Compute inner products of two trees recursively: inner products of aligned tensor products factor, and inner products of sums expand over pairs of stored terms. Memoization on pairs of nodes is polynomial in $J$, with zero returned for incompatible charge supports. Pinning occupation labels inserts local projectors at leaves and uses the same recurrence. A fixed polynomial in $J$ has the exponent in (\ref{eq:cost}). This is an arithmetic bound; it does not use finite floating-point cancellation as an exact equality.
+\end{proof}
+
+\section{Counting and positive Gibbs sampling without free tables}\label{sec:tables}
+\begin{theorem}[Counting and sampling]\label{thm:count}
+Canonical relative counting with failure probability $\delta$, positive joint boundary occupation sampling to TV error $\varepsilon$, and physical occupation marginal sampling admit (\ref{eq:cost}), with $\eta$ proportional to $\varepsilon$. All constant-accuracy normalization tables can be constructed within that bound.
+\end{theorem}
+\begin{proof}
+At single-site leaves compute all sectors directly. At each nonleaf, with good child tables fixed, apply Theorem~\ref{thm:unbiased} to a plain half-amplitude divided by $\sqrt{\widehat Z_C^0(Q)}$. Its squared exact norm is $Z_C(Q)/\widehat Z_C^0(Q)\ge e^{-\zeta}$ by (\ref{eq:reference}). Use root RMS $1/200$. Markov bounds the probability that norm error exceeds $1/50$ by $1/16$. Add an independently budgeted cap failure of at most $1/16$. On the good event the log of the computed squared norm differs from the exact log by less than $1/10$ (since the true norm is at least $e^{-1/20}$). Multiply by the positive reference denominator squared. Use a median of independent repetitions, with a positive fallback on flagged or zero output. The median has log error at most $\zeta$ with probability $1-O(e^{-c k})$ for $k$ repetitions and a universal $c>0$. At most $2N(N+1)^2$ sector table entries are needed; a bottom-up union bound, conditioning at each step on good prior tables, gives overall failure probability at most $\delta/2$. The polynomial number of tables and logarithmic amplification preserve (\ref{eq:cost}).
+
+For the desired sector use the own good table. The exact target has norm at least $e^{-\zeta/2}$, so taking root RMS $\varepsilon/32$ and a norm-error threshold $\varepsilon/8$ gives success probability at least $15/16$ before the cap. The squared norm then has relative error below $\varepsilon$ for $0<\varepsilon<1/4$. Multiply by the table value; median amplify as above. Exact evaluation of the positive tree norm uses pair contractions, not a signed estimate of a norm.
+
+Let $A=e^{-\beta H/2}$ on the sector, $Z=\|A\|_F^2$ and $L=A/\sqrt{\widehat Z}$. Define the exact joint law $p(x,y)=|A_{xy}|^2/Z$. A realized nonzero tree $X$ defines $p_X(x,y)=|X_{xy}|^2/\|X\|_F^2$, sampled by successively pinning row and column occupation labels via the pair contraction. For nonzero $X$, normalized vector distance is at most $2\|X-L\|_F/\|L\|_F$. The TV distance of measurement probabilities is no greater than this distance, by Cauchy--Schwarz. Use any fixed valid-sector pair on zero or abort; the error bound with distance capped at one still applies to zero. Taking expectations gives TV at most $2e^{\zeta/2}\eta$ plus table and cap failure probabilities. Choose these three tolerances to sum to less than $\varepsilon$. The row marginal of $p$ is exactly $\langle x|e^{-\beta H}|x\rangle/Z$. A new tree and new randomness per draw give independent samples conditional on a fixed table. Unconditional independence is obtained by regenerating table preprocessing for each draw if required; its cost is already within the bound. Grand-canonical counting follows by summing positive canonical estimates, with union-bound confidence allocation; the corresponding occupation law can be obtained by selecting a sector using its estimated weight. This does not approximate the original joint HS coordinates.
+\end{proof}
+
+\paragraph{Integrated coupling-remainder law.} For $H_s=H_0+sT$ with cut restoration $T$, (\ref{eq:reference}) gives $Z'(0)=0$. Differentiating twice and using trace cyclicity proves
+\begin{equation}
+ Z(1)=Z(0)+\beta^2\int_0^1\!\int_0^1(1-s)
+ \|e^{-\beta(1-u)H_s/2}T e^{-\beta uH_s/2}\|_F^2\,du\,ds.
+\end{equation}
+Convexity implies $Z(s)\le Z(1)$. If $S=\sum_j|h_j|>0$, use the normalized two-interval query with insertion $T/S$, evaluated by a weighted sum of individual site-product queries. Its RMS error is at most $\eta$ by the triangle inequality; its exact squared norm with a good table is at most $e^\zeta$. The expected absolute error in its squared norm is at most $2e^{\zeta/2}\eta+\eta^2$, by Cauchy--Schwarz. Relative to the proposal consisting of half atom and half uniform square, the exact density is bounded by $C=2\max(1,\beta^2S^2)$. Estimate its numerator using the positive tree squared norm, use the counting theorem for its denominator, and clip the final density to $[0,C]$ (not the recursive child estimates). On good denominator and table events the integrated expected absolute density error is $O(C(\eta+\eta^2+\text{relative counting error}))$; on failure events clipping costs at most $2C$ times their probability. With all tolerances $O(\varepsilon/(1+C))$, rejection against $C$ gives the normalized mean density within $O(\varepsilon)$ in TV. Acceptance is at least $(1-O(\varepsilon))/C$; cap the number of trials at $O(C\log(1/\varepsilon))$, adjusting constants to achieve the desired error. If the denominator is reused, handle its failure probability separately. If $S=0$ sample only the atom. This is an integrated approximation, not a relative oracle for each vanishingly small kernel. It is an analytic extension, not an executed full Kubo sampler. Continuous sampling uses ideal randomness; for finite grids the corresponding bin probabilities, not atomic versus continuous TV, must be compared.
+
+\section{Polynomial subfamilies and the remaining boundary obstruction}
+\begin{corollary}[Grand-canonical hierarchical cut budget]
+If a balanced binary separator tree of depth $O(\log N)$ has $\max_{\rm branch}\sum_C B_C=O(\log N)$, then the same recursion without charge projection gives grand-canonical relative counting and occupation sampling in polynomial arithmetic time for fixed numerical input scales. This includes nonzero but nonuniform hierarchical couplings in three dimensions.
+\end{corollary}
+\begin{proof}
+Without projectors there are no charge allocations. For every query the normalizer is $\sqrt{Z_C}$, independent of the duration list. The decoupled trace comparison holds by child charge conservation and gives $Z_C\ge Z_1Z_2$. The single coefficient in the path identity obeys the same bound as before, and the same unbiased proof applies. The log of the tree-size bound is now $O(\sum_C B_C+\log N+\log(1/\eta))$; there is no $\sum_d\log(n_d+1)$ term. The table and cap construction applies with one table entry per node. For an explicit fully connected nearest-neighbor family, assign each undirected edge to the unique separator node at which its endpoints first lie in different children. At each node with $m_C$ such edges, set every spin hopping magnitude to $t_0/m_C$ (if $m_C>0$). Then $S_C\le4t_0$ at all nodes, every physical nearest-neighbor edge is nonzero, and arbitrary phases and local interactions are allowed. Fixed $\beta t_0$ gives the claimed path budget. The largest-cut hoppings shrink with volume; this is not a uniform fixed-hopping thermodynamic limit.
+\end{proof}
+
+\begin{lemma}[Balanced cut lower bound for a uniform cubic torus]
+On the $L\times L\times L$ periodic nearest-neighbor lattice ($L\ge3$, $N=L^3$), every subset $A$ with $|A|,|A^c|\ge N/3$ has at least $N^{2/3}/9$ undirected cut edges. Thus a uniform nonzero hopping magnitude $t$ for both spins gives $B_C\ge(4/9)\beta tN^{2/3}$ at any such first cut in the directed-hop decomposition.
+\end{lemma}
+\begin{proof}
+For every ordered pair $(x,y)\in A\times A^c$, choose the path that advances in the positive direction in coordinate 1 until it reaches the destination coordinate, then does the same for coordinates 2 and 3. Each coordinate takes at most $L-1$ steps. Each path crosses a cut edge. A specified positively oriented edge in direction 1 fixes the two starting transverse coordinates; at most $L^2$ choices of initial and final first coordinates and $L^2$ of the final transverse coordinates remain. The same $L^4$ bound holds in direction 2 (fix the final first and initial third coordinate) and direction 3 (fix the final first two coordinates). Assign each pair to the first cut edge crossed. Hence $|A||A^c|\le L^4|\partial A|$, proving the weaker stated constant. Each cut edge contributes four directed spin terms of magnitude $t$. This is a geometric lower bound on the current coefficient-sum budget, not on the optimal computational complexity of the Hamiltonian.
+\end{proof}
+
+There is also a simple exact second-moment obstruction for a fixed unconditioned Poisson proposal. Take $m$ disjoint two-mode dimers, one particle in each, so the restricted hopping is $H=-t\sum_{j=1}^m X_j$ for Pauli $X$ matrices, with zero reference Hamiltonian. This is a charge-restricted solvable benchmark, not a hard uniform Hubbard instance. At half-time $a=\beta t/2$, sample Poisson events using the grouped norm-one $X_j$. The path operator is $Y=e^{am}\prod X_{j}$, hence $\|Y\|_F^2=2^m e^{2am}$ for every draw, while $Z=(2\cosh(2a))^m$. Therefore
+\begin{equation}
+ \frac{\E\|Y\|_F^2}{Z}=
+ \left(\frac{2}{1+e^{-4a}}\right)^m.
+\end{equation}
+The normalized MSE of $h$ independent path averages is exactly this ratio minus one, divided by $h$. It grows exponentially at fixed $a>0$ unless $h$ grows accordingly. The example is solved exactly by independent dimer factors, so it proves only a proposal-specific limitation. Together with the cut lower bound it identifies the remaining task: compressing the estimator or changing its reference, rather than only choosing a different balanced partition. No lower bound for all algorithms follows.
+
+\section{Second-order symmetric Trotter interface and geometry}
+\begin{theorem}[Improved large-slice threshold]
+In a fixed sector let $L=\|K_f\|+\|V\|$, $\tau=\beta/M$, and $S=e^{-\tau V/2}e^{-\tau K_f}e^{-\tau V/2}$. For $\tau L\le1/8$ and $H_M=-\tau^{-1}\log S$,
+\begin{align}
+ |\log Z_M-\log Z|&\le2(\beta L)^3/M^2,\\
+ \TV(\pi_M,\pi_\infty)&\le\sqrt2(\beta L)^{3/2}/M,
+\end{align}
+where the distributions concern physical occupation measurements.
+\end{theorem}
+\begin{proof}
+Set $x=\tau L$. The product and $e^{-\tau(K_f+V)}$ have identical Taylor coefficients through degree two, by direct multiplication of the three factors. The norm of each remainder is at most $e^x-1-x-x^2/2\le e^xx^3/6$, since the product's absolute coefficient sums are dominated by the scalar exponential. Both matrices are positive definite with smallest eigenvalue at least $e^{-x}$, the product bound following by the sandwich Rayleigh quotient. The integral representation of the matrix logarithm and the resolvent identity give $\|\log A-\log B\|\le e^x\|A-B\|$ for such matrices, by integration of $(e^{-x}+s)^{-2}$. Thus $\|\log S+\tau H\|\le e^{2x}x^3/3\le2x^3$. The variational principle bounds the log partition error by $\beta\|H_M-H\|$. Relative entropy between the two Gibbs states is at most $2\beta\|H_M-H\|$, so Pinsker and measurement contraction give the second inequality. No positivity of the original HS integrand is inferred. This improves the large-$M$ interface of R22, not the complexity of the original full finite-$M$ HS law.
+\end{proof}
+
+Gaussian fields still implement the original HS identity, whose negative example in R22 is retained. They are not the probability variables in the new boundary-square estimator. The $T^3$ geometry enters the separator estimates; the flat $\mathbb Z_2$ seam holonomy enters directed hopping phases, and noncontractible loops may have tubular solid-torus neighborhoods. Fermionic exchange and winding signs remain in every path through the CAR parity strings. There is no assumption that a M\"obius strip cancels all fermionic exchange signs. No physical device or circuit is necessary for the computational construction.
+
+\section{Validation, related work and status}
+The local regression uses Python 3.13.5, NumPy 2.3.5 and SciPy 1.17.0, seed 20261213. It reuses the independently bitwise-CAR Hamiltonian constructor of R22, but replaces clipped recursion by new unclipped child averages. On its four-site ring, $Q=(2,1)$, $\beta=0.82$, $U=(8,6,9,7)$ and $|t|=0.12$, the exact reference gives $Z=292.352004238568$. Fixed tables are deliberately perturbed in log by at most $0.09$ to test approximate normalization. The small path budgets are not the theorem's production budgets. Child budget remains two while the root budget increases:
+\begin{center}\small
+\begin{tabular}{rrrrr}\toprule
+Root budget & Batches & Mean MSE & Mean occupation TV & Max. tree nodes\\\midrule
+4&32&0.20871415&0.19515978&413\\
+12&32&0.06992188&0.10146306&1123\\
+32&32&0.02356712&0.07333058&2637\\\bottomrule
+\end{tabular}
+\end{center}
+There were 32,912 sampled recursive paths. Maximum allocation square sum was 1.086466, below the proven conservative cap four; maximum paired-contraction error against dense evaluation was $6.33\times10^{-15}$. Empirical means do not prove unbiasedness; that is the conditional expectation induction above.
+
+A separate two-site test with $Q=(1,1)$, $\beta=0.8$, $U=(7,9)$ and $t=0.08$ directly computes the exact finite-dimensional path second moment (numerically, not by intervals). For $H_0$ diagonal in this sector, the replica generator is
+\begin{equation}
+ -\overline H_0\otimes I-I\otimes H_0
+ +\sum_j|h_j|\overline O_j\otimes O_j+S I.
+\end{equation}
+Exponentiating it for time $\beta/2$ and summing the diagonal-pair row and column indices yields $\E\|Y\|_F^2$ after division by $Z$. The result is 1.15846459, versus the theorem cap 20.66804365. At the prescribed root budget $h=331$ for $\eta=1/4$ (exact children), 32 batches used 10,592 paths. The predicted MSE is 0.000478745; empirical MSE is 0.000369102. Maximum observed RMS error was 0.039955. These are finite tests; full bottom-up production tables with capped worst-case runtime were not run. A three-site Strang test at $M=32,64,128,256$ passes both inequalities; log error decreases from $3.876\times10^{-5}$ to $6.058\times10^{-7}$, and occupation TV from $1.393\times10^{-5}$ to $2.179\times10^{-7}$. All new arithmetic is ordinary local Python numerical computation, without a new GitHub specialist run or Deepnote use.
+
+The general NP-hard sign-problem result of Troyer and Wiese~\cite{troyer} does not by itself prove hardness for the fixed uniform Hubbard family. A recent preprint by Guo et al. (9 December 2026) reports subexponential-time, polynomial-space equilibrium algorithms on arbitrary graphs~\cite{guo}; our separate argument uses geometric separators and explicit charge-resolved boundary sampling. We do not claim literature priority, comparative practical speed, or polynomial memory. The recent preprint is cited as related work, not a premise for the proof.
+\begin{center}\small
+\begin{tabular}{p{88mm}p{57mm}}\toprule
+Obligation & R23 status\\\midrule
+Unbiased child averages, conditional variance, cap & proved in arithmetic model\\
+Relative counting and positive Gibbs occupation sampling & surface exponent improved\\
+Integrated coupling-remainder law & same bound, analytic\\
+Hierarchical weak-cut grand-canonical families & polynomial, stated scope\\
+Second-order Trotter interface & proved for stated threshold\\
+Uniform cubic torus cut budget and dimer proposal variance & rigorous restricted obstruction\\
+Unrestricted low-temperature finite-density polynomial time & OPEN\\
+Original doped full HS nonnegativity & false in R22 witness family\\
+Finite-bit implementation, production-scale and historical proof audit & not performed\\\bottomrule
+\end{tabular}
+\end{center}
+The result strengthens the R22 arithmetic upper bound, but $\exp(O(N^{2/3}))$ remains subexponential rather than polynomial. The full research goal therefore cannot be declared closed.
+\begin{thebibliography}{9}
+\bibitem{troyer} M. Troyer and U.-J. Wiese, Computational Complexity and Fundamental Limitations to Fermionic Quantum Monte Carlo Simulations, Phys. Rev. Lett. \textbf{94}, 170201 (2005). \href{https://doi.org/10.1103/PhysRevLett.94.170201}{doi:10.1103/PhysRevLett.94.170201}.
+\bibitem{guo} N. Guo, B. Cheng, P. Rebentrost and F. Pan, Classical algorithms for quantum many-body systems in equilibrium, preprint, 9 December 2026. \href{https://arxiv.org/abs/2612.15446}{arXiv:2612.15446}.
+\end{thebibliography}
+\end{document}

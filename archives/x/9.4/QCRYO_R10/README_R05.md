@@ -1,0 +1,5 @@
+# QCRYO R05 cumulative research package
+
+Single authority: `QCRYO_R05.pdf` (A4, 50 pages), source `QCRYO_R05.tex`. Contains all inherited R01–R04 mathematics, source figures, simulation and data, plus R05 proofs, exact fixed decoder, all-word on/off interval estimate, graph schedule, circuit candidate and updated full-rate thermal ledger. See STATUS.md for evidence levels. No experimental or remote solver results are claimed.
+
+Run `bash run_r05.sh` to reproduce new calculations from the preserved R04 data. Earlier scripts `run_r03.sh`, `run_r04.sh` and initial scripts reproduce their respective evidence. Install listed requirements in a dedicated environment; Python 3.13.5, NumPy 2.3.5, SciPy 1.17.0 used in R05. Verify original archive before running scripts: `sha256sum -c SHA256SUMS.txt` (running scripts may update generated files). Compile `pdflatex -interaction=nonstopmode -halt-on-error QCRYO_R05.tex` twice. No separate supplement or old standalone PDF is shipped. The scientific scope remains NOT CLOSED.

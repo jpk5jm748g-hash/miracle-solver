@@ -1,0 +1,67 @@
+name: Standard passive RLC transient benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/standard-ngspice-rlc.yml'
+permissions:
+  contents: read
+jobs:
+  transient:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install circuit solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ngspice python3-numpy python3-scipy
+          ngspice --version
+      - name: Textbook parallel capacitor and two series RL branches
+        run: |
+          mkdir -p output
+          cd output
+          /usr/bin/python3 - <<'PY'
+          import numpy as np, scipy, json, subprocess, pathlib
+          from scipy.linalg import expm
+          C,L1,L2,R1,R2,Rp=22e-9,220e-6,47e-6,15.,75.,10000.
+          A=np.array([[-1/(Rp*C),-1/C,-1/C],[1/L1,-R1/L1,0],[1/L2,0,-R2/L2]])
+          rows=[]
+          for step in (2e-8,1e-8,5e-9):
+              tag=str(int(step*1e9))
+              deck=f"""Generic passive RLC transient
+          C1 n 0 {C} ic=1
+          Rp n 0 {Rp}
+          R1 n a {R1}
+          L1 a 0 {L1} ic=0
+          R2 n b {R2}
+          L2 b 0 {L2} ic=0
+          .options reltol=1e-9 abstol=1e-12 vntol=1e-10 method=gear maxord=2
+          .control
+          set wr_singlescale
+          set numdgt=15
+          tran {step} 30u 0 {step} uic
+          wrdata trace_{tag}.dat v(n) i(L1) i(L2)
+          quit
+          .endc
+          .end
+          """
+              path=pathlib.Path(f"benchmark_{tag}.cir")
+              path.write_text(deck)
+              p=subprocess.run(["ngspice","-b",str(path)],capture_output=True,text=True)
+              pathlib.Path(f"ngspice_{tag}.log").write_text(p.stdout+p.stderr)
+              assert p.returncode==0
+              data=np.loadtxt(f"trace_{tag}.dat")
+              assert data.shape[1]==4 and np.isfinite(data).all()
+              t=data[:,0]; y=data[:,1:]
+              ref=np.array([expm(A*ti)[:,0] for ti in t])
+              w=np.sqrt([C,L1,L2])
+              err=float(np.max(np.linalg.norm((y-ref)*w,axis=1))/np.sqrt(C))
+              assert err<2e-3
+              rows.append(dict(max_step_s=step, samples=len(t),relative_energy_norm_error=err))
+          print("RLC_RESULT",json.dumps(rows), "scipy",scipy.__version__)
+          pathlib.Path("result.json").write_text(json.dumps(rows,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standard-ngspice-rlc
+          path: output/
+          retention-days: 14

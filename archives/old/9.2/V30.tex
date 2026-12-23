@@ -1,0 +1,134 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=19mm]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,array,hyperref,xcolor}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\title{Four-Geometry Silicon Spin Quantum Computing, V30:\\ Dimensioned Reference Design, Multiorbital Simulation, and Fault-Aware Circuit Revision}
+\author{Han Jae Jun\\ Chungnam National University}
+\date{3 December 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+We specify and numerically investigate a double-dot silicon spin-qubit reference tile and its error-correction architecture. A layered Fourier electrostatic model is coupled to finite-difference effective-mass orbitals, softened Coulomb integrals, and two-electron configuration interaction (CI). A two-orbital truncation predicts an incorrect exchange sign relative to larger CI spaces; its apparently high-fidelity pulse is therefore rejected. A revised sampled voltage waveform is simulated in increasingly large snapshot subspaces of a 24-orbital CI model. A routed six-site syndrome circuit fails single-fault injection; an abstract verified-cat replacement passes all 3,616 enumerated single-Pauli-fault cases. These are numerical and abstract circuit results, not fabrication, atomistic, or unconditional 100\% fidelity certificates. The remaining model and implementation gaps are explicitly retained.
+\end{abstract}
+\section{Design provenance and scope}
+The 90 nm pitch, 8 nm Si well and 30 nm SiGe spacer are informed by a demonstrated silicon processor \cite{philips}. Other geometry, voltages, dielectric parameters, circuit values and noise are selected benchmark inputs. The surface electrode map is an ideal Dirichlet boundary, not a foundry gate stack; the lower grounded plane is a numerical boundary. The model does not assert a self-consistent two-electron occupation, measured valley splitting, absolute voltage threshold, or a fabrication-ready layout. The initial design is given in Fig.~\ref{initial}. The revised waveform and circuit requirements follow the numerical and fault audits. An elementary double-dot tile is simulated, not the electrostatics of the complete register. Source data and all executed numerical procedures accompany this paper.
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}\toprule
+Parameter & Reference value\\\midrule
+Plungers and barrier patches & $44\times72$, $40\times72$ nm$^2$\\
+Top-plane periodic cell; orbital box & $480\times320$; $260\times160$ nm$^2$\\
+Oxide / spacer / well / buffer & $5/30/8/117$ nm\\
+Relative dielectric constants & $9/13/11.7/13$\\
+Well-plane depth; effective mass & 39 nm; $0.19m_e$\\
+Plunger bias; temperature; field & 120 mV; 50 mK; 0.5 T\\
+Assumed valley splitting & 0.20 meV\\
+Coulomb softening length & 4 nm\\
+Barrier control RC & $50\,\Omega$, 2 pF\\
+\bottomrule\end{tabular}
+\end{center}
+\textbf{Evidence convention.} Algebraic identities and finite enumerations are distinguished from floating-point convergence diagnostics. No spatial mesh, CI truncation or physical parameter uncertainty is certified by an interval bound here. Literature values establish plausibility, not verification of the proposed device.
+\clearpage
+\begin{figure}[p]\centering\includegraphics[width=.97\textwidth,height=.89\textheight,keepaspectratio]{BLUEPRINT.pdf}\caption{Initial dimensioned tile and control blocks, drawn before simulation. The six-site linear module and initial DAC specification are superseded by the revised design after the fault and waveform audits.}\label{initial}\end{figure}
+\clearpage
+\section{Layered electrostatics and orbital calculation}
+For charge-free dielectric layers, $\nabla\cdot(\epsilon\nabla V)=0$. For each lateral Fourier wavevector $k$ the potential and normal displacement are continuous, with $V_k''=|k|^2 V_k$ within a layer. The top surface has patch voltages and zero background, and the lower plane at depth 160 nm is grounded. Writing $Y=-\epsilon V'_k/V_k$ and $v=\epsilon |k|$, the input admittance of a layer of thickness $d$ is
+\begin{equation}Y_{\rm in}=v\frac{Y_{\rm out}+v\tanh(|k|d)}{v+Y_{\rm out}\tanh(|k|d)}.\end{equation}
+A grounded terminating boundary gives $Y_{\rm in}=v\coth(|k|d)$. The zero Fourier mode follows the series dielectric resistance $\sum d/\epsilon$. These relations follow by matching the two exponential solutions at the interfaces; they are exact for the specified periodic layered boundary problem. The top gate mask is cell-area averaged and sampled on a 2 nm grid.
+
+The in-plane effective-mass operator is
+\begin{equation}h=-\frac{\hbar^2}{2m^*}\Delta_{xy}-eV(x,y,z_{\rm well}),\end{equation}
+with Dirichlet boundary on the orbital box. Central differences and sparse eigenvalue calculations provide the lowest orbitals. Two localized orbitals are obtained by diagonalizing the position operator projected on the lowest two-dimensional eigenspace. In a fixed orbital gauge, the projected Coulomb tensor is
+\begin{equation}C_{prqs}=\iint w_p(x)w_r(x)\frac{e^2}{4\pi\epsilon_0\epsilon_r\sqrt{|x-y|^2+a^2}}w_q(y)w_s(y)\,dx\,dy.\end{equation}
+Discrete quadrature and zero-padded convolution evaluate this expression. The softened homogeneous interaction is a modeling choice, not a multilayer Green function or a self-consistent Poisson--Schr\"odinger calculation.
+
+\begin{center}\small\begin{tabular}{@{}rrrrrr@{}}\toprule
+Mesh (nm)& $t$ (meV)& $U$ (meV)& $V$ (meV)& orbital gap (meV)& separation (nm)\\\midrule
+4& .030229& 9.18824 & 2.04897 &1.52766&62.7554\\
+3& .030622&9.15878&2.05328&1.52665&62.6567\\
+2& .030416&9.14722&2.05187&1.53229&62.6926\\\bottomrule\end{tabular}\end{center}
+Values are at a 45 mV barrier. The exact 4 nm Coulomb entries are in \texttt{results.json}; rounded entries are displayed. The eigenpair residuals at the finest sampled mesh are of order $10^{-12}$ meV. Such residuals are for the discrete matrix only. Thirty-seven barrier voltages from $-25$ to 65 mV are sampled. The frozen-orbital virtual-gate Jacobian has condition number 71.64 at 45 mV; its rows represent detuning, tunneling and common energy. This is a local derivative, not a global invertibility or experimentally calibrated transfer certificate.
+\begin{figure}[h]\centering\includegraphics[width=.94\textwidth]{SIMULATION.pdf}\caption{Initial orbital and pulse simulation. The bottom-right waveform and two-orbital dynamics are exploratory, superseded by the revised pulse.}\end{figure}
+\clearpage
+\section{A detected multiorbital failure and corrective CI model}
+For two orbitals and four spin--valley flavors, the full two-electron sector has dimension $\binom{8}{2}=28$. All projected one-body and Coulomb tensor elements enter
+\begin{equation}H=\sum_{prf}h_{pr}c^\dagger_{pf}c_{rf}+\frac12\sum_{prqsf g}C_{prqs}c^\dagger_{pf}c^\dagger_{qg}c_{sg}c_{rf}+H_v.\end{equation}
+The Fock implementation uses determinant signs and includes a nominal valley energy. A spin-independent common Zeeman rotation is removed in the rotating frame. The nominal two-orbital pulse gives a very small numerical leakage, but fails the multiorbital consistency test below. Its fidelity is not a valid performance estimate for the larger model.
+
+For the lower-valley sector, retain $n$ spatial orbitals. The ordered opposite-spin product space has dimension $n^2$ and is separated into spatially symmetric (spin singlet) and antisymmetric (spin triplet) sectors of dimensions $n(n+1)/2$ and $n(n-1)/2$. The matrix is the full projected two-body operator, not a fitted exchange formula. At 45 mV with 2 nm orbital grid:
+\begin{center}\begin{tabular}{@{}rrr@{}}\toprule
+Spatial orbitals & $E_T-E_S$ ($\mu$eV) & Lowest singlet gap (meV)\\\midrule
+2 & -16.019589 & 7.07933\\
+4 & -0.668916 & 2.24362\\
+6 & -0.659744 & 2.24315\\
+8 & 0.062159 & 2.10585\\
+10 & 0.029945 & 2.08310\\
+12 & 0.045416 & 2.08271\\
+16 & 0.043362 & 2.08184\\
+20 & 0.043577 & 2.08181\\
+24 & 0.044057 & 2.08180\\\bottomrule\end{tabular}\end{center}
+The sign reversal is decisive: the two-orbital approximation must not be used as a physical gate certificate. The 24-orbital result is itself not an interval enclosure of the continuum. The larger basis is used for the redesign, with a lower-valley, dressed-spin encoding and an idle bias of 25 mV. The idle singlet and triplet orbital eigenstates define the computational isometry; this is not the original arbitrary-valley spin-only gate. Preparation of that encoding and control of arbitrary valley states remain distinct obligations.
+\section{Revised sampled gate and residual audit}
+The full 24-orbital CI matrices are assembled in a fixed basis at 45 mV. Thus no moving-basis connection is omitted in this fixed finite model. Their dependence on barrier voltage is affine, $H(b)=A+(b-b_0)B$. The reference pulse has 25 mV idle, 55.01 mV peak, 1.5 ns rise and fall, 4.1 ns plateau and 0.8 ns settling, totaling 7.9 ns. A 12-bit model AWG at 10 GS/s produces 79 held commands with span 0.2 V. The exact first-order circuit solution on sample $j$ is
+\begin{equation}v(t)=c_j+(v_j-c_j)e^{-t/(RC)},\qquad c_j^*=\frac{v_{j+1}^{\rm des}-e^{-h/(RC)}v_j^{\rm des}}{1-e^{-h/(RC)}}.\end{equation}
+Commands are quantized; actual voltage is propagated, including settling. A list of all commands and an independent RC netlist are included. No external SPICE simulation is claimed. The final electrode voltage differs from the ideal idle by approximately 6.1 $\mu$V.
+
+The time evolution uses fixed snapshot spaces formed from correlated eigenvectors at seven reference voltages, and unitary fourth-order commutator-free Magnus products with two Gauss nodes. For $H_\pm$ at the earlier and later nodes of a substep, the two exponentials use coefficients $(3\pm2\sqrt3)/12$ (sum $1/2$ in each exponential); the earlier-weighted exponential acts first. The exact exponentials of the reduced Hermitian matrices are evaluated by diagonalization. Numerical comparisons include increased snapshot ranks and decreased substeps, as well as an exploratory adaptive ODE calculation stopped after four completed cases. Neither solver's local tolerance is a global interval proof.
+\clearpage
+\section{Numerical gate results and what they do not certify}
+For singlet and triplet survival amplitudes $a_S,a_T$, with the target $P_T+iP_S$, put $c=a_S/i$ and $d=a_T$. The average pure-state fidelity, counting loss outside the intended logical output, is
+\begin{equation} F_{\rm avg}=\frac{|c|^2+3|d|^2+|c+3d|^2}{20}.\end{equation}
+This follows from the Haar second moment in dimension four, with triplet multiplicity three. The maximum leakage equals $1-\min(|a_S|^2,|a_T|^2)$ in this spin-symmetric model. The reference target is a relative phase, so a common phase is immaterial.
+\begin{center}\small\begin{tabular}{@{}rrrrr@{}}\toprule
+States/bias& Substeps/sample& $F_{\rm avg}$& Max. leakage& Phase error (rad)\\\midrule
+6&64&0.999992519&$7.73\times10^{-6}$&$-8.930\times10^{-4}$\\
+10&64&0.999992261&$8.10\times10^{-6}$&$-8.931\times10^{-4}$\\
+10&128&0.999998972&$9.65\times10^{-7}$&$-8.938\times10^{-4}$\\
+16&128&0.999998931&$1.02\times10^{-6}$&$-8.938\times10^{-4}$\\\bottomrule\end{tabular}\end{center}
+The last row has a numerical worst-input fidelity lower estimate 0.999998819 within its propagated reduced model. The converging results are encouraging, but the residual action diagnostic is approximately 0.145 (singlet) and 0.134 (triplet), not a sufficiently small certificate. More precisely, for a fixed orthogonal reduction $W$ and normalized solution $y(t)$ of the reduced Schr\"odinger equation, Duhamel's identity gives
+\begin{equation}\|U(T)Wy(0)-Wy(T)\|\le\frac1\hbar\int_0^T\|(I-WW^\dagger)H(t)Wy(t)\|\,dt.\end{equation}
+The identity is obtained by differentiating $U(T,t)Wy(t)$. Sampled residual quadrature is not an upper enclosure of the integral. Time-integration error, the initial full-space eigenvector mismatch, spatial mesh and CI truncation remain unbounded. Thus the displayed digits are numerical outputs, not certified digits of a physical fidelity. A smaller stress model with $\pm10\,\mu$V offset gives average fidelities 0.99998961 and 0.99997845; those tests do not enclose a continuous uncertainty interval. The rejected 28-state results included a phenomenological valley-mixing perturbation; the revised lower-valley model does not establish robustness to that perturbation.
+\begin{figure}[h]\centering\includegraphics[width=.96\textwidth]{FINAL_SIMULATION.pdf}\caption{Corrected CI exchange, sampled waveform, numerical convergence and spin-drive selectivity.}\end{figure}
+\clearpage
+\section{Single-spin drive, readout, initialization, and noise}
+The nominal Gaussian drive in a rotating-wave two-level model has peak Rabi frequency 5 MHz and area $\pi$ over $[-4\sigma,4\sigma]$. It yields a resonant transition probability numerically close to one. At 20 MHz detuning the computed spectator transition probability is $1.01\times10^{-7}$, but its residual relative phase is $-0.2803$ rad even after removal of free precession. Therefore small population transfer alone is not a crosstalk certificate: calibrated virtual-$Z$ compensation and independent field/control extraction are required. These are phenomenological RWA results, not a micromagnet simulation.
+
+The reference lumped readout tank has $L=390$ nH, $C=1$ pF, assumed $Q=25$: $f_0=(2\pi\sqrt{LC})^{-1}=254.852$ MHz and amplitude ringdown $Q/(\pi f_0)=31.22$ ns. For a one-sided white-current-noise amplitude density $i_n=2$ pA/$\sqrt{\mathrm{Hz}}$ and boxcar integration time $T_m=10\,\mu$s, $\sigma_I=i_n/\sqrt{2T_m}$. Equal-prior Gaussian discrimination of contrast $\Delta I$ has error
+\begin{equation}p_{\rm ro}=\frac12\operatorname{erfc}\left(\frac{\Delta I}{2\sqrt2\sigma_I}\right).\end{equation}
+The initial 1 nA contrast gives error 0.131776. A 0.001 target requires at least 2.764 nA contrast, or 76.40 $\mu$s at the initial contrast. The revised target is 3 nA and 10 $\mu$s, giving modeled error $3.9812\times10^{-4}$. This is a specification, not a demonstrated sensor response; spin-to-charge conversion, amplifier saturation, relaxation and nonwhite noise have not been extracted.
+
+The assumed 0.2 meV valley splitting and 0.5 T field at 50 mK give two-level thermal excited fractions $6.93\times10^{-21}$ (valley) and $1.46\times10^{-6}$ (spin). These require thermal equilibrium, not a proven reset time. With assumed $T_1=1$ ms and $T_\phi=20\,\mu$s, a separate illustrative independent Markov model gives $p_1=7.90\times10^{-6}$ and $p_Z=1.975\times10^{-4}$ over 7.9 ns. For an ideal two-spin gate followed by two independent amplitude-damping-plus-dephasing channels, $F_e=(2-p_1+2\sqrt{1-p_1}(1-2p_Z))/4$ per spin and $F_{\rm avg}=(4F_e^2+1)/5=0.999677776$. This is not a measured noise model or a simulation of the joint driven open system.
+\section{Fault injection rejects the original routed circuit}
+The five-qubit code stabilizers are $XZZXI,IXZZX,XIXZZ,ZXIXZ$ \cite{laflamme,kl}. A sixth reusable ancilla is moved along a line by adjacent SWAPs, applies controlled Pauli operations, and returns. The 16 correctable input Pauli errors, three encoded test states and four syndrome measurements give 192 ideal state checks, all matching the desired state. One full syndrome extraction contains 32 SWAPs and 16 controlled Pauli gates. The identity $G^2=\mathrm{SWAP}$ and $\mathrm{CZ}=(S^\dagger\otimes S^\dagger)G Z_1GZ_1$ for $G=P_T+iP_S$ yield 96 elementary exchange pulses for one extraction, ignoring single-spin rotations. However, 312 of 720 single nonidentity two-qubit Pauli faults at the abstract Clifford locations leave errors outside the correctable cosets. The original circuit is not fault tolerant under this fault model and is rejected. An independent enumeration of 1,024 iid data Pauli patterns at total per-site probability $10^{-3}$ gives ideal-recovery failure $9.97779555\times10^{-6}$; this favorable ideal-memory number does not validate the routed recovery.
+\clearpage
+\section{Verified-cat revision: a finite one-fault certificate}
+Use a four-qubit cat state for each weight-four stabilizer. Prepare with a Hadamard and three CNOTs, then test the three adjacent cat $ZZ$ parities with a fresh verifier each time. Reject and retry before any data interaction if a parity test fails. Each accepted cat qubit controls exactly one of the four data Pauli operations; measure all cat qubits in the $X$ basis and take their parity. Execute four full syndrome rounds and select the first pair of consecutive identical full syndromes; apply its recovery as an ideal Pauli-frame update.
+
+\textbf{Fault model and certificate.} The finite check propagates binary symplectic Pauli labels through all abstract Clifford gates and preparations, with readout flips on measurement. A single fault is inserted after the enumerated preparation or gate, or before measurement. If a cat is rejected, the retry is fault free in the one-fault model. The two required cases tested are (i) one of 16 correctable input errors with no fault, and (ii) a clean input with exactly one of the enumerated faults. The stabilizer group and all its cosets with weight-zero or weight-one representatives are generated exactly. Case (i) returns a stabilizer; case (ii) returns a member of a correctable coset. All 3,616 enumerated faults pass, with 1,648 rejected-cat retries. The one-fault intuition is that a single preparation fault producing a nonuniform cat X error is detected by a parity check; a uniform cat X propagates the measured stabilizer itself. With an otherwise clean cat, a single verification fault can introduce at most one harmful cat X error, and each cat interacts with one data qubit. A faulty syndrome round can be bracketed by clean rounds. The executable enumeration, not this intuition alone, establishes the finite claim.
+
+The no-retry four-round schedule has 112 preparations, 16 Hadamards, 176 CNOTs, 32 CZs, 64 X measurements and 48 Z measurements. Ten reusable logical sites suffice if all required direct edges are available; alternatively dedicate five ancillas per stabilizer, giving 25 sites and 44 direct couplers. The supplied edge list specifies the abstract graph. No nearest-neighbor SWAP routing, idle faults, correlated analog faults, leakage, faulty classical decoding, or simultaneous input error and fault is included in this certificate. In particular, the graph cannot be assumed to be a manufacturable planar Si/SiGe layout. The verification does not establish a threshold for arbitrary circuits or complete physical fault tolerance.
+\section{Four-geometry correspondence and closure ledger}
+Gaussian methods enter the actual Gaussian spin pulse and the explicit white-Gaussian readout model. Independent microwave and RF reference phases may be represented on $T^3$; the spatial electrostatic computation uses $T^2$ periodic lateral boundary conditions, not a fictitious third spatial period. The exchange involution underlying the singlet/triplet decomposition is a $\mathbb Z_2$ symmetry, not proof of a fabricated M\"obius strip. The solid-torus idea motivates closed RF paths; here only the lumped circuit is solved, not a three-dimensional toroidal electromagnetic field. These distinctions prevent a geometric metaphor from substituting for physical verification.
+\begin{center}\small\begin{tabular}{@{}p{.09\textwidth}p{.43\textwidth}p{.39\textwidth}@{}}\toprule
+Item& New executed result& Missing final physical certificate\\\midrule
+L03& Revised sampled gate; time/projection convergence& Global resource optimum, rigorous full-space residual\\
+L04& RC response, AWG samples, Gaussian drive, virtual-gate derivative& Measured/extracted multichannel transfer and phase compensation\\
+L05& Actual two-dot multi-orbital model; graph edge list& All couplers and spectator modes in physical array\\
+L06& Layered dielectric boundary solution, orbital finite differences& Process-specific 3D self-consistency and boundary convergence\\
+L07& Multiorbital exchange sign correction& Atomistic valley/orbital and Coulomb convergence\\
+L08& Dressed-spin exchange and RWA rotation models& Full arbitrary-valley control and physical generators\\
+L09& Readout target, exact one-fault abstract circuit audit& Physical reset, readout and fault-tolerant routing, full noisy channel\\\bottomrule\end{tabular}\end{center}
+\clearpage
+\begin{figure}[p]\centering\includegraphics[width=.97\textwidth,height=.89\textheight,keepaspectratio]{FINAL_BLUEPRINT.pdf}\caption{Revised drive, readout specification and verified-cat connectivity requirements. This is an abstract coupler netlist, not a solved physical gate layout.}\end{figure}
+\clearpage
+\section{Reproducibility and final status}
+The canonical V29 archive contains 192 pages; its six recorded SHA-256 entries and CRC pass. V30 appends only this new manuscript. The archive includes the latest cumulative PDF, current LaTeX and necessary figures, the benchmark design, circuit graph, waveform, Python scripts, numerical data and logs. Old papers are not recompiled. The 55 new sanity/regression checks include matrix Hermiticity, layered boundary conditions, the truncation counterexample, waveform bounds, and the finite circuit results. They are not a count of newly proved mathematical theorems. An exploratory adaptive ODE run was deliberately stopped after four completed cases; its log and partial data are retained, rather than reported as a finished sweep. The snapshot computation initially encountered a JSON serialization failure after calculating all results; the calculated log was recovered and the serializer corrected. Independent numerical executions are expected to agree within discretization and floating-point tolerances, not necessarily byte-for-byte. The computations used local NumPy/SciPy and elementary exact Pauli propagation. No GitHub, Deepnote, external TCAD, SPICE or atomistic solver execution is claimed. Further physical simulation requires verified geometry and material inputs; this archive does not pretend to contain them.
+
+\textbf{Final verdict.} The benchmark electrostatic/orbital/CI models, revised pulse and finite circuit checks have been executed. The discovered failures are part of the result. The 3,616-case abstract one-fault property is closed for its enumerated fault model. The physical L03--L09 acceptance criteria remain open. The previously reported five of twelve closures are inherited, not independently re-proved here. The proposed hardware has not achieved a certified 100\% fidelity. Further extension must address the concrete residual, atomistic, and physical connectivity obligations rather than count successful reduced simulations as a complete machine.
+\begin{thebibliography}{9}
+\bibitem{philips} S. G. J. Philips et al., Universal control of a six-qubit quantum processor in silicon, \emph{Nature} 609, 919--924 (2022). \href{https://doi.org/10.1038/s41586-022-05117-x}{doi:10.1038/s41586-022-05117-x}.
+\bibitem{mills} A. R. Mills et al., Two-qubit silicon quantum processor with operation fidelity exceeding 99\%, \emph{Science Advances} 8, eabn5130 (2022). \href{https://doi.org/10.1126/sciadv.abn5130}{doi:10.1126/sciadv.abn5130}.
+\bibitem{laflamme} R. Laflamme et al., Perfect quantum error correcting code, \emph{Phys. Rev. Lett.} 77, 198--201 (1996).
+\bibitem{kl} E. Knill and R. Laflamme, Theory of quantum error-correcting codes, \emph{Phys. Rev. A} 55, 900--911 (1997).
+\end{thebibliography}
+\end{document}

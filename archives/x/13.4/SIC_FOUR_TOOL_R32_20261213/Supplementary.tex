@@ -1,0 +1,1948 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm,mathrsfs}
+\usepackage{longtable,booktabs,array,enumitem,microtype,xcolor,graphicx}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+\usepackage[T1]{fontenc}\usepackage{lmodern}
+\setlength{\parskip}{3pt}
+\newtheorem{lemma}{Lemma}[section]
+\newtheorem{proposition}[lemma]{Proposition}
+\newtheorem{theorem}[lemma]{Theorem}
+\newcommand{\C}{\mathbb C}\newcommand{\R}{\mathbb R}\newcommand{\Z}{\mathbb Z}\newcommand{\Q}{\mathbb Q}
+\newcommand{\proj}[1]{\lvert #1\rangle\!\langle #1\rvert}
+\newcommand{\ket}[1]{\lvert #1\rangle}\newcommand{\bra}[1]{\langle #1\rvert}\newcommand{\T}{\mathbb T}\newcommand{\Tr}{\operatorname{tr}}\newcommand{\Id}{\mathbb I}
+\title{Supplementary Material to\\[5pt]
+\large SIC-POVM Geometry and Exact Certificates: Gaussian Kernels, $\T^3$ Phase Geometry, M\"obius Symmetry and Solid-Torus Holonomy}
+\author{Han Jae Jun\\Chungnam National University}
+\date{13 December 2026}
+\begin{document}\setcounter{page}{106}\maketitle
+\begin{abstract}
+This supplement provides the algebraic coordinates, finite group-law
+reductions, error bounds and executable certificate algorithms for the
+cumulative SIC-POVM manuscript. Exact SIC constructions for dimensions
+$2,3,4,5,6,7,8,12$ (dimension eight: Pauli and cyclic WH SICs), all-dimensional Gaussian minimal-IC measurements,
+finite-dimensional phase grids and rational near-SIC bounds remain
+reproducible in the included code. R17 adds the full dimension-five
+$12\times12$ phase Hessian with an independent matrix-derivative check
+and exact $LDL^{\mathsf T}$ inertia certificate. It also specifies
+twelve rational Cayley phase parameters and independent cyclotomic
+matrix/group-algebra evaluations proving
+$0<\Delta_5<10^{-40}$. All claimed strict bounds use rational
+integer-square-root enclosures rather than a numerical tolerance.
+R18 adds a separate exact Grassl dimension-six certificate and arbitrary-dimensional cyclic Gram identities. R19 adds the complete finite-field rank test, exact cyclic-isometry regression, and six fixed integer near-SIC witnesses, plus the derivation and reproducibility instructions for the new residual threshold. R20 adds a quantitative descent and exact dimension-twelve replay; R21 adds the explicit integer critical-value gap, exact dimension-seven verification and exact cubic-phase Gram tests. R22 adds the cyclic dimension-eight quotient-ring certificate, its arithmetic conjugate, and the coprime initializer bound. R23 adds exact regressions for the cubic-phase Hessian obstruction, direct normalized gradient descent and the skew-part rounding identities. R24 adds exact CRT sector checks, an algebraic entangling seed, and arithmetic place regressions. R25 adds rational trace-form signatures and Fourier--Pauli defect regressions. R26 integrates the external principal existence theorem, and R27 supplies the fixed centered Zauner symmetry bridge and exact globalization results. The inherited sections retain their historical proof status; neither release independently proves the external arithmetic input.
+\end{abstract}
+
+\section{Quartic algebraic system in complete coordinates}
+Write $z_j=x_j+i y_j$ for $j\in\Z_d$ and put $\omega=e^{2\pi i/d}$. For each displacement $g=(p,q)$ let
+\begin{align}
+ A_j^{(p)}&=x_{j+p}x_j+y_{j+p}y_j, & B_j^{(p)}&=x_{j+p}y_j-y_{j+p}x_j,\\
+ c_{qj}&=\cos(2\pi qj/d), & s_{qj}&=\sin(2\pi qj/d).
+\end{align}
+Then the complex Weyl characteristic function is
+\[
+ m_{p,q}=\langle z\vert X^pZ^q\vert z\rangle
+ =\sum_j\left(A_j^{(p)}+i B_j^{(p)}\right)(c_{qj}+i s_{qj}),
+\]
+so its real and imaginary parts are the quadratic polynomials
+\begin{equation}\label{eq:parts}
+ R_{p,q}=\sum_j(A_j^{(p)}c_{qj}-B_j^{(p)}s_{qj}),\qquad
+ I_{p,q}=\sum_j(A_j^{(p)}s_{qj}+B_j^{(p)}c_{qj}).
+\end{equation}
+Thus the complete WH-SIC equations are
+\begin{equation}\label{eq:quartics}
+ \sum_j(x_j^2+y_j^2)=1,\qquad
+ (d+1)(R_{p,q}^2+I_{p,q}^2)-1=0\quad ((p,q)\ne0).
+\end{equation}
+Their coefficients belong to the real algebraic field
+\[K_d=\Q\bigl(\cos(2\pi/d),\sin(2\pi/d)\bigr).\]
+The global phase $z\mapsto e^{i\gamma}z$ is redundant. An exact coordinate gauge may be fixed by a disjunction of affine charts: for some $k$ with $z_k\ne0$, enforce $y_k=0$ and $x_k>0$. Fixing $k=0$ alone would wrongly discard valid solutions with $z_0=0$ (including the displayed Hesse fiducial).
+
+Conjugating $U_{p,q}=X^pZ^q$ gives $U_{p,q}^\dagger=\omega^{pq}U_{-p,-q}$. Consequently,
+\begin{equation}\label{eq:redund}
+ m_{-p,-q}=\omega^{-pq}\overline{m_{p,q}},\qquad
+ |m_{-p,-q}|^2=|m_{p,q}|^2,
+\end{equation}
+so the constraints for inverse pairs need only be listed once (with the evident exceptions for self-inverse displacement classes). This is an exact variable/equation reduction independent of any Zauner assumption.
+
+\section{WH phase convolution: normalization and sign convention}
+For $a=(p,q)$ and $b=(r,s)$, $U_a U_b=\omega^{qr}U_{a+b}$. If
+\[
+ P_b=\frac1d\sum_{a\in\Z_d^2}b_a U_a,
+ \qquad b_a=\Tr(U_a^\dagger P_b),
+\]
+then the following coefficient identities are necessary and sufficient for $P_b$ to be a Hermitian trace-one idempotent:
+\begin{align}
+ b_0&=1,\qquad b_{-a}=\omega^{p_aq_a}\overline{b_a},\label{eq:H}\\
+ \sum_{a+c=g}b_a b_c\omega^{q_a p_c}&=d\,b_g\quad(g\in\Z_d^2).\label{eq:T}
+\end{align}
+The sign in \eqref{eq:H} comes from $U_a^\dagger=\omega^{p_aq_a}U_{-a}$; replacing $U_a$ with the phase-corrected $D_a=\tau^{pq}U_a$ \emph{without} transforming coefficients is invalid. The verification programs keep the two conventions separate.
+
+Taking the trace in \eqref{eq:T} at $g=0$ and applying \eqref{eq:H} yields an additional useful consistency identity:
+\begin{equation}\label{eq:parseval}
+ \sum_{a\in\Z_d^2}|b_a|^2=d.
+\end{equation}
+Indeed, at $g=0$, $c=-a$, hence $b_a b_{-a}\omega^{-pq}=|b_a|^2$. Under the SIC modulus constraint $|b_a|^2=1/(d+1)$ for $a\ne0$, the left side equals
+\[
+ 1+\frac{d^2-1}{d+1}=d.
+\]
+This is a global scalar check, not a substitute for the $d^2$ individual twisted-convolution equations.
+
+\section{Dimension two: full exact projector and characteristic values}
+Let $s=\sqrt3$ (the positive real root of $s^2-3$) and
+\begin{equation}
+ P_2=\frac16\begin{pmatrix}3+s&s(1-i)\\s(1+i)&3-s\end{pmatrix}.
+\end{equation}
+Its trace is one, its determinant is
+\[
+ \det(P_2)=\frac{(3+s)(3-s)-s^2(1-i)(1+i)}{36}
+ =\frac{9-s^2-2s^2}{36}=0,
+\]
+and it is manifestly Hermitian. Therefore it is an orthogonal rank-one projector and is positive semidefinite. An explicit normalized fiducial vector (with positive first coordinate) is
+\[
+ \psi_2=\begin{pmatrix}
+ \sqrt{(3+\sqrt3)/6}\\ e^{i\pi/4}\sqrt{(3-\sqrt3)/6}
+ \end{pmatrix}.
+\]
+With $X=\bigl(\begin{smallmatrix}0&1\\1&0\end{smallmatrix}\bigr)$ and $Z=\operatorname{diag}(1,-1)$ one obtains
+\[
+ \Tr(P_2Z)=\frac{s}{3},\qquad
+ \Tr(P_2X)=\frac{s}{3},\qquad
+ \Tr(P_2XZ)=-\frac{is}{3}.
+\]
+Every nontrivial squared modulus is $s^2/9=1/3$. The exact program checks for the orbit Gram matrix:
+$G=G^\dagger$, $G_{jj}=1$, $|G_{jk}|^2=1/3$ off diagonal, $G^2=2G$, $\Tr G=4$, and
+$\sum_gU_gP_2U_g^\dagger=2\Id_2$.
+
+\section{Dimension three: full Hesse characteristic values}
+Set $\omega=(-1+i\sqrt3)/2$, $\psi_3=(0,1,-1)^T/\sqrt2$, and
+\begin{equation}
+ P_3=\frac12\begin{pmatrix}0&0&0\\0&1&-1\\0&-1&1\end{pmatrix}.
+\end{equation}
+The fiducial's Weyl overlaps are explicitly
+\begin{align}
+ m_{0,0}&=1, & m_{0,1}=m_{0,2}&=-\frac12,\\
+ m_{1,q}&=-\frac{\omega^q}{2},&m_{2,q}&=-\frac{\omega^{2q}}2\qquad(q=0,1,2).
+\end{align}
+The eight nonidentity values all have squared modulus $1/4$. Direct rational/symbolic calculations in the reproducibility program check the entire nine-by-nine Hermitian Gram matrix, $G^2=3G$, $\Tr G=9$, and
+$\sum_{p,q}X^pZ^qP_3Z^{-q}X^{-p}=3\Id_3$.
+
+The phase $\omega$ obeys $\omega^2+\omega+1=0$, $\bar\omega=\omega^2$. No numerical root-finding is involved.
+
+\section{Dimension four: exact quotient-ring certificate}
+\subsection{Arithmetic presentation and choice of embedding}
+Let $s,r,t,i$ be formal generators and work in
+\begin{equation}\label{eq:ring}
+ \mathscr R=\Q[s,r,t,i]/\langle s^2-5,\ r^2-2,\ t^2-(1+s),\ i^2+1\rangle.
+\end{equation}
+An element is reduced to rational coordinates in the monomial spanning set
+\begin{equation}\label{eq:basis}
+ \mathcal B=\{s^a r^b t^c i^e:a,b,c,e\in\{0,1\}\},\qquad |\mathcal B|=16.
+\end{equation}
+We evaluate this quotient in $\C$ by the specified embedding $s=+\sqrt5$, $r=+\sqrt2$, $t=+\sqrt{1+\sqrt5}$, $i=+\sqrt{-1}$. An equality in \eqref{eq:ring} remains valid after this evaluation. No assumption that a numerically approximated root is exact is used.
+
+Define
+\begin{equation}\label{eq:u4}
+ u=\frac{(s-1)r}{4}+\frac{it}{2},\qquad
+ u^*=\frac{(s-1)r}{4}-\frac{it}{2}.
+\end{equation}
+Then, reducing with \eqref{eq:ring},
+\begin{equation}\label{eq:uu}
+ uu^*=\frac{(s-1)^2r^2}{16}+\frac{t^2}{4}
+ =\frac{(s-1)^2}{8}+\frac{1+s}{4}
+ =\frac{s^2+3}{8}=1.
+\end{equation}
+The certificate program also reduces
+\begin{equation}
+ u^8-2u^6-2u^4-2u^2+1=0
+\end{equation}
+exactly in \eqref{eq:ring}. This polynomial identity and \eqref{eq:uu} are independently checkable algebraic assertions.
+
+\subsection{Projector reconstruction and explicit diagonal entries}
+Set $\omega=i$, $\tau=-r(1+i)/2$, $D_{p,q}=\tau^{pq}X^pZ^q$ and let $C_{p,q}$ be the phase table
+\begin{equation}
+ C=\begin{pmatrix}
+ *&u&-1&u^*\\
+ u&u^*&-u^*&u^*\\
+ -1&-u&-1&u^*\\
+ u^*&u&u&u
+ \end{pmatrix}.
+\end{equation}
+With $\rho_{0,0}=1$, $\rho_{p,q}=C_{p,q}\,s/5$ for $(p,q)\ne0$, reconstruct
+\begin{equation}\label{eq:P4}
+ P_4=\frac14\sum_{p,q=0}^3\rho_{p,q}D_{p,q}^\dagger.
+\end{equation}
+As human-readable samples of the exact output, its diagonal entries reduce to
+\begin{align}
+ (P_4)_{00}&=\frac14+\frac r8-\frac s{20}-\frac{sr}{40},\\
+ (P_4)_{11}&=\frac14+\frac s{20}+\frac{st}{20},\\
+ (P_4)_{22}&=\frac14-\frac r8-\frac s{20}+\frac{sr}{40},\\
+ (P_4)_{33}&=\frac14+\frac s{20}-\frac{st}{20}.
+\end{align}
+Their sum is $1$ identically. The complete $4\times4$ coefficient matrix is recorded as a rational-coordinate JSON object in \texttt{certificates/d4\_exact.json}. Every coefficient is a rational number with a tuple of four exponents from \eqref{eq:basis}.
+
+\subsection{Finite operations and checked predicates}
+The exact verifier carries out these operations with Python's \texttt{fractions.Fraction}, never floating-point numbers:
+\begin{enumerate}[label=(\arabic*)]
+\item multiply and reduce monomials via $s^2=5$, $r^2=2$, $t^2=1+s$, $i^2=-1$;
+\item conjugate by $i\mapsto-i$, keeping $s,r,t$ fixed in the chosen embedding;
+\item expand $D_{p,q}$, compute $D_{p,q}^\dagger$, and construct $P_4$ from \eqref{eq:P4};
+\item verify $P_4-P_4^\dagger=0$, $P_4^2-P_4=0$, $\Tr P_4=1$;
+\item verify $\Tr(P_4D_{p,q})=\rho_{p,q}$ for every $p,q$;
+\item verify $|\Tr(P_4D_{p,q})|^2=1/5$ for all nonzero $(p,q)$;
+\item compute the full Gram matrix
+\[
+ G_{(p,q),(r,s)}=\Tr(P_4D_{p,q}^\dagger D_{r,s})
+\]
+and verify $G=G^\dagger$, $G_{gg}=1$, $G_{gh}\bar G_{gh}=1/5$ if $g\ne h$, $G^2=4G$, $\Tr G=16$;
+\item independently compute the finite WH twirl and verify
+$\sum_{p,q}D_{p,q}P_4D_{p,q}^\dagger=4\Id_4$;
+\item reconstruct $b_{p,q}=\Tr(U_{p,q}^\dagger P_4)$ for \emph{unsymmetrized} $U_{p,q}=X^pZ^q$, and check all Hermiticity and twisted-convolution coefficient equations exactly.
+\end{enumerate}
+
+Every predicate is evaluated as an exact equality in the rational quotient algebra. The Gram identity $G^2=4G$ and $\Tr G=16$ imply rank four; the projector identities imply rank one and positive semidefiniteness. These are proofs by finite exact arithmetic and can be verified independently from the program source and the small field presentation.
+
+\section{Gaussian positivity and an explicit finite-truncation bound}
+\begin{lemma}[Strict cyclic Gaussian positivity]
+For every $d\ge2$ and $t>0$, the matrix
+$K_t(j,k)=\sum_{m\in\Z}e^{-t(j-k+md)^2}$ has strictly positive eigenvalues.
+\end{lemma}
+\begin{proof}
+It is a real symmetric circulant matrix. Its Fourier eigenvalue at $q\in\Z_d$ is
+\[
+ \lambda_q=\sum_{n\in\Z}e^{-tn^2}e^{-2\pi i qn/d}
+ =\sqrt{\frac\pi t}\sum_{k\in\Z}e^{-\pi^2(k+q/d)^2/t},
+\]
+where the second equality is the Poisson summation formula for a Gaussian. Every term on the right is strictly positive, so $\lambda_q>0$.
+\end{proof}
+The Kronecker product $K_t\otimes K_t$ is invertible and positive definite on $\Z_d^2$. Since a $d$-dimensional SIC's $d^2\times d^2$ Gram matrix has rank exactly $d$, the product kernel cannot coincide with it without an additional rank-changing construction.
+
+\begin{lemma}[Uniform Gaussian-theta tail]
+Let $j\in\{0,\dots,d-1\}$, $\alpha\in\R$, $t>0$, and $M\ge0$ integer. Denote the truncated theta sum by
+\[
+ v_j^{(M)}=\sum_{m=-M}^{M}e^{-t(j+md)^2+i\alpha(j+md)}.
+\]
+Then $v_j=\sum_{m\in\Z}e^{-t(j+md)^2+i\alpha(j+md)}$ satisfies
+\begin{equation}\label{eq:tail}
+ \boxed{\bigl|v_j-v_j^{(M)}\bigr|
+ \le2e^{-t(dM+1)^2}+\frac{\sqrt\pi}{d\sqrt t}
+ \operatorname{erfc}\!\bigl(\sqrt t(dM+1)\bigr).}
+\end{equation}
+\end{lemma}
+\begin{proof}
+For either sign of $m$ with $|m|\ge M+1$, and $0\le j\le d-1$, one has
+$|j+md|\ge d(|m|-1)+1$. Thus the tail is bounded by
+$2\sum_{n=M}^\infty e^{-t(dn+1)^2}$. The summand is positive and decreasing, so the sum is bounded by its first term plus the integral from $M$ to infinity. Substituting $u=\sqrt t(dx+1)$ evaluates that integral as $\sqrt\pi\,\operatorname{erfc}(\sqrt t(dM+1))/(2d\sqrt t)$, giving \eqref{eq:tail}.
+\end{proof}
+This is a certified bound for \emph{function evaluation}, not an assertion that the theta ansatz solves the quartic SIC system.
+
+\section{Finite M\"obius/Zauner action: explicit matrix derivation}
+Let $p$ be an odd prime, $\omega=e^{2\pi i/p}$, and
+\[
+ \mathcal F_{jk}=p^{-1/2}\omega^{jk},\qquad
+ Q_{jj}=\omega^{j(j-1)/2},\qquad U_Z=Q\mathcal F.
+\]
+Fourier conjugation gives $\mathcal F X\mathcal F^\dagger=Z$ and
+$\mathcal F Z\mathcal F^\dagger=X^{-1}$. For the chirp,
+\[
+ QXQ^\dagger=XZ,\qquad QZQ^\dagger=Z.
+\]
+Thus the exponent labels $(p,q)^T$ transform modulo central scalar by
+\[
+ (p,q)^T\xmapsto{\mathcal F}(-q,p)^T
+ \xmapsto{Q}(-q,p-q)^T
+ =\begin{pmatrix}0&-1\\1&-1\end{pmatrix}(p,q)^T.
+\]
+For prime $p=2$, the same projective exponent transformation follows by using
+$Q=\operatorname{diag}(1,i)$ and the Hadamard Fourier matrix; the scalar in $QXQ^\dagger=iXZ$ is irrelevant to projector conjugation.
+
+A fixed nonzero vector under the Zauner matrix satisfies
+$F_Z(x,y)=(x,y)$, i.e. $x+y=0$ and $3x=0$ in $\mathbb F_p$. If $p\ne3$, only the zero vector is fixed, so the nonzero vectors partition into $(p^2-1)/3$ orbits of length three. If $p=3$, the fixed space is the line $y=-x$ with exactly two nonzero fixed vectors; the remaining six vectors form two three-cycles. Hence the number of distinct squared-overlap equations is at most the number of these orbits \emph{provided} the fiducial obeys $U_Z P U_Z^\dagger=P$.
+
+For an arbitrary $F=\bigl(\begin{smallmatrix}a&b\\c&e\end{smallmatrix}\bigr)\in SL_2(\mathbb F_p)$, its action on a finite slope $t=y/x$ is the fractional linear formula $t'=(c+et)/(a+bt)$, interpreted projectively. This is the precise M\"obius structure used here; it is not an additional assumption about a nonorientable manifold in $\C^d$.
+
+\section{Solid-torus holonomy, sign twist, and \texorpdfstring{$\mathbb T^3$}{T3} monodromy}
+On $M=S^1\times D^2$, the one-form
+$\mathcal A_\alpha=(\alpha/2\pi)d\theta$ is closed, so it defines a flat $U(1)$ connection. For any loop of longitudinal winding number $n\in\Z$ its holonomy is $e^{in\alpha}$; the space of all flat characters is
+$\operatorname{Hom}(\pi_1(M),U(1))\simeq U(1)$.
+
+The $\Z_2$ sector is $\alpha=\pi$ with holonomy $(-1)^n$. It is the complexification of the real nontrivial sign local system along the core circle. The periodic boundary shift $X_\alpha$ has $X_\alpha^d=e^{i\alpha}\Id_d$; at $\alpha=\pi$ the $d$-step transport acquires the sign $-1$.
+
+Let $W_\alpha=\operatorname{diag}(e^{-i\alpha j/d})$. The exact identity
+$X_\alpha=e^{i\alpha/d}W_\alpha XW_\alpha^\dagger$ shows that this holonomy alone cannot create a new SIC Gram spectrum. Also, $W_{\alpha+2\pi}=Z^{-1}W_\alpha$, so the winding around the external $\alpha$ circle yields a WH relabeling. The other control circles $\beta$ and $\gamma$ belong to the \emph{external} control torus, not to additional nontrivial longitudinal loops inside the solid torus.
+
+\section{Arithmetic Galois handoff: exact logical boundary}
+Suppose an algebraic rank-one idempotent $Q$ is obtained from special function values in a number field. A field automorphism or embedding $\sigma$ automatically preserves polynomial relations such as $Q^2=Q$ and $\Tr Q=1$, but ordinary conjugate transposition is not an algebraic operation invariant under an arbitrary embedding.
+
+The two additional identities needed for a physical quantum state at the embedding are
+\begin{align}
+ \sigma(Q)_{jk}&=\overline{\sigma(Q)_{kj}}\quad \text{for every }j,k,\label{eq:star}\\
+ \Tr(\sigma(Q)U'_{p,q})\overline{\Tr(\sigma(Q)U'_{p,q})}&=\frac1{d+1}\quad ((p,q)\ne0),\label{eq:moduli}
+\end{align}
+where $U'$ is the WH family for the image of the primitive root of unity. Conditions \eqref{eq:star} and \eqref{eq:moduli} are exact and independently testable in any specified finite number field. Once they are established, Hermitian idempotency with trace one yields a positive rank-one projector and the WH twirl yields the full SIC-POVM.
+
+The work on ghost SICs in 2026 supplies significant algebraic data; it does not by itself provide a separately certified proof of \eqref{eq:star} and \eqref{eq:moduli} for each $d$ in the present manuscript. The October manuscript \url{https://www.danrad.net/papers/stark-reciprocity.pdf}, Section 9.2, states an arithmetic conjugation route to universal SICs, while the preprint arXiv:2611.01524 dated 3 November discusses a place-law criterion and states that Zauner's conjecture remains open. The logical difference is recorded without asserting a defect in an unverified external proof.
+
+\section{Three-qubit SIC: a 64-vector exact integer audit}
+Fix $H_3=\{0,1\}^3$ with $x$ represented as an integer from $0$ to $7$. Set $w_0=-1+2i$ and $w_x=1$ if $x\ne0$. For all $a,b,x\in H_3$, the unnormalized Pauli orbit columns are
+\begin{equation}
+ W_{a,b}(x)=(-1)^{b\cdot(x+a)}w_{x+a},\qquad
+ W_{a,b}\in\mathbb Z[i]^8,
+ \qquad W_{a,b}^\dagger W_{a,b}=12.
+\end{equation}
+Define the complete $64\times64$ Gaussian-integer matrix
+\begin{equation}
+ B_{(a,b),(c,e)}=\sum_{x\in H_3}\overline{W_{a,b}(x)}W_{c,e}(x).
+\end{equation}
+The verification program evaluates \emph{every} entry of $B$ and the $4096$ entries of $B^2$, using only integer pairs $(m,n)$ representing $m+in$. It checks
+\begin{equation}
+ B_{gg}=12,\quad B_{gh}=\overline{B_{hg}},\quad
+ |B_{gh}|^2=16\;(g\ne h),\quad B^2=96B,
+ \quad\Tr B=768.
+\end{equation}
+The normalized Gram matrix $G=B/12$ therefore obeys
+$G^2=8G$ and $\Tr G=64$, giving $\operatorname{rank}G=8$ and $56$ zero eigenvalues. The exact $8\times8$ matrix sum also satisfies
+\begin{equation}
+ \sum_{a,b}W_{a,b}W_{a,b}^\dagger=96\Id_8.
+\end{equation}
+Thus $E_{a,b}=W_{a,b}W_{a,b}^\dagger/96$ sums to the identity exactly. The four characteristic classes have respective multiplicities $7,7,21,28$ and unnormalized values $4,4,-4,4i$. This reduces the entire nontrivial overlap condition to $4^2=|-4|^2=|4i|^2=16$.
+
+\begin{proposition}[Single-defect ansatz: necessity and sufficiency in all $2^n$]
+For $n\ge2$ and $c=x+iy$, the orbit of $(c,1,\ldots,1)$ under $H_n^2$ is equiangular SIC if and only if $n=3$ and $c=-1\pm2i$.
+\end{proposition}
+\begin{proof}
+The character orthogonality identity $\sum_{u\in H_n}(-1)^{b\cdot u}=d\delta_{b,0}$ gives the four overlaps $(r-1)$, $(d-2+2x)$, $(2x-2)$, $2iy$ where $r=x^2+y^2$. For $n\ge2$, every class is nonempty. Equal moduli imply $y^2=(x-1)^2$ and $[2x(x-1)]^2=[2(x-1)]^2$, which reduces to $(x-1)^2(x^2-1)=0$. $x=1$ makes the common overlap zero and contradicts the positive SIC target. Hence $x=-1$ and $y=\pm2$. The remaining equality is $(d-4)^2=16$, whose only positive-dimensional solution is $d=8$. For $d=8$, $r=5$, $N=d-1+r=12$, and every nonidentity squared unnormalized overlap is $16=N^2/(d+1)$. Twirling completes the converse.
+\end{proof}
+
+\begin{proposition}[Exactly reconstructed tomography and nonseparability]
+The $64$ Hoggar projectors obey the operator Gram identity
+$H=(8\Id_{64}+J_{64})/9$ and inversion
+$H^{-1}=\frac98\Id_{64}-\frac1{64}J_{64}$. Every state $\rho$ has the unique SIC tomographic reconstruction
+$\rho=9\sum_g\Tr(\rho E_g)\Pi_g-\Id_8$.
+The fiducial is entangled across every single-qubit versus two-qubit cut, with reduced spectra $(1\pm1/\sqrt3)/2$.
+\end{proposition}
+\begin{proof}
+The first statements follow from the squared overlaps and $J_{64}^2=64J_{64}$. To check entanglement, for the first qubit group the eight amplitudes into the two rows $(c,1,1,1)$ and $(1,1,1,1)$; its reduced density matrix is
+\[
+ \rho_1=\frac1{12}\begin{pmatrix}8&2+2i\\2-2i&4\end{pmatrix}.
+\]
+Its trace is one and determinant $1/6$, hence its eigenvalues are $(1\pm1/\sqrt3)/2$. Permuting the qubits fixes the fiducial, so the calculation holds for all three one-qubit cuts. A pure state separable across any one-versus-two cut has a rank-one reduction; these reductions have rank two. Therefore the state is genuinely tripartite entangled.
+\end{proof}
+
+\section{General finite-abelian single-defect classification}
+Let $A$ be finite abelian, $d=|A|\ge2$, and let $\widehat A$ be its character group. For $w_c=c\delta_0+\sum_{x\ne0}\delta_x$, direct expansion with $a\ne0$, $\chi\ne1$ gives
+\[
+ \langle w_c,X_aZ_\chi w_c\rangle=(c-1)+(\overline c-1)\chi(-a).
+\]
+In the pure translation class the amplitude is $d-2+c+\overline c$, and in the pure modulation class it is $|c|^2-1$. Let $C=c-1$. The squared mixed amplitude is
+\[
+ 2|C|^2+2\Re(C^2\overline{\chi(-a)}).
+\]
+For $C\ne0$, the level set of $t\mapsto\Re(C^2\bar t)$ on the unit circle has at most two points. If $A$ has an element of order $m\ge4$, some character evaluates to a primitive $m$th root there, so its nontrivial powers give at least three distinct levels of $t$, a contradiction to equiangularity. If the exponent of $A$ is $3$ and $|A|\ge9$, an order-three element admits characters taking all three values $1,e^{2\pi i/3},e^{4\pi i/3}$ while the characters remain nontrivial, another contradiction. If $C=0$, the pure modulation amplitude is zero and the SIC target is positive. Thus, only $\Z_3$ and elementary abelian $2$-groups remain; the latter are fully classified for $n\ge2$ by the four-branch calculation. The single-qubit case $\Z_2$ has
+\[
+ c=\sqrt{1+\sqrt3/2}(1+i),\quad
+ r=2+\sqrt3,\quad N=3+\sqrt3,\quad
+ |r-1|^2=|2\Re c|^2=|2i\Im c|^2=4+2\sqrt3=\frac{N^2}{3}.
+\]
+For $\Z_3$, $c=0$, $N=2$, and $|1+e^{2\pi ik/3}|=1$ for $k=1,2$, giving all eight nonidentity squared amplitudes $1=N^2/4$. The electronic file
+\texttt{code/verify\_single\_defect\_abelian.py} reproduces the affirmative radicals and the third-root identities symbolically.
+
+
+\section{Dimension-five field certificate: complete verifier interface}\label{app:d5}
+Let $z$ be the primitive $60$th root embedded as $e^{2\pi i/60}$. All identities in the five-dimensional certificate are reduced modulo
+\begin{equation}
+ z^{16}+z^{14}-z^{10}-z^8-z^6+z^2+1=0.
+\end{equation}
+A field element is represented by a unique tuple of sixteen rational coefficients in the basis $(1,z,\dots,z^{15})$. Multiplication is polynomial convolution followed by downward elimination of terms of degree at least $16$; inversion is polynomial extended Euclid, which is valid because the cyclotomic polynomial is irreducible over $\Q$. Complex conjugation sends $z$ to $z^{-1}$.
+
+Write the two five-component vectors $f_0,f_1$ as in Main manuscript Section 8, or equivalently use the explicit assignment of $A,B,C,D,E$ in \texttt{code/verify\_exact\_d5.py}. Let $n_j=\langle f_j,f_j\rangle$, $r=(1+\frac23\sqrt3)n_0/n_1$ and $q=r(1+2i)/\sqrt5$. We extend the coefficient field by $t$ with $t^2=q$ and use the involution
+\begin{equation}
+ \overline{(a+bt)}=\overline a+\overline b\,\alpha t,
+ \qquad\alpha=(1-2i)/\sqrt5.
+\end{equation}
+This involution preserves $t^2=q$ because $\alpha^2q=\overline q$; it is genuinely of order two because $\overline\alpha\alpha=1$. Also $t\overline t=r>0$ under the physical embedding. Therefore the quotient identities imply actual complex identities for $t=\sqrt r\,\eta$.
+
+For $v=f_0+t f_1$, $N=v^\dagger v$, and $W_{a,b}=X^aZ^b v$, define
+\begin{equation}
+ \mathscr R_{a,b}=\langle v,W_{a,b}\rangle\overline{\langle v,W_{a,b}\rangle}
+ -\begin{cases}N^2,&(a,b)=(0,0),\\N^2/6,&(a,b)\ne(0,0).
+ \end{cases}
+\end{equation}
+The exact verifier checks that each of the $25$ elements $\mathscr R_{a,b}$ has both coefficients $0$ in the $K$-basis $(1,t)$, and that every $K$ coefficient has all sixteen rational coordinates equal to zero. It then checks all $625$ entries of the $25\times25$ Gram matrix, including all $600$ ordered off-diagonal squared moduli; the $5\times5$ frame operator is tested entry by entry against $5NI_5$. Finally it verifies the Zauner unitary, $U_Z^3=I$, $\Tr U_Z=-1$, the $u$-eigenvector relations for $f_0,f_1$, covariance on both generators $X$ and $Z$, and the four order-six orbits. In particular all results are independent of the diagnostic decimal approximations in the source literature.
+
+\begin{center}\small
+\begin{tabular}{p{0.65\linewidth}r}
+\toprule
+Exact test class & Cases\\\midrule
+WH characteristic equations (identity included) & 25\\
+WH nonidentity squared overlaps & 24\\
+Full Hermitian Gram entries & 625\\
+Ordered off-diagonal squared moduli & 600\\
+Frame-operator matrix elements & 25\\
+Zauner--parity orbit representatives & 4\\
+\bottomrule
+\end{tabular}
+\end{center}
+The normalized Gram spectrum $5$ (multiplicity five), $0$ (multiplicity twenty) follows from $G^2=5G$ and $\Tr G=25$. No approximate eigenvalue solver is used in this proof.
+
+\section{Odd-prime orbit theorem and dimension-ladder interface}
+For $F=\left(\begin{smallmatrix}0&-1\\1&-1\end{smallmatrix}\right)$, direct multiplication gives
+\begin{equation}
+ F^2+F+I=0,\quad F^3=I,\quad
+ \det(F-I)=3,\quad\det(F+I)=1.
+\end{equation}
+For every odd prime $p\ge5$ these determinants are nonzero in $\mathbb F_p$. Together with $\det(-2I)=4$ this proves that the group $\langle F,-I\rangle$ acts freely on the nonzero points, with $(p^2-1)/6$ orbits. The rank-one projector invariance assumption is necessary for promoting this label-orbit statement into a reduction of the fiducial overlap equations; it is not inferred from the group action.
+
+The exact identity
+\begin{equation}
+ (d(d-2)+1)(d(d-2)-3)=(d-1)^2(d+1)(d-3)
+\end{equation}
+proves a common squarefree discriminant along the infinite integer sequence $d_{n+1}=d_n(d_n-2)$. It does not construct an algebraic or unitary embedding carrying $d_n$-dimensional SIC fiducials to $d_{n+1}$-dimensional SIC fiducials. Thus the field-level relation and the operator-level existence conclusion are distinct statements.
+
+\section{Conditional dimension-independent SIC tomography identity}
+For any dimension $d\ge2$, \emph{if} a SIC $\{\Pi_j\}_{j=1}^{d^2}$ exists, its operator Gram matrix is
+\begin{equation}
+ H_{jk}=\Tr(\Pi_j\Pi_k)=\frac{d\delta_{jk}+1}{d+1},\quad
+ H^{-1}=\frac{d+1}{d}I_{d^2}-\frac{1}{d^2}J_{d^2}.
+\end{equation}
+Consequently every trace-one Hermitian $\rho$ satisfies the exact reconstruction identity
+\begin{equation}
+ \rho=(d+1)\sum_{j=1}^{d^2}\Tr(\rho\Pi_j/d)\Pi_j-I_d.
+\end{equation}
+Proof: the operator Gram has eigenvalues $d$ on the span of the all-one vector and $d/(d+1)$ on its orthogonal complement, so is invertible. It spans the $d^2$-dimensional real vector space of Hermitian operators, and the stated inverse yields the coefficients by Hilbert--Schmidt duality. This gives precise information-completeness consequences but no SIC existence argument.
+
+\section{Four-tool finite topology and exact heat-deformation certificate}
+The finite character pairing $H_n\times H_n\to\{\pm1\}$, $(b,x)\mapsto(-1)^{b\cdot x}$, is the mod-two homological character pairing
+\begin{equation}
+H^1(\T^3;\Z_2)\times H_1(\T^3;\Z_2)\longrightarrow\{\pm1\}.
+\end{equation}
+The projective commutator is $(-1)^{b\cdot a'+b'\cdot a}$. Three independent $\Z_2$ holonomies correspond to three independent sign-local systems on the three torus. For $S^1\times D^2$, however, $H^1(S^1\times D^2;\Z_2)=\Z_2$ and only the longitudinal sign is independent. The M\"obius sign local system is the nontrivial $\Z_2$ character; it is not by itself an existence theorem for a SIC. This is an exact finite-topological interpretation of the Pauli character table, not an identification of a continuous physical torus with the 8-dimensional Hilbert space.
+
+Let $L=3I-X_{e_1}-X_{e_2}-X_{e_3}$ on functions on the cube. The Walsh basis diagonalizes $L$ with eigenvalues $2|b|$, $b\in\mathbb F_2^3$. The exact heat kernel of $T_t=e^{-tL}$ is
+\[
+ K_t(x,0)=8^{-1}\sum_{b\in\mathbb F_2^3}e^{-2t|b|}(-1)^{b\cdot x}
+ =\left(\frac{1+u}2\right)^{3-|x|}\left(\frac{1-u}2\right)^{|x|},\qquad u=e^{-2t}.
+\]
+The normalized heat deformation is $\psi_t\propto(1+(c-1)K_t(x,0))_{x\in H_3}$. The original Hoggar fiducial is recovered as $t\downarrow0$; its exact SIC property occurs at the unregularized endpoint.
+
+\begin{lemma}[Uniform analytic error]
+With $c=-1+2i$, for any $t\ge0$ and any nonidentity Pauli $U$,
+\[
+ \left|\,|\langle\psi_t,U\psi_t\rangle|^2-\frac19\right|\le16\sqrt2\,t.
+\]
+The Pauli orbit of $\psi_t$ is an exact POVM for every $t\ge0$.
+\end{lemma}
+\begin{proof}
+$\|L\psi\|=|(c-1)|\|L\delta_0\|/\sqrt{12}=\sqrt8$, since $\|L\delta_0\|^2=12$. The self-adjoint positive semidefinite $L$ has $\|e^{-tL}-I\|_{\psi}\le t\|L\psi\|$. Normalization of $e^{-tL}\psi$ changes distance to $\psi$ by at most twice the unnormalized distance. For unit vectors $v,w$ and unitary $U$, $|\langle v,Uv\rangle-\langle w,Uw\rangle|\le2\|v-w\|$, so squared moduli differ by at most $4\|v-w\|$. Combining gives the claimed $16\sqrt2 t$. The exact POVM identity is the finite Pauli twirl.
+\end{proof}
+
+The script \texttt{code/verify\_exact\_cube\_heat.py} takes $u=999/1000$, so $t=-\frac12\log(999/1000)>0$, and works entirely in $\Q(i)$ using rational fractions. It tests all 63 distinct displaced moduli, finding the exact maximum absolute deviation
+\begin{equation}\label{eq:exact-heat-residual}
+ \frac{1149697346632809096420474120539904008}{1290828937565346215673319017480647892009}<\frac1{1000}.
+\end{equation}
+The 64-effect POVM twirl is again verified by exact rational matrix identities. A certified analytic rational bound follows without a transcendental calculation from $-\log u\le (1-u)/u$:
+$16\sqrt2 t\le 8\sqrt2(1-u)/u<12(1-u)/u$.
+
+
+\section{R4 universal Gaussian fiducial: exact cyclotomic implementation}\label{app:r4}
+Let $d\ge2$ and let $\eta=\zeta_{4d}$, $\omega=\eta^4$, $t=(4d)^{-1}$. The unnormalized vector $v_j=t^{j^2}\eta^j$ belongs to the cyclotomic field $\Q(\zeta_{4d})$. The norm $N_d=\sum_jt^{2j^2}$ is rational and positive. For the unsymmetrized Weyl matrices $U_{p,q}$ the exact overlap numerators are
+\begin{equation}\label{eq:app-r4-poly}
+ N_d\langle\gamma_d,U_{p,q}\gamma_d\rangle
+ =\sum_{j=0}^{d-1}t^{j^2+k_j^2}\eta^{j-k_j+4qj},\qquad k_j=(j+p)\bmod d.
+\end{equation}
+Taking $B_d=4d$ and $L_d=2(d-1)^2$, define an integer polynomial in $z$ by
+\begin{equation}\label{eq:app-r4-integer}
+ F_{d;p,q}(z)=\sum_{j=0}^{d-1}B_d^{L_d-j^2-k_j^2}z^{(j-k_j+4qj)\bmod4d}\in\Z[z].
+\end{equation}
+Every exponent $j^2+k_j^2$ lies in $[0,L_d]$; hence all coefficients are integers without division. Its image in the quotient ring $\Z[z]/(\Phi_{4d}(z))$ vanishes exactly if the physical overlap vanishes. The verifier \path{code/verify_gaussian_universal.py} constructs the integer polynomial and calculates its Euclidean remainder modulo the monic cyclotomic polynomial $\Phi_{4d}(z)$ with the \texttt{ZZ} arithmetic domain. It requires every remainder to be nonzero. This exact arithmetic is independent of the all-dimensional proof by dominant Gaussian exponents in Main Theorem R4.1.
+
+\begin{center}\small
+\begin{tabular}{rrrl}
+\toprule
+$d$ & $d^2$ tested & $\deg\Phi_{4d}$ & Exact remainder result\\\midrule
+2&4&4&all nonzero\\
+3&9&4&all nonzero\\
+4&16&8&all nonzero\\
+5&25&8&all nonzero\\
+6&36&8&all nonzero\\
+7&49&12&all nonzero\\
+8&64&16&all nonzero\\
+9&81&12&all nonzero\\
+10&100&16&all nonzero\\
+11&121&20&all nonzero\\
+12&144&16&all nonzero\\\midrule
+\textbf{Total} & \textbf{649} & & \textbf{649 nonzero}\\\bottomrule
+\end{tabular}
+\end{center}
+
+All calculations use exact integer arithmetic. The canonical integer-remainder digest for each dimension, the cyclotomic degree, and the number of checked pairs are stored in \path{certificates/gaussian_all_d_exact.json}. No floating-point optimization or assumed SIC is involved. The range $2\le d\le12$ is a regression test only; the global theorem is the preceding finite-sum inequality valid for arbitrary $d$.
+
+\section{R4 tomography and spectral-gap audit}
+With $P=\ket{\gamma_d}\bra{\gamma_d}$, $P_h=U_hPU_h^\dagger$ and $E_h=P_h/d$, the character
+$\chi_{(p,q)}(a,b)=\omega^{bp-aq}$ satisfies $U_{a,b}U_{p,q}U_{a,b}^\dagger=\chi_{(p,q)}(a,b)U_{p,q}$. The character orthogonality identity
+\[
+ \sum_{(a,b)\in\Z_d^2}\chi_g(a,b)\overline{\chi_{g'}(a,b)}=d^2\delta_{g,g'}
+\]
+proves the full Gram spectrum $\{|\Tr(U_g^\dagger P)|^2/d\}_g$, and the Fourier inversion
+\[
+ \rho=\frac1d\sum_{g\in\Z_d^2}
+ \frac{\sum_{h\in\Z_d^2}\overline{\chi_g(h)}\Tr(\rho E_h)}{\Tr(U_g^\dagger P)}U_g^\dagger.
+\]
+The Gram lower bound in Main follows from a single strict lower bound on every Weyl ambiguity coefficient. The reconstruction is an exact linear identity for every density matrix $\rho$. A separate arbitrary-precision numerical diagnostic in $d=2,3,4,5,6$ uses 100 decimal digits and reproduces a nontrivial mixed density matrix with a largest matrix-element residual $4.33\times10^{-90}$ in $d=6$. This is a numerical check of the formula, not a substitute for the group-orthogonality proof.
+
+\section{Cumulative proof boundary (R4)}
+The R1--R3 exact SIC certificates in $d=2,3,4,5,8$ remain reproduced in the archive. R4 adds a positive all-dimensional theorem for a weaker measurement condition (minimal information completeness with exactly $d^2$ rank-one effects), and not the still-unsolved SIC-overlap equality. The exact positive Gram spectrum does not entail equal nontrivial eigenvalues. The remaining SIC statement is the vanishing of the explicit nonnegative spectral variance
+\[
+ \mathcal V_d=\sum_{g\ne0}\bigl(|\Tr(U_g^\dagger P)|^2-(d+1)^{-1}\bigr)^2,
+\]
+which has not been established for an arbitrary $d\ge2$.
+
+\section{R5 spectral-flatness and positivity: finite local audit}
+For the R4 seed in any dimension $d$, define the Hermitian phase skeleton
+\[
+ A_d=\sum_{(p,q)\ne(0,0)}\frac{\Tr(U_{p,q}^\dagger P_d)}{|\Tr(U_{p,q}^\dagger P_d)|}\,U_{p,q}.
+\]
+The exact conjugation law is $b_{-p,-q}=\omega^{pq}\overline{b_{p,q}}$,
+which is separately checked against the unsymmetrized WH convention.
+Orthogonality implies
+\[
+ \Tr A_d=0,\quad\Tr A_d^2=d(d^2-1),\quad
+ Q_d(r)=\frac{I+rA_d}{d},\quad
+ \Tr Q_d(r)^2=\frac{1+(d^2-1)r^2}{d}.
+\]
+The trace-one positive interval $0\le r\le(d^2-1)^{-1}$ is proved by the
+operator-norm triangle inequality. For $r>0$ the complete Fourier spectrum of
+the Gram matrix of the displaced effects is exactly $\{1/d,r^2/d\}$ with
+multiplicities $1$ and $d^2-1$. The maximal allowed $r$ for a given phase
+skeleton is $-1/\lambda_{\min}(A_d)$ and never exceeds
+$(d+1)^{-1/2}$; equality holds precisely for SIC phase skeletons.
+
+The independent script \path{code/verify_r5_exact.py} verifies all eight
+Hermitian Pauli phase assignments in $d=2$ symbolically and, for odd
+$d=3,5,7,9,11$, checks the rational parity density operators, their
+endpoint spectra and the rank-$(d+1)/2$ formula in exact integer/rational
+matrix arithmetic. The separate script \path{code/r5_spectral_diagnostics.py}
+checks the Gaussian phase skeleton numerically for $2\le d\le12$, including
+Hermiticity, the full Gram spectrum and the exact formula for each
+positive-density interval. The latter calculations are diagnostic rather
+than replacements for the uniform algebraic proof.
+
+\section{R5 dimension-six numerical fiducial and polynomial system}
+Fix $\omega_6=(1+i\sqrt3)/2$ and the gauge $a_0=1$,
+$a_j=x_j+i y_j$ ($1\le j\le5$), with $N=\sum_{j=0}^5|a_j|^2$.
+Let
+\[
+ S_{p,q}=\sum_{j=0}^{5}\overline{a_{j+p}}a_j\omega_6^{qj}
+ \quad(j+p\pmod6).
+\]
+The exact $d=6$ SIC equations in this chart are the 35 quartics
+\begin{equation}\label{eq:r5-d6quartic}
+ \boxed{7 S_{p,q}\overline{S_{p,q}}-N^2=0
+ \quad\forall (p,q)\in\Z_6^2\setminus\{0\}.}
+\end{equation}
+They belong to the explicitly specified ring
+$\Q(\sqrt3)[x_1,\dots,x_5,y_1,\dots,y_5]$.
+The stored numerical root is a projective-gauge normalized vector, with
+six entries approximately
+\begingroup\setlength{\arraycolsep}{3pt}
+\[
+ \begin{pmatrix}
+ 0.2238607996, & 0.2462671175-0.0946426336i, & -0.4025975738+0.1714219596i,\\
+ -0.1882084150-0.0810547627i, & 0.5991154343-0.2974205449i, &
+ 0.0512229762+0.4436180417i
+ \end{pmatrix}^{\!T}.
+\]
+\endgroup
+All 35 modulus conditions and 1296 Gram entries were independently
+evaluated to 105-digit working precision. The exact polynomial-algebra
+verification (or rigorous complete real-algebraic isolating certificate)
+is not included, so this numerical root is not labelled CLOSED here.
+The independent refinement script and stored 95-digit numerical coordinates
+appear under \path{code/refine_d6_numerical.py} and
+\path{certificates/d6_numerical_100digits.json}.
+
+\section{R5 exact odd-dimensional parity phase family}
+For odd $d$, let $R_{j,k}=\delta_{j,-k}$ and let $\Pi_+=(I+R)/2$.
+The rank of $\Pi_+$ equals $(d+1)/2$ and
+$Q^{\rm par}(r)=(1-r)I/d+rR$ is positive exactly for
+$0\le r\le1/(d+1)$, because $R$ has eigenvalues $\pm1$.
+The one-summand trace of $U_{p,q}^\dagger R$ equals
+$\omega^{pq/2}$. The WH twirl gives the exact $d^2$-effect POVM
+$E_h=d^{-1}U_h Q^{\rm par}U_h^\dagger$.
+At $r=1/(d+1)$ the effects are
+$E_h=2\Pi_{+,h}/[d(d+1)]$ and for distinct $h,k$,
+\[
+ \Tr(\Pi_{+,h}\Pi_{+,k})=\frac{d+2}{4},
+ \quad \sum_h\Pi_{+,h}=\frac{d(d+1)}2I_d.
+\]
+These equal-rank subspace projectors constitute a tight fusion frame;
+this construction cannot be rebranded as a rank-one SIC.
+
+\section{R5 claim boundary}
+The all-dimensional spectral-flat MIC, its optimal fixed-purity conditioning,
+the sharp spectral positivity barrier, the odd-dimensional fusion-frame family,
+and the Hermitian phase-manifold dimension count are closed as mathematical
+statements. The $d=6$ numerical fiducial is an approximate root, not an
+internally exact algebraic certificate. The goal of an unconditional
+SIC for every finite $d\ge2$ remains distinct and not certified.
+
+\section{R6: Exact arithmetic for the 95-digit rational dimension-six fiducial}
+This supplement specifies the data and operations behind the R6 certified-near-SIC theorem in Main.
+The decimal strings in \texttt{certificates/d6\_numerical\_100digits.json} are
+\emph{read as exact rational numbers}, without rounding during verification.
+The normalized vector $z/\sqrt N$, where $N=\sum_j|z_j|^2\in\Q_{>0}$,
+is a precisely defined algebraic vector rather than an approximate label.
+
+\subsection{Exact real biquadratic arithmetic}
+Write $\omega_6=(1+i\sqrt3)/2$ and use the coefficient basis
+$1,\sqrt3,i,i\sqrt3$ over $\Q$. Each $z_j$ has coefficients only
+in the $1,i$ components. All operations are finite exact products
+and rational divisions. For each nonidentity $g=(p,q)$ define
+\[
+ C_g=\sum_{j=0}^5\overline{z_{j+p}}z_j\omega_6^{qj},\qquad
+ e_g=\frac{C_g\overline C_g}{N^2}-\frac17=a_g+b_g\sqrt3
+\]
+with $a_g,b_g\in\Q$ explicitly stored in the JSON certificate.
+The script independently tests the conjugate-displacement pairing
+$e_{-g}=e_g$ and verifies that $C_g\overline C_g$ has zero $i$ and
+$i\sqrt3$ coefficient, as required for a real magnitude square.
+The exact $\omega_6^k$ table is
+\[
+1,\quad \frac{1+i\sqrt3}{2},\quad\frac{-1+i\sqrt3}{2},\quad
+-1,\quad\frac{-1-i\sqrt3}{2},\quad\frac{1-i\sqrt3}{2}.
+\]
+
+\subsection{Certified square-root enclosure and the 35 inequalities}
+Set $D=10^{110}$ and $m=\lfloor\sqrt{3D^2}\rfloor$ using integer
+square root, not a numerical approximation. Then the exact integer
+comparison $m^2<3D^2<(m+1)^2$ implies
+\[
+ L=m/D<\sqrt3<(m+1)/D=U.
+\]
+For each coefficient pair $a_g,b_g$ compute the two rational endpoints
+$\ell_g=\min(a_g+b_g L,a_g+b_g U)$ and
+$u_g=\max(a_g+b_g L,a_g+b_g U)$. The certificate checks
+\[
+ B_g=\max(|\ell_g|,|u_g|)<10^{-95}
+ \quad \text{for all 35 nonidentity }g.
+\]
+All 35 exact $B_g$ and the fractions $a_g,b_g$ are in
+\texttt{certificates/r6\_d6\_rational\_interval\_exact.json}.
+The validator independently rejects an attempted claim of zero
+residual at $(p,q)=(3,0)$ because
+$\langle\psi|X^3|\psi\rangle\in\Q$ cannot square to $1/7$.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{figures/R6_d6_error_profile.png}
+\caption{All 35 rationally certified upper bounds on the absolute
+six-dimensional nonidentity Weyl squared-overlap deviations. The horizontal
+dashed line is $10^{-95}$. Floating-point plotting coordinates were used
+only for this visualization; the accepted comparisons are rational
+inequalities in the accompanying validator.}
+\label{fig:r6-error-profile}
+\end{figure}
+
+\subsection{Exact rank-one POVM normalization, Gram spectrum, and limitations}
+The state $\psi=z/\sqrt N$ has norm one exactly. By Weyl orthogonality,
+\[
+\sum_{h\in\Z_6^2}U_h\proj\psi U_h^\dagger=6I_6,
+\qquad E_h=\tfrac16 U_h\proj\psi U_h^\dagger,
+\qquad\sum_h E_h=I_6.
+\]
+Let $V$ collect the 36 normalized orbit vectors. Because
+$VV^\dagger=6I_6$, its vector Gram matrix $G=V^\dagger V$ satisfies
+$G^2=6G$ and $\operatorname{rank}G=6$ exactly. These statements do
+\emph{not} require equal overlaps and therefore cannot be cited as an
+exact SIC certificate. The 35 strict bounds, using the exact finite
+character Fourier Gram spectrum, give
+\[
+0<\mathcal V_6<35\cdot10^{-190},\qquad
+\lambda_{\min}(H)>\frac1{42}-\frac{10^{-95}}6,\qquad
+\kappa(H)<\frac7{1-7\cdot10^{-95}}.
+\]
+The strict inequality $\mathcal V_6>0$ follows from the $K=\Q$ case
+of the even-dimensional real-field theorem in Main.
+
+\subsection{All-dimensional error and gradient interfaces}
+For a normalized fiducial and arbitrary $d$, let
+$f_g=|\Tr(PU_g)|^2-1/(d+1)$. All $d^2$ effects are exactly tight,
+$G^2=dG$, and their Hilbert--Schmidt Gram matrix differs from
+$H_\star=[d(d+1)]^{-1}I+[d^2(d+1)]^{-1}J$ by a Fourier-diagonal
+matrix with eigenvalues $0$ and $f_g/d$. This proves sharp operator and
+Frobenius norm errors, as well as the nonzero-Gram-eigenvalue condition.
+The constrained Euler--Lagrange equation is derived by differentiating
+$\sum_{g\ne0}f_g^2$ with respect to the independent real and imaginary
+fiducial coordinates, imposing $\sum_j|\psi_j|^2=1$ and using
+$\sum_{g\ne0}f_g=0$. These identities hold in every finite dimension
+and do not depend on the special six-dimensional certificate.
+
+\section{R7: Cubic phase polynomial, exact negative control, and rational six-dimensional inference}
+\subsection{Three-Weyl-product coefficient and stationarity}
+The multiplication rule $U_{p,q}U_{r,s}=\omega^{qr}U_{p+r,q+s}$
+gives
+\[
+\operatorname{tr}(U_gU_hU_k)=
+\begin{cases}
+ d\,\omega^{q_gp_h+(q_g+q_h)p_k},&g+h+k=0,\\
+ 0,&g+h+k\ne0.
+\end{cases}
+\]
+Thus the cubic trace is the explicitly finite trigonometric sum of
+the explicit cubic sum in the accompanying Main article.
+The phase involution has $(d^2-1)/2$ independent circles for odd $d$
+and $(d^2-4)/2$ for even $d$, together with the discrete self-inverse
+sign sectors. A free phase angle $\theta_g$ contributes the Hermitian
+pair $u_gU_g+\bar u_gU_g^\dagger$, giving the exact stationary condition
+$\Im(u_g\operatorname{tr}(A^2U_g))=0$. A stationary point need not
+attain the sharp cubic bound.
+
+\subsection{Finite exact tests: saturation and explicit strictness}
+Using the qubit SIC projector $P_2$ of Main Section 6 and the Hesse
+qutrit projector $P_3$ of Main Section 6, set
+$u_g=\sqrt{d+1}\operatorname{tr}(U_g^\dagger P_d)$.
+Symbolic computation using $\mathbb Q(i,\sqrt3)$ for $d=2$ and
+$\mathbb Q(\sqrt{-3})$ for $d=3$ yields
+\[
+ \operatorname{tr}(A_2^3)=0,
+ \qquad \operatorname{tr}(A_3^3)=48,
+ \qquad B_d=P_d,
+\]
+exactly. In each case the two-index cubic phase sum is independently
+reconstructed by the multiplication law and agrees with the direct
+matrix cube.
+
+A strict negative control in dimension three is obtained by changing
+the signs of the paired coefficients of $X$ and $X^2$ in the Hesse phase
+skeleton. The resulting Hermitian phase skeleton and its normalized
+spectral matrix are
+\[
+ A'=\begin{pmatrix}-2&2&2\\2&1&-1\\2&-1&1\end{pmatrix},\qquad
+ B'=\frac{I+A'/2}{3}=
+ \begin{pmatrix}0&1/3&1/3\\1/3&1/2&-1/6\\1/3&-1/6&1/2\end{pmatrix}.
+\]
+Their identities are
+\[
+ \operatorname{tr}B'=\operatorname{tr}((B')^2)=1,
+ \quad\operatorname{spec}(B')=\{-1/3,2/3,2/3\},
+ \quad\operatorname{tr}((A')^3)=-48,
+ \quad\Delta_3=1-\operatorname{tr}(B')^3=4/9.
+\]
+This explicitly distinguishes valid modulus-one Hermitian Weyl
+coefficients from the extra rank-one endpoint condition.
+The full one-parameter deformation is certified without floating point.
+With $t=e^{i\theta}$, its direct symbolic cubic expansion yields
+\[
+ 1-\operatorname{tr}B(t)^3
+ =\frac{(t-1)^4(t^2+4t+1)}{72t^3}
+ =\frac49\sin^4(\theta/2)(2+\cos\theta).
+\]
+The leading local term is $\theta^4/12$, verifying an exact flat
+Hessian direction and a nontrivial fourth-order obstruction to a naive
+nondegenerate-Hessian continuation proof.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{figures/R7_Hesse_phase_cubic.png}
+\caption{Exact Hesse-phase cubic deficit $\Delta_3(\theta)=
+(4/9)\sin^4(\theta/2)(2+\cos\theta)$, plotted as a visualization of
+the symbolic Laurent-polynomial identity. Saturation occurs at
+$\theta=0$ modulo $2\pi$, while the phase-pair sign flip at
+$\theta=\pi$ has deficit $4/9$. The plotted samples are not used to
+certify either equality or strictness.}
+\label{fig:r7-phasecubic}
+\end{figure}
+
+All assertions are checked by the supplied exact symbolic regression
+\texttt{code/verify\_r7\_cubic.py}.
+
+\subsection{Propagation of the R6 rational interval certificate}
+Let $P$ be the exact rank-one state defined by the retained R6
+95-decimal rational coordinates and write
+$f_g=|\operatorname{tr}(U_g^\dagger P)|^2-1/7$.
+The R6 verifier evaluates all 35 $f_g=a_g+b_g\sqrt3$ exactly and
+uses rational intervals $L<\sqrt3<U$ satisfying
+$L^2<3<U^2$; the rational acceptance test is
+$\max(|a_g+b_gL|,|a_g+b_gU|)<10^{-95}$ for every nonidentity label.
+Re-running that verifier and independently parsing the exact coefficient
+JSON checks that all 35 inequalities are strict.
+
+The R7 phase-flattening rule
+$u_g=b_g/|b_g|$ is well-defined because $|b_g|^2>1/7-10^{-95}>0$.
+For $B=(I+\sum_{g\ne0}u_gU_g/\sqrt7)/6$,
+Weyl Parseval and the rational inequalities imply
+\[
+ \|B-P\|_{\rm F}^2<\frac{245}{6}\,10^{-190},
+ \quad\Delta_6<\left(\frac32+7\,10^{-95}\right)
+                     \frac{245}{6}\,10^{-190}
+                 <62\,10^{-190}.
+\]
+The exact arithmetic verifier checks the rational chain
+$245/6<7^2$ and $(3/2+7\,10^{-95})(245/6)<62$.
+Neither the symbolic tests nor this strict cubic bound certify that
+$\Delta_6=0$. Existing exact $d=6$ SIC existence due to Grassl is
+independent of the rational approximant examined here.
+
+\section{R6 exact local status boundary}
+R1--R5 exact certificates $d=2,3,4,5,8$ are retained and rerun. R7 adds a universal cubic-moment rigidity theorem and exact symbolic $d=2,3$ regression tests, not a new exact $d=6$ fiducial.
+R6 proves exact inequalities for one 36-effect rank-one POVM in $d=6$;
+its vector is in $\Q(i,\sqrt N)^6$, and the exact $X^3$ expectation
+precludes it from being a true SIC. Known exact $d=6$ SIC existence
+has an independent published construction (Grassl), which is not
+replaced by the present rational interval certificate.
+A lift in even dimension necessarily introduces
+$\sqrt{d+1}$ into the relevant real coordinate field, but this
+necessary condition is not a solution of the remaining quartic equations.
+Therefore the universal SIC existence conclusion remains NOT CLOSED.
+
+
+\section{R8: fourth-order Haar moment as an exact $S_4$ contraction}
+For a unit Haar state $P$, the projector on the fourth tensor symmetric
+subspace has the decomposition
+\[
+ \mathbb E P^{\otimes4}
+ =\frac{\Pi_{\mathrm{sym}}^{(4)}}{\binom{d+3}{4}}
+ =\frac{1}{d(d+1)(d+2)(d+3)}\sum_{\sigma\in S_4}V_\sigma.
+\]
+For a nontrivial WH operator $U$, set
+$(A_1,A_2,A_3,A_4)=(U,U^\dagger,U,U^\dagger)$. The permutation
+contraction is $\prod_{C\text{ cycle of }\sigma}\Tr(\prod_{j\in C}A_j)$.
+Since all $A_j$ are integer powers of $U$, the cycle-product is
+unambiguous. All nonzero contributions fall into exactly three classes:
+\begin{center}
+\begin{tabular}{lll}\toprule
+Cycle class & Count & Contribution per permutation \\\midrule
+Four-cycles & $6$ & $d$\\
+Two mixed transpositions & $2$ & $d^2$\\
+Two like-type transpositions & $1$ & $|\Tr U^2|^2$\\
+\bottomrule\end{tabular}
+\end{center}
+Every other permutation includes a one-factor trace $\Tr U=0$ or
+$\Tr U^\dagger=0$. For $U_g=X^pZ^q$,
+$U_g^2=\omega^{pq}U_{2p,2q}$, so
+$|\Tr U_g^2|^2=d^2\mathbf 1_{\{2g=0\}}$ for $g\ne0$.
+This yields the fourth-moment identity in the Main article and the parity formulas without
+continuous approximations or dimension sampling. The companion verifier
+checks the entire $S_4$ cycle enumeration exactly.
+
+\section{R8: exact Hilbert--Schmidt two-design norm identity}
+For the WH projectors $P_g$ define
+$M_2=d^{-2}\sum_g P_g\otimes P_g$ and
+$M_2^\star=(I+\mathrm{SWAP})/[d(d+1)]$.
+The two matrices act on $\C^d\otimes\C^d$ and have trace one.
+For a pure fiducial the WH characteristic satisfies
+$\sum_g|\Tr(PU_g)|^2=d$.
+The trace-square expansion is
+\[
+ \Tr M_2^2=\frac1{d^2}\sum_g|\Tr(PU_g)|^4
+ =\frac{2}{d(d+1)}+\frac{\mathcal V_d(P)}{d^2}.
+\]
+Since $M_2$ is supported on the symmetric subspace,
+$\Tr(M_2M_2^\star)=\Tr((M_2^\star)^2)=2/[d(d+1)]$.
+The resulting exact norm identity is independent of any SIC existence
+assumption. In the regression test, $d=2,3$ Hesse/tetrahedral SIC
+states give $(\mathcal V,\|M_2-M_2^\star\|_F^2)=(0,0)$;
+the qutrit computational-basis state gives $(3/2,1/6)$.
+All entries are computed by exact SymPy matrix arithmetic.
+
+\section{R8: finite cyclotomic grid construction and exhaustive certificates}
+Let $h_d=\gcd(d,2)^2-1$ and
+$r_d=(d^2-1-h_d)/2$. There are $2^{h_d}N^{r_d}$
+phase skeletons in the complete $N$-grid, with the self-inverse
+coefficient signs enumerated separately. The exact number field is
+contained in
+$\Q(\zeta_{\mathrm{lcm}(N,2d)},\sqrt{d+1})$.
+The nearest-root approximation of an admissible continuous phase
+changes every WH coefficient by at most $\pi/N$; the adjoint constraint
+transfers the same error to the inverse label. The dimensional prefactor
+$\kappa_d=(d-1)/d$ in the Lipschitz bound
+results from cancelling $d(d^2-1)$ against the cubic normalization:
+\[
+ \frac{3[d(d^2-1)]^{3/2}}{d^3(d+1)^{3/2}}
+ =3\kappa_d^{3/2}.
+\]
+At an exact SIC phase skeleton $u^\star$, set
+$E=B(v)-B(u^\star)$ for a rounded grid assignment $v$.
+Since $\Tr B(v)^2=\Tr B(u^\star)^2=1$, one has
+$2\Tr(P E)=-\Tr E^2$ and
+$\Delta_d(v)=(3/2)s-3\Tr(P E^2)-\Tr E^3$ with
+$s=\Tr E^2\le\kappa_d(\pi/N)^2$. These identities give the
+quadratic convergence theorem without assuming nondegenerate Hessians.
+
+For $d=3$ the representative labels are
+$(0,1),(1,0),(1,1),(1,2)$. The exact ring $\Z[\omega]$ is
+implemented as integer pairs $(a,b)$ representing $a+b\omega$ with
+\[
+ (a+b\omega)(c+e\omega)
+ =(ac-be)+(ae+bc-be)\omega,\qquad\omega^2+\omega+1=0.
+\]
+All $N^4$ assignments for $N=2,3,6$ are enumerated, and
+$\Phi_3=\Tr A^3$ is computed from the unsymmetrized cubic WH
+convolution. Results include
+\begin{center}\begin{tabular}{rrrr}\toprule
+$N$ & Grid size & Exact maximum $\Phi_3$ & Maximizers \\\midrule
+$2$ & $16$ & $33$ & $2$\\
+$3$ & $81$ & $33$ & $72$\\
+$6$ & $1296$ & $48$ & $45$\\
+\bottomrule\end{tabular}\end{center}
+At $N=6$ the winning phase indices $(0,0,1,2)$ give
+$B^2=B=B^\dagger$ and $\Tr B=1$, independently recomputed with
+exact matrices. The output JSON records deterministic SHA-256 hashes of
+the full ordered score lists so the enumeration can be checked by
+rerunning the verifier. In $d=2$ all eight self-inverse sign assignments
+satisfy $A^2=3I_2$ and are exact SIC phase skeletons.
+
+\section{R8: exact existence and algorithmic handoff}
+The Haar average yields a strictly positive upper bound for the
+minimum squared-overlap residual in every dimension; this is an
+\emph{unconditional} near-SIC theorem at that explicit finite error
+level. Its positivity prevents interpreting it as an exact SIC proof.
+
+The phase-grid theorem yields
+\[
+ \max\{0,\delta_{d,N}-3\kappa_d^{3/2}\pi/N\}
+ \le\delta_d^\star\le\delta_{d,N}.
+\]
+The lower bound is an exact \emph{nonexistence certificate for the
+WH-covariant subclass only} if it ever becomes strictly positive;
+none is asserted here. If an exact WH SIC exists, the conditional
+quadratic upper bound guarantees $\delta_{d,N}=O(N^{-2})$.
+Showing $\delta_d^\star=0$ for every $d$ remains the unresolved
+existence step; the three external torus angles and flat solid-torus
+holonomy are gauge or isospectral transports, not additional
+independent degrees of freedom capable of enforcing this equality.
+
+\section{R9: differentiated phase paths and an unconditional $N^{-2}$ bound}
+Fix the discrete sign sector of a minimizing phase assignment and write
+all free coefficients in paired form
+\[
+ A(t)=\sum_{j=1}^{r_d}\Bigl(e^{i(\theta_j+t e_j)}U_{g_j}
+ +e^{-i(\theta_j+t e_j)}U_{g_j}^\dagger\Bigr)+A_{\rm signs}.
+\]
+For each coordinate, the Weyl basis elements in its paired component
+are Hilbert--Schmidt orthogonal to those in every other component.
+Therefore, without dropping cross terms or invoking a numerical
+approximation,
+\[
+\|\dot A\|_F^2=2d\sum_j e_j^2,\qquad
+\|\ddot A\|_F^2=2d\sum_j e_j^4,\qquad
+\|A\|_F^2=d(d^2-1).
+\]
+The $N$-grid nearest-root choice has $|e_j|\le\pi/N$.
+Since $2r_d\le d^2-1$, the first two norms are bounded by
+$M_d\pi/N$ and $M_d(\pi/N)^2$ respectively, with
+$M_d=\sqrt{d(d^2-1)}$. For a Hermitian matrix curve,
+\[
+\frac{d^2}{dt^2}\Tr A^3=6\Tr(A\dot A^2)+3\Tr(A^2\ddot A).
+\]
+Using $\|A\|_{\rm op}\le M_d$,
+$\|A^2\|_F\le M_d^2$, and the exact R7 cubic-deficit normalization
+produces
+\[
+ \left|\frac{d^2}{dt^2}\Delta_d(u(t))\right|
+ \le 9\left(\frac{d-1}{d}\right)^{3/2}\left(\frac\pi N\right)^2.
+\]
+Every smooth partial derivative vanishes at the global minimizer inside
+a compact torus component, regardless of whether the global minimum
+is zero. Integrating the second derivative with kernel $1-t$ proves
+the R9 unconditional quadratic theorem of the Main article, including its
+unconditional qualifier.
+
+\section{R9: real-algebraic exact witness algorithm}
+The input integer $d$ determines an exact real algebraic coefficient
+field $K_d$ generated by the real and imaginary parts of a primitive
+$d$th root of unity, using cyclotomic minimal polynomials and isolating
+intervals. For WH SIC feasibility, give a real quantifier elimination
+routine the polynomial constraints
+\[
+ \sum_j(x_j^2+y_j^2)-1=0,\quad
+ (d+1)(R_{p,q}(x,y)^2+I_{p,q}(x,y)^2)-1=0
+ \quad((p,q)\ne(0,0)),
+\]
+where $R_{p,q},I_{p,q}$ are the explicitly expanded quadratics in
+Section~1. The original system is not replaced by only ten selected
+equations or by equations with small numerical residuals. A positive
+exact decision yields an algebraic sample and exact checking of every
+constraint. The general (non-WH) SIC problem has $2d^3$ real
+variables, $d^2$ normalizations and $\binom{d^2}{2}$ quartic squared
+overlap equations, and is also semialgebraic over $\Q$.
+
+The real phase variables for a free unit coefficient $a+ib$ satisfy
+$a^2+b^2=1$. The finite self-inverse sectors are disjoined as separate
+exact algebraic branches. The compact objective value set is
+semialgebraic; its minimum is algebraic by real-closed-field quantifier
+elimination. An algebraic sample point on its minimum fiber exists.
+This is a finite decision algorithm for each fixed $d$, not a computed
+all-dimension solution and not a claim of efficient runtime. This
+package supplies the polynomial formul\ae{} and finite exact tests;
+it does not claim to have executed generic CAD on $d=6$ or higher.
+
+\section{R9: new complete $d=4$ Gaussian-integer phase grids}
+In dimension four use representatives
+\[
+ (0,1),(1,0),(1,1),(1,2),(1,3),(2,1)
+\]
+and the self-inverse displacement labels $(0,2),(2,0),(2,2)$.
+The $N=2,4$ roots $\{\pm1\}$, $\{\pm1,\pm i\}$ make every
+Hermitian phase skeleton an exact matrix over $\Z[i]$. No floating
+arithmetic is used in the exhaustive scan. The integer arrays are
+validated against Hermiticity, zero trace, and $\Tr A^2=60$.
+\begin{center}
+\begin{tabular}{rrrrr}\toprule
+$N$&Tested phase assignments&Max $\Tr A^3$&Maximizers&Minimum $\Delta_4$\\\midrule
+$2$&512&120&64&$\frac38(1-1/\sqrt5)$\\
+$4$&32768&216&256&$\frac38-\frac{27}{40\sqrt5}$\\
+\bottomrule\end{tabular}
+\end{center}
+The ordered full-score hashes are
+\begin{verbatim}
+N=2  4c522cf81252053e51a5ed2abac416d3f8125f55de2d369867af742c71fc045a
+N=4  8cdcb94599a1d41c857aac87c30e4a19d326af9ac671c2c866c7a4434f295358
+\end{verbatim}
+The exact cubic SIC upper bound for $d=4$ is $120\sqrt5$.
+These grid maxima are strictly below it, as checked by integer
+inequalities. The exact $d=4$ SIC in the cumulative archive confirms
+that this is a grid resolution issue, not an obstruction to continuous
+SIC existence.
+
+\clearpage
+
+\section{R10: complete algebraic certificate for single-phase cubic optimization}
+Write $A=A_0+zV+z^{-1}V^\dagger$ for $|z|=1$.  By direct
+noncommutative trace expansion, using $\operatorname{tr}A_0=
+\operatorname{tr}V=0$ and $VV^\dagger=V^\dagger V=I$, one has
+\[
+\begin{aligned}
+\operatorname{tr}A^3&=\operatorname{tr}A_0^3
+ +3z\operatorname{tr}(A_0^2V)+3z^{-1}\operatorname{tr}(A_0^2V^\dagger)\\
+&\quad+3z^2\operatorname{tr}(A_0V^2)
+ +3z^{-2}\operatorname{tr}(A_0(V^\dagger)^2)\\
+&\quad+z^3\operatorname{tr}V^3+z^{-3}\operatorname{tr}(V^\dagger)^3.
+\end{aligned}
+\]
+The stationary equation is the anti-self-inversive degree-six polynomial
+$F(z)=\sum_{k=1}^3 k(\gamma_kz^{3+k}-\overline{\gamma_k}z^{3-k})$.
+For algebraic input, isolate all roots of $F$ on the unit circle and
+compare the real algebraic values of the cubic to obtain an exact
+single-phase maximizer.  If the $\gamma_k$ vanish, the entire phase
+circle consists of maximizers; otherwise it is a finite algebraic set.
+When $3g\ne0$ in $\mathbb Z_d^2$, the Weyl trace rule yields
+$\operatorname{tr}V^3=0$, reducing the root equation to degree four.
+
+\subsection{Reconstructing the exact $d=4$ maximizing-grid witness}
+Use $\omega=i$ and $U_{p,q}=X^pZ^q$.  Read integer $1130$ as six
+least-significant-first base-four digits followed by three binary sign
+digits: $(2,2,2,1,0,1;0,0,0)$.  Choose the label list
+\[
+ (0,1),(1,0),(1,1),(1,2),(1,3),(2,1)
+\]
+and the self-inverse labels $(0,2),(2,0),(2,2)$.
+Assign the paired coefficients by $u_{-p,-q}=i^{pq}\bar u_{p,q}$.
+The resulting exact Hermitian $4\times4$ matrix has trace zero,
+second trace $60$ and third trace $216$.
+For the chosen $g=(0,1)$ the exact reconstruction yields
+\[
+ c=144,\quad \gamma_1=24-24i,\quad\gamma_2=12,
+ \quad\gamma_3=0.
+\]
+Consequently $\Phi(\theta)=144+48(\cos\theta+\sin\theta)
++24\cos(2\theta)$.  Its stationary equation, in the variables
+$w=\cos\theta+\sin\theta$ and
+$v=\cos\theta-\sin\theta$, is
+\[
+ v=w^2-1,\qquad w^2+v^2=2,
+ \qquad w^4-w^2-1=0.
+\]
+The solutions on the unit circle satisfy
+$w=\pm\sqrt\varphi$, $v=\varphi-1$ where
+$\varphi=(1+\sqrt5)/2$; their cubic values are
+$144\pm24\varphi^{5/2}$. The exact maximizing phase
+$z=(w+v)/2+i(w-v)/2$ has modulus one.  This is a global
+maximum on the \emph{one varied circle}, not on the full
+six-phase torus.
+The machine-verifiable source is
+\texttt{code/verify\_r10\_exact.py}, with output
+\texttt{certificates/r10\_exact.json}.
+
+\section{R11: exact rational-Cayley net and six-coordinate algebraic certificate}
+For $Q\ge2$ and independent inverse-pair representatives $g_1,\ldots,g_m$,
+select $k_j\in\{0,1,2,3\}$ and integers
+$|r_j|\le\lceil Q/2\rceil$. Set
+\[
+ u_{g_j}=i^{k_j}\frac{Q+i r_j}{Q-i r_j},\qquad
+ u_{-g_j}=\omega^{p_jq_j}\overline{u_{g_j}}.
+\]
+Choose every admissible self-inverse sign. This is a finite rational
+parametrization of a net in the full Hermitian phase manifold, not
+only a particular $\mathbb T^3$ subtorus. Rotating an arbitrary
+phase into the principal sector $[-\pi/4,\pi/4]$, rounding its
+half-angle tangent to the nearest denominator-$Q$ rational, and
+using $|\arctan'(x)|\le1$ yields angular error at most $Q^{-1}$.
+The R9 second derivative bound and vanishing first derivative at a
+full global minimizer yield the exact all-dimensional enclosure
+\[
+ 0\le \delta_{d,Q}^{\rm Cay}-\delta_d^\star
+ \le\frac92\left(\frac{d-1}{d}\right)^{3/2}Q^{-2}.
+\]
+This construction supplies an unconditionally convergent sequence
+of \emph{exact algebraic minima}, not an unconditional zero minimum.
+
+\subsection{Dimension-four exact witness reconstruction}
+Use Weyl representatives $(0,1),(1,0),(1,1),(1,2),(1,3),(2,1)$,
+with self-inverse coefficients $u_{0,2}=u_{2,0}=u_{2,2}=1$.
+Set $t=(-665/153,-665/153,1493/251,409/256,39/232,87/139)$.
+Each $u_{g_j}=(1+it_j)/(1-it_j)\in\mathbb Q(i)$ and
+$u_{-p,-q}=i^{pq}\overline{u_{p,q}}$.
+The exact rational cubic trace is
+\[
+ T=\frac{16923188358342157712930403309320976524904}
+ {63068999298924662798075340929477205625}.
+\]
+The following exact integer-arithmetic assertions constitute the
+machine certificate:
+\begin{enumerate}
+\item The phase coefficients have unit modulus, all 15 nonzero Weyl
+coefficients are present, and $A_{ij}=\overline{A_{ji}}$.
+\item $\operatorname{tr}A=0$, $\operatorname{tr}A^2=60$,
+$\operatorname{tr}A^3=T$ (the last trace has zero imaginary part).
+\item For $s=\lfloor\sqrt{5\cdot10^{60}}\rfloor$, the rational bounds
+$L=s/10^{30}$ and $U=(s+1)/10^{30}$ obey $L^2<5<U^2$.
+\item Both inequalities
+$0<3/8-T/(320L)$ and
+$3/8-T/(320U)<7/(5\cdot10^{10})$ pass exact rational comparisons.
+\item The same exact comparison framework proves that $T$ exceeds
+the R10 algebraic one-coordinate optimum
+$144+24((1+\sqrt5)/2)^{5/2}$.
+\end{enumerate}
+No floating-point approximation is used in any pass/fail decision.
+The independent Fraction-pair implementation is
+\texttt{code/verify\_r11\_exact.py}, and its machine-readable output is
+\texttt{certificates/r11\_exact.json}.
+
+\subsection{Spectral rounding and precise nonattainment}
+For $B=(I+A/\sqrt5)/4$, the inherited R7 spectral rounding theorem
+gives an actual rank-one projector $R$ with
+$\|B-R\|_{\mathrm F}^2<2.8\times10^{-10}$ and
+$\mathcal V_4(R)<2.52\times10^{-9}$.
+Since $\operatorname{tr}A^3\in\mathbb Q$ while
+$120\sqrt5\notin\mathbb Q$, this witness is \emph{not} an exact
+SIC phase skeleton. No inference from $\Delta\to0$ to a zero
+minimum in arbitrary unproved dimensions is made.
+
+
+\section{R12 exact residual identities and machine certificate}
+For the full Hermitian Weyl phase skeleton define
+$B=d^{-1}(I+A/\sqrt{d+1})$ and $R=B^2-B$. There is no
+assumption $B\succeq0$ away from the exact SIC endpoint, but the
+trace and purity constraints imply the spectral interval
+$-(d-2)/d\le\lambda(B)\le1$. As proved in the Main manuscript,
+\[
+ \Delta_d^2\le \|R\|_F^2
+ =d^{-3}\sum_{g\in\Z_d^2}|C_g|^2
+ \le 2(d-1)\Delta_d/d.
+\]
+The exact Weyl coefficient $C_0$ is zero. There are no unexamined
+polynomial equations in this residual: the sum explicitly contains
+every coefficient label $(p,q)$.
+
+\subsection{Independent fourth-moment test over $\Q(i,\sqrt5)$}
+The inherited R11 rational witness supplies a $4\times4$ matrix
+$A\in\Q(i)^{4\times4}$ with $\Tr A^2=60$ and rational $T_3=\Tr A^3$.
+An independent multiplication yields
+\[
+ T_4=\Tr A^4
+ =\frac{8353167211209230728517590005471547847848698107426970900810691223226324994820916}
+ {3977698672567759607530255786954761616853567606016522166771450776458531640625}.
+\]
+Expanding $B=(I+A/\sqrt5)/4$ gives
+\[
+ \Tr B^3=\frac58+\frac{T_3}{320\sqrt5},\qquad
+ \Tr B^4=\frac{76+T_4/25}{256}+\frac{T_3}{320\sqrt5}.
+\]
+Hence
+\[
+ \|B^2-B\|_F^2=\frac{12+T_4/25}{256}-\frac{T_3}{320\sqrt5}.
+\]
+The code represents $b_{0,0}=1$ and all fifteen nonzero coefficients
+$b_g=u_g\sqrt5/5$ in the four-dimensional rational field
+$\Q(i,\sqrt5)$ with exact arithmetic. It constructs all sixteen
+$C_g$ from the unmodified unsymmetrized Weyl cocycle
+$i^{q_a p_b}$ and checks the identity
+$\sum_g|C_g|^2=64\|B^2-B\|_F^2$ exactly.
+The strict inequalities $0<\|B^2-B\|_F^2<93/10^{12}$ and
+$0<\Delta_4<7/(5\cdot10^{10})$ are checked using rational isolating
+intervals for $\sqrt5$. The successful finite computation does
+not supply a root of the convolution ideal in dimension six or
+in any other untested dimension.
+
+\subsection{Angular tangent basis and gradient bound}
+For one non-self-inverse label pair $(g,-g)$ with coefficient
+$u_g=e^{i\theta_g}$, the differentiated matrix is
+\[
+ B'_g=\frac{i}{d\sqrt{d+1}}
+ \left(u_g U_g-u_{-g}U_{-g}\right).
+\]
+All distinct independent pair tangents are orthogonal over the
+real Hilbert--Schmidt inner product, with
+$\|B'_g\|_F^2=2/[d(d+1)]$. As $\Tr(BB'_g)=0$ and
+$\partial_g\Delta=-3\Tr((B^2-B)B'_g)$, Bessel's inequality proves
+\[
+ \|\nabla_\theta\Delta\|_2^2
+ \le\frac{18}{d(d+1)}\|B^2-B\|_F^2
+ \le\frac{36(d-1)}{d^2(d+1)}\Delta.
+\]
+This is an upper bound on the gradient by the defect; it is
+\emph{not} a Polyak--\L{}ojasiewicz lower bound and does not
+establish global zero-gap optimization.
+
+
+\section{R13: independent odd-dimensional parity-Weyl trace proof}
+Fix odd $d\ge3$, $\omega=e^{2\pi i/d}$ and
+$D_{p,q}=\omega^{2^{-1}pq}X^pZ^q$. Directly on basis vectors,
+\[
+ D_{p,q}\ket{x}=\omega^{q(x+2^{-1}p)}\ket{x+p}.
+\]
+Summation over $q$ annihilates each term unless
+$x+2^{-1}p\equiv0\bmod d$, in which case $p=-2x$ and the output
+basis vector is $\ket{-x}$. Hence
+\[
+ \sum_{p,q}D_{p,q}\ket{x}=d\ket{-x},\qquad
+ \sum_{p,q}D_{p,q}=dR.
+\]
+The orthogonality $\Tr(D_g^\dagger D_h)=d\delta_{g,h}$ then yields
+$\Tr(RD_g)=1$. Also $R^2=I$ and $\Tr R=1$.
+For $A_0=dR-I$ and $W=D_g$, $g\ne0$, one has
+\begin{align*}
+ \Tr A_0^3&=-2d(d^2-1),\\
+ A_0^2&=(d^2+1)I-2dR,\\
+ \Tr(A_0^2W)&=-2d,\\
+ \Tr(A_0W^2)&=d,\\
+ \Tr W^3&=d\,\mathbf1_{3g=0}.
+\end{align*}
+The statement $\Tr A_0W^2=d$ uses that $2g\ne0$ for all
+$g\ne0$ in an odd-order additive group. $W^k=D_{kg}$ follows
+because the symplectic cocycle vanishes between collinear labels.
+For $x=z-1$, $y=z^{-1}-1$, $|z|=1$, write
+$E=xW+yW^{-1}$ and obtain, \emph{without any commutativity
+assumption between $A_0$ and $E$},
+\begin{align*}
+ \Tr[(A_0+E)^3]-\Tr A_0^3
+ &=3\Tr(A_0^2E)+3\Tr(A_0E^2)+\Tr E^3\\
+ &=-6d(x+y)+3d(x^2+y^2)
+   +d\mathbf1_{3g=0}(x^3+y^3).
+\end{align*}
+The first equality uses cyclicity of matrix trace; the second
+uses $W^{-1}=D_{-g}$ and all displayed identities. Substituting
+$z=e^{i\theta}$ reduces the right side to
+\[
+ \begin{cases}
+ 12d(1-\cos\theta)^2,&3g\ne0,\\
+ 8d(1-\cos\theta)^2(2+\cos\theta),&3g=0.
+ \end{cases}
+\]
+These are exact algebraic identities in the Laurent polynomial
+ring $\Q[z,z^{-1}]$ after setting $\cos\theta=(z+z^{-1})/2$.
+They are checked in \texttt{code/verify\_r13\_parity\_exact.py}
+by symbolic factorization.
+
+\subsection{Exact sign and quartic order}
+At the parity skeleton, every inverse-paired phase derivative is zero:
+\[
+ \left.\partial_{\theta_g}\Tr A^3\right|_{A=A_0}
+ =3i\Tr[A_0^2(D_g-D_{-g})]
+ =3i(-2d+2d)=0.
+\]
+Moreover $(1-\cos\theta)^2=\theta^4/4+O(\theta^6)$.
+The leading improvement in the cubic trace is
+$3d\theta^4$ when $3g\ne0$ and $6d\theta^4$ when $3g=0$.
+Consequently the parity skeleton is a stationary point that is not
+a local maximizer of the cubic trace; along every such inverse-paired
+angle the deficit decreases strictly. This supplies a concrete
+exact counterexample to any attempted inference that vanishing
+phase gradient alone certifies the SIC endpoint.
+
+\subsection{Explicit $d=3$ SIC certificate in $\Q(\omega)$}
+For $d=3$, $g=(1,0)$, $\theta=\pi$, the exact construction yields
+\[
+ P=\frac16\begin{pmatrix}4&-2&-2\\-2&1&1\\-2&1&1\end{pmatrix},
+ \qquad 6P=(2,-1,-1)^{\mathsf T}(2,-1,-1).
+\]
+Thus $P^2=P$, $P^\dagger=P$, and $\Tr P=1$.
+The full Weyl overlaps can be computed without floating point as
+\[
+ m_{p,q}=\frac16\sum_{j=0}^{2}v_{j+p}v_j\omega^{qj},
+ \qquad v=(2,-1,-1),\quad \omega^2+\omega+1=0.
+\]
+Writing $6m_{p,q}=a+b\omega$ gives
+$36|m_{p,q}|^2=a^2-ab+b^2=9$ for each of the eight
+nonzero displacements. The exact coefficient pairs $(a,b)$ for all
+eight labels, the full rational projector matrix, and all integer
+Gaussian matrix tests are recorded in
+\texttt{certificates/r13\_parity\_exact.json}. No numerical tolerance is
+used in this certificate.
+
+\subsection{Exact finite regression and full theorem scope}
+The independent regression covers $(d,g)=(3,(1,0)),(5,(1,0)),
+(7,(1,0)),(9,(1,0)),(9,(3,0)),(15,(5,0))$ and the exact
+phases $z=1,i,-1,-i$, i.e., 24 checks of Hermiticity,
+second moment, and the cubic moment with Gaussian-integer matrix
+arithmetic. These finite tests are auxiliary to the symbolic
+all-odd-$d$ proof, not its justification.
+The positive theorem produces a strict deficit improvement from one
+particular parity skeleton in every odd dimension and an exact SIC
+in dimension three. It does not prove that all stationary points
+can be escaped, nor that a zero deficit exists for arbitrary $d$.
+
+
+\section{R14: Weyl group-algebra expansion and complete phase-pair certificates}
+\label{sec:r14supp}
+Let $d\ge5$ be odd and adopt exactly the normalized
+$D_{p,q}$ of Main Eq.~\eqref{eq:r14-D-supp} below.  To fix the
+cocycle sign independently of any earlier $X^pZ^q$ convention, set
+\begin{equation}\label{eq:r14-D-supp}
+ D_{p,q}=\omega^{2^{-1}pq}X^pZ^q,\qquad
+ D_aD_b=\sigma(a,b)D_{a+b},\quad
+ \sigma(a,b)=\omega^{2^{-1}(q_ap_b-p_aq_b)}.
+\end{equation}
+Write $A_0=dR-I=\sum_{a\ne0}D_a$. For a finite inversion-stable
+support $S\subset\Z_d^2\setminus\{0\}$ choose $u_a\in S^1$ with
+$u_{-a}=\overline{u_a}$ and put $c_a=u_a-1$,
+$E=\sum_{a\in S}c_aD_a$.  The identities
+$\operatorname{tr}(RD_a)=1$ for all $a$,
+$\operatorname{tr}(D_a)=d\mathbf1_{a=0}$ and
+$\operatorname{tr}(A_0^2D_a)=-2d$ for $a\ne0$ yield the
+\emph{complete finite-support cubic formula}
+\begin{align}\label{eq:r14-master}
+ &\operatorname{tr}(A_0+E)^3-\operatorname{tr}A_0^3
+   =-6d\sum_{a\in S}c_a
+     +3d\sum_{a,b\in S} c_ac_b\sigma(a,b)\notag\\
+ &\quad-3d\sum_{\substack{a,b\in S\\a+b=0}}
+       c_ac_b\sigma(a,b)
+   +d\sum_{\substack{a,b,c\in S\\a+b+c=0}}
+       c_ac_bc_c\sigma(a,b).
+\end{align}
+In the last sum $\sigma(a+b,c)=1$ because $a+b=-c$; no
+unwritten phase factor is omitted. Equation \eqref{eq:r14-master}
+is a finite \emph{exact} polynomial identity, not a perturbative
+asymptotic.
+
+For a unimodular pair $g,h$ the support
+$S=\{g,-g,h,-h\}$ has no signed zero-sum triple, because any such
+triple would give a nontrivial relation of two generators with
+coefficients in $\{-3,-2,-1,0,1,2,3\}$; unimodularity forces both
+coefficients to vanish modulo $d$, and $d\ge5$ excludes nonzero
+coefficients of absolute value at most $3$.  The two diagonal blocks
+of \eqref{eq:r14-master} are
+$12d(1-\cos\theta)^2$ and
+$12d(1-\cos\varphi)^2$.  The ordered mixed quadratic block is
+\[
+ 3d\sum_{a\in\{\pm g\}\!,b\in\{\pm h\}}
+   c_ac_b\bigl(\sigma(a,b)+\sigma(b,a)\bigr)
+ =24d\operatorname{Re}\sigma(g,h)
+    (1-\cos\theta)(1-\cos\varphi).
+\]
+This gives the complete main-text identity without excluding
+any order-three labels \emph{elsewhere} in $\Z_d^2$.
+
+\subsection{Exact unrestricted optimization of the two-pair family}
+Put $s=1-\cos\theta$, $t=1-\cos\varphi$; then $0\le s,t\le2$.
+For each $r=\operatorname{Re}\sigma(g,h)$, the Hessian of
+$s^2+t^2+2rst$ is $2\left(\begin{smallmatrix}1&r\\r&1\end{smallmatrix}\right)$,
+with eigenvalues $2(1\pm r)>0$ for unimodular $g,h$.
+The maximum on the compact square is at a vertex and equals
+$\max\{4,8(1+r)\}$.  For fixed $d$, the symplectic determinant
+$[g,h]$ ranges exactly over $\Z_d^\times$. Since multiplying a unit
+by $-2^{-1}$ permutes $\Z_d^\times$, the greatest possible $r$ is
+$\cos(2\pi/d)$; it is obtained precisely for determinant $\pm2$.
+This proves sharpness over the \emph{entire} unimodular two-pair
+family, not merely over one numerical seed.
+
+\subsection{Independent exact cyclotomic validation}
+The executable \texttt{code/verify\_r14\_two\_phase.py} computes
+$\operatorname{tr}A^3$ by enumeration of all ordered triples of
+nonzero displacement labels whose sum vanishes. For each pair
+$(a,b)$ the third label is $c=-a-b$; its exact summand is
+$d\,u_au_bu_c\,\omega^{2^{-1}(q_ap_b-p_aq_b)}$.
+The phase multipliers lie in $\{1,i,-1,-i\}$, and the resulting
+coefficients are Gaussian integers. Both their real and imaginary
+parts are reduced in $\Z[z]/(\Phi_d(z))$.
+For each $d\in\{5,7,9,11,15\}$, the script tests all
+$4\times4=16$ phase pairs; thus all $80$ checks reduce the complete
+cubic moment to the polynomial
+\[
+ -2d(d^2-1)+12d(s^2+t^2)
+ +12dst\bigl(z+z^{d-1}\bigr)
+ \quad\pmod{\Phi_d(z)}.
+\]
+The full exact coefficient enumerations are independent of the
+closed-form trace derivation. The $80$ checks are finite diagnostics,
+while the general proof is the group-algebra identity
+\eqref{eq:r14-master}.  In $d=5$ the closed algebraic values are
+\[
+ \operatorname{tr}A^3=120+120\sqrt5,\qquad
+ \Delta_5=\frac{12}{25}-\frac{4(1+\sqrt5)}{25\sqrt6}.
+\]
+The corresponding norm and rank-one SIC endpoint are not asserted
+for this witness: its deficit is strictly positive.
+
+
+\section{R15: Three-pair cocycle and exhaustive $d=5$ sign-cube certificate}
+\label{sec:r15supp}
+Use exactly the R14 symmetrized Weyl convention and sparse-support cubic
+identity \eqref{eq:r14-master}. For $g=(1,0)$, $h=(0,2)$, and
+$k=g-h$, the pairwise cocycles have identical real part
+$r=\cos(2\pi/d)$, because their symplectic determinants are
+$2,-2,-2$. The only signed zero-sum triples of the six labels are
+permutations of $(g,-h,-k)$ and $(-g,h,k)$ for all odd $d\ge5$.
+In the ordered cubic trace there are three cyclic permutations with
+cocycle $\omega$ and three with $\omega^{-1}$ for each orientation;
+hence their total coefficient is
+\[
+ 12d\cos(2\pi/d)\operatorname{Re}
+ \bigl[(z_1-1)(\overline{z_2}-1)(\overline{z_3}-1)\bigr].
+\]
+Adding this to the single-pair and quadratic pairwise blocks gives
+the three-pair identity in Main R15. In particular, for all three
+phases equal to $-1$ the triple-label term is
+$-96d\cos(2\pi/d)$ rather than zero. The exact improvement over
+the R14 two-pair maximum is $48d(1+2\cos(2\pi/d))$.
+
+\subsection{Independent exact cyclotomic cubic tests}
+The executable \texttt{code/verify\_r15\_three\_phase.py} carries
+out a complete ordered-label cubic trace in
+$\Z[i,z]/(\Phi_d(z))$, where $z$ is a formal primitive $d$th root.
+The tests use phase values $1,i,-1,-i$ in dimensions $5,7,9$,
+phase values $1,i,-1$ in dimension $11$, and values $1,-1$ in
+dimension $15$, giving respectively $64,64,64,27,8$, or $227$,
+independent complete triple-trace checks. The predicted coefficients
+are reduced by the exact monic cyclotomic polynomial $\Phi_d$;
+real and imaginary remainders must both vanish identically. These
+finite tests are checks of the universal proof, not its replacement.
+
+\subsection{Finite sign optimization by integer Walsh transform}
+In dimension five there are $24$ nonzero displacement labels and
+$12$ inversion pairs. Each of $2^{12}=4096$ sign configurations
+is represented by a mask $x$. The exact Walsh transform described in
+the Main R15 sign-optimization theorem has only thirteen distinct
+resulting values. The following table is a complete multiplicity
+certificate, where $\operatorname{tr}A^3=\alpha+\beta\sqrt5$:
+\begin{center}\small
+\begin{tabular}{rrr@{\hspace{12mm}}rrr}
+\toprule
+$\alpha$ & $\beta$ & multiplicity & $\alpha$ & $\beta$ & multiplicity\\\midrule
+$240$ & $240$ & $50$ & $-240$ & $-240$ & $50$\\
+$0$ & $240$ & $10$ & $0$ & $-240$ & $10$\\
+$120$ & $120$ & $420$ & $-120$ & $-120$ & $420$\\
+$-240$ & $240$ & $50$ & $240$ & $-240$ & $50$\\
+$240$ & $0$ & $394$ & $-240$ & $0$ & $394$\\
+$-120$ & $120$ & $420$ & $120$ & $-120$ & $420$\\
+$0$ & $0$ & $1408$ & & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+The entries sum to $4096$. The highest possible value is
+$240+240\sqrt5$, reached by $50$ masks. Every comparison is
+exact, using the fact that the sign of $a+b\sqrt5$, $a,b\in\Z$,
+is decided by signs and the comparison of $a^2$ with $5b^2$.
+A second direct ordered-Weyl-sum computation on a selected set of
+masks validates the Walsh transform independently. The maximizing
+three-pair witness flips precisely the inverse pairs
+$\pm(1,0),\pm(0,2),\pm(1,-2)$.
+
+The construction is an exact global solution of the \emph{discrete
+parity sign optimization} in dimension five, not the global continuous
+SIC problem. Its exact SIC deficit is
+\[
+ \frac{12}{25}-\frac{8(1+\sqrt5)}{25\sqrt6}>0.
+\]
+Although exact WH SICs are known in dimension five (and retained in
+the cumulative certificates), this particular sign subfamily does not
+contain one.
+
+
+\section{R16: Independent algebraic certification of a continuous-phase escape}
+\label{sec:r16supp}
+
+\subsection{Cyclotomic reduction and two independent traces}
+For $d=5$, order $a=(p,q)$ lexicographically and define
+$-a=(-p,-q)\pmod5$. The $12$ inverse-pair representatives are the
+lexicographically smaller of the two members.
+The maximizing R15 sign assignment flips the three inverse pairs
+$\pm(1,0)$, $\pm(0,2)$, and $\pm(1,3)$. Its binary mask is $38$
+when the representatives are indexed from zero.
+Under the same indexing, the controlled pairs $(1,2),(2,0),(2,3)$
+have indices $(4,7,10)$.
+For the exact rational Cayley certificate use
+$t=(2,3,2)/50$ and $z_j=(1+it_j)/(1-it_j)$.
+Every Weyl coefficient is then in $\mathbb Q(i)$.
+
+The first exact computation builds the five cyclotomic coefficient
+vectors of the ordered zero-sum sum
+\[
+ 5\sum_{\substack{a,b,c\ne0\\a+b+c=0}}
+ u_au_bu_c\,\omega^{3(q_ap_b-p_aq_b)}.
+\]
+The second, independent computation constructs the explicit
+$5\times5$ matrix
+\[
+ A_{xy}=\sum_{\substack{p,q\in\mathbb Z_5\\(p,q)\ne0\\x=y+p}}
+ u_{p,q}\omega^{3pq+qy}
+\]
+as an element of $\mathbb Q(i)[\omega]/(\omega^5-1)$, then evaluates
+$\sum_{xyz}A_{xy}A_{yz}A_{zx}$.
+The difference of the two five-component coefficient vectors must
+be a multiple of $(1,1,1,1,1)$ to vanish modulo
+$\Phi_5(\omega)=1+\omega+\omega^2+\omega^3+\omega^4$.
+This equivalence is checked over exact fractions, not floating-point
+approximations.
+
+After applying $\omega+\omega^{-1}=(\sqrt5-1)/2$ and
+$\omega^2+\omega^{-2}=-(\sqrt5+1)/2$,
+both computations reduce to
+\[
+ \Tr A^3=
+ \frac{148422587798610}{616722790489}+
+ \frac{58921781250}{245804221}\sqrt5.
+\]
+The sign-optimum comparison is certified by the strictly positive
+rational quantity
+\[
+ \left(\frac{409118081250}{616722790489}\right)^2
+ -5\left(\frac{71231790}{245804221}\right)^2
+ =\frac{7672409588315379402000}
+ {380347000308538988859121}.
+\]
+
+\subsection{Exact Hessian certificate}
+For each label $a$ let $e(a)_j=+1$ if $a$ is the $j$th chosen
+representative, $-1$ if it is its inverse, and $0$ otherwise.
+For the selected indices $j,k\in\{4,7,10\}$,
+\[
+ H_{jk}=-5\!
+ \sum_{a+b+c=0\atop a,b,c\ne0}
+ s_{[a]}s_{[b]}s_{[c]}
+ \bigl[e(a)_j+e(b)_j+e(c)_j\bigr]
+ \bigl[e(a)_k+e(b)_k+e(c)_k\bigr]
+ \omega^{3(q_ap_b-p_aq_b)}.
+\]
+Cyclotomic reduction yields the exact symmetric matrix in Main
+Theorem R16, and $v^THv=840-360\sqrt5>0$ for $v=(2,3,2)$.
+This also independently verifies the disappearance of all first-order
+terms at the real sign point.
+
+\subsection{Reproduction and claim boundary}
+Run \texttt{python code/verify\_r16\_exact.py} from the cumulative
+root. The script uses exact fractions and checks both complete cubic
+methods, the Hessian, the signed strict-gain certificate and the
+positive SIC deficit. It writes \texttt{certificates/r16\_exact.json}.
+It does not assert that a coordinate-ascent sequence from this seed
+must reach $\Delta_d=0$ in every dimension.
+
+
+\section{R17: Complete Hessian matrix and 12-parameter rational witness}
+
+\subsection{Canonical representatives and sign data}
+For $d=5$ the twelve chosen representatives (in index order) are
+\[
+\begin{array}{rrrrrr}
+(0,1)&(0,2)&(1,0)&(1,1)&(1,2)&(1,3)\\
+(1,4)&(2,0)&(2,1)&(2,2)&(2,3)&(2,4)
+\end{array}
+\]
+The mask $38$ flips pair indices $1,2,5$ (zero-based), and all
+other canonical pair coefficients start at $+1$. For the R17 witness
+$Q=10^{20}$ and the exact signed rational Cayley numerators are:
+\begin{center}
+\begin{tabular}{@{}r l r@{}}
+\toprule
+$j$ & representative $g_j$ & integer $p_j$ \\\midrule
+0 & $(0,1)$ & $35106761422987548575$\\
+1 & $(0,2)$ & $-16811111360482674787$\\
+2 & $(1,0)$ & $-12590024863835096446$\\
+3 & $(1,1)$ & $14868691496741429365$\\
+4 & $(1,2)$ & $-170173824115032250652$\\
+5 & $(1,3)$ & $16811111360482674787$\\
+6 & $(1,4)$ & $19119802021470044950$\\
+7 & $(2,0)$ & $-43605891843632579854$\\
+8 & $(2,1)$ & $35106761422987548575$\\
+9 & $(2,2)$ & $29916757192011824834$\\
+10 & $(2,3)$ & $22059555259471413352$\\
+11 & $(2,4)$ & $47004843748141503978$\\
+\bottomrule
+\end{tabular}
+\end{center}
+All phase coefficients, including those for inverse labels, are
+exactly defined by the table, the rational Cayley map and complex
+conjugation. No floating-point root-finding step is required to
+reproduce or certify the fixed witness.
+
+\subsection{Independent full Hessian calculations}
+In the zero-sum group algebra, differentiate the 552 ordered triples
+of nonzero Weyl labels. This produces a symmetric $12\times12$
+Hessian over $\mathbb Q(\sqrt5)$. An independent calculation assembles
+$A$, $A_j$, and $A_{jj}$ as explicit cyclotomic $5\times5$ matrices.
+For noncommuting matrices the correct derivative is
+\[
+H_{jk}=3\Tr(AA_jA_k+AA_kA_j)+3\delta_{jk}\Tr(A^2A_{jj}).
+\]
+Both matrix orderings are retained; replacing their sum by twice one
+ordering is not valid in general. All 144 entries agree exactly with
+the group-algebra Hessian. The verifier next uses fraction-only
+$LDL^{\mathsf T}$ elimination in $\mathbb Q(\sqrt5)$. Each pivot sign
+is determined by integer comparisons after clearing denominators:
+\[
+(-,-,-,+,-,-,-,-,+,-,-,-).
+\]
+The exact $L D L^{\mathsf T}$ reconstruction is verified at all
+144 entries, fixing the Hessian inertia at $(2,10,0)$.
+
+\subsection{Independent cubic calculations and rational inequalities}
+For the twelve rational Cayley phases, the program computes
+$T=\alpha+\beta\sqrt5$ by two independent routes: the full ordered
+zero-sum Weyl cocycle sum and direct cubing of the explicit
+$5\times5$ matrix modulo $\Phi_5$. Both give identical exact
+coefficients $\alpha,\beta\in\mathbb Q$, stored without decimal
+rounding in \texttt{certificates/r17\_exact.json}.
+The sharp target for the cubic is $T_*=360\sqrt6$.
+With $Q_{160}=10^{160}$, define the exact integer boundaries
+\[
+ L_n=\left\lfloor\sqrt{nQ_{160}^2}\right\rfloor,
+ \qquad \frac{L_n}{Q_{160}}\le\sqrt n<
+ \frac{L_n+1}{Q_{160}},\qquad n=5,6.
+\]
+The rational bounds resulting from substitution in
+$\Delta_5=\frac{12}{25}(1-T/(360\sqrt6))$ satisfy
+\[
+ 0<\Delta_{\rm lower}<\Delta_5<\Delta_{\rm upper}<10^{-40}.
+\]
+The strict lower bound is important: this rational witness is a
+near-SIC and not an exact SIC. All comparisons use integer arithmetic.
+
+\subsection{Reproduction boundary}
+Run \texttt{python code/verify\_r17\_exact.py} at the extracted
+archive root. It requires only the Python standard library and the
+inherited R16 algebra utilities; the legacy exact SIC regression
+chain additionally uses SymPy and NumPy. The R17 verification script
+creates \texttt{certificates/r17\_exact.json} and prints its scope.
+The full code performs exact computations; numerical optimisation
+was only a way to \emph{find} the candidate numerators, not a premise
+of any certificate. The R17 data contain no universal SIC witness.
+
+\section{R18: Dimension-six quotient-ring verification and cyclic Gram blocks}
+The exact input is the polynomial vector $v$ in \texttt{code/verify\_r18\_exact\_d6.py}, transcribed from Grassl, arXiv:quant-ph/0406175v2, Fig.~1. It is independent of the rational near-SIC used in R6. The verifier requires SymPy's rational polynomial-ring operations, and stores all counts and the defining quotient relations in \texttt{certificates/r18\_d6\_exact.json}. The positive real embedding uses $r=\sqrt3$, $s=\sqrt7$, $a=\sqrt{(3rs+9)/224}$ and a real root of the monic cubic for $b$. The complex involution fixes these four real quantities. The quotient need not be a field, as evaluation at this embedding preserves every relation and hence every zero polynomial remainder.
+\[
+ v^\dagger v=6048-2016r+864s-864rs,\qquad
+ t=\frac{3rs+3s+7r+21}{48384},\qquad tv^\dagger v=1.
+\]
+The reported denominator 148384 in the cited normalization expression would give squared norm $1512/4637$ for these coordinates. The verifier checks both that identity and the corrected normalization independently of the SIC overlap tests.
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Exact check & Number \\\midrule
+Normalization and root-of-unity identities & pass\\
+Hermitian projector entries & 36\\
+Idempotent projector entries & 36\\
+Weyl overlaps including identity & 36\\
+Direct orbit-projector overlap checks & 36\\
+Orbit squared Gram moduli via group law & 1296\\
+Twirl entries & 36\\
+Quartic correlations & 36\\
+Parity-resolved Gram entries & 72\\\bottomrule
+\end{tabular}
+\end{center}
+All comparisons are exact rational polynomial remainders, with target squared modulus $1/7$ at nonzero displacement and zero for the corresponding overlap errors. Hence the complete WH orbit has cubic deficit zero. This is an independent certification of the existing six-dimensional solution, not a new dimension of known SIC existence.
+
+For the arbitrary-dimensional block theorem, put $g=\gcd(d,2)$ and $W_e(j,t)=z_{j+t}z_{e-j+t}$, $0\le e<g$. The code \texttt{verify\_r18\_cyclic\_blocks.py} uses a primitive root of order $\operatorname{lcm}(d,4)$ so that both the $d$-th root and $i$ are represented in one cyclotomic quotient. It chooses Gaussian-integer amplitudes $a_j=(j+1)^2+i((j^3+3j+2)\bmod 7-3)$ and keeps the normalization $N=\sum_j|a_j|^2$ symbolic in the form of rational scaling. The residuals are multiplied by $(d+1)N^2$ so that no irrational normalization or approximate comparison is required. It then checks the entire discrete Fourier array, the direct block products, and the exact identity
+\[
+ \mathcal V_d=d\sum_{p,k}|E_{p,k}|^2
+ =\frac d g\sum_{e=0}^{g-1}\|W_eW_e^\dagger-(I+J_e)/(d+1)\|_{\rm F}^2.
+\]
+The dimensions $2$ through $12$ are finite regression tests on arbitrary chosen vectors, not SIC existence tests. Analytic validity in every dimension follows from Fourier orthogonality and exact multiplicity $g$ of every error entry in the block sum. The unresolved task remains the simultaneous quadratic-amplitude realization of the target row-isometries for arbitrary dimension.
+
+\section{R19: Independent projection and residual certificate replay}
+The new exact verification scripts use the R18 dimension-six algebraic inputs unchanged. Run \texttt{bash code/run\_verification\_r19.sh} from the release root. This performs the R18 dimension-six quotient-ring checks (as imported by the R19 rank checker), the new finite-field Jacobian rank check, the fixed high-precision rational witnesses, and the cyclic isometry/height regressions. The earlier R17/R18 logs are retained. The complete prior recursive chain is not claimed as newly executed.
+
+\subsection{The characteristic-zero Jacobian handoff}
+For each $(p,k)\in\Z_6^2$, define $R_{p,k}=7C_{p,k}-(\delta_{p,0}+\delta_{k,0})N^2$, where $N=\sum_j(x_j^2+y_j^2)$. Differentiate the quartic product in each of the twelve real variables. For a tangent perturbation $h$ the exact directional differential is
+\begin{align*}
+ \mathrm d C_{p,k}[h]=\sum_j(&h_j\bar z_{j+p}\bar z_{j+k}z_{j+p+k}
+ +z_j\bar h_{j+p}\bar z_{j+k}z_{j+p+k}\\
+ &+z_j\bar z_{j+p}\bar h_{j+k}z_{j+p+k}
+ +z_j\bar z_{j+p}\bar z_{j+k}h_{j+p+k}),\\
+ \mathrm d R_{p,k}[h]&=7\,\mathrm d C_{p,k}[h]
+ -4(\delta_{p,0}+\delta_{k,0})N\Re(z^\dagger h).
+\end{align*}
+All polynomials are evaluated at the unnormalized Grassl coordinates. In the finite field of order 421, the reduced roots of $r^2=3$ are $74,347$ and those of $s^2=7$ are $133,288$. The complete root enumeration for $a$ and $b$ follows the defining monic equations, and each of the 24 combinations has the maximum possible rank 10. The script explicitly computes both null vectors (scale and phase), verifies that the norm is nonzero, and performs modular row elimination on all 72 real and imaginary residual rows. The JSON includes every point and rank. By reduction in the local integer ring of the physical number field at a prime above 421, the rank is at least 10 in characteristic zero: otherwise every size-10 minor would reduce to zero. This proves the needed horizontal nonsingularity; no numerical eigenvalue cutoff is used.
+
+\subsection{Exact inner-product and residual evaluation}
+For the isometry regression the script enumerates the map $(e,j,t)\mapsto(j+t,e-j+t)$ for $d=2,\ldots,32$, checks that each pair occurs $\gcd(d,2)$ times, counts the reflection-orbit basis dimensions, and compares the uncompressed lifted inner product of two nonconstant symmetric Gaussian-integer matrices against the original inner product. All of these checks use integers. The Main proof establishes these relations for arbitrary dimensions independently of the finite tests.
+
+The numerical discovery code uses a thin singular-value decomposition for each block, an ordinary real symmetric eigendecomposition for the common rank-one projection, and a fixed seeded restart scheme. The refinements in \texttt{refine\_r19\_candidates.py} use 115 decimal digits of working precision and up to six Gauss--Newton steps, with the largest initial coordinate fixed to one in the projective chart. The exact verification code needs no high-precision solver. For each fixed integer vector $w_j=x_j+i y_j$ with common scale $10^{100}$, define
+\begin{align*}
+ N&=\sum_j(x_j^2+y_j^2),\\
+ H_{p,k}&=(d+1)\sum_j w_j\bar w_{j+p}\bar w_{j+k}w_{j+p+k}
+ -(\delta_{p,0}+\delta_{k,0})N^2,\\
+ \mathcal V_d&=\frac{d\sum_{p,k}|H_{p,k}|^2}{(d+1)^2N^4}.
+\end{align*}
+The displayed decimal scale cancels upon normalization. The certificate file \texttt{r19\_refined\_candidates.json} in the certificates directory contains all integer coordinates and the exact reduced rational numerator and denominator of this expression. The immutable replay \texttt{verify\_r19\_refined\_exact.py} recomputes each fraction using integer complex-pair arithmetic and verifies that it is strictly positive and less than $10^{-190}$. The six tests in dimensions 7 through 12 pass. They establish rigorous near-SIC variance bounds, not exact SIC existence.
+
+\subsection{Fixed-dimensional finite threshold}
+The all-dimensional integer polynomial in Main R19 has degree eight in $n=2d$ real variables. The script records the factored base and exponent of the positive-minimum threshold, rather than materializing exponentially many digits. With $H_d=2048d^6$, set $B_d=16H_d8^n$, $E_d=n16^n$ and $\beta_d=B_d^{-E_d}$. For an exact rational normalized amplitude witness the minimum must be zero if its $P_d$ value is strictly below $\beta_d$. The explicit finite grid size $320H_dn B_d^{E_d/2}$ is an existence/decision bound, not a computationally feasible instruction for the current runs. None of the six near-SIC certificates is asserted to meet that threshold.
+
+\section{R20: Exact twelve-dimensional and quantitative descent replay}
+Run \texttt{bash code/run\_verification\_r20.sh} from the release root. The dimension-twelve script transcribes the published Grassl Table 2 (Electron. Notes Discrete Math. 20, 151--164, 2005). DOI: \url{https://doi.org/10.1016/j.endm.2005.05.060}. It reduces each of the 144 quartic residuals in the integer polynomial quotient with relations
+\[t^2=b-1,\quad u^2=b+3,\quad a^2=2,\quad b^2=13,\quad i^2=-1.\] The physical embedding takes the four real radicals positive. The norm is
+\begin{align*}
+ N={}&640tab+1664ta-640tb-1664t\\
+ &-1152ab-4992a+2304b+9984.
+\end{align*}
+It is positive because the sum of squared absolute coordinates includes $16^2$. All residuals vanish exactly; no approximation to the radicals is used. The script also enumerates the 16 reduced assignments at prime 1993 and evaluates the full real Jacobian by product differentiation and modular row elimination. All ranks equal 22. The certificate records each assignment and rank. Reduction from the real integral coordinate field proves the characteristic-zero rank as detailed in Main R20.
+
+The second script verifies the scalar qutrit recurrence algebraically and checks 804 rational squared-imbalance iterations. Its independent numerical checks consist of 360 two-block descent inequalities over dimensions 2 through 16 and 512 trajectory checks for arbitrary relative phases of the qutrit two-support family. The numerical checks are regressions only; the all-dimensional decrease theorem and qutrit formula have analytic proofs. The finite critical-value computation in Main is specified by polynomial equations and quantifier elimination, but has not been executed for all dimensions. Earlier logs and certificates remain historical and were not all replayed in this release. The exact R19 near-SIC witnesses in 7 through 12 are retained unchanged; the new exact dimension-twelve witness is independent.
+
+\section{R21: Explicit critical-value separation and dimension-seven certificate}
+Run \texttt{bash code/run\_verification\_r21.sh} from the release root. The integer critical system in Main R21 is defined without algebraic square-root coefficients. For each $d\ge2$, the degree bound is four, the real variable count is $2d+2gd^2$, the equality count is at most $1+2d+8gd^2$, and the coefficient bound $128(d+1)^4$ also exceeds twice the sum of these counts. The bound on the positive stationary values follows analytically by applying the polynomial separation theorem to each connected component, rather than to the entire critical set (which can contain zero). No critical-value list for arbitrary $d$ is claimed to have been computed.
+
+For dimension seven the script uses the integer quotient by $p(t)=t^4+2t^3+t^2+2t+1$, with $b=-t^3-2t^2-t-2$ and the unnormalized real vector $(1,b,b,t,b,t,t)$. It reduces every one of the 49 homogeneous correlation residuals exactly. The real root in $(-2,-1)$ exists by the sign change. The four finite-field assignments are as follows.
+\begin{center}
+\begin{tabular}{rrrr}\toprule
+$t\bmod23$ & $b\bmod23$ & $N\bmod23$ & Jacobian rank\\\midrule
+7&10&11&12\\9&18&20&12\\10&7&11&12\\18&9&20&12\\\bottomrule
+\end{tabular}
+\end{center}
+The modular derivative includes the normalization derivative in the real part and the correct four-factor conjugation signs in the imaginary part. The characteristic-zero transfer is established in Main R21. The known seven-dimensional existence result is independently reproduced rather than claimed as new to the literature.
+
+For the cyclic cubic initializer, exact polynomial reduction modulo the cyclotomic polynomial $\Phi_d$ checks every entry of each of the one or two cyclic Gram blocks in $d=2,\ldots,32$. There are 17,423 checks. The arithmetic multiplicities and rational variance are recorded in \texttt{certificates/r21\_exact.json}. The spectral proof in Main R21 covers all dimensions without relying on the finite regression range. Historical R8, accelerated R9--R17, R18, R19 and R20 drivers were separately replayed with exit code zero, preserving the original certificates in the release and recording fresh output in \texttt{logs/R21\_HISTORICAL\_REPLAY.txt}. This is a component-driver replay, not a formal verification of all prior manuscript prose.
+
+\section{R22: Reproducibility of cyclic dimension eight and arithmetic rounding}
+Execute \texttt{bash code/run\_verification\_r22.sh} from the release root with Python 3 and SymPy. The independent dimension-eight script evaluates four phase choices in the integer polynomial quotient by $q^8+1$ and $t^4-4t^2-1$, with $q^*=q^{-1}$ and $t^*=t$. For the real positive $t=\sqrt{2+\sqrt5}$ the formal involution is the physical complex conjugation. The standard-coordinate conversion omits a common $1/\sqrt2$ because the final normalization uses the resulting squared norm $12(1+t^2)$. Each of the four choices has 64 exact quartic and 64 exact direct overlap identities, including the identity displacement. The modular Jacobian calculation is for phase index zero, using all eight roots of $q^8+1$ and all four roots of $t^4-4t^2-1$ in $\mathbb F_{401}$. Each of the 32 reductions has rank 14. The characteristic-zero transfer is proved in Main R22; no floating rank tolerance is used.
+
+The additional conjugate calculation splits the phase-zero vector as $A_0+tB_0$, verifies both squared norms 12 and orthogonality in the cyclotomic quotient, and verifies $\delta^2-\delta-1=0$ after clearing denominators at $t^2=2-\sqrt5$. Positivity selects $(1+\sqrt5)/2$. The rounded top projector $A_0A_0^\dagger/12$ has variance $8/27$ by exact rational evaluation. This is a nonphysical arithmetic conjugate, not an additional physical SIC. The same formal algebraic overlap identities apply, but the physical involution differs. Main R22 proves the general rounding inequality analytically.
+
+The CRT script calculates rational full fourth moments from the R21 integer residue multiplicities for every dimension 2 through 256, checks multiplicativity for the 277 nontrivial coprime factorizations, and records the finite recursive minimum among explicitly constructed seeds. It gives 176 strictly improved dimensions in that range, including exact re-certifications. The JSON files \texttt{certificates/r22\_d8\_exact.json} and \texttt{certificates/r22\_crt\_exact.json} record the results; the complete executed R22 output is in \texttt{logs/R22\_EXACT\_REPLAY.txt}. These regressions supplement, not replace, the all-dimensional analytic CRT and ghost estimates. No uniform threshold crossing is certified.
+
+\section{Reproducibility and certification ledger}
+The reproducibility archive contains R8 exact $S_4$, two-design and exhaustive finite-grid certificates alongside R7 cubic tests and rational inference, the R4 Gaussian universal certificate and state-tomography diagnostic, and the exact SymPy verification script for $d=2,3$, an independent rational-algebra verification script for $d=4$, a Gaussian-integer exact verifier for the complete $d=8$ Gram and a rational-heat-kernel exact verifier, JSON exports of all results and algebraic matrix coefficients, a numerical diagnostic independent of the certificates, both LaTeX sources, both compiled PDFs, and checksums.
+
+\small
+\begin{longtable}{p{0.69\linewidth}p{0.18\linewidth}}
+\toprule
+Proved/verifiable statement & Status\\\midrule
+Complete algebraic quartic/WH phase formulations & CLOSED\\
+Gram--Seidel spectral equivalence and finite twirl & CLOSED\\
+Projectors, overlaps, Gram matrices, phase convolutions: $d=2$ & CLOSED\\
+Projectors, overlaps, Gram matrices, phase convolutions: $d=3$ & CLOSED\\
+Projectors, overlaps, Gram matrices, phase convolutions: $d=4$ & CLOSED\\
+64-vector Hoggar Pauli SIC, exact Gram and tomography: $d=8$ & CLOSED\\
+Finite-abelian one-defect classification: orders $2,3,8$ & CLOSED\\
+3-cube heat-kernel exact POVM and rational residual certificate & CLOSED\\
+Gaussian cyclic positivity and theta truncation bounds & CLOSED\\
+Prime-dimensional Zauner orbit-count reduction, conditional on invariance & CLOSED\\
+Unitary $\T^3$ transport and solid-torus flat holonomy classification & CLOSED\\
+Gaussian minimal-IC construction in all $d\ge2$: strict rank $d^2$ & CLOSED\\
+Explicit universal Gram lower bound and exact Fourier tomography & CLOSED\\
+R5 flat mixed-state Gram and sharp positivity barrier & CLOSED\\
+R5 all-odd-dimensional parity fusion-frame family & CLOSED\\
+R5 high-precision d=6 internal test & NUMERIC ONLY\\
+R6 35 exact $\Q(\sqrt3)$ interval bounds $<10^{-95}$ & CLOSED (NEAR-SIC)\\
+R6 all-even-dimensional rational-field necessity & CLOSED\\
+R7 sharp cubic criterion and quantitative rounding in all dimensions & CLOSED\\
+R7 exact $d=6$ phase-cubic upper bound $62\times10^{-190}$ & CLOSED (BOUND)\\
+R8 exact all-dimensional Haar mean & CLOSED\\
+R8 two-design defect equality, all dimensions & CLOSED\\
+R8 exact cyclotomic grid enclosure and conditional quadratic bound & CLOSED\\
+R8 exhaustive small-dimensional phase grids & CLOSED\\
+R9 unconditional quadratic global phase-grid enclosure & CLOSED\\
+R9 algebraic decision and witness existence for fixed $d$ & CLOSED\\
+R9 exact $d=4$ grids at $N=2,4$ & CLOSED\\
+R10 exact one-coordinate optimization all $d$ & CLOSED\\
+R10 strict $d=4$ exact algebraic improvement & CLOSED\\
+R11 rational-Cayley net $O(Q^{-2})$ for all $d$ & CLOSED\\
+R11 $d=4$ rational six-coordinate witness & CLOSED\\
+R12 all-$d$ scalar-to-convolution residual inequalities & CLOSED\\
+R13 exact parity-Weyl quartic escape in all odd $d$ & CLOSED\\
+R13 exact qutrit SIC after parity-phase inversion & CLOSED\\
+R14 exact two-pair cubic identity and global restricted optimum & CLOSED\\
+R14 $d=5$ radical deficit, 80 exact finite cyclotomic checks & CLOSED\\
+R15 all odd $d\ge5$: exact three-pair interaction and strict R14 improvement & CLOSED\\
+R15 $d=5$: exhaustive sign cube (4096 assignments), 50 exact maximizers & CLOSED\\
+R16 odd-$d$ exact finite Fourier support and Hessian & CLOSED\\
+R16 $d=5$ rational-Cayley gain beyond sign cube & CLOSED\\
+R17 exact full $12\times12$ $d=5$ Hessian inertia $(2,10,0)$ & CLOSED\\
+R17 algebraic 12-phase near-SIC deficit $0<\Delta_5<10^{-40}$ & CLOSED\\
+R17 rank-one POVM rounding with overlap variance $<2\cdot10^{-39}$ & CLOSED\\
+R12 exact $d=4$ full-convolution fourth-moment test & CLOSED\\
+R18 exact $d=6$ re-certification, known construction & CLOSED\\
+R18 cyclic Fourier and Gram-block equivalence, all dimensions & CLOSED\\
+R19 isometric lift and projection descent, all dimensions & CLOSED\\
+R19 exact dimension-six Jacobian rank and local convergence & CLOSED\\
+R19 explicit fixed-dimensional separation threshold and amplitude net & CLOSED\\
+R19 rational near-SIC variance bound $0<\mathcal V_d<10^{-190}$ for $d=7,\ldots,12$ & CLOSED\\
+R19 global zero-distance convergence for arbitrary Gaussian start and dimension & NOT CLOSED\\
+R20 exact dimension-twelve SIC and Jacobian rank 22 & CLOSED\\
+R20 quantitative decrease and exact two-support qutrit trajectory & CLOSED\\
+R20 finite critical-value entry criterion & CLOSED\\
+R20 arbitrary-dimensional entry below the positive critical gap & NOT CLOSED\\
+R21 explicit stationary gap lower bound & CLOSED\\
+R21 dimension-seven exact WH SIC and rank 12 & CLOSED\\
+R21 exact cubic-phase Gram spectrum, all dimensions & CLOSED\\
+R21 universal entrance witness & NOT CLOSED\\
+R22 exact cyclic WH dimension eight and phase-zero rank 14 & CLOSED\\
+R22 physical ghost rounding and CRT initialization & CLOSED (bounds)\\
+R22 uniform arithmetic or geometric entrance witness & NOT CLOSED\\
+Unconditional existence of a SIC in every $d\ge2$ & NOT CLOSED\\
+\bottomrule
+\end{longtable}
+
+
+The electronic certificate's meaning is limited to the explicitly tested finite dimensional instances and exact algebraic relations. It neither tests infinitely many dimensions nor extrapolates from small dimension cases.
+
+\section{R23 reproducible stationary-point and rounding certificates}
+The executable \texttt{code/verify\_r23.py} uses only the Python standard library. The cyclotomic checks compare integer count vectors modulo $1+x+\cdots+x^{p-1}$ for primes $5,7,11,13,17,19,23$. They comprise 26,392 exact Gauss-sum ratio comparisons and 435 row-orthogonality comparisons. The small-prime Hessian matrices in Main R23 are classified by rational intervals, with no floating-point sign decisions: 36 terms of the alternating arctangent series bound each term of Machin's formula, and a cosine Taylor polynomial through degree 62 has error at most $x^{64}/64!$ on the bounded real interval. Eight positive matrices for $p=7,11$ and one positive and one indefinite matrix for $p=5$ are certified. These finite cases complement the analytic Weil bound for all primes $p\ge13$.
+
+The homogeneous gradient evaluator uses complex pairs of rational numbers. For arbitrary nonzero $x\in\mathbb Q^{2d}$ set $N=x^{\mathsf T}x$, $v=x/\sqrt N$, and $U=\nabla P_d(x)-8P_d(x)x/N$. Euler's homogeneous identity verifies $x^{\mathsf T}U=0$. The exact normalized iteration of Main R23 can be implemented projectively by the rational update
+\[
+ x'=x-\frac{U}{L_d N^3},\qquad v'=x'/\sqrt{x'^{\mathsf T}x'}.
+\]
+The polynomial value is $P_d(x)/N^4$, while the tangent gradient norm squared is $\|U\|^2/N^7$. The verifier checks 18 exact one-step descent inequalities on deterministic nonzero integer vectors in dimensions 2 through 7. It also checks the canonical skew-part identities at 91 rational parameters. These are regression tests of the analytic proofs, not new SIC existence certificates. The output is in \texttt{certificates/r23\_exact.json}; the executed transcript is in \texttt{logs/R23\_EXACT\_REPLAY.txt}. The previous certificates and logs are retained. R23 verifies R22 archive integrity; it does not claim to replay all earlier computational drivers.
+
+The current universal obligation remains an arbitrary-dimensional strict threshold witness, either in the direct polynomial descent or at a physical arithmetic place. The proved positive-residual local minima are not counterexamples to universal SIC existence.
+\section{R24 exact verification and reproducibility}
+The script \texttt{code/verify\_r24.py} uses SymPy integer polynomial rings and Python rational arithmetic. It evaluates two integer Gaussian-coordinate states for each of the six coprime splits $(2,3),(2,5),(2,7),(3,4),(3,5),(4,5)$. It uses a primitive $\operatorname{lcm}(mn,4)$th root of unity to compute all 2,190 nonidentity squared overlaps directly in a cyclotomic quotient. The three sector sums and fourth-moment sums are reduced to exact rational numbers and compared independently to the reduced density purities. All 12 full residual decompositions are exact. This is a finite regression of the all-dimensional analytic identity, not the proof for arbitrary dimension.
+
+The reciprocal-unit example is checked by exact polynomial substitution and Sturm root counts. It is a counterexample to independently selecting each overlap's embedding; it is not asserted to satisfy the ghost equations. The dimension-eight count concerns the full coordinate field $\Q(q,t)$, not the possibly smaller field generated by the projector or overlaps. The R22 exact algebraic verifier and R23 exact regression script were replayed successfully in a separate copy; the output is in \texttt{logs/R24\_SELECTED\_HISTORICAL\_REPLAY.txt}. Prior certificates were not overwritten.
+
+For the dimension-fourteen trial, the two 196-entry quartic correlation arrays are evaluated in the integer quotient ring stated in Main. The script stores the reduced numerator of $M_{14}$, its norm denominator, 100-step rational root brackets, and strict comparison interval endpoints in \texttt{certificates/r24\_exact.json}. Its exact result is $322/1000<\mathcal V_{14}<323/1000$; the initial choice of the trial from a small algebraic family used a floating-point diagnostic only. Neither the exact bound nor the analytical entangling decrease proves exact existence. The physical arithmetic place theorem and nonphysical norm separation are proved in Main, with finite regressions for the examples only. Universal WH and general SIC existence remain NOT CLOSED.
+\section{R25 exact verification and reproducibility}
+Run \texttt{bash code/run\_verification\_r25.sh} in the package root. The script uses Python fractions and SymPy exact polynomial remainder arithmetic. For a rational symmetric form, it performs scalar congruence pivots for nonzero diagonal entries, or a nonsingular off-diagonal $2\times2$ pivot with inertia $(1,1,0)$ when all diagonal entries are zero. The remaining Schur complement preserves the sum of inertias. The trace signature examples include a field with one real and one complex-conjugate pair, a no-common-place quadratic example and a square-class inconsistency. Six counts and one indefinite pivot are checked exactly.
+
+For the dimension-eight inherited coordinates, the subfield $K=\Q(c,t)$ uses the monic relations $c^4-4c^2+2=0$ and $t^4-4t^2-1=0$. The trace on each factor has power sums $(4,0,8,0)$ on the reduced monomial basis. Disjointness proved in R24 makes the full trace the product of the two traces on pure tensors. The code reduces the 63 nonidentity discriminants, checks formal inversion invariance and calculates the rational inertia of each of the ten distinct discriminant forms (including zero). It records the discriminant $64-16t^2$ excluding all imaginary-$t$ embeddings. Thus eight good real $K$ places extend to sixteen physical $E$ embeddings; no new dimension is asserted.
+
+The six-dimensional Pauli check loads only the coordinate and projector construction from R18, rather than modifying or rerunning its entire historical certificate. All eight nonidentity marginal squared overlaps and 27 Pauli Gram diagonals are exactly $1/7$. The script also checks two commuting-plane examples of dimension two and two bracket-determinant examples of dimension three over the rationals. Finally independent Gaussian-integer states in dimensions 6, 10 and 14 are evaluated via exact cyclotomic quotients: all 83 labels satisfy the Fourier trace-defect identity and the Fourier involution, and each full variance equals the R25 sum of three nonnegative terms. The finite calculations are regression tests of the proofs in Main, not new all-dimensional certificates. Output is in \texttt{certificates/r25\_exact.json} and \texttt{logs/R25\_EXACT\_REPLAY.txt}. The 128 input digests matched; the full historical proof and execution chains were not replayed. No external solver was used. The remaining universal existence assertions are NOT CLOSED.
+\clearpage
+\section{R26 external evidence and exact search regression}
+All prior supplementary sections retain their historical proof status. Main R26 supersedes the universal existence conclusions by importing a pinned external formal theorem. The author has inspected source statements and historical GitHub Actions logs, not independently rerun the entire external Lean development. The exact evidence manifest gives source identifiers, commit, toolchain and logs. No private research source was uploaded to a public repository.
+
+Run \texttt{bash code/run\_verification\_r26.sh}. It verifies the homogeneous cyclic quartic equations by rational polynomial remainder arithmetic in real number fields. Nonzero coordinates and irreducibility plus a real root ensure that normalization is well defined at an isolated real embedding. The qubit and qutrit regressions check 13 complex quartic equalities exactly, and a separate bounded rational qutrit enumeration returns its first witness after 29 tuples and verifies nine equalities. Three negative tests reject invalid inputs. See \texttt{certificates/r26\_exact.json}. The command \texttt{python code/verify\_r26.py --dimension 3 --max-height 1} illustrates bounded enumeration (not a runtime guarantee for higher dimensions). The unbounded algorithm terminates by Main's theorem-dependent proof. Local Python/SymPy arithmetic is distinct from the external Lean proof. All 133 input file digests were checked, and the R25 verifier was replayed in a separate copy with the original certificate unchanged. No all-history replay or new external build is reported.
+
+\section{R27 exact phase, symmetry, and globalization regressions}
+The new executable \texttt{code/verify\_r27.py} uses local Python and SymPy exact integer and rational quotient-ring arithmetic. It does not evaluate double sines numerically or run Lean. The recorded 707,125 canonical nonzero label checks in dimensions 4 through 128 compare the three ordered factor-pair multisets and the entire sign exponent, including the integer-lift transport. The 509 quadratic discriminant checks in dimensions 4 through 512 factor the radicand and check nondivisibility of the conductor in the cyclotomic modulus. They are regressions of the ramification argument, not proofs by finite extrapolation.
+
+For dimensions 2 through 256, the script verifies the full modular conjugator, including the even-dimensional $B^dT^d$ correction, and the surviving phase and count in the Gauss trace reduction. For dimensions 2 through 12, it verifies 169,909 Fourier and 16,667 chirp intertwining equalities entrywise by root exponents modulo the actual order of $\xi$. For dimensions 2 through 80, 79 exhaustive orbit partitions are compared to the all-dimensional Burnside formula. The inherited R26 quartic checker is used with the qubit sign chosen to match the exact centered Clifford lift $CF$; the qubit and qutrit give 13 exact quartic identities and two exact fixed-ray certificates. Finally 255 computational-basis residuals are checked using exact fractions. The analytic tangent-gradient proof in Main is not replaced by these numerical-dimension tests. The outputs are \texttt{certificates/r27\_exact.json} and \texttt{logs/R27\_EXACT\_REPLAY.txt}.
+
+The R26 input digest list matched 141/141, and its local exact certificate was replayed in a separate directory without changing its original bytes. Historical logs and certificate files are preserved. The pinned external theorem's pertinent source statements were retrieved again using the GitHub connector; the earlier external build record is retained in \texttt{logs/R26\_EXTERNAL\_FORMAL\_EVIDENCE.txt}. No new external kernel execution was initiated, and the new R27 proof is not a Lean artifact. The finite projected-grid and Gaussian theorems are analytical; their astronomical universal threshold was not searched in a new large dimension. No private research files were sent to a public repository.
+\section{R28 exact sector and modular reconstruction regressions}
+Run \texttt{bash code/run\_verification\_r28.sh} in the release root. The script is local Python/SymPy integer/rational arithmetic. It checks 38,023 parity traces by exact root exponents, 507 integer multiplicity triples matching the Gauss trace norm, and the dimension-three forbidden eigenline by polynomial remainders. The NTT--CRT reconstruction uses the explicit coefficient bound from Main R28; every reconstructed coefficient is compared to the direct cyclic correlation result. Three known exact cases (dimensions 2, 3 and 7) yield zero residual; a deliberately invalid four-dimensional large-integer example is rejected using seven primes. In dimension 64 the retrieved decimal vector has 4,096 complex quartic rows, reconstructed with nine primes; its exact rational variance is positive and below $10^{-29}$. The result is not an exact algebraic dimension-64 witness. All proof decisions use integers or fractions; the decimal displayed in the output is merely a display of the rational value. See \texttt{certificates/r28\_exact.json}, \texttt{data/r28\_d64\_c0.csv} and the attribution file. The independent direct replay is included as a cross-check, not a speed benchmark. No new Lean or FLINT/Arb execution is claimed. The 149 archived R27 hashes matched before the manuscript modifications. The full historical chain was not rerun. All external results retain their original authorship and evidence scope.
+\section{R29: Exact ninth-dimensional witness and reproducibility}
+The ninth-dimensional witness follows Appleby et al., arXiv:1102.1268v2 (2011), equations (25)--(27) and (60)--(84). We give an explicit algebraic certificate using a positive branch and a gauge that avoids nested square roots of the phase factors. Let $s=\sqrt3$, $u=\sqrt5$ and
+\[
+ a=(5-5s+3u+su)/40,\quad c=(1-2a)/6,\quad
+ b^2=(1-10a^2)/30,\quad e^2=(-1+20a-60a^2)/180,
+\]
+where $b,e$ are positive real square roots. Put $(p_1,p_2,p_3,p_4)=(a+b,a-b,c+e,c-e)$, and
+\[
+ E=\frac{s(c^2-e^2)(s e-i c)}{4ce},\quad
+ v=\overline E/p_1,\quad P_j=p_j/p_1.
+\]
+Exact rational interval enclosures from integer square roots at scale $10^{12}$ certify that all four $p_j$ are positive and all displayed square roots exist. The certificate verifies $p_1+p_2+3p_3+3p_4=1$, $E\bar E=p_1p_2$, and $v\bar v=P_2$. For $z_1=1,z_2=v$ define
+\[
+ A_0=\frac{1+v+v^2}{1+\bar v},\quad B_0=\frac{i(1-v+v^2)}{s(1-\bar v)},\qquad C_3=-\frac{P_3}{2}(A_0+B_0),\quad C_4=-\frac{P_4}{2}(A_0-B_0).
+\]
+Take any complex cube roots $z_3^3=C_3$, $z_4^3=C_4$. All denominators have certified inverses in the triangular quotient; $|C_j|^2=P_j^3$ is checked, so $|z_j|^2=P_j$. Write $\omega=e^{2\pi i/9}$, $\tau=\omega^5$, and $\ket{r,s}=3^{-1/2}\sum_{t=0}^2\omega^{-3tr}\ket{3t+s}$. The unnormalized state is
+\begin{align*}
+ v_9={}&-\omega^7\ket{1,1}-v\omega\ket{2,2}\\
+ &+z_3(\omega^6\ket{0,2}+\ket{1,0}+\omega^8\ket{2,1})\\
+ &+z_4(\omega^6\ket{0,1}+\ket{2,0}+\omega^5\ket{1,2}).
+\end{align*}
+It has squared norm $1/p_1$; multiply by $\sqrt{p_1}$ to normalize. There is no numerical choice of cube-root phase in the proof. The base ring has monic triangular equations for $i,s,u,b,e,\omega$, with $i^2=-1,s^2=3,u^2=5$, the two displayed square relations, and $\omega^3=(-1+is)/2$. It admits the intended complex evaluation; the algebraic identity proofs do not require irreducibility of the triangular presentation. Conjugation sends $i$ to $-i$, $\omega$ to $\omega^8$ and fixes the real generators. Inverting base elements by recursive quadratic norming and checking the product is exactly one supplies all required division certificates.
+
+For Group 1 the two identities in equation (66), besides normalization, are checked directly. For Group 2 use $e_0=E$, $e_1=is\omega^2p_3$, $e_2=-is\omega^7p_4$. The sum of their squared norms is $1/10$ and $e_0\bar e_1+e_1\bar e_2+e_2\bar e_0=0$ by exact polynomial reduction. This certifies all three Fourier targets.
+For Group 3 put
+\[
+ A_k=1+\tau^{3k+2}+\tau^{-(3k+2)},\quad
+ B_k=\tau^{6k-5}+\tau^{-(6k-5)}\bar v,\quad
+ C_k=\tau^{6k-5}+\tau^{-(6k-5)}v.
+\]
+The three quantities of the original equation (78) in our gauge are $A_k\bar z_3 z_4,-B_k z_3,-C_k\bar z_4$. Their norm-sum and cyclic correlation requirements become exactly
+\begin{align*}
+ A_k^2 P_3P_4+B_k\bar B_k P_3+C_k\bar C_k P_4&=1/(10p_1^2),\\
+ -A_k\bar B_k\bar C_3/P_3+B_k\bar C_k-A_k C_k\bar C_4/P_4&=0.
+\end{align*}
+In this display only, $C_3,C_4$ with subscripts 3,4 refer to the cubes defined above, while $C_k$ for $k=0,1,2$ refers to the phase combinations. The second identity is the cyclic correlation divided by the nonzero $z_3z_4$. It follows from $\bar z_j^2/z_j=\bar C_j/P_j$; this avoids expanding the cubic field. All six equalities for $k=0,1,2$ pass. The inverse three-point Fourier transform proves all nine Group 3 targets.
+
+The exact verifier also constructs every entry of the $9\times9$ centered Zauner matrix in the phase-permutation basis via a finite sum of ninth roots, without assuming the eigenvector property. It verifies that there are exactly nine nonzero entries and that all eight occupied coordinates have the same transformed phase and amplitude label. The specified representatives $(0,3),(3,6)$; $(3j+1,6j+2)$; and $(3j,6j+3k+1)$ for $j,k=0,1,2$ cover exactly the 80 nonidentity labels under the order-three matrix and inversion, with disjoint orbits. The three groups are the explicit Weyl overlaps of the cited construction (equations (63)--(65)). For completeness, the basis transformation yields $X\ket{r,s}=\ket{r,s+1}$ except at the boundary where the factor $\omega^{3r}$ occurs, and $Z\ket{r,s}=\omega^s\ket{r-1,s}$. These identities give the group expressions, and the supplied exact Fourier checks plus verified eigenray covariance establish every target. This certificate is exact, not an 80-element floating-point check, and does not claim to discover the original fiducial. A slower optional standard-coordinate script has only been executed through four of its nine overlap rows in this release.
+
+\paragraph{Reproduction.} The command \texttt{bash code/run\_verification\_r29.sh} executes the local exact qubit perturbation, sector and Bell circuit regressions and the fast dimension-nine certificate. The independent direct optional script has a separate output filename and is not required for the certified symmetry-reduced result. The bounded general search program was executed in dimension two (full 81-dimensional quotient); both limiting eliminants have degree 13 after square-free reduction, each with nine real roots, and the first tested tuple is an exact witness. Its deliberate quotient dimension resource cap is checked before allocating a matrix; an exceeded cap is reported as no decision, not a proof of nonexistence. All prior R28 files were hash-checked, but the entire historical chain has not been re-executed. No new external Lean, PARI/GP or FLINT/Arb run is claimed. The manuscript's mathematical circuit is not experimental hardware.
+
+\section{R30: Ordered-field verification, exact extraction, and square-dimensional sectors}
+\subsection{Hermite form computation and correctness scope}
+For completeness, after scalar extension to a real closure of $\Q(t)$ ordered at $0^+$, a finite-dimensional commutative algebra decomposes as a product of local Artinian algebras. On a real local factor of length $m$, every multiplication has trace $m$ times its residue, because the difference from the scalar multiplication is nilpotent. The trace bilinear form associated with $b$ is therefore $m b(a)uv$ on the real residue field and zero on the maximal ideal. On a complex residue factor of length $m$ over the residue field, the real trace of multiplication by a complex number $c$ is $2m\Re c$. The form on its residue plane is a positive multiple of
+\[
+ \begin{pmatrix}\Re b&-\Im b\\-\Im b&-\Re b\end{pmatrix}.
+\]
+Its signature is zero, including $b=0$. These facts prove the signature count also for singular critical points and nonreduced quotients. A sign-preserving congruence elimination over $\Q(t)$ pivots on a nonzero diagonal and takes its Schur complement. If every diagonal is zero but an off-diagonal entry $a_{ij}$ is nonzero, replace the corresponding basis vector by $e_i+e_j$ to obtain a diagonal $2a_{ij}$. If all entries vanish, the remaining signature is zero. Signs are exactly the signs of the lowest nonzero numerator and denominator coefficients. This implements the main R30 criterion using three forms of size $D$, without enumerating coordinate-root tuples. For a prescribed real algebraic coefficient field the identical calculation uses exact algebraic signs at its chosen real embedding. Coercive minimization over the real closure is justified by the first-order statement that a nonnegative polynomial plus a positive multiple of a positive even-power coercive polynomial attains its minimum; equivalently the minimization statement for the specific polynomial transfers from the real field. A counted point has bounded coordinates and therefore finite standard parts, which satisfy the original equations. The regularization is not a Gaussian smoothing identity and $t$ is not an experimental tolerance.
+
+\subsection{Constructive prefix filtering rather than Cartesian enumeration}
+For each coordinate form $x_j$, clear the denominators of the characteristic polynomial of its multiplication matrix over the ordered rational-function field, divide out its largest common power of $t$, and specialize to $t=0$. The resulting nonzero polynomial $p_j$ has degree at most $D$ and contains every bounded critical branch's $j$th standard part among its real roots. Over a chosen real algebraic coefficient field use real root isolation over that field. Choose disjoint open rational isolating intervals about all distinct real roots of each $p_j$, with endpoints that are not roots. If the Hermite decision is positive, at least one admissible critical point lies in one interval for every coordinate. The product of indicators for $q\ge0$ and all selected interval inequalities counts such points. For a strict inequality $b>0$ use $(\operatorname{sgn}^2 b+\operatorname{sgn}b)/2$ and for $b\ge0$ use $1+\operatorname{sgn}b/2-\operatorname{sgn}^2 b/2$. Expanding products, multiplicativity of signs expresses every count as a linear combination of signatures $T_{\prod b_j^{k_j}}$, including all zero cases. At each coordinate test its at most $D$ possible intervals, retaining one with positive count. The chosen prefix always has an admissible critical point; after at most $nD$ interval trials a complete tuple of isolated standard parts is specified. Because the rational interval endpoints are not roots, the standard parts belong to the chosen isolating intervals, not to their boundaries. This yields an exact output that can be independently checked by the R28 checker. A naive expansion of the sign indicators uses at most $3\,4^n$ signatures per prefix test (two strict inequalities per interval, plus the weak budget inequality). The proof is constructive and avoids $D^n$ candidate tuples, but the individual matrices are still of size $D$ and rational-function coefficient growth matters. No polynomial bit-time bound or large-scale implementation is asserted. The shipped code executes the small-system trace counting, not the general prefix extraction or a full $d=2$ quotient of size 81.
+
+\subsection{Square-dimensional sparse eigenbasis}
+Let $d=m^2$, $m\ge2$, $\omega=e^{2\pi i/d}$, $\xi=-e^{\pi i/d}$ and
+\[
+ |r,s\rangle=m^{-1/2}\sum_{u=0}^{m-1}\omega^{-mur}|mu+s\rangle,
+ \quad 0\le r,s<m.
+\]
+The vectors are orthonormal by the finite geometric sum. Put $e=0$ for odd $m$ and $e=m/2$ for even $m$. Then for R27's centered $U_A=CF$,
+\[
+ \boxed{U_A|r,s\rangle=\xi^{r^2+2rs}|-r-s-e\bmod m,r\rangle.}
+\]
+Indeed the Fourier sum is zero at output $j$ unless $j=r\bmod m$. At $j=mu+r$, the coefficient after chirp is $m^{-1/2}\xi^{j^2+2sj}$. Expand this exponent as $r^2+2rs+2mu(r+s)+m^2u^2$. If $m$ is odd the last phase is one; if even it equals $(-1)^u=\omega^{mu(m/2)}$. Comparing the resulting Fourier phase with the basis definition gives the formula exactly. The affine permutation $B(r,s)=(-r-s-e,r)$ has $B^3=I$; its fixed points solve $s=r$ and $3r=-e\bmod m$. The number is $g=\gcd(3,m)$, since $g\mid e$. Thus there are $(m^2-g)/3$ cycles of length three. The phases on each three-cycle multiply to the same cube scalar of $U_A$ by R27. Each three-cycle supplies one explicitly constructible eigenvector for each of the three cube roots of that scalar; a fixed point supplies just its own phase. Choosing a cycle anchor, propagate amplitudes by multiplying its transition phase divided by the eigenvalue, then normalize. The supports have size at most three and are disjoint between cycles. This is an exact sparse basis construction for all square dimensions including even $m$. It does not assert SIC occupancy in a chosen sector. The all-dimensional proof is supplemented by 18,495 integer exponent checks for $2\le m\le16$, including the cube scalar and fixed counts.
+
+\subsection{Maximal sector in dimension nine}
+For the R29 exact fiducial in the preceding section, the full phase-permutation matrix $U_A$ is reconstructed independently from the finite double Fourier sum over $\Q[\omega]/(\omega^6+\omega^3+1)$. All eight occupied coordinates acquire the phase $\omega^6$ with the amplitude label unchanged. Form $V=\omega^{-6}U_A$ and $E=(I+V+V^2)/3$. Exact reduction proves $V^3=I$, $E^2=E$, and $\Tr E=4$. Since $U_A$ is unitary, $E$ is the orthogonal spectral projection. The multiplicity multiset $(2,3,4)$ from R28 shows that this SIC belongs to the largest sector. The original R29 exact SIC proof is retained, including its symmetry-orbit coverage; this new spectral calculation is not an independent direct replay of all 81 overlaps and does not claim a new dimension or a novel SIC.
+
+\subsection{Executed regressions and reproducibility}
+\begin{center}
+\begin{tabular}{lrrr}\toprule
+Test & Quotient dim. & Accepted points & Forms\\\midrule
+Reduced qubit with $w\ge0$ &4&1&9\\
+Positive minimum &5&0&3\\
+Two real zeros &5&2&3\\
+Only complex zeros &5&0&3\\
+Nonreduced zero, equality budget &5&1&3\\
+Two-coordinate test &9&1&3\\\bottomrule
+\end{tabular}
+\end{center}
+\noindent The accepted-point counts are counts of perturbed critical points, not counts of inequivalent SICs. For the reduced qubit let $w=x^2=y^2\ge0$. The R29 exact reduction gives $3(4w^2-8w+1)^2+2tw^5$, and its derivative at the origin is negative. The minimum on the nonnegative half-line is interior, so the derivative system of degree four plus the weak constraints $w\ge0$ and $2t-f_t\ge0$ yields the trace decision. The smaller positive root $w_0=1-\sqrt3/2$ lies below $1/2$. The reconstructed chart $z=(1,a+ia)$ with $a^2=w_0$ passes all four original quartic residual identities modulo $4a^4-8a^2+1$. The other test polynomials are provided in the source, with exact inertia triples recorded for all 24 forms, including the nonreduced and complex factors. Three additional exact sign/inertia edge cases pass. The tests use no numerical tolerance. Run \texttt{bash code/run\_verification\_r30.sh}. The code is intentionally small-system reference code, not a claim of efficient high-dimensional execution.
+
+\paragraph{Remaining mathematical obligation.} The finite criterion, degree reduction, and symmetry basis do not prove $N_d>0$ for every $d$ independently. Likewise the maximum-sector predicate remains unproved in arbitrary dimensions. The inherited external theorem closes the general existential claim in the R26 sense, not a new independent four-geometry proof. Gaussian normalization and restart, periodic Fourier label algebra, inversion symmetry, and solid-torus flat unitary transport preserve their established scopes. None turns the trace-form count into a universal positivity theorem by itself. The R29 Bell measurement blueprint is unchanged; this theoretical extension does not require physical fabrication or new experimental claims.
+
+\section{R31: Exact finite checks of the new critical algebra and sector model}
+\paragraph{Full qubit modular specialization.} The R29 chart polynomial is
+\[
+ F_2(x,y)=3((x^2+y^2)^2-4(x^2+y^2)+1)^2+36(x^2-y^2)^2.
+\]
+At $t=1$, $b=(1,2)$, we construct its perturbed critical quotient over $\mathbb F_{101}$. The leading homogeneous resultant is nonzero in this field, and the standard-monomial staircase of a graded reverse lexicographic Gr\"obner basis has 49 monomials. Computing multiplication by $F_2+x^8+y^8+x+2y$ on this basis gives a monic degree-49 characteristic polynomial, coprime to its derivative. The coefficients and leading monomials are stored in \nolinkurl{certificates/r31_exact.json}. This proves separation at that modular specialization, not real-root existence or an executed full rational-function degree-49 algorithm.
+
+\paragraph{Ordered-field checks.} For small one-variable examples we use $g=h+t x^4+t^2 x$ and compute the monic resultant of $g'$ and $Y-g$ with respect to $x$. Its squarefreeness is tested exactly. A Sturm sequence over $\Q(t)$ ordered at $0^+$ gives the number of real critical values strictly below $2t$ (the tested endpoints are nonzeros).
+\begin{center}\begin{tabular}{lrr}\toprule
+$h$ & Eliminant degree & Accepted real values\\\midrule
+$(x^2-1)^2$&3&2\\
+$(x^2-1)^2+1$&3&0\\
+$(x^2+1)^2$&3&0\\
+$x^4$&3&1\\\bottomrule\end{tabular}\end{center}
+An earlier degree-eight version of this small-system driver completed the modular qubit and first one-variable test but exceeded its 200-second execution limit before completing the positive-minimum test. The successful smaller-degree regression is distinct from this incomplete run. The failed variant is reproducible from the preserved patch and source; no full degree-eight ordered-field runtime claim is made.
+
+\paragraph{Split permutation regressions.} For odd moduli $5\le d\le500$ with $3\nmid d$, the program exhausts roots of $a^2+a+1$ and compares existence with the prime-factor criterion. For 59 eligible moduli, 138 roots pass determinant, matrix-conjugacy, fixed-coordinate and disjoint three-cycle checks. The dimension-seven vector is rechecked in its monic quartic quotient; the seven permutation components and all 49 SIC correlations vanish exactly. Its nonzero first coordinate and positive norm at a real root in $(-2,-1)$ make it physical. The proof in Main transfers its eigenray to the centered maximal sector.
+
+\paragraph{Nonmaximal sector in dimension eight.} In the R22 monic quotient with $q^8=-1$ and $u^4-4u^2-1=0$, choose the physical evaluation $q=e^{2\pi i/16}$, $u=\sqrt{2+\sqrt5}$. Let $M_{jk}=q^{9(j^2+2jk)}$ and $s=\Tr M$. The code verifies $s\bar s=8$ and $M^3=-s^3 I$, so $V=-M/s$ is the R28 normalized order-three unitary. For each of the four original vectors $z$ the exact norm is $12(1+u^2)>0$, all 64 quartic correlations meet the SIC targets, and $Mz=-sz$. All 32 component equalities pass. The projection $(I+V+V^2)/3$ has trace two, checked as the integer identity $8s^2-s^2+\Tr M^2=6s^2$. These four physical exact SICs therefore belong to a strictly smaller eigenspace. The verification uses no approximation and does not claim that the largest eigenspaces are empty.
+
+\paragraph{Reproduction and status.} Run \texttt{bash code/run\_verification\_r31.sh} from the package root. Local Python/SymPy arithmetic was used; see \nolinkurl{logs/R31_LOCAL_REPLAY.txt} and \nolinkurl{logs/R31_INCOMPLETE_ATTEMPT.txt}. No external specialized solver or new formal proof replay is claimed. All older files were checked against the R30 manifest before editing; the complete historical proof chain was not independently re-executed. The main theorem is a fixed-dimensional exact decision procedure, not an independent proof of universal affirmative existence. The universal maximal-sector and practical exact-discovery obligations remain unresolved. The ideal measurement circuit of R29 is preserved unchanged.
+
+
+\section{R32: Finite rational and two-copy certificate details}
+\paragraph{Exact critical-value polynomial.} The full R31 qubit chart polynomial is used, not the one-variable reduced chart. At $t=1/100$, $b=(1,2)$ the graded reverse lexicographic standard monomials have cardinality 49. In the certificate JSON the multiplication matrix of $f$ is cleared by the positive integer $L$; the stored monic integer characteristic polynomial has degree 49 and its largest coefficient has 6452 bits. The exact gcd with its derivative is one. Evaluation at $L/100000$ and $L/20000$ gives signs $-1,+1$. Both scaled endpoints lie below $3L/100$. The Bloch-sphere critical gap $3/4$ is derived in Main, so this is a finite rational existence certificate without an infinitesimal or a numerical tolerance. The new code does not return the perturbed critical point as an exact SIC witness. The previously certified exact qubit coordinates remain in the package.
+
+\paragraph{Cyclotomic counts and exact bases.} For each odd dimension from 3 through 101, both $h=1$ and $h=(d+1)/2$ are evaluated in the rational polynomial quotient by $\Phi_{\operatorname{lcm}(3,d)}$. The code checks $G_h\overline G_h=d$, $G_h^4=d^2$, $G_hG_{-h}=d$ and the trace norm-square identity. It extracts the three nonnegative integral multiplicities from $3d A_k=d^2+\zeta^{-k}G_hG_{3h}+\zeta^{-2k}\overline{G_hG_{3h}}$, and checks parity and rank capacities. For odd dimensions up to 15 the center-relative exponent identity is verified exhaustively on all four indices, for 103,495 exact checks. For $d=5,7,9,11$ the script constructs the spectral projector columns of $V_1$ and the even-relative restriction, and orthogonalizes within each sector with denominator-free Gram--Schmidt. Each vector has exact nonzero squared norm, mutual inner products zero within its sector, and the exact eigenvalue and parity required. The JSON includes all coordinates in the cyclotomic quotient, norms and pairing instructions. The positive square roots of the norms normalize each vector; no phase or norm is inferred numerically. Pairing the orthonormal bases as in Main produces a maximally mixed relative density in every product-operator sector. It does not produce a certified one-copy SIC or a rank-one inverse tensor-square coefficient matrix.
+
+\paragraph{Reproduction and limitations.} Run \texttt{bash code/run\_verification\_r32.sh}. The first run encountered a PythonMPQ remainder type error after the rational qubit certificate passed; the original error log is preserved. The corrected denominator check and the full rerun passed. The recorded wall time is local and is not a scalable runtime bound. Local Python/SymPy rational and integer arithmetic only; no new GitHub Actions or Lean execution. The historical source manifest was checked before edits; prior full verification chains were not all re-executed. The R29 ideal Bell measurement architecture is unchanged.
+
+\end{document}

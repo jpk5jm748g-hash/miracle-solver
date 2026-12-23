@@ -1,0 +1,150 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=22mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array,tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\title{QRNG--GTSM R09: Event-ready system blueprint\\\large Engineering interface and causal timing specification}
+\author{Jae Jun Han --- Chungnam National University}
+\date{14 December 2026 (KST)}
+\setlength{\emergencystretch}{2em}
+\begin{document}\maketitle
+\noindent\textbf{Status:} premeasurement system-level design; not a fabricated chip, mask set, circuit layout or demonstrated component specification. All numerical values are selected engineering targets. The R04 switched single-pair model must be experimentally validated, especially pair purity, coupling and memory loading. No off-the-shelf part is certified to meet the combined targets.
+\begin{figure}[h]\centering
+\begin{tikzpicture}[font=\small,>=Stealth,box/.style={draw,rounded corners=1.5pt,align=center,minimum width=3.35cm,minimum height=0.86cm},arr/.style={->,thick}]
+\node[box] (a) at (-5,2.9) {A: pulsed ring +\\ memory interface};
+\node[box] (b) at (5,2.9) {B: pulsed ring +\\ memory interface};
+\node[box,minimum width=3.2cm] (h) at (0,2.9) {Central BSM\\ 50:50 coupler, SNSPDs};
+\draw[arr] (a)--node[above,font=\scriptsize]{50 m} (h);
+\draw[arr] (b)--node[above,font=\scriptsize]{50 m} (h);
+\node[box] (aa) at (-5,0.8) {Memory bank A\\ local setting / analyzer};
+\node[box] (bb) at (5,0.8) {Memory bank B\\ local setting / analyzer};
+\draw[arr] (a)--(aa);\draw[arr] (b)--(bb);
+\draw[arr,dashed] (h.south west)--(aa.north east);
+\draw[arr,dashed] (h.south east)--(bb.north west);
+\node[box,minimum width=3.3cm] (rng) at (0,-.4) {Trusted scheduler\\ independent settings};
+\draw[arr] (rng.west)-|node[pos=.25,above,font=\scriptsize]{private x} (aa.south);
+\draw[arr] (rng.east)-|node[pos=.25,above,font=\scriptsize]{private y} (bb.south);
+\node[box,minimum width=6.3cm] (rec) at (0,-2.0) {Private append-only records / score / all-pass gate};
+\draw[arr] (aa.west)--++(-.28,0)|-(rec.west);\draw[arr] (bb.east)--++(.28,0)|-(rec.east);
+\node[box,minimum width=6.3cm] (ex) at (0,-3.4) {Delayed independent seed / exact extraction\\ private staging / single atomic publication};
+\draw[arr] (rec)--(ex);
+\end{tikzpicture}
+\caption{Two-ring event-ready architecture. The trusted scheduler is logically distributed; each wing receives only its local setting after the herald. No path conveys the other wing's setting before its output is locked. Dashed paths are pre-setting herald messages. Raw records and detailed diagnostics stay within the trusted perimeter.}\end{figure}
+\begin{table}[!ht]\centering\small
+\begin{tabular}{@{}p{.37\linewidth}p{.54\linewidth}@{}}\toprule
+Interface & Selected target / acceptance requirement\\\midrule
+Separation and link & 100 m surveyed minimum; two 50 m fibers; group velocity at least $2\times10^8$ m/s; direct optical flight at most 250 ns each direction.\\
+Source model & $\alpha=0.1$, external coupling fraction $x=0.4$, link factor $h=0.99$; $\nu_0=10^9$ s$^{-1}$; 0.6 ns attempt period only with multiplexing.\\
+Herald deadline & 250 ns flight to center + 50 ns BSM/logic + 250 ns flag return + 50 ns guard = 600 ns. Slot timeout fixed at 1,000 ns after preparation; late or ambiguous pre-setting flags do not define trials. Central gate suppresses candidate flags for 1,666 subsequent attempt slots after an accepted flag (minimum spacing 1,000.2 ns).\\
+Bell window & Earliest settings 620 ns; both irreversible outputs by 820 ns; 20 ns combined uncertainty. Cross-wing interval at most 220 ns, shorter than 100 m light travel.\\
+Memory capacity & 1,667 outstanding slots per wing at 0.6 ns period and 1,000 ns hold; choose 2,048 addressed slots per wing for deterministic round-robin routing. Each slot must reset by its next use; actual routing unverified.\\
+Readout and memory & Pre-storage readout efficiency $\eta_0\ge0.999$, initial equatorial visibility $v_0\ge0.999$; effective erasure lifetime $T_L\ge1$ ms and independent phase coherence $T_\phi\ge1$ ms, max storage $\tau=1$ microsecond.\\
+False flags & $d\le10^{-9}$ per failed attempt in honest model; all valid pre-setting flags count, no later detection postselection.\\
+Security and output & Private per-wing setting inputs; no interwing leakage in measurement; immutable trial IDs; all no-clicks map to 0; common extractor seed generated after all blocks; fixed-size/fixed-time publication, no raw diagnostic export.\\\bottomrule
+\end{tabular}\caption{Engineering budget, not measured hardware values. In-flight occupancy is a capacity requirement, not proof that the source and switching hardware can attain the attempt rate.}\end{table}
+\clearpage
+\section*{Timing and logic sequence}
+\begin{figure}[h]\centering
+\begin{tikzpicture}[x=0.0105cm,y=0.75cm,>=Stealth,font=\small]
+\draw[->] (0,0)--(1040,0) node[right]{ns};
+\foreach \t in {0,250,300,550,600,820,1000}{\draw (\t,0.08)--(\t,-.08) node[below,font=\scriptsize]{\t};}
+\draw[very thick,blue,->] (0,1)--(250,1) node[midway,above]{photon flight};
+\draw[very thick,blue,->] (250,1)--(300,1) node[midway,above,yshift=12pt,font=\scriptsize]{BSM};
+\draw[very thick,blue,->] (300,1)--(550,1) node[midway,above]{flag return};
+\draw[very thick,gray] (550,1)--(600,1) node[midway,above,font=\scriptsize]{guard};
+\draw[very thick,teal,->] (620,2)--(820,2) node[midway,above]{local settings, measure, latch};
+\draw[dashed] (620,0)--(620,2) ;
+\draw[very thick,orange] (0,3)--(1000,3) node[midway,above]{reserved memory slot: prepare to reset};
+\end{tikzpicture}
+\caption{One attempted slot. Local settings first become accessible at 620 ns. Herald deadlines refer to trusted pre-setting event definitions, not a retrospective filter on measurement outcomes. The 200 ns output window plus 20 ns uncertainty is inside the 100 m causal bound.}\end{figure}
+\noindent\textbf{Controller interfaces:} a session begins with a fixed 550-day illustrative attempt horizon and precommitted scoring rule. A central pre-setting gate admits a candidate herald only when no prior admitted trial can still be active. Every admitted herald before the setting deadline opens one trial until the precommitted trial count is reached; if the horizon ends first, the session aborts. Run the remaining scheduled acquisition time regardless of intermediate block-test failures. If the fixed horizon is exhausted, conceptual local dummy rounds complete the mathematical channel sequence but the real session aborts; no dummy output is published. The gate depends only on earlier admission times, not settings or outcomes. Overlapping preparation attempts are not overlapping Bell trials. Output validity is decided without conditioning on detection. Log both outcomes for every eligible trial (including no-clicks), enforce IDs and local timing, and retain the complete records privately. Only the aggregate pass flag and predeclared public settings/metadata may leave the perimeter. Seed generation and extraction run after acquisition. A published directory or file must contain the complete session, never a partial block. A fixed release time must be validated with worst-case processing bounds; this is not guaranteed by the reference software.
+
+\noindent\textbf{Four geometries:} Gaussian phase calibration (centered phase noise only), three periodic pump, interferometer, and analyzer controls ($T^3$), sign exchange of binary outcomes ($\mathbb Z_2$; no literal M\"obius device required), and the solid-torus ring cross section. Their roles are separate from the Bell security theorem.
+
+\noindent\textbf{Acceptance measurements:} (i) ring photon--memory state and multipair population, (ii) fiber delay/jitter and BSM false flag probability with precommitted time windows, (iii) memory loading, coherence, reset and addressing over the full slot bank, (iv) end-to-end loss and readout fidelity, (v) measured Bell scores without postselection, (vi) setting entropy and causal isolation, (vii) measured wall energy for source, cooling, memory, switching, electronics and extraction, (viii) full-scale extraction, fixed release deadline and laboratory leakage audit. These are not replaceable by a simulation. No production authorization is issued before all requirements are met.
+
+\clearpage
+\section*{R07 alternative: authenticated acquisition and smaller full-block processing}
+The preceding R06 optical interface is preserved. For the separate R07 protocol use 32 blocks of $10^8$ trials, a 23-day fixed acquisition horizon, herald latest 600 ns, local setting earliest 621 ns (strict residual margin after the 20 ns clock allowance), output latest 820 ns. The optical memory, loss, visibility, separation and source requirements remain engineering targets, not component specifications.
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth,box/.style={draw,rounded corners,align=center,minimum height=.9cm,text width=5.3cm},arr/.style={->,thick}]
+\node[box] (a) at (0,0) {Trusted acquisition and scheduler\\one symbol per admitted trial};
+\node[box] (b) at (0,-1.65) {Private 19-byte event records\\HMAC bound to policy, block, session};
+\node[box] (c) at (0,-3.3) {Exact structural and score validation\\one-time session ledger};
+\node[box] (d) at (0,-4.95) {All-pass gate\\then independent common seed};
+\node[box] (e) at (0,-6.6) {32 exact modified Toeplitz hashes\\private staged output};
+\node[box] (f) at (0,-8.25) {External fixed-deadline release gate\\one complete output or abort};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f}{\draw[arr] (\x)--(\y);}
+\draw[dashed] (-3.6,-7.45)--(3.6,-7.45);
+\node[anchor=west,font=\scriptsize] at (2.95,-7.2) {Private};
+\node[anchor=west,font=\scriptsize] at (2.95,-7.7) {Public};
+\end{tikzpicture}
+\end{center}
+\noindent\textbf{Record format:} little endian, uint64 attempt index, uint16 herald, two uint16 settings, two uint16 outputs, uint8 packed symbol/outcomes. Attempt index must increase by at least 1,667. No detection postselection. At full R07 scale: 60.8 GB compact logs, 0.8 GB packed raw, 199,999,999-bit common seed; additional settings and staging storage required. The trusted scheduler retains unread seed bits and unrevealed symbols privately. The acquisition logger must establish completeness and timestamp authenticity independently of software HMAC tags.
+
+\noindent\textbf{Implemented versus unimplemented:} reference scheduler and individual dense block tested at full revised dimensions; authenticated reference controller tested at small scale. Fixed-deadline release hardware, key provisioning, crash recovery, isolation, secure erasure and complete optical assembly remain unverified. The external release gate is an interface requirement, not an implemented or measured constant-time circuit.
+
+\clearpage
+\section*{R08: compressed extraction and deadline release boundary}
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth,box/.style={draw,rounded corners,align=center,minimum height=.82cm,text width=6.8cm},arr/.style={->,thick}]
+\node[box] (a) at (0,0) {Private trusted acquisition: both binary outcomes\\and full timestamp/setting records};
+\node[box] (b) at (0,-1.45) {Authenticate, check causal margins, count tests/wins\\test cap and all-pass before seed request};
+\node[box] (c) at (0,-2.9) {Pack Alice bits + test win bits + zero padding\\$104{,}700{,}000$ bits/block};
+\node[box] (d) at (0,-4.35) {Only after all blocks pass: independent shared seed\\$104{,}699{,}999$ bits};
+\node[box] (e) at (0,-5.8) {32 exact modified Toeplitz computations\\private complete pass envelope};
+\node[box] (f) at (0,-7.25) {Pre-stage same-length zero abort envelope\\trusted ready bit sampled before cutoff};
+\node[box] (g) at (0,-8.7) {Fixed logical release tick: one envelope only\\no partial output, no extra status};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f,f/g}{\draw[arr] (\x)--(\y);}
+\draw[dashed,thick] (-4,-8)--(4,-8);
+\node[anchor=west,font=\scriptsize] at (3.6,-7.75) {Private};
+\node[anchor=west,font=\scriptsize] at (3.6,-8.25) {Release};
+\end{tikzpicture}
+\end{center}
+\noindent\textbf{Nominal resource ledger.} $10^8$ rounds/block, 32 blocks, cap 4,700,000 tests/block, required 3,933,274 wins/block, packed input total 418,800,000 bytes, common seed 13,087,500 bytes, final frame 199,190,757 bytes including a 69-byte header and byte-padded output blocks. Retain authenticated original records (60.8 GB total); the compressed raw words alone do not establish acquisition integrity. Storage for both pre-staged envelopes, temporary output, logs and extraction workspace is additional. The byte-padding bits are zeros, not certified output bits.
+
+\noindent\textbf{Optical alternative.} For the same inherited 100 m geometry and timing requirements, additional independent Gaussian phase RMS at most 0.04 rad in the stated visibility model permits a conservative CHSH target of 2.8. Use 3,931,460 wins and 49,413,212 output bits/block for the separate robust policy. Bind the selected policy before acquisition; do not choose between policies after observing the data.
+
+\noindent\textbf{Deadline acceptance.} Test both pass and abort with equal frame lengths. Hide ready state, private directories and processing traffic from external observers. Require either a proof that post-seed failure depends only on allowed public side information or unconditional post-seed failure mass at most $2^{-37}$ with no corrupt accepted output. Logical-tick software tests and the completed full-dimension extraction benchmark do not certify physical constant-time release, authenticated clock hardware, crash safety or this failure budget. No fabricated hardware readiness is claimed.
+
+\clearpage
+\section*{R09: eight-block policy and fault-contained release}
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth,box/.style={draw,rounded corners,align=center,minimum height=.9cm,text width=5.6cm},arr/.style={->,thick}]
+\node[box] (a) at (0,0) {Authenticated full acquisition\\fixed score, test and loss caps};
+\node[box] (b) at (0,-1.4) {Private Rice encode, verify inverse\\lock immutable blocks; independent seed};
+\node[box,text width=3.15cm] (l1) at (-4.6,-3.2) {Lane 1\\exact hash all blocks};
+\node[box,text width=3.15cm] (l2) at (0,-3.2) {Lane 2\\exact hash all blocks};
+\node[box,text width=3.15cm] (l3) at (4.6,-3.2) {Lane 3\\exact hash all blocks};
+\node[box] (v) at (0,-5.0) {Private full-frame exact voter\\matching pair or abort};
+\node[box] (g) at (0,-6.5) {Trusted fixed-time release gate\\pre-staged pass or equal-size abort};
+\node[box] (o) at (0,-8.0) {One complete public frame\\no ready / fault diagnostics};
+\draw[arr] (a)--(b);
+\foreach \l in {l1,l2,l3}{\draw[arr] (b)--(\l);\draw[arr] (\l)--(v);}
+\draw[arr] (v)--(g);\draw[arr] (g)--(o);
+\draw[dashed] (-6.4,-7.25)--(6.4,-7.25);
+\end{tikzpicture}
+\end{center}
+\noindent\textbf{Precommitted policy.} Eight blocks of 400,000,000 rounds; $\gamma=17/500$, at least 11,529,329 wins, at most 13,800,000 tests and 2,049,833 losses per block. Rice parameter $r=2$, input 409,087,061 bits, output 246,493,879 bits; setting seed 114,194,305 bits/block, common hash seed 409,087,060 bits. Require the strict R07 timing (settings earliest 621 ns, outputs latest 820 ns, herald latest 600 ns) and 23-day horizon. Independent fixed-length settings and delayed hash seed remain trusted resources. The 32-block R08 alternative is unchanged. Do not select policies on measured scores.
+
+\noindent\textbf{Minimum explicit storage allocations (decimal bytes).} Original authenticated 19-byte records 60,800,000,000; settings symbols 3,200,000,000; packed input 409,087,064; common seed 51,135,883; settings seed allocations 114,194,312. One full frame 246,493,949 including header/padding, three lane frames 739,481,847, pre-staged pass/abort envelopes 492,987,898. Add workspace, filesystem, authentication, input snapshots and clock/gate implementation overhead. Physical lanes require isolated power, memory and failure domains; the reference sequential processes do not meet this requirement by themselves.
+
+\noindent\textbf{Fault allocation.} The common-mode/voter/interface unconditional bad-event mass must be at most $2^{-39}$ and each pair of whole-session lane failures at most $2^{-42}$; the joint budget is $11\cdot2^{-42}$. These are verification requirements, not measured probabilities. Physical deadlines, raw-side leakage, secure erasure, and immutable storage must be validated. A timeout or incorrect output cannot simply be omitted from the security analysis.
+
+\clearpage
+\section*{R09: multipair-source acceptance interface}
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth,box/.style={draw,rounded corners,align=center,minimum height=.95cm,text width=4.6cm},arr/.style={->,thick}]
+\node[box] (a) at (-3.9,0) {Ring / source A\\single-excitation qualification};
+\node[box] (b) at (3.9,0) {Ring / source B\\single-excitation qualification};
+\node[box] (pa) at (-3.9,-1.7) {Private pre-setting flags\\pair-number / mode checks};
+\node[box] (pb) at (3.9,-1.7) {Private pre-setting flags\\pair-number / mode checks};
+\node[box,text width=7cm] (h) at (0,-3.6) {Central Bell-state analyzer\\calibrate opposite-arm and same-arm acceptance};
+\node[box,text width=7cm] (g) at (0,-5.2) {Only predetermined valid heralds define trials\\then local independent settings and all outcomes};
+\foreach \x/\y in {a/pa,b/pb,pa/h,pb/h,h/g}{\draw[arr] (\x)--(\y);}
+\end{tikzpicture}
+\end{center}
+\noindent\textbf{New qualification requirement for geometric pair-count sources.} With independent pair counts $p_j=(1-\lambda)\lambda^j$, equal independent transmission, opposite-arm two-photon acceptance $\beta$ and same-arm acceptance $\alpha$, require $\alpha/\beta\le4.93227\times10^{-4}$ at the inherited true-herald lower target $q_0$ and conditional false-flag budget $10^{-9}$. At $\beta=0.5$ this means $\alpha\le2.46614\times10^{-4}$. The bound accounts only for two same-arm events and is necessary, not sufficient. Include higher-pair, dark-count, indistinguishability, switching, memory-loading and timing errors in the total budget. The alternative geometric source is not the assumed switched single-excitation source; do not substitute without qualification.
+
+\noindent\textbf{Verification order.} First characterize source number and mode purity, same-arm/opposite-arm rejection, and herald timing before setting release. Then qualify all 2,048 memory addresses per wing, coherence, transmission, readout and reset. Next verify causal separation, independent seed generation and authenticated record completeness. Finally validate full-scale extraction lanes, fixed deadline and physical side channels. All invalid or missing output detections on admitted trials are assigned the precommitted output bit. Never filter after learning measurement outcomes. No particular available component or fabricated assembly is certified by this system-level blueprint.
+
+\end{document}

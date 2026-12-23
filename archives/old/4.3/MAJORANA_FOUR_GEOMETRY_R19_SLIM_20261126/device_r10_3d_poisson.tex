@@ -1,0 +1,79 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=16mm]{geometry}
+\usepackage{lmodern,amsmath,amssymb,graphicx,booktabs,array,tikz,xcolor}
+\usetikzlibrary{arrows.meta,calc,positioning,patterns}
+\definecolor{navy}{HTML}{17395F}
+\definecolor{teal}{HTML}{087E8B}
+\definecolor{rust}{HTML}{AE6038}
+\pagestyle{empty}
+\begin{document}
+\noindent{\Large\bfseries R10 | 3D dielectric electrostatics + Majorana nanowire}\par
+\vspace{1.2mm}{\small A4 device and simulation schematic. Synthetic dimensionless parameters; no real fabrication or materials fit.}\par\vspace{4mm}
+\noindent\textbf{A. 3D dielectric/parent/gate cross-section and 24-site charge projection}\par\vspace{2mm}
+\begin{center}
+\begin{tikzpicture}[x=.76cm,y=.80cm,>=Stealth]
+\fill[teal!11] (-.2,-.1) rectangle (10.2,4.7);
+\foreach \x in {0,...,10}{\draw[navy!12] (\x,0)--(\x,4.6);}
+\foreach \z in {0,...,4}{\draw[navy!12] (0,\z+.5)--(10,\z+.5);}
+\fill[navy!26] (0,4.6) rectangle (10,5.05);
+\node[font=\small,navy] at (5,4.83){Grounded parent-superconductor boundary: $\phi=0$};
+\fill[rust!24] (0,-.48) rectangle (10,0);
+\node[font=\small,rust!90!black] at (5,-.24){Bottom gate: prescribed $\phi_b(x,y)$};
+\foreach \x in {1,...,8}{\fill[teal] (\x+.5,2.40) circle (2.7pt);}
+\draw[very thick,teal] (1.5,2.40)--(8.5,2.40);
+\node[font=\scriptsize,anchor=west,teal] at (8.8,2.45){8 angular cells};
+\node[font=\scriptsize,anchor=west,navy] at (8.8,1.9){3 transverse channels};
+\node[font=\scriptsize,anchor=west,navy] at (8.8,1.5){at $y=2,3,4$};
+\draw[<->,navy] (-.38,.05)--(-.38,4.6);
+\node[font=\scriptsize,anchor=south,rotate=90] at (-.52,2.2){5 vertical cells};
+\node[font=\scriptsize,anchor=south,navy] at (5,5.25){10 longitudinal $\times$ 7 transverse $\times$ 5 vertical interior cells = 350};
+\draw[->,very thick,rust] (4.5,1.35)--(4.5,2.32);
+\node[font=\scriptsize,anchor=west,fill=white] at (4.65,1.32){$B$: 24 wire charge injections};
+\end{tikzpicture}
+\end{center}
+\noindent{\footnotesize Cross-section is schematic: 3D dielectric weights are face-harmonic averages and all six external faces impose Dirichlet values. The top is a specified electrostatic boundary, \emph{not} a self-consistent London screening calculation.}\par\vspace{3mm}
+\noindent\textbf{B. Same BdG device; the 3D Green tensor replaces the R09 graph kernel}\par\vspace{2mm}
+\begin{center}
+\begin{tikzpicture}[>=Stealth, node distance=4mm,
+ item/.style={draw=navy,rounded corners=2pt,fill=navy!4,minimum height=12mm,text width=32mm,align=center,font=\footnotesize},
+ other/.style={draw=teal,rounded corners=2pt,fill=teal!5,minimum height=12mm,text width=32mm,align=center,font=\footnotesize}]
+\node[item] (poisson) {3D dielectric Dirichlet\ $A\phi=b_D - eB(n-1)$};
+\node[other,right=5mm of poisson] (green) {$K=e^2B^TA^{-1}B$\\ $v=g+K(n-1)$};
+\node[item,right=5mm of green] (bdg) {192$\times$192 BdG\\ 3-channel ring + parent};
+\draw[->,thick] (poisson)--(green);
+\draw[->,thick] (green)--(bdg);
+\node[other,below=8mm of green] (bcs) {Phase-constrained BCS\\ $\Delta_j$ amplitudes};
+\node[item,right=5mm of bcs] (read) {2 NSN leads\\ $S(E)$, $G_{LL}$, $G_{RL}$};
+\draw[->,thick] (bdg)--(read);
+\draw[->,thick] (bcs)--(bdg);
+\draw[->,thick,teal] (bdg.north) -- ++(0,.30) -| (poisson.north);
+\end{tikzpicture}
+\end{center}
+\noindent{\footnotesize $T^3$: three external independent Josephson relative phases in four islands. $\mathbb Z_2$: exchange $m\leftrightarrow2-m$ at seam. Solid torus: closed annular layout. Gaussian: 24-site chemical-potential perturbations. None of these geometric labels creates a new unverified force law.}\par\vspace{3mm}
+\noindent\textbf{C. Numerically verified 3D electrostatics (energy unit $t=1$)}\par\vspace{1mm}
+\begin{center}\begin{tabular}{p{.51\linewidth}r}
+\toprule
+Quantity & Verified R10 value\\\midrule
+Smallest eigenvalue of projected $K$ & $0.0076303851$\\
+Projected $K$ induced row-sum norm & $0.0562431625$\\
+Max. applied electrostatic gate energy & $0.0250781071$\\
+Exact occupancy-induced $\|v\|_\infty$ bound & $0.0813212696$\\
+Gate nonexpansivity ratio (tested pair) & $0.98903224$\\
+Max. NSN scattering unitarity residual & $2.35\times10^{-15}$\\\bottomrule
+\end{tabular}\end{center}
+\vspace{2mm}
+\noindent\textbf{D. Physical interpretation boundary}\par\vspace{1mm}
+\noindent\begin{minipage}{\linewidth}\footnotesize
+Proved: $A>0$ and $K>0$, unique finite fixed-pairing Hartree solution, exact gate stability and NSN resolvent-sensitivity inequality. Computed: five finite phase-constrained BCS--Poisson solutions and 41-energy-point local/nonlocal spectra. \textbf{Not inferred:} actual electron subbands, manufactured gate capacitance, calibrated parent $B_c$ or vortex phase, physical non-Abelian braiding, or exclusion of all trivial Andreev states. Closed-ring contacts lie close across the seam; $G_{RL}$ is not a long-distance witness there.
+\end{minipage}
+\vfill\noindent\rule{\linewidth}{.4pt}\par{\footnotesize Han Jae Jun | Chungnam National University \hfill R10 / 20 November 2026 (KST)}
+\newpage
+\noindent{\Large\bfseries R10 | Computed electrostatics and two-lead spectra}\par\vspace{1mm}
+{\small Full parent/wire BdG + 3D Poisson, synthetic data. Conductance is in $e^2/h$, energy is in units of $t$.}\par\vspace{3mm}
+\begin{center}\includegraphics[width=.97\linewidth]{figures/r10_transport_3d.pdf}\end{center}
+\noindent\textbf{Figure R10.1.} Computed local $G_{LL}$ and nonlocal $G_{RL}$ from the same 192$\times$192 BdG matrix and 8-channel wide-band scattering matrix, with 41 energy points for each closure. The closed-ring junction leads are adjacent across the seam; the two-lead response is not an independent Majorana-protection certificate.\par\vspace{4mm}
+\begin{center}\includegraphics[width=.97\linewidth]{figures/r10_potential_gap.pdf}\end{center}
+\noindent\textbf{Figure R10.2.} Finite BdG $|E|$ gap and gate-screening response from the 3D dielectric model. The final two bars include a parent-only Zeeman $0.15t$ perturbation and separately converged constrained pairing amplitudes. The response is not a calibrated field-in-tesla curve.\par\vspace{3mm}
+\noindent\textbf{Model-reproducibility notes.} Each numerical result uses fixed random seed 1708, finite-dimensional eigenvalue calculations and explicit Dirichlet sparse solves; the raw calculations and checks are in \texttt{r10\_verify.py} and \texttt{r10\_results.json}. Independent class-D bulk statements concern the different infinite reference and are not assigned to this finite ring.
+\vfill\noindent\rule{\linewidth}{.4pt}\par{\footnotesize Han Jae Jun | Chungnam National University \hfill R10 / 20 November 2026 (KST)}
+\end{document}

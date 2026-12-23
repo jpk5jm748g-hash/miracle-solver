@@ -1,0 +1,145 @@
+\clearpage
+\section{R09: Fixed-frequency exchange, three-dimensional extraction and resource closure}
+The R08 archive was verified against all 109 entries of its original SHA-256 manifest before this extension. This revision retains the earlier theoretical and numerical record, but replaces the reference source-frequency switching scheme by a fixed-frequency pair and a controllable bus. The following models are distinct: (i) exactly bounded spin exchange, (ii) a three-hard-core-mode open-system surrogate, (iii) a linear passive capacitance/inductance target, and (iv) a three-dimensional electrostatic fixture. None is represented as a fabricated transmon or as a full-chip Maxwell simulation. The physical motivation of coupling cancellation is supported by tunable-coupler experiments \cite{chen14,campbell23}; the numerical parameters below are synthetic design choices.
+
+\subsection{Exchange without source-frequency work}
+\begin{theorem}[Exact resonant transfer and isolation requirement]
+Let $H_0=\eps(n_S+n_B)$ and $V=\sigma_S^+\sigma_B^-+\sigma_S^-\sigma_B^+$, with $H(t)=H_0+\hbar g(t)V$ and $g(0)=g(t_f)=0$. Initially take a product of diagonal qubit states with excited probabilities $p_S,p_B$. Then, with $\theta=\int_0^{t_f}g(t)\dd t$,
+\begin{equation}
+ p_B(t_f)=p_B+(p_S-p_B)\sin^2\theta,
+ \qquad W_{\rm on}=\int_0^{t_f}\Tr\rho(t)\dot H(t)\dd t=0.
+\end{equation}
+At $\theta=\pi/2$ the two marginals are exactly exchanged, and the joint state is the swapped product. For a residual constant resonant coupling $g_{\rm off}$, the fraction of population contrast lost at time $t_h$ is $\sin^2(g_{\rm off}t_h)$. A sufficient and sharp bound for a loss of at most $\delta$ at all times up to $t_h$ is
+\begin{equation}\label{eq:r09hold}
+ |g_{\rm off}|\le t_h^{-1}\arcsin\sqrt{\delta}.
+\end{equation}
+\end{theorem}
+\begin{proof}
+$[H_0,V]=0$, and $V$ is time independent. The propagator factors into commuting exponentials, with $V$ the Pauli exchange on the one-excitation subspace and zero on the other two states. The population identity follows by multiplication of the two-by-two rotation matrix. The initial diagonal state has $\langle V\rangle=0$, which stays constant; hence the work integral vanishes. At $\theta=\pi/2$ each basis projector is mapped to its exchanged projector. During storage the same rotation formula holds, and the first crossing of $\sin^2 x=\delta$ is at $x=\arcsin\sqrt\delta$. This proves the continuous-time bound, including its necessity in the stated constant-coupling model.
+\end{proof}
+A $g(t)=2\pi(5\,\mathrm{MHz})\sin^2(\pi t/t_f)$ pulse of duration $100$ ns has $\theta=\pi/2$. The ideal transfer of excess free energy from an inverted diagonal source to an identical equilibrium battery is exactly one, by the R07 matched-replica theorem. Zero signed quantum switching work is not zero electrical control dissipation. In particular, the bus actuator, clock and resource preparation are not covered by this two-mode identity.
+\begin{table}[H]\centering\small
+\begin{tabular}{rrr}\toprule
+Hold time & $|g_{\rm off}|/(2\pi)$ for $\delta=10^{-3}$ & for $\delta=10^{-2}$\\\midrule
+$0.1\,\mu$s & 50.338 kHz &159.421 kHz\\
+$1\,\mu$s & 5.034 kHz &15.942 kHz\\
+$10\,\mu$s &503.376 Hz &1.594 kHz\\
+$100\,\mu$s &50.338 Hz &159.421 Hz\\\bottomrule
+\end{tabular}\caption{Exact residual-exchange requirements from Eq.~\eqref{eq:r09hold}; no environmental decay included.}\end{table}
+
+\subsection{A tunable bus with destructive interference}
+In frequency units, after subtracting the common carrier, the one-excitation Hamiltonian in the order $S,B,C$ is
+\begin{equation}
+ H_1/h=\begin{pmatrix}0&d&c\\d&0&c\\c&c&D\end{pmatrix},\quad d=0.0025,\quad c=0.05\quad (\mathrm{GHz}).
+\end{equation}
+The antisymmetric vector $(|S\rangle-|B\rangle)/\sqrt2$ has eigenvalue $-d$. On the symmetric/bus subspace the matrix is $\bigl(\begin{smallmatrix}d&\sqrt2 c\\\sqrt2 c&D\end{smallmatrix}\bigr)$. Requiring the lower eigenvalue $\lambda=-d$ gives
+\begin{equation}
+ D_{\rm off}=c^2/d-d=0.9975\ \mathrm{GHz}.
+\end{equation}
+For a splitting of $s=0.010$ GHz take $\lambda=-d-s$ and invert the determinant:
+\begin{equation}
+ D(\lambda)=\lambda+\frac{2c^2}{d-\lambda},\qquad
+ D_{\rm on}=0.3208333333\ \mathrm{GHz}.
+\end{equation}
+The off spectrum relative to 5 GHz is $(-0.0025,-0.0025,1.0025)$ GHz, and the on spectrum is $(-0.0125,-0.0025,0.3358333333)$ GHz. These are exact algebraic reference poles. $D'(\lambda)=1+2c^2/(d-\lambda)^2>0$ on this branch. For $t_h=1\,\mu$s and $\delta=10^{-3}$, the interval that enforces the corresponding single-excitation dressed splitting is
+\begin{equation}
+0.9954804744\le D\le0.9995276341\quad(\mathrm{GHz}).
+\end{equation}
+This is a spectral tolerance, not an all-state population certificate: a bare localized state also overlaps the high bus mode, and the two-excitation sector need not cancel. The separate open-system simulation below tests the complete eight-dimensional hard-core space. It does not replace an actual nonlinear coupler calibration.
+
+\subsection{Open-system pulse computation and numerical audit}
+The three-mode hard-core Hamiltonian is
+\begin{equation}
+ H/h=f\sum_i n_i+D(t)n_C+dV_{SB}+c(V_{SC}+V_{BC}),\quad f=5\ \mathrm{GHz}.
+\end{equation}
+It is genuinely finite dimensional. The bus detuning is swept with half-cosine ramps and a constant hold. Initial marginals are diagonal: $p_S=0.8$, $p_B=(1+e^{hf/(k_BT)})^{-1}=0.00816870147$, and $p_C=0.00315158861$, at $T=50$ mK. We use local amplitude damping with upward/downward ratio $e^{-h f_i/(k_BT)}$, where $f_C=f+D(t)$, and pure dephasing. The trial $T_1$ values are $(200,200,50)\,\mu$s and $T_\phi=(100,100,50)\,\mu$s. This is a phenomenological local GKSL equation; it does not assert global KMS balance for the interacting Hamiltonian. The R08 global-generator result remains separate. The sum of excitations commutes with the coherent evolution, and phase-covariant local dissipators preserve the excitation-block structure; the reduced marginals are diagonal.
+
+We compared five ramp lengths and used a bounded scalar optimization for hold time in each closed-system case. This is a numerical candidate search, not a theorem of global control optimality. The selected $40$ ns ramps and $20.33388725$ ns hold give a duration of $100.33388725$ ns. We then solved the open-system equation using DOP853, explicitly tracking
+\begin{equation}
+W_{\rm on}=\int\Tr(\rho\dot H)\dd t,\qquad Q=\int\Tr(H\mathcal L_t\rho)\dd t,\qquad
+\Delta U=W_{\rm on}+Q.
+\end{equation}
+The carrier energy is retained in the ledger even though the integrator works in a rotating frame. The battery metric is its marginal excess free-energy gain divided by the source marginal excess free energy, with $F(p)=hf p-k_BT[-p\log p-(1-p)\log(1-p)]$. Initial source excess is $2.3106502200\times10^{-24}$ J. This denominator excludes actuator, preparation, restoration and readout overhead; interactions at the endpoints are not claimed to be thermally free. The resulting transfer ratio is $0.998554701856706$. The final probabilities are $p_S=0.00837084267$, $p_B=0.79921759348$, $p_C=0.00332167924$. Signed work is $2.76297123\times10^{-5}h\,\mathrm{GHz}$ and heat is $-0.00202659413h\,\mathrm{GHz}$. After another $1\,\mu$s at the off point $p_B=0.79490043049$. The latter is a modeled retention result, not a device lifetime.
+\begin{table}[H]\centering\small
+\begin{tabular}{rrrr}\toprule
+Ramp (ns)& Hold (ns)& Closed-system trial $p_B$ & Duration (ns)\\\midrule
+5&46.65134&0.79743992&56.65134\\
+10&41.80483&0.79716632&61.80483\\
+20&34.60980&0.79817205&74.60980\\
+30&27.46978&0.79932157&87.46978\\
+40&20.33389&0.79989724&100.33389\\\bottomrule
+\end{tabular}\caption{Candidate search, not an interval-certified optimum.}\end{table}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{simulation_summary_r09.pdf}\caption{Computed populations and conditional series-resistance loss model. The right panel does not include preparation, refrigerator or other losses.}\end{figure}
+Fifteen rate/detuning combinations were evaluated ($\pm1,\pm0.1,0$ MHz relative detuning and rate multipliers $0,1,4$). All traces, numerical positivity checks and energy residual checks passed the specified thresholds; the maximum absolute ledger residual in the sweep and two reference integrations was $1.176\times10^{-13}h\,\mathrm{GHz}$. Tightening integration tolerances from $(2\times10^{-9},2\times10^{-11})$ to $(2\times10^{-11},2\times10^{-13})$ changed the reported ratio by $6.992\times10^{-10}$. This is numerical convergence evidence, not a rigorous bound on the physical model error. The worst sampled transfer ratio was $0.97730081$; continuous uncertainty certification of this noncommuting time-dependent generator is open.
+
+\subsection{Three-dimensional electrostatic extraction and passive target synthesis}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{device_blueprint_r09.pdf}\caption{R09 dimensioned functional concept and active-pad fixture. The package routing is an allocation drawing; the GDS file contains the pad fixture and a nonfabrication boundary marker, not the actual routes or a production mask.}\end{figure}
+To replace a purely two-dimensional estimate, we define an explicit three-dimensional test fixture: a $336\times144\times24\,\mu$m grounded box, an ideal $4\,\mu$m slab of relative permittivity $3.9$, air above it, and three zero-thickness $80\times80\,\mu$m coplanar electrodes at $z=4\,\mu$m. Their centers are $(72,72)$, $(168,72)$, $(264,72)\,\mu$m in the order $S,C,B$. The $16\,\mu$m gaps are exact geometric inputs. These are not measured stack constants. We solve a finite-difference electrostatic conductance-energy problem with Dirichlet electrode and exterior conditions. Each link has positive dielectric weight $w_{ij}$. The graph Laplacian $K$ satisfies
+\begin{equation}
+ x^TKx=\sum_{\{i,j\}}w_{ij}(x_i-x_j)^2.
+\end{equation}
+Eliminating free nodes minimizes this energy. The electrode capacitance matrix in the discrete model is $C=V^TKV$ with the appropriate SI scale; it is symmetric positive definite and agrees with summed electrode charges. If $A$ denotes the grounded free-node matrix and $R$ the residual matrix from the three solves, the energy difference is $R^TA^{-1}R\succeq0$. Since all link weights are at least the vacuum weight, the smallest eigenvalue of $A$ is bounded below by that of the full exterior-Dirichlet box with uniform vacuum weights (variational restriction to zero at electrodes). Thus the exact-arithmetic discretized algebraic energy error is bounded in operator norm by $\|R\|_F^2/\lambda_{\min}^{\rm lb}$. The reported estimate uses floating-point residuals, not outward-rounded arithmetic, and is not a continuum discretization bound.
+
+Three meshes were run, at 4 and 2 $\mu$m spacings, with the last 2 $\mu$m mesh also extending the lateral and top boundaries by 16 $\mu$m. The largest grid contained 345765 nodes, 297456 free. Its computed matrix (fF) is
+\begin{equation}
+ C_{\rm geom}\simeq\begin{pmatrix}
+66.273275&-0.132549&-0.000016814\\
+-0.132549&66.274545&-0.132549\\
+-0.000016814&-0.132549&66.273275
+\end{pmatrix}.
+\end{equation}
+The eigenvalues are $66.086448,66.273292,66.461355$ fF. The maximum charge-energy discrepancy on this mesh is $6.22\times10^{-11}$ fF. The different domain and mesh results show appreciable coupling sensitivity; the fixture alone fails to realize the desired coupling. All three matrices and residuals are preserved, rather than treating the mesh discrepancy as a certified tolerance.
+
+To specify a feasible passive lumped target, set $C_* = e^2/(2h\times0.25\,\mathrm{GHz})=77.4809173$ fF and
+\begin{equation}
+ C_{\rm target}^{-1}=C_*^{-1}\begin{pmatrix}1&0.02&0.001\\0.02&1&0.02\\0.001&0.02&1\end{pmatrix}.
+\end{equation}
+The inverse is positive definite, with negative off-diagonals and positive row sums. The inverse-capacitance ratios correspond to the 5 GHz weak-coupling harmonic estimates of 50 MHz adjacent and 2.5 MHz direct coupling. The latter approximation is not a frequency-independent quantization of the actual transmon. The difference $C_{\rm target}-C_{\rm geom}$ has negative off-diagonals and positive row sums, so it is exactly realizable as an \emph{ideal} positive capacitor graph. Supplementary capacitances are $1.41675944$ fF on each adjacent pair, $0.04650897$ fF on the direct pair, and $(9.77540656,8.43482616,9.77540656)$ fF shunts. The BOM gives ideal parallel-plate overlap areas at 0.2 $\mu$m and $\eps_r=3.9$; fringing, route parasitics, junctions, readout and actual MIM fabrication are not extracted. The tiny direct capacitor is particularly sensitive to fringing.
+
+For a separate exact linear network, let $C_a=C_{SS}-C_{SB}$, $C_s=C_{SS}+C_{SB}$, $C_b=C_{CC}$ and $m=-C_{SC}$. Choose stiffness $k_q=f_a^2 C_a$ with $f_a=4.9975$ GHz. The generalized eigenproblem is $K_L u=x C u$, where $x=f^2$ and $K_L=\diag(k_q,k_b,k_q)$ in consistent frequency units. At any selected lower symmetric pole $x$,
+\begin{equation}
+ k_b=x C_b+\frac{2x^2 m^2}{k_q-xC_s}.
+\end{equation}
+This follows by taking the determinant in the symmetric-bus subspace. Choosing $x=f_a^2$ or $(f_a-0.010)^2$ gives exact passive cancellation or a 10 MHz pole split. Both positive-inductance designs were verified by generalized eigenvalue calculation.
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrr}\toprule
+Target & $L_S=L_B$ (nH) & $L_C$ (nH)& Eigenfrequencies (GHz)\\\midrule
+Off &13.076918&7.854005&4.9975, 4.9975, 6.455619\\
+On &13.076918&11.388457&4.9875, 4.9975, 5.371813\\\bottomrule
+\end{tabular}\caption{Passive target network, distinct from the hard-core frequency model. Its upper pole differs from the latter; the two calculations must not be conflated.}\end{table}
+
+\subsection{Package-mode exclusion for an empty PEC enclosure}
+\begin{proposition}[Limited package-mode lower bound]
+Let an empty simply connected rectangular perfect-electric-conductor box have sides $a=b=6$ mm, $l=1.2$ mm, nonmagnetic material and a scalar dielectric function satisfying $1\le\eps_r(\mathbf x)\le11.7$. The lowest positive Maxwell resonance of this box is at least
+\begin{equation}
+ f_{\min}\ge \frac{c_0}{2\sqrt{11.7}}\sqrt{a^{-2}+b^{-2}}=10.3290772\ \mathrm{GHz}.
+\end{equation}
+\end{proposition}
+\begin{proof}
+Use the magnetic-field curl variational form on the fixed divergence-free magnetic subspace with the normal PEC condition and constant permeability. The numerator is $\int \eps_r^{-1}|\nabla\times H|^2\dd x$, bounded below by $1/11.7$ times its vacuum value; the denominator is unchanged. The box has no nontrivial static harmonic magnetic field in this subspace. The vacuum separation-of-variables spectrum has squared frequencies $(c_0/2)^2[(m/a)^2+(n/b)^2+(p/l)^2]$, with at least two nonzero mode indices for a nonzero electromagnetic mode in the empty closed box. The lowest is obtained on the two longest dimensions. The min-max principle proves the bound.
+\end{proof}
+This is a meaningful enclosure-screening condition, not a bound on a chip with internal superconducting islands, transmission lines, feedthroughs, slots or a nonlinear Josephson circuit. Such structures alter the domain and can support lower modes. The actual full-chip three-dimensional Maxwell and material extraction remain open.
+
+\subsection{Controller and resource ledger; no universal hardware advantage}
+For comparison to the R08 flux estimate we used a symmetric SQUID harmonic approximation for the bus $E_J/h=(f_C+E_C/h)^2/(8E_C/h)$ with $E_C/h=0.25$ GHz and $E_J(\Phi)=E_{J,\max}\cos(\pi\Phi/\Phi_0)$ over the specified branch. The bus reference swing is $0.207412511\Phi_0$, and with trial mutual inductance $M=5$ pH the peak current is $85.778922\,\mu$A. The frequency pulse is mapped through the nonlinear inverse SQUID relation; numerical quadrature of that matched current waveform gives $\int I^2\dd t=4.4551118601\times10^{-16}\,\mathrm{A^2s}$, replacing the preliminary half-cosine-current estimate $3.70357925\times10^{-16}$. For a 10 nH trial loop the peak reactive energy is $3.67901175\times10^{-17}$ J. Applying the R08 $RL$ identity, the condition that either loss alone be at most 1 percent of the source exergy is
+\begin{equation}
+ R\le5.18651449\times10^{-11}\,\Omega,\qquad
+ \delta_{\rm rec}\le6.28062746\times10^{-10}.
+\end{equation}
+The two losses must satisfy the summed budget if both exist. At 50 $\Omega$ the bus-only series loss is $2.22755593\times10^{-14}$ J, nearly ten billion times the source exergy. The ratio of delivered marginal exergy to source exergy plus this one loss is $1.03580369\times10^{-10}$, before all omitted overhead. This is not a wall-plug efficiency. The altered architecture reduces the trial gross flux cost relative to R08, but not to a practicable single-spin energy scale. The SQUID approximation and lumped synthesis are separate surrogates, not an extracted nonlinear circuit.
+
+A resource donor provides an alternative to a large classical preparation pulse: a resonant two-state donor prepared with the desired population can exchange exactly with the source under the first R09 theorem. Its excess free energy must be supplied, and the transfer does not increase it. A harmonic mode in a one-photon Fock state can invert an initially ground-state two-level system at $gt=\pi/2$ in the resonant Jaynes--Cummings model. This is not a universal reset of a mixed source: the $|e,1\rangle$ sector oscillates at $\sqrt2g$. The photon preparation and switching resources remain in the ledger. A coherent field is also not a lossless classical control by assumption \cite{igeta13}. For any closed single-positive-bath cycle restoring source, donor, controller and battery, the earlier resource-complete theorem forbids positive net work. R09 therefore retains the R07 direct-charging counterexample; no universal practical superiority is inferred from population inversion.
+
+\subsection{External validation and final scope}
+The public GitHub workflow exercises only a generic normalized empty PEC cavity with a standard Meep FDTD benchmark, never unpublished device geometry. R08's successful generic ngspice result and original artifact remain in the archive. The R09 run history, failures, workflow versions, retrieved artifacts and SHA-256 checks are described in the accompanying external-validation record. This benchmark cannot validate the proposed multilayer device or its Josephson losses. The final Meep 1.25.0 run (GitHub Actions 49198372698, artifact 16710683633) passed the original 5 percent acceptance threshold: the normalized reference frequency was $0.8003905297$, and the finest-grid frequency was $0.7675203621$ (4.106766 percent error). Five unsuccessful attempts and their original available artifacts are retained. The success artifact and all seven internal payload hashes were verified. This is not a rigorous continuum error bound.
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.42\linewidth}p{.48\linewidth}}\toprule
+Obligation&Result and scope\\\midrule
+Ideal resonant transfer, residual-coupling constraint, spectral cancellation&Proved for the exact bounded models; no driver-energy guarantee\\
+Open-system dynamics&Numerically executed 8-dimensional local-rate model, 15 sensitivity cases and tolerance cross-check\\
+3D extraction, capacitance graph, exact linear poles&Three finite-difference fixture solves and passive target synthesis; no continuum interval or full-chip extraction\\
+Package screening&Proved for empty closed rectangular PEC enclosure only\\
+Actual resource advantage&Not established; series-loss model reveals large barrier; donor must be counted\\
+Production and full device&OPEN: process stack, actual MIM/route/JJ extraction, full-wave EM, global bath calibration, driver and cryostat costs, full foundry DRC, empirical validation\\\bottomrule
+\end{tabular}\caption{R09 closure ledger.}\end{table}
+The four geometry roles are retained with their proper scope: Gaussian fluctuation estimation, periodic $T^3$ many-body source, exchange/reflection involutions and closed-cycle resource accounting. The device drawing need not literally have these shapes. The R09 reference theory and numerical preflight are documented and reproducible; the complete physical device and real 100 percent efficiency remain NOT CLOSED.

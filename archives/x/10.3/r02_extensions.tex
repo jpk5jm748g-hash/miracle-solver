@@ -1,0 +1,166 @@
+\section{R02: exact finite-resource loading optimization}
+All earlier sections retain the R01 reference design. Here we retain its internal linewidths, carrier frequencies and squared couplings, but optimize external linewidths $u,v>0$ in MHz units (all angular rates divided by $2\pi\cdot10^6$). Set $i_e=0.001$, $i_o=0.1$, $\gamma=0.0001$, $X=G_e^2=0.0225$, $Y=G_o^2=2.25$, and half-bandwidth $h=0.005$. The detunings are aligned. Define $A=(u+i_e)/2$, $B=(v+i_o)/2$, $C=\gamma/2$. The passive transfer is
+\begin{equation}
+ D(w)=(A-\ii w)(B-\ii w)(C-\ii w)+X(B-\ii w)+Y(A-\ii w),\qquad
+ \eta(w)=\frac{uvXY}{|D(w)|^2}.
+\end{equation}
+The frequency variable $w$ is in the same MHz units. The quantities $u,v$ are external decay rates, not total rates or extraction fractions.
+\begin{theorem}[Global center-loading solution]
+For fixed positive $i_e,i_o,\gamma,X,Y$, the unique maximizing external loadings at $w=0$ are
+\begin{align}
+ a&=\gamma/8,\quad b=X/2,\quad c=Y/2,\\
+ B_0&=ai_e+b,\quad C_0=ai_o+c,\quad D_0=ai_ei_o+bi_o+ci_e,\\
+ u_*&=\sqrt{D_0B_0/(aC_0)},\quad v_*=\sqrt{D_0C_0/(aB_0)},\\
+ \eta_*&=\frac{XY}{4(\sqrt{aD_0}+\sqrt{B_0C_0})^2}.
+\end{align}
+\end{theorem}
+\begin{proof} $D(0)=auv+B_0v+C_0u+D_0$. Divide by $\sqrt{uv}$ and apply AM--GM to the pairs $a\sqrt{uv},D_0/\sqrt{uv}$ and $B_0\sqrt{v/u},C_0\sqrt{u/v}$. Both equality conditions are simultaneous and determine a unique positive pair. Squaring and inverting proves the result. For the reference numbers this gives $u_*=1.34164116$, $v_*=134.164116$ MHz and $\eta_*=0.9970230163$ (rounded).
+\end{proof}
+\begin{theorem}[Global 10 kHz passive loading certificate]
+In the specified aligned three-mode model, over \emph{all} $u,v>0$, let $M=\sup_{u,v}\min_{|w|\le h}\eta(w)$. The rational witness $(u,v)=(0.640003,64.070732)$ satisfies
+\begin{equation}
+ 0.99540756514 < M < 0.99540756523.
+\end{equation}
+Its performance is within $7.37\times10^{-11}$ of $M$. Neither arbitrary detunings nor arbitrary internal topologies are included in this extremum.
+\end{theorem}
+\begin{proof} For $u=e^s,v=e^t$, the edge objective is the positive sum
+\[F(s,t)=\frac{|D(h)|^2}{uv}=\sum_{i,j=0}^{2}c_{ij}e^{(i-1)s+(j-1)t}.\]
+Exact expansion in \texttt{verify\_r02.py} verifies all nine rational coefficients are positive. Each Hessian term is a positive scalar times an outer product. The four axial terms alone imply diagonal lower bounds $2\sqrt{c_{21}c_{01}}$ and $2\sqrt{c_{12}c_{10}}$, by AM--GM, hence $\nabla^2F\succeq mI$ with $m=10^{-5}$ in these numerical units (both squared inequalities are checked exactly). Coercivity follows from these same terms. For any witness $z$, the quadratic support inequality yields $\inf F\ge F(z)-\|\nabla F(z)\|^2/(2m)$. At the rational witness the exponentials and the gradient are rational. The resulting lower and upper bounds on $XY/\inf F$ are computed with exact arithmetic, not dependent on Newton convergence. Since every design's worst-band transfer is no greater than its edge transfer, this is a global upper bound for $M$.
+
+For the witness, write $|D(w)|^2=P(w^2)$ with $P(z)=d_0^2+(d_1^2-2d_0d_2)z+(d_2^2-2d_1)z^2+z^3$, where $d_0=ABC+XB+YA$, $d_1=AB+AC+BC+X+Y$, $d_2=A+B+C$. The exact tests show $d_2^2-2d_1>0$ and $P(h^2)\ge P(0)$. Convexity on $[0,h^2]$ therefore makes the edge the worst point. Thus the witness attains the certified lower bound on $M$. The exact fractions in the JSON give the stated gap.
+\end{proof}
+\begin{lemma}[Original coupling-cap optimum]
+At the R01 loadings $u=0.999,v=99.9$, with $0\le G_e^2\le X$ and $0\le G_o^2\le Y$, the two maximum couplings are globally optimal for the 10 kHz worst-band passive objective.
+\end{lemma}
+\begin{proof} At $w=h$ write $D=d+s\ell$ along a ray of nonnegative squared couplings, with $d=(A-\ii h)(B-\ii h)(C-\ii h)$. The real cross term $\Re(d\overline\ell)$ is nonnegative since $AC\ge h^2$ and $BC\ge h^2$ at the reference point. Hence $s^2/|d+s\ell|^2$ is nondecreasing in $s$ (differentiate), and every nonzero interior ray can be extended to an outer edge. On the edge $Y$ fixed, the unconstrained maximum in the other squared coupling $x$ occurs at $|d+Y(A-\ii h)|/|B-\ii h|$, by differentiating $x$ divided by a quadratic. The exact squared inequality shows it is at least $X$. The other edge gives the corresponding bound at least $Y$. Thus the edge transfer is globally maximized at $(X,Y)$. At that corner the denominator is convex in $w^2$ and the edge is worse than the center, as independently checked in the code. Zero couplings give zero transmission. This proves the minimax claim. It is not a joint optimization of loadings and both couplings.
+\end{proof}
+\subsection{Full-model and tolerance certificate}
+For the R02 witness insert the new total rates in the R01 doubled matrix, retaining the same baths and couplings. The stability theorem applies unchanged. For any numerator polynomial $p$ and positive denominator $d$, subdivide $[-h,h]$ into 16 equal cells with center $m_j$ and radius $r$. An exact Taylor coefficient bound gives $d\ge d_{L,j}>0$ and residual $p-z_jd\in[\ell_j,U_j]$ for $z_j=p(m_j)/d(m_j)$. Thus
+\begin{equation}
+ z_j+\frac{\min(0,\ell_j)}{d_{L,j}}\le p/d\le z_j+\frac{\max(0,U_j)}{d_{L,j}}.
+\end{equation}
+All cofactor polynomials, Taylor shifts and final outward rounding are rational. The following bounds are exact decimal rationals, not extrema inferred from sampling.
+\begin{table}[!ht]\centering\small\caption{R02 full local-Markov certificate; 10 kHz total band.}
+\begin{tabular}{lrr}\toprule Quantity&Forward&Reverse\\\midrule
+Center transfer (rounded)&0.99618135&0.99618135\\
+Uniform transfer lower&0.99532582&0.99532582\\
+Uniform transfer upper&0.99618735&0.99618735\\
+Uniform vacuum-output noise upper&0.00023698&0.00032336\\\bottomrule\end{tabular}
+\end{table}
+\begin{figure}[!htbp]\centering\includegraphics[width=.72\linewidth]{r02_response.pdf}\caption{R01 and R02 doubled-model transfer profiles, evaluated as floating-point diagnostics. The exact interval certificates do not rely on these samples.}\end{figure}
+These values do not assert global optimality of the doubled model. They are a feasible transfer certificate for the globally near-optimal passive loading witness.
+
+A separate robust passive certificate allows independent detuning shifts up to $100$ Hz for each mode, coupling amplitude variations up to $0.1\%$, and mechanical linewidth variations up to $10$ Hz, with electrical/optical linewidths fixed. Denote the three diagonal factors by $p_j$. With $|p_j|\le U_j$, $|\Delta p_j|\le e_j$, and squared-coupling variations $|\Delta X|\le X(2r+r^2)$, $|\Delta Y|\le Y(2r+r^2)$ for $r=0.001$, telescoping the product and coupling terms bounds the determinant difference by
+\begin{align}
+ E_D={}&e_e(U_o+e_o)(U_b+e_b)+U_e e_o(U_b+e_b)+U_eU_o e_b\\
+ &+X(2r+r^2)(U_o+e_o)+Xe_o\\
+ &+Y(2r+r^2)(U_e+e_e)+Ye_e .
+\end{align}
+Here $e_e=e_o=10^{-4}$ and $e_b=10^{-4}+5\times10^{-6}$ in MHz. Exact rational square-root upper bounds (integer square-root ceilings) give
+\begin{equation}
+ \eta_{\rm pert}\ge \frac{uvXY(1-r)^4}{(\sqrt{P(h^2)}_{\rm upper}+E_D)^2}>0.98567396.
+\end{equation}
+Stability is retained because all damping rates remain positive. This bound holds simultaneously across the entire tolerance box and frequency band. It is conservative, applies to passive transfer only, and does not certify full-model noise under these perturbations.
+
+\section{R02: topology-independent bounds for passive multiresonator networks}
+\begin{theorem}[Dissipative cut bound]
+Consider a finite stable passive network, with independent damping baths and no direct feedthrough from input to output. Let $R$ be a receiving subnetwork with positive damping matrix $K_R$, $M$ the adjacent mediator with positive damping $\Gamma$, and $J$ the Hermitian-Hamiltonian coupling block from $M$ into $R$. Assume there are no other coherent links entering $R$, no driven input port on $R$, and the damping blocks do not cross this cut. For output coupling column $w_o$ supported on $R$, put $r_R=w_o^\dagger K_R^{-1}w_o\le1$ and $C_R=4\|K_R^{-1/2}J\Gamma^{-1/2}\|^2$. Then for unit incident photon flux,
+\begin{equation}\eta(w)\le r_R\frac{C_R}{1+C_R}.\end{equation}
+\end{theorem}
+\begin{proof} Steady-state balance on $R$ gives $P_R=a_R^\dagger K_Ra_R\le2|a_R^\dagger Ja_M|\le\sqrt{C_R P_RP_M}$, where $P_M=a_M^\dagger\Gamma a_M$. If $P_R=0$ output is zero; otherwise $P_M\ge P_R/C_R$. The undriven receiving and mediator dissipation plus all other output fluxes are bounded by the unit incident flux by complete-port conservation. Hence $P_R(1+1/C_R)\le1$. Cauchy--Schwarz with $K_R$ yields $|w_o^\dagger a_R|^2\le r_RP_R$. The case $C_R=0$ follows directly from zero current. This proof allows arbitrary coherent networks inside the partitions. It is not a bound for active gain, correlated damping across the cut, or an extra bypass path.
+\end{proof}
+For a scalar receiver and mechanical mediator the result reduces to $C_R=4G_o^2/(\kappa_o\gamma)$. If a source port shares its only mode with an internal loss port, bright/dark port rotation additionally multiplies the bound by the source extraction fraction. The scalar cut bound is tight at resonance when the other cooperativity can be adjusted to $1+C_R$, as in R01. Thus no number of additional passive modes behind this lossy cut can make efficiency unity at fixed finite $C_R$ and $r_R<1$ (or even at $r_R=1$ when $C_R$ is finite).
+\begin{theorem}[Bandwidth sum rule and exact-flat obstruction]
+For a stable passive network $\dot a=La+Wu$ with $L=-\ii H-WW^\dagger/2$ and distinct input/output columns $w_i,w_o$, without direct cross feedthrough,
+\begin{equation}
+ \frac{1}{2\pi}\int_{-\infty}^{\infty}|S_{oi}(\omega)|^2d\omega\le\min(\|w_i\|^2,\|w_o\|^2).
+\end{equation}
+A positive uniform transfer $\eta_*$ over an angular-frequency band of width $B$ therefore requires $B\eta_*\le2\pi\min(\|w_i\|^2,\|w_o\|^2)$. No finite-dimensional stable strictly proper cross-transfer can have unit modulus on a nonempty open frequency interval.
+\end{theorem}
+\begin{proof} Its impulse response is $-w_o^\dagger e^{Lt}w_i$ for $t\ge0$. With initial state $w_i$, the total dissipated norm integrated over time equals $\|w_i\|^2$, since $L+L^\dagger=-WW^\dagger$ and stability makes the final norm zero. The selected output energy is at most that value. Applying the identical argument to $L^\dagger$ with initial state $w_o$ yields the other bound; Parseval gives the sum rule. A rational strictly proper function $s(z)$ has $|s(\omega)|^2$ rational on the real axis without real poles. If it equals one on an interval, the polynomial numerator minus denominator is identically zero. This contradicts decay at infinity. The conclusion does not apply to direct feedthrough, infinite-dimensional delay lines or limiting sequences.
+\end{proof}
+This complements the maximally flat bosonic-chain analysis of Ref.~\cite{capacity}: the cut and sum-rule converses apply beyond nearest-neighbor chains under their stated passive hypotheses, but do not determine a single universally optimal graph with unspecified geometry, losses and resource constraints. A fixed finite bandwidth and fixed finite cut budget with positive loss cannot reach unity; a limiting resource change or a lossless cut is required. In the passive model a constructive fixed-band asymptote is obtained by scaling all coherent couplings and external rates by $s\to\infty$, retaining finite internal rates and aligning detunings and lossless matching ratios. Dividing the inverse response by $s$ makes every fixed bounded detuning vanish uniformly and the limiting scattering is the matched lossless center scattering. This is not a fixed-carrier non-RWA hardware limit.
+
+\section{R02: finite-energy quantum capacity and entanglement}
+For $E$ input photons per mode, let $g$ be the entropy in R01, $a=E+1/2$, $b=\eta E+n_0+1/2$, $c=\sqrt{\eta E(E+1)}$ and $d=\sqrt{(a+b)^2-4c^2}$. A thermal input and its purification give the explicit achievable bound
+\begin{equation}
+ I_E=\max\left(0,g(\eta E+n_0)-g((d+a-b-1)/2)-g((d-a+b-1)/2)\right).
+\end{equation}
+The reference-output entropy uses the two symplectic eigenvalues already derived in R01. Independent repetitions of this admissible input meet the mean-energy constraint, so the regularized coherent information is at least $I_E$.
+For pure loss with transmissivity $t$, let $q_E(t)=0$ for $t\le1/2$ and $g(tE)-g((1-t)E)$ otherwise (the energy-constrained degradable pure-loss capacity). From the two decompositions in R01 and Ref.~\cite{rosati}, data processing gives
+\begin{equation}
+ I_E\le Q_E\le\min\{q_E(\eta/(1+n_0)),\ q_{E'}(\eta-n_0)\},\quad
+ E'=\frac{\eta}{\eta-n_0}(E+1)-1,
+\end{equation}
+when $n_0<\eta$; otherwise $Q_E=0$. In the second decomposition the energy bound must be transformed by the amplifier. This accounts for the full average energy of a correlated code, since the amplifier maps the number expectation linearly. The upper bound is for the given channel, not for an arbitrary better channel. In particular $n_0\ge\eta-1/2$ implies zero capacity, while positive $I_E$ suffices for nonzero capacity.
+\begin{table}[!ht]\centering\small\caption{Finite-energy capacity of the degraded worst-band reference channels, rounded bits per mode. Lower values also apply to each certified physical-model channel; the reference upper is not a physical-channel upper.}
+\begin{tabular}{rrrrr}\toprule $E$&Forward lower&Forward upper&Reverse lower&Reverse upper\\\midrule
+1&1.94491&1.95032&1.94248&1.94958\\
+10&4.51741&4.54166&4.50622&4.53775\\
+100&6.61675&6.72354&6.57423&6.70971\\\bottomrule\end{tabular}
+\end{table}
+The reference channel is obtained by attenuation and independent classical displacement to the certified worst $(\eta_L,n_U)$. Its achievable rate thus applies to an actual modeled frequency or matched isolated wavepacket. A conservative upper bound on any modeled channel in the band is $q_E(0.99618735)$, by pure loss followed by noise addition and monotonicity. The exact regularized capacity for general nonzero thermal noise is not derived here. In particular, the 29 July 2026 preprint of Mele et al.~\cite{mele2026} reports certified non-Gaussian coherent-information advantages over all single-mode Gaussian inputs. Restricting the proof to Gaussian inputs would therefore be an invalid general converse. The pure-loss subproblem is exact and the finite-energy thermal problem is bracketed, not closed.
+\section{R02: constitutive-to-mode reduction and a physical design audit}
+The following construction closes the continuum-to-circuit map for an explicitly one-dimensional reference problem, rather than assigning an arbitrary coupling as a material property. It also supplies rejection tests for a proposed three-dimensional implementation. Use a uniform longitudinal piezoelectric layer of thickness $d$, cross-sectional area $A_p$, density $\rho$, elastic constant $c_E$, piezoelectric constant $e$, and clamped permittivity $\epsilon$. The electroquasistatic limit neglects fringing and electromagnetic retardation. With strain $S=\partial_z U$, displacement field $D_p=Q_p/A_p$ constant by Gauss' law, the constitutive energy is
+\begin{equation}
+ w(S,D_p)=\tfrac12 c_E S^2+\frac{(D_p-eS)^2}{2\epsilon}.
+\end{equation}
+Its derivatives give stress $T=c_D S-(e/\epsilon)D_p$ and electric field $E_p=(D_p-eS)/\epsilon$, where $c_D=c_E+e^2/\epsilon$. Positivity follows directly for $c_E,\epsilon>0$. With a shunt capacitor $C_s$, canonical LC charge $Q$ and inductance $L_c$, define $C_p=\epsilon A_p/d$, $C_t=C_p+C_s$, $f=C_p/C_t$, $C_{\rm ser}=C_p C_s/C_t$, $\alpha=e/\epsilon$, and $\Delta U=U(d)-U(0)$.
+\begin{theorem}[Exact one-dimensional piezoelectric reduction]
+In the ideal plate--lumped circuit, eliminating the electrostatic internal charge gives
+\begin{align}
+ U_{\rm eff}={}&\frac{A_pc_D}{2}\int_0^d (\partial_z U)^2 dz+\frac{Q^2}{2C_t}
+ -f\alpha Q\Delta U-\frac{C_{\rm ser}\alpha^2}{2}(\Delta U)^2,\\
+ Q_p={}& fQ+C_{\rm ser}\alpha\Delta U.
+\end{align}
+The kinetic energy is $\frac12\rho A_p\int_0^d\dot U^2 dz+L_c\dot Q^2/2$. With the rigid translation excluded, this quadratic model is positive. The exact coupled modes satisfy the longitudinal wave equation and free-traction boundary conditions with the above $Q_p$.
+\end{theorem}
+\begin{proof} Integrate the constitutive energy, add $(Q-Q_p)^2/(2C_s)$, and complete the square in $Q_p$. Its positive quadratic coefficient is $1/C_p+1/C_s$, giving the stated minimizing charge and reduced energy. Positivity before elimination follows from the two nonnegative constitutive squares and shunt energy, with a zero possible only at zero strain and charge. Thus positivity survives elimination. Variation in $U,Q$ gives $\rho \ddot U=c_D U''$, $A_p c_D U'=\alpha Q_p$ at both faces, and $L_c\ddot Q+Q/C_t-f\alpha\Delta U=0$. These equations preserve the Hamiltonian energy by integration by parts; no independently prescribed electrical and mechanical forcing is imposed.
+\end{proof}
+In the odd mechanical sector take $U(z)=U_0\sin(k(z-d/2))$, $k=\omega\sqrt{\rho/c_D}$, $\theta=kd/2$. The exact hybrid spectral determinant is
+\begin{equation}
+ \det\begin{pmatrix}
+ A_pc_D k\cos\theta-2C_{\rm ser}\alpha^2\sin\theta & -\alpha f\\
+ -2\alpha f\sin\theta & 1/C_t-L_c\omega^2
+ \end{pmatrix}=0.
+\end{equation}
+The even sector has zero $\Delta U$ and decoupled free-traction modes. At exceptional frequencies the determinant formulation, not division by a vanishing trigonometric factor, must be used. This result specifies the exact spectrum of the stated ideal continuum model. It does not solve a bonded lateral electrode or a three-dimensional optical cavity.
+
+For the open-circuit reference mode $U(z)=x\cos(\pi z/d)$, $m_{\rm eff}=\rho A_p d/2$, $\Omega=\pi\sqrt{c_D/\rho}/d$. Quantization of the projected cross term gives the bare matrix element magnitude
+\begin{equation}
+ |G_{e,\rm ref}|=\frac{2f\alpha}{\hbar}\sqrt{\frac{\hbar}{2m_{\rm eff}\Omega}}\sqrt{\frac{\hbar C_t\omega_e}{2}} .
+\end{equation}
+The boundary spring correction and other mechanical modes must be included for the hybrid eigenfrequency. For an indicative AlN reference use the simulation constants tabulated by Nian et al.~\cite{nian}: $\rho=3260$ kg/m$^3$, $c_E=395$ GPa, $e=1.55$ C/m$^2$, $\epsilon/\epsilon_0=9.5$. These are nominal literature inputs, not certified cryogenic film data. With illustrative $A_p=1\,\mu$m$^2$ and $C_t=1/(50\omega_e)$, the 5 GHz open-circuit thickness is $1.13986\,\mu$m, $m_{\rm eff}=1.858\times10^{-15}$ kg, $C_p=7.379\times10^{-17}$ F, $f=1.159\times10^{-4}$, and $x_{\rm zpf}=9.505\times10^{-16}$ m. The projected bare $|G_{e,\rm ref}|/(2\pi)$ is about $6.293$ MHz, not the R02 effective 150 kHz. The assumed small-area plate does not justify ignoring fringing in a real geometry; these figures are reference scales only. A fabricated interface would need a normalized participation reduction and exact retuning; no equality with R02 is asserted.
+
+For an ideal uniform solid-torus optical guide with fixed effective index and circumference $2\pi R$, a spatially uniform radial displacement gives $|g_0|/(2\pi)=\nu_o x_{\rm zpf}/R$. If the illustrative $x_{\rm zpf}$ above were used with $R=100\,\mu$m, this is only about 1.84 kHz; it cannot supply the 100 kHz target by uniform circumference change alone. A localized moving-boundary or photoelastic enhancement is needed. The target slope is about $1.05\times10^{20}$ Hz/m at that displacement, or an equivalent frequency-sensitivity length of $1.84\,\mu$m. The exact first-order Maxwell interface perturbation formula in R01 and Ref.~\cite{johnson} provides a field-based acceptance test. The mechanical and optical reference geometries have not been shown to share a normalized common mode.
+
+\section{R02: resonant pump architecture, heat and approximation error}
+\subsection{A two-optical-mode pump alternative}
+In place of an off-resonant pump of the signal cavity, introduce a distinct optical resonance $p$ with $\omega_p=\omega_o-\Omega$. A three-wave interaction $\hbar g_3 a^\dagger p b+\mathrm{h.c.}$ is the resonant component of the microscopic moving-boundary or photoelastic coupling. For a coherent pump $p=\alpha_p+\delta p$, the leading beam-splitter term has $G_o=g_3\alpha_p$ and the residual term is $\hbar g_3 a^\dagger\delta p b+\mathrm{h.c.}$. The three-mode transfer model follows in the undepleted-pump RWA, only if the cross-mode overlap realizes $g_3$ and additional modes and detunings are controlled. The doubled single-mode full model in the preceding section is \emph{not} an exact certificate of this four-mode architecture.
+
+The driven pump equation at detuning $\Delta_p$ is $\dot p=(\ii\Delta_p-\kappa_p/2)p+\sqrt{\kappa_{p,x}}s_{\rm in}$. At steady state,
+\begin{equation}
+ P_{\rm in}=\hbar\omega_p n_p\frac{(\kappa_p/2)^2+\Delta_p^2}{\kappa_{p,x}},\quad
+ P_{\rm loss}=\hbar\omega_p n_p\kappa_{p,i}.
+\end{equation}
+Taking $|g_3|/(2\pi)=100$ kHz as a target and $G_o/(2\pi)=1.5$ MHz gives $n_p=225$. For a pump resonance with the same linewidth and extraction as the R02 signal, the estimate changes from $70.6959\,\mu$W (off-resonant) to $2.91106$ nW (on resonance), a ratio of approximately $2.4285\times10^4$. The internal loss power is unchanged at $18.1174$ pW at fixed $n_p$ and assigned internal loss. Only its absorbed portion becomes device heat; the total incident-power reduction must not be confused with an equal heat-load reduction. The actual pump and signal mode overlap, resonant splitting and leakage remain engineering inputs. An adjacent-mode ring FSR of 5 GHz with $n_g=4$ would require $R=c_0/(2\pi n_g\cdot5\,\mathrm{GHz})\simeq2.39$ mm; a compact ring of radius $100\,\mu$m instead needs a distinct mode family or coupled-cavity splitting. No such fabricated geometry is certified.
+\subsection{Thermal feasibility inequality}
+A bath occupancy at 5 GHz bounded by 0.1 is equivalent in thermal equilibrium to $T\le T_*=h_{\rm P}(5\,\mathrm{GHz})/(k_B\ln11)=0.100072$ K. Consider a lumped positive heat capacity $C_T(T)$ with heat generation $P(T)$ and removal $\int_{T_b}^T G_{\rm th}(s)ds$. If the removal is zero at $T_b$, $P\ge0$, and
+\begin{equation}
+ P(T_*)\le\int_{T_b}^{T_*}G_{\rm th}(s)ds,
+\end{equation}
+then $[T_b,T_*]$ is forward invariant for the scalar thermal ODE, provided its vector field is locally Lipschitz. If $G_{\rm th}(T)-P'(T)>0$ everywhere inside, the equilibrium is unique and asymptotically stable by strict monotonicity of net heating and the signs at the endpoints. For a constant conductance, all internal pump loss absorbed, no additional heat and $T_b=20$ mK, a sufficient conductance is $2.263\times10^{-10}$ W/K. Extra heat $P_{\rm extra}$ increases that requirement by $P_{\rm extra}/(T_*-T_b)$. This is a threshold, not a predicted thermal conductance; nonequilibrium phonon occupation cannot be inferred from this scalar temperature alone.
+\subsection{Nonlinear and reservoir error control}
+The residual single-mode radiation-pressure Hamiltonian $H_{\rm res}/\hbar=g_0 a^\dagger a(b+b^\dagger)$ has a useful exactly solvable isolated limit. Since $n=a^\dagger a$ commutes with $b$, complete the square in $\Omega b^\dagger b+g_0 n(b+b^\dagger)$ to obtain a conditional displacement and the Kerr term $-g_0^2 n^2/\Omega$. The mechanical displacement in time has modulus at most $2|g_0|n/\Omega$; the conditional phase is $(g_0/\Omega)^2n^2(\Omega t-\sin\Omega t)$, from the Weyl displacement multiplication law. For $g_0/(2\pi)=100$ kHz, $\Omega/(2\pi)=5$ GHz, the Kerr rate divided by $2\pi$ is 2 Hz, and the displacement is at most $4\times10^{-5} n$. For $t=100\,\mu$s the phase magnitude is bounded by $(0.00125664+4\times10^{-10})n^2$ radians. These are isolated-mode bounds; the conversion coupling changes $n$ and invalidates the direct application of the isolated solution to the full converter.
+
+For a rigorous extension, let $U_0$ and $U$ be ideal and perturbed unitary dilations (or finite-dimensional cutoff unitaries), generated by $H_0$ and $H_0+V$ with common domains and integrable residual along the ideal path. Differentiating $U(t,s)U_0(s,0)$ and integrating gives
+\begin{equation}
+ \|(U-U_0)\psi\|\le\frac1\hbar\int_0^t\|V(s)U_0(s,0)\psi\|ds .
+\end{equation}
+The trace distance of the reduced outputs (one half trace norm) is no greater than this vector bound, by the pure-state trace formula and contractivity under partial trace. For a finite signal photon-number cutoff $N$, a state with mean $E$ has tail probability at most $E/(N+1)$, and comparison of normalized projected purifications bounds the extra trace distance between the two channel outputs by $2\sqrt{E/(N+1)}$. For the residual above, $\|(b+b^\dagger)\chi\|^2\le 4\langle b^\dagger b\rangle_\chi+2\|\chi\|^2$ by Cauchy--Schwarz. Since $n$ commutes with $b$, the integrand is bounded by $\hbar|g_0|\sqrt{\langle n^2(4b^\dagger b+2)\rangle_{U_0\psi}}$. The complete-model certificate therefore requires a bound on this mixed moment over the ideal driven trajectory, not merely a signal mean energy. A uniform bound on mean energy alone does not bound a cubic interaction. The same Duhamel method handles the residual pump operator if its moments and reservoir dilation are known.
+
+For frequency-dependent linear reservoir corrections write $D'=D+\Delta D$, $S=I-W^\dagger D^{-1}W$ (fixed port normalization). If $\|D^{-1}\|\le M_D$ and $\|\Delta D\|\le\varepsilon$ uniformly on a band with $M_D\varepsilon<1$, then the Neumann series and resolvent identity give
+\begin{equation}
+ \|S'-S\|\le\|W\|^2\frac{M_D^2\varepsilon}{1-M_D\varepsilon}.
+\end{equation}
+This is an a posteriori perturbation certificate; it extends to the doubled matrix as an operator-norm estimate. For varying bath coupling matrices, their changes enter separately by telescoping the two coupling factors. The output covariance for independent real quadrature inputs is $S_R V S_R^T$; if $\|S_R'-S_R\|\le d_S$ and $\|V'-V\|\le d_V$, then the covariance change is bounded by $(2\|S_R\|+d_S)d_S\|V\|+(\|S_R\|+d_S)^2d_V$. These inequalities separate coherent response error from bath covariance error. They do not assign numerical bounds to an unspecified bath spectral density or pump phase noise. In an actual device, a microscopic spectral density, losses, and material geometry are needed to evaluate them.

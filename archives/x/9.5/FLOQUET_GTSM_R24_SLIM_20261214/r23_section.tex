@@ -1,0 +1,181 @@
+\clearpage
+\section{R23: charge-calibrated control, all-cutoff certificates, and asymptotic spectral obstructions}\label{sec:r23}
+\noindent\textbf{Revision dated 12 December 2026 (KST).} This section retains the R22 model and records the complete new tests, including failed tests. The hardware objective is an effective circuit on the six physical sites, not a fabricated or electromagnetically extracted chip. Two different tasks are distinguished: physical routing after every period and terminal-state emulation, which is permitted to defer routing. The two thermodynamic statements left open by R22 are addressed by new quantitative necessary bounds and finite-volume certificates, not by claiming their unproved limits.
+
+\subsection{Charge-basis calibration and exact adjacent-ladder revival}
+For the isolated transmon use frequency units (MHz), with $n_g=0$,
+\begin{equation}\label{eq:r23charge}
+ H_{\rm tr}/h=4(E_C/h)n_c^2-(E_J/h)\cos\varphi,
+ \qquad n_c\in\mathbb Z.
+\end{equation}
+The cosine is the nearest-neighbor charge shift divided by two. This is the standard circuit Hamiltonian of Koch et al., Phys. Rev. A \textbf{76}, 042319 (2007), DOI \href{https://doi.org/10.1103/PhysRevA.76.042319}{10.1103/PhysRevA.76.042319}. It is not the quartic Duffing approximation. We fit the two positive parameters to $f_{01}=5000$ MHz and $f_{12}-f_{01}=-250$ MHz. The old design $(E_C/h,E_J/h)=(250,13781.25)$ MHz instead gives $4986.281846$ MHz and $-284.862268$ MHz in the cosine model. The recalibrated values are
+\begin{align*}
+ E_C/h&=223.1102485\ \mathrm{MHz},&E_J/h&=15347.562703\ \mathrm{MHz},\\
+ C_\Sigma&=86.819093\ \mathrm{fF},&I_c&=30.900085\ \mathrm{nA}.
+\end{align*}
+Here $C_\Sigma=e_{\rm el}^2/(2E_C)$ and $I_c=2e_{\rm el}E_J/\hbar$, where $e_{\rm el}$ is elementary charge. The fit uses tridiagonal charge-basis diagonalization and ordinary floating-point root finding, not interval root certification. Charge cutoffs $12,16,20,24,32,40$ were compared; the first eight level-frequency differences at cutoff 20 relative to cutoff 32 were at most $1.2\times10^{-10}$ MHz numerically. The embedded Ritz-vector boundary residuals for cutoff $M$ are computed as $(E_J/(2h))\sqrt{|v_{-M}|^2+|v_M|^2}$; tiny tail residuals do not certify floating-point roundoff or spectral indices. The local design still excludes loaded resonator shifts and the coupled capacitance matrix.
+
+Let $a_r$ be a lowering ladder with $a_r|j\rangle=r_j|j-1\rangle$, $r_1=1$, and $r_j=|\langle j-1|n_c|j\rangle|/|\langle0|n_c|1\rangle|$ in the adjacent-transition rotating-wave model. The calibrated $r_2=1.3779733615$ is not $\sqrt2$. Use $K_0=\mathrm{diag}(0,0,\alpha,\ldots)$ in angular units, where $\alpha=2\pi(f_{12}-f_{01})$ in rad/$\mu$s. Higher diagonal entries are arbitrary for the next theorem.
+\begin{theorem}[Revival with physical adjacent charge matrix elements]\label{thm:r23revival}
+Assume identical ladders, number-conserving exchange and the effective two-site pulse
+\[
+ K=K_{0,1}+K_{0,2}+e(a_{r,1}^\dagger a_{r,2}+a_{r,1}a_{r,2}^\dagger-n_1-n_2)+\chi n_1n_2.
+\]
+For any integer $m\ge2$ with $m^2>r_2^2/2$ and $\alpha<0$, set $s_m=\sqrt{m^2-r_2^2/2}$ and
+\begin{equation}\label{eq:r23revival}
+ \tau=\frac{\pi(1-m-s_m)}{\alpha},\quad e=\frac{\pi}{2\tau},\quad
+ \chi=\frac{\pi(1-m+s_m)}{\tau}.
+\end{equation}
+The full computational isometry at time $\tau$ is exactly SWAP, with zero leakage, for every finite ladder extension. This conclusion is restricted to the Hamiltonian displayed above; it does not assert that a physical two-control coupler realizes it.
+\end{theorem}
+\begin{proof}
+The zero-excitation sector is fixed. The one-excitation block is $e(X-I)$, hence its exponential at $e\tau=\pi/2$ is $X$. On $|11\rangle$ and $(|20\rangle+|02\rangle)/\sqrt2$ the two-excitation block is
+\[
+ \begin{pmatrix}\chi-2e&\sqrt2 e r_2\\\sqrt2 e r_2&\alpha-2e\end{pmatrix}.
+\]
+Its center is $(\chi+\alpha)/2-2e$ and its splitting is $\sqrt{(\chi-\alpha)^2+8e^2r_2^2}$. By \eqref{eq:r23revival}, the center times $\tau$ equals $-m\pi$, and the splitting times $\tau$ is $2m\pi$. The exponential is identity on this block. The antisymmetric two-excitation state is inaccessible from $|11\rangle$. All higher excitation sectors are inaccessible from the input, by exact number conservation.
+\end{proof}
+For $m=10$ the corrected pulse width is $37.904833$ ns, $e/(2\pi)=6.595465$ MHz and $\chi/(2\pi)=12.563260$ MHz. For the later short-pulse design $m=6$ gives $21.840709$ ns, $11.446515$ MHz and $21.069698$ MHz, respectively. The local computational isometry was checked in three through six levels for $m=10$. The first numerical assertion at tolerance $10^{-11}$ failed because the rotating reference was rounded to 5000 MHz instead of using the fitted numerical eigenvalue; the actual difference was $3.21\times10^{-11}$. The corrected reference uses the calculated $f_{01}$; the initial failure log is retained. The exact theorem uses $f_{01}$, not its rounded decimal representation.
+
+\subsection{Endpoint compilation versus physical Floquet routing}
+Write $H_z=-J\sum_iZ_iZ_{i+1}-h\sum_i Z_i$, $H_x=-g\sum_i X_i$ and $B=e^{-i\delta H_z/2}$, $X_\delta=e^{-i\delta H_x}$. The Strang step is $W=B X_\delta B$. Let $M$ be translation by three on the six-site ring and $r=T/\delta$ an integer. Since both Hamiltonians are translation invariant, $M$ commutes with $B$ and $X_\delta$.
+\begin{proposition}[Exact endpoint fusion]\label{prop:r23fusion}
+For an arbitrary input, the ideal $p$-period propagator is
+\begin{equation}\label{eq:r23fusion}
+ (M W^r)^p=M^p W^{rp}=M^{p\bmod2} B X_\delta (B^2 X_\delta)^{rp-1} B.
+\end{equation}
+The diagonal half-block $B$ is a product of mutually commuting $Z$, even-edge $ZZ$, odd-edge $ZZ$ layers. Therefore the compiled endpoint circuit uses $rp$ transverse layers, $rp+1$ diagonal blocks (three layers each), and at most three routed SWAP layers. A physical routing requirement at every period instead needs $p$ separate fused $r$-step blocks followed by SWAP routing.
+\end{proposition}
+\begin{proof}
+Move all powers of $M$ to one side by exact commutation and use $M^2=I$. Multiplication of adjacent $B$ factors proves the second equality. All diagonal terms commute, so the required doubled angles may be applied together in the diagonal blocks. This is equality of ideal propagators, not of noisy physical paths or of physical work.
+\end{proof}
+For $p=1,2,3,4$ at $\delta=.2$, independent full six-qubit unitary comparison gave maximum operator-norm difference $6.24\times10^{-15}$. The endpoint mode represents the same ideal final density operator for arbitrary input; an intermediate observable in an experiment at cycle $j$ requires a separately compiled endpoint at $j$, or the corresponding relabeling if only logical observations are desired. It is not a device executing the physical holonomy at every cycle. The $
+T^3$ quasiperiodic sequence of R22 remains separate: the identity above is a periodic-translation identity and is not a claim of a common period for irrational frequencies.
+
+\subsection{Uniform higher-ladder comparison, with an input-dependent bound}
+The R22/R23 effective ladder Hamiltonians are diagonal plus adjacent raising/lowering and exchange terms. Their dissipative jumps are lower triangular ladders $a_r/\sqrt{T_1}$ and diagonal $\sqrt{2/T_\phi}\,n$; no upward jump is included. Let $P_d$ be the product of the first $d$ levels on each active site, and compare a $d$-level generator with any larger finite extension having precisely the same low-level coefficients. The extension is allowed arbitrary higher diagonal energies, higher adjacent matrix elements and downward/dephasing terms of the displayed form. In the following bound the adjacent coefficient crossing the boundary of the chosen cutoff is specified; no arbitrary long-range transitions across the boundary are allowed.
+\begin{theorem}[Uniform residual certificate]\label{thm:r23cutoff}
+For a finite-duration local gate with time-dependent Hermitian $K(u)$, write $Q_d=I-P_d$, $B_d(u)=P_dK(u)Q_d K(u)P_d\succeq0$. With identical initial $d$-level input (possibly entangled with a reference), let $\rho_d(u)$ denote the truncated joint evolution. Then
+\begin{equation}\label{eq:r23tail}
+ \|\rho_{\rm ext}(\tau)-\rho_d(\tau)\|_1
+ \le 2\int_0^\tau\sqrt{\Tr(\rho_d(u) B_d(u))}\,du
+ \le 2\sqrt{\tau\int_0^\tau\Tr(\rho_d(u) B_d(u))\,du}.
+\end{equation}
+The observable in the trace acts on the active sites only. For a transverse pulse $u_x(a_r+a_r^\dagger)+i u_y(a_r^\dagger-a_r)$, and for a two-site exchange $e(a_1^\dagger a_2+a_1a_2^\dagger)$, respectively, the boundary observable equals
+\begin{align}
+ B_d^{X}&=(u_x^2+u_y^2)r_d^2 P_{d-1},\
+ B_d^{\rm exch}&=e^2r_d^2(P_{d-1}\otimes a_r^\dagger a_r+a_r^\dagger a_r\otimes P_{d-1}),\
+ P_{d-1}&=|d-1\rangle\langle d-1| .\nonumber
+\end{align}
+It vanishes for diagonal controls. These expressions do not depend on the final extension dimension.
+\end{theorem}
+\begin{proof}
+The downward and diagonal jumps preserve $P_d$; their squared norms $F^\dagger F$ are diagonal and agree with their truncated restrictions. Consequently their generator acts identically on density operators supported in $P_d$. On such a density operator $\rho$, the only difference of the full and embedded truncated generators is $-i[Q_d KP_d+P_dKQ_d,\rho]$. Put $L=Q_dKP_d$. The trace norm is at most $2\|L\rho\|_1\le2\|L\rho^{1/2}\|_2\|\rho^{1/2}\|_2=2\sqrt{\Tr(\rho L^\dagger L)}$. The nonautonomous Duhamel identity and trace-norm contraction of CPTP propagation prove the first bound, including a reference. Scalar Cauchy--Schwarz proves the second. The single-site boundary coupling is to $|d\rangle$ only. For the two-site exchange the two possible exits are orthogonal (one of the two sites is at level $d$, the other is lowered); multiplying by the adjoint gives the displayed $B_d$. Diagonal controls do not leave $P_d$.
+\end{proof}
+In each piecewise-constant finite model, the positive integral in \eqref{eq:r23tail} is evaluated by augmenting its row-major Liouville matrix $L_d$ with a last row $\mathrm{vec}(B_d^{\mathsf T})^{\mathsf T}$ and a last column of zeros. Exponentiation gives both the channel and the integral functional. Composition of segments gives the integrated functional for a shaped gate. This is an exact finite-matrix formula; numerical exponentiation still has roundoff and is not an interval proof.
+
+The direct residual can be excessively conservative when population transiently occupies the highest retained level and returns coherently. The next theorem exploits this return without losing reference completeness.
+\begin{theorem}[Purified local hybrid with an intermediate cutoff]\label{thm:r23hybrid}
+Let $\rho_{d,j}$ be the truncated circuit state immediately before gate $j$ and $p_j$ its reduced state on that gate's sites. Let $|\psi_j\rangle$ be any purification of $p_j$. Compare the embedded $d$-level gate channel $\Phi_{d,j}$ with an intermediate $b_j$-level channel $\Phi_{b_j,j}$, $b_j\ge d$, and let $R_j$ be the right-hand side of \eqref{eq:r23tail} for the intermediate evolution started with embedded $p_j$. For every extension with at least $\max_j b_j$ levels and the specified boundary coefficients,
+\begin{align}
+ \|\rho_{\rm ext,final}-\rho_{d,final}\|_1&\le \min(2,\epsilon),\label{eq:r23hybrid}\\
+ \epsilon&=\sum_j\left(
+ \|[(\Phi_{b_j,j}-\Phi_{d,j})\otimes\mathrm{id}](|\psi_j\rangle\langle\psi_j|)\|_1+R_j\right).\nonumber
+\end{align}
+All embeddings are included in the channel difference. For a smaller extension, use a direct local-channel comparison with that extension; no tail term is needed. The same cumulative certificate bounds every gate-prefix trace difference. For a target projection or leakage effect the probability difference is at most $\epsilon/2$. For an energy-density observable with norm at most $j_e$, the difference is at most $j_e\epsilon$.
+\end{theorem}
+\begin{proof}
+Every joint state having marginal $p_j$ can be obtained from its purification by a CPTP map on the purifying system: purify the joint state, use the isometry relating purifications, and trace out the additional reference. Contractivity therefore bounds the effect of the channel difference on the actual joint state by the displayed purification norm. For the extension from $b_j$ use Theorem~\ref{thm:r23cutoff}, which is independent of the reference. Sum these two differences by the triangle inequality. Telescope the full circuit with earlier gates truncated and later gates extended, so that the input at each differing gate is precisely the known truncated circuit state; subsequent CPTP maps are contractions. This proves \eqref{eq:r23hybrid} and the prefix version. The two states have trace difference zero, so the effect bound is half the trace norm; the energy statement follows by trace duality.
+\end{proof}
+The certificate is uniform over finite cutoff extensions of the \emph{specified adjacent-transition model}. It is not a bound on omitted counter-rotating terms, nonadjacent charge matrix elements, extra coupler modes, leakage into electromagnetic modes, or unknown bath operators. If a genuine infinite-ladder limit is separately constructed, the same uniform comparison passes to it by trace-norm convergence; no existence of an unbounded GKSL dynamics is assumed here. In the ordinary Duffing ladder one can also prove a Cauchy limit for a fixed finite pulse sequence: if total excitation is initially at most $N$, then the probability $p_k(u)$ of total excitation at least $k>N$ has $\partial_u\sqrt{p_k}\le \sqrt{k}\,U(u)\sqrt{p_{k-1}}$, where $U(u)$ is the sum of absolute complex drive coefficients. This follows by isolating the single boundary of the total-number projection; exchange and diagonal terms commute with it, and downward jumps only decrease the probability. Iteration gives $\sqrt{p_k}\le \sqrt{k!/N!}(\int U)^{k-N}/(k-N)!$. The ratio of successive bounds tends to zero. Boundary coupling norms grow at most polynomially in the cutoff, hence \eqref{eq:r23tail} tends to zero uniformly for a fixed finite sequence. This establishes a well-defined trace-norm limit for that formal adjacent Duffing model, not for an unrestricted physical transmon circuit.
+
+\subsection{Numerical design progression and shaped-pulse selection}
+The unmodified-duration, charge-recalibrated square-pulse simulation gives 4-period nominal/stress overlaps $.960051/.922125$. Its 20-period endpoint-only overlap is $.811971$ (nominal) and $.745875$ (stress), with substantial accumulated leakage; actual repeated routing yields $.783033$ (nominal). The full 4096-dimensional, six-four-level, one-period nominal check was also performed. All raw results, including the failed $\delta=.1,.4$ endpoint trials, remain in \texttt{results/r23\_device.json}. Fusion alone does not guarantee improvement, since the physical pulse path is different.
+
+For the R23-C trial, adopt $\tau_Z=5$ ns, $\tau_{ZZ}=10$ ns, $\tau_X=15$ ns and the $m=6$ revival width. These are new assumed design capabilities, not measured controls. For the transverse pulse sample the midpoint of each of sixteen equal intervals at $x_i=(i+1/2)/16$. Put $f=2\sin^2(\pi x)$, $f'=2\pi\sin(2\pi x)$ and implement
+\begin{align}
+ u_x(x)&=\frac{\phi}{2\tau_X} a f(x),&u_y(x)&=\frac{\phi}{2\tau_X} b f'(x),\\
+ u_z(x)&=\frac{\phi}{\tau_X} c f(x)^2 .\label{eq:r23shape}
+\end{align}
+The pulse Hamiltonian is $K_0+u_x(a_r+a_r^\dagger)+i u_y(a_r^\dagger-a_r)+u_z n$. A bounded numerical least-squares fit matches the ideal $R_x(\phi)$ computational isometry in both three and four levels, allowing a common global phase. At $\delta=.2$, $\phi=-.4$, the fit yields $(a,b,c)=(.9997054333,.0481790069,-.0112468937)$ and phase $-.0057815591$, with combined Frobenius residual $3.25851\times10^{-6}$. No extra instantaneous correction gate is required for the global phase. At $\delta=.1,.4$ the combined residuals are $8.77\times10^{-7},1.27\times10^{-5}$, respectively. Normal noise uses the adjacent-ladder downward rate $1/T_1$ and $2/T_\phi$ times the number-operator dissipator, with $T_1=100\,\mu$s and $T_\phi=150\,\mu$s; stress halves both times, adds the R22 alternating detuning, and multiplies the transverse quadratures and two-site coupling amplitudes by $1.01$. The Stark shaping term is not multiplied in this stress definition. Pulse transfer and continuous OU noise during the gate are not included.
+
+\begin{table}[H]\centering\small
+\caption{R23-C full six-qutrit density evolution ($\delta=.2$, initial $|0^6\rangle$). Physical repeated-routing and endpoint-only tests are distinct. The same R22 acceptance metrics are used.}\label{tab:r23runs}
+\begin{tabular}{@{}llrrrr@{}}\toprule
+Mode / condition & Periods & $t$ ($\mu$s) & Overlap & Max. leakage & $|\Delta e|$\\\midrule
+Repeated / nominal & 4 & .682089 & .980019 & .0000553 & .023686\\
+Repeated / stress & 4 & .682089 & .956828 & .0003989 & .031504\\
+Repeated / nominal & 20 & 3.410443 & .885041 & .0002168 & .023927\\
+Repeated / stress & 20 & 3.410443 & .714097 & .0033174 & .047934\\
+Endpoint / nominal & 20 & 1.625000 & .930567 & .0000029 & .014593\\
+Endpoint / stress & 20 & 1.625000 & .901637 & .0000059 & .023970\\\bottomrule
+\end{tabular}
+\end{table}
+The 20-period endpoint mode reduces physical pulse time from R22's $7.473985\,\mu$s to $1.625\,\mu$s, but the nominal and stress outcomes must not be confused with continuous physical Floquet repetition. At $\delta=.1,.4$ the nominal endpoint overlaps are $.914402,.595895$, respectively. The latter fails because the target is the exact reference evolution, not just the digital schedule. A complete 4096-dimensional four-level calculation for one physical period at $\delta=.2$ gave overlap $.998145966$, layer-end leakage $1.424\times10^{-6}$ and direct boundary estimate $3.667\times10^{-4}$ in trace norm. Its full density matrix has $16,777,216$ entries. This is a model-level test, not a general six-device higher-mode or hardware result.
+
+\begin{table}[H]\centering\small
+\caption{Numerical evaluation of Theorem~\ref{thm:r23hybrid}. Single-site intermediate dimension five, two-site intermediate dimension four; direct comparison also covers dimension four. All finite larger adjacent-ladder cutoffs obey the analytic bound if the specified boundary coefficients and all model assumptions hold. Numerical values are not interval-certified.}\label{tab:r23cert}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Mode / condition & Trace error bound & Overlap lower & Leakage upper & $|\Delta e|$ upper\\\midrule
+Endpoint 20 / nominal & .000838 & .930148 & .000422 & .016268\\
+Endpoint 20 / stress & .001151 & .901061 & .000582 & .026273\\
+Repeated 4 / nominal & .008482 & .975778 & .004296 & .040650\\
+Repeated 4 / stress & .020221 & .946718 & .010509 & .071946\\\bottomrule
+\end{tabular}
+\end{table}
+The energy bound uses $j_e=|J|+|g|+|h|=2$ and the prefix leakage effect bound. The four-period stress leakage certificate is slightly above the target $.01$ even though its three-level measured-in-simulation leakage is smaller; it is not certified at all cutoffs by this bound. The two endpoint 20-period examples meet all three selected targets under the evaluated all-cutoff bounds, but the stress overlap margin is small and not a rigorous interval-numerical certificate. A separate direct long-horizon four-level full six-site propagation was not run. The local-reference hybrid is the analytic mechanism avoiding that expensive global propagation.
+
+\subsection{Davies relaxation-rate cap and spectral scaling: a necessary lower bound}
+Return to the original homogeneous mixed-field spin Hamiltonian $H_N=-\sum_i(JZ_iZ_{i+1}+gX_i+hZ_i)$ and original all-site $X,Z$ Davies bath, with rates exactly $\gamma_0e^{-\beta\nu/2}$, not the hardware loss bath. Use the KMS norm of R16, the centered local $A_c$, and common Bohr and dissipative spectral weights $(\mu_b,\lambda_b,w_b)$ of R22. Set $W=\sum_b w_b=\|A_c\|_K^2$, $M_2=\sum_b w_b\mu_b^2$. The R16 positive uniform gap $\kappa_*$ is assumed with its imported theorem and exact hypotheses. For the one-site probe, the imaginary-time multipliers are bounded by $C_\beta$ of \eqref{eq:r16C}.
+\begin{theorem}[Optimal possible collapse scale and rescaled spectral law]\label{thm:r23spectral}
+Every dissipative eigenvalue in the original centered Davies space satisfies
+\begin{equation}\label{eq:r23cap}
+ \kappa_*\le\lambda_b\le 4\gamma_0 C_\beta^2 N=:a_\beta N.
+\end{equation}
+For any $W>0$,
+\begin{equation}\label{eq:r23floor}
+ I_N\ge \frac{W}{a_\beta N},\qquad
+ S_N(0)\ge\frac{2W}{a_\beta N+M_2/(\kappa_* W)}.
+\end{equation}
+For $A=Z_i$, one has $W\ge C_\beta^{-6}$ and $M_2\le4g^2$, so
+\begin{equation}\label{eq:r23Zfloor}
+ \|S_N\|_\infty\ge
+ \frac{2C_\beta^{-6}}{4\gamma_0 C_\beta^2N+4g^2 C_\beta^6/\kappa_*}.
+\end{equation}
+In particular any putative uniform collapse is no faster than inverse volume for this probe. Define the probability rate law $\varrho_N=\sum_b(w_b/W)\delta_{\lambda_b/N}$ and the probability spectral law with density $N S_N(Nx)/(2\pi W)$. Along every subsequence on which $\varrho_N$ converges weakly, if $M_2/W$ is bounded, the rescaled spectral law converges to the centered Cauchy-scale mixture with scale law $\varrho$, with scale zero interpreted as an atom at zero. If every such subsequential rate law has no atom at zero, then $I_N\to0$ for bounded $W$.
+\end{theorem}
+\begin{proof}
+By the exact KMS form identity in R16, for any Bohr eigenoperator $B$ its dissipative quadratic form in the KMS norm is $(\gamma_0/2)\sum_{i,p=X,Z}\|[p_i,B]\|_K^2$. The KMS induced norms of both left and right multiplication by each $p_i$ are bounded by $C_\beta$. Each commutator norm is at most $2C_\beta\|B\|_K$. Summing $2N$ terms proves \eqref{eq:r23cap}; orthogonality over Bohr blocks extends it to the entire centered space. The lower gap is R16. Then $I_N=\sum_b w_b/\lambda_b\ge W/(a_\beta N)$. Furthermore $S_N(0)=2\sum_b w_b/(\lambda_b+\mu_b^2/\lambda_b)$; replace the denominator by $a_\beta N+\mu_b^2/\kappa_*$ and apply Jensen's inequality to the positive reciprocal, with probabilities $w_b/W$. This proves \eqref{eq:r23floor}.
+For $A=Z_i$, $[X_i,A_c]=-2iY_i$. The multiplier norm for $Y_i$ is at most $C_\beta^2$ by its product representation. Since $Y_i^2=I$ and $\|I\|_K=1$, $\|Y_i\|_K\ge C_\beta^{-2}$. On the other hand $2\|Y_i\|_K\le2C_\beta\|A_c\|_K$, which gives the asserted lower $W$. Also $[H_N,Z_i]=2igY_i$, with KMS norm at most its operator norm, hence $M_2\le4g^2$. Substitution proves \eqref{eq:r23Zfloor}.
+The characteristic function of the rescaled spectral probability law is $\sum_b (w_b/W)e^{-|s|\lambda_b/N+is\mu_b/N}$ by the Fourier transform of a Lorentzian. Its difference from $\int e^{-|s|x}d\varrho_N(x)$ is bounded by $|s|\sqrt{M_2/W}/N$. The rate laws are supported in the compact interval $[0,a_\beta]$. Weak convergence and the characteristic-function continuity theorem prove the mixture assertion, including the scale-zero atom. If $\varrho(\{0\})=0$ for every subsequential limit, the fraction of rate weight in any fixed bounded $\lambda$ interval tends to zero: otherwise extract a weakly convergent subsequence and use closed intervals $[0,\delta]$ for all $\delta>0$. Apply the R22 slow-mode criterion to obtain $I_N\to0$. The converse about scaled rates is not required: sublinear but divergent rates can still give collapse.
+\end{proof}
+The bound shows that an upper estimate $O(N^{-1})$ for this exact bath, if proved, would have the optimal power of volume. It does not prove that upper estimate. Nine finite-volume comparisons at $N=4,6,8$ and $\beta=0,.4,1$ used the exact-matrix finite-volume modular norms in place of the much larger uniform $C_\beta$ to check \eqref{eq:r23cap} and \eqref{eq:r23floor}, and verified the characteristic-function inequality. At $\beta=.4$, $N=8$, the computed $I_N=.45026742$ agrees with R22. Frequency grouping and eigenvalues are numerical; the tests do not certify the exact Bohr multiplicities, or evaluate the imported uniform $\kappa_*$. The low-rate weight limit for the fixed mixed-field chain is still an independent open obligation.
+
+\subsection{Strong ETH: independent eigenvalue-slope certificate}
+We retain the same prescribed shell $|E-\langle H_N\rangle_\beta|\le1$ and exact energy--translation symmetry sectors. The worst-state compression of R21 can be evaluated without choosing an eigenbasis inside exact degeneracies. First, for $g\ne0$, $P_EY_iP_E=0$ because $2igY_i=[H_N,Z_i]$, and compression of a commutator with $H_N$ to one energy is zero. In any joint energy--translation eigenstate, local $X_i,Z_i$ expectations are those of $\overline X=N^{-1}\sum_iX_i$, $\overline Z=N^{-1}\sum_iZ_i$. Their Gibbs $Y$ expectation also vanishes. Hence the one-site trace-norm discrepancy is the Euclidean norm of the two-component $X,Z$ expectation difference, even for vectors in an exact joint degeneracy.
+\begin{theorem}[Certified eigenvalue slopes including degeneracies]\label{thm:r23slope}
+Restrict $H$ to any finite translation sector. Let $E$ be an eigenvalue of multiplicity $r$, $P$ its projector, $\Delta>0$ its distance to the remaining spectrum. For Hermitian $B$ of norm at most one, let $b_1\le\cdots\le b_r$ be the eigenvalues of $PBP$ on its range and $E_j(s)$ the ordered eigenvalues of $H+sB$ in the corresponding isolated cluster. For $0<s<\Delta/4$,
+\begin{equation}\label{eq:r23slope}
+ \left|\frac{E_j(s)-E}{s}-b_j\right|\le\frac{s}{\Delta-3s}.
+\end{equation}
+If there is no remaining spectrum, equality holds with zero remainder. For $B_\theta=\cos\theta\,\overline X+\sin\theta\,\overline Z$, the bound applies since $\|B_\theta\|\le1$. Taking the sixteen directions $\theta_l=2\pi l/16$, subtracting the Gibbs directional mean and adding the respective remainder in \eqref{eq:r23slope}, the maximum absolute result divided by $\cos(\pi/16)$ is a valid upper bound on the worst one-site trace norm in that cluster. More directions give an arbitrarily fine angular certificate.
+\end{theorem}
+\begin{proof}
+Weyl's inequality locates all cluster eigenvalues in $[E-s,E+s]$ and keeps their number fixed. For $x\in[E-2s,E+2s]$, the complementary block $Q(H+sB-x)Q$ has inverse norm at most $(\Delta-3s)^{-1}$. The Schur complement of that block differs from $E+sPBP-xP$ by a Hermitian matrix of norm at most $s^2/(\Delta-3s)$. Sylvester inertia under block elimination, with constant complementary inertia over the interval, compares the ordered roots to the eigenvalues of $E+sPBP$. At the two test points $E+sb_j\pm s^2/(\Delta-3s)$ the counts bracket the $j$th cluster eigenvalue, with equality treated by arbitrarily small shifts. These points lie in the specified interval because $s<\Delta/4$. Dividing by $s$ proves \eqref{eq:r23slope}. In the two-dimensional plane any nonzero vector has a sampled direction within $\pi/16$ of its direction, and its scalar product in that direction is at least its Euclidean norm times $\cos(\pi/16)$. The eigenspace Rayleigh-quotient range is exactly the compressed spectral range. This proves the final certificate, without selecting an eigenbasis inside the eigenspace.
+\end{proof}
+This is independent of Gaussian pinching and the high-order moment method: it uses only ordered eigenvalue perturbations and an exact separation parameter. It is also an exact reformulation in terms of directional eigenvalue slopes. The numerical sector calculations ($\beta=.4$, shell half-width one, $s=\min(10^{-4},\Delta/10)$ using numerical gaps) give
+\begin{center}\small
+\begin{tabular}{@{}rrrrr@{}}\toprule
+$N$&shell states&basis lower&directional upper&max slope discrepancy\\\midrule
+4&4&.529973&.531902&$1.27\times10^{-5}$\\
+6&9&.485830&.489365&$8.12\times10^{-6}$\\
+8&21&.453557&.462596&$7.38\times10^{-6}$\\
+10&63&.384801&.391845&$9.30\times10^{-5}$\\\bottomrule
+\end{tabular}
+\end{center}
+All numerical discrepancies were below the computed analytic remainder. The maximal numerical $Y$ compression was below $10^{-14}$. The gaps and eigenvalue data are not interval-certified. A uniform estimate of these slopes for all eigenstates in the shell is not obtained. In particular the finite differences become ill-conditioned at exponentially small separations, and the observed finite-size trend does not prove strong ETH.
+
+\subsection{Physical realization and status}
+The revised design specifies the six local qubits, effective coupler targets, the finite-width E/O/E routing, and exact 16-slice IQ/detuning waveform coefficients (machine-readable schedules accompany this paper). The two-site exchange and number-number controls are still independent effective inputs. For scale only, an isolated two-node capacitor model with equal diagonal $C_\Sigma$ and off-diagonal $-C_m$ gives $e/(2\pi)=8(E_C/h)|n_{01}|^2 x/(1-x^2)$, $x=C_m/C_\Sigma$, at first-order adjacent rotating-wave projection; the R23-C exchange target corresponds to $C_m\simeq0.397$ fF. This is not a complete network extraction and does not yield the independent cross-Kerr. A real tunable module must provide the positive revival cross-Kerr $21.0697$ MHz and negative diagonal cross-Kerr targets, suppress unwanted terms when off, and realize the stated pulse coefficients. No full chip/package Maxwell extraction, Josephson circuit parasitic-mode model, cryogenic line transfer, waveform distortion, measured decay rates, or actual efficiency was obtained. All pulse-time savings and fidelities refer to the effective model. Finite-resolution Gibbs sampling, periodic and quasiperiodic normal forms, and the exact secular model are distinct constructions.
+
+\paragraph{R23 superseding ledger.} CLOSED as exact mathematical statements in the displayed models: generalized revival, endpoint fusion, finite-extension Duhamel and purified local hybrid certificates, Davies inverse-volume spectral floor and rescaled subsequential law, eigenvalue-slope ETH certificate. PASS as finite floating-point model tests: charge-basis fit, revival check, shaped pulse fit, six-qutrit short-horizon tests and endpoint 20-period nominal/stress tests, full six-four-level one-period tests, numerical all-cutoff comparisons, nine finite Davies comparisons and four finite shell-slope comparisons. Retained FAIL: square-pulse long-horizon tests, actual 20-period repeated routing overlap targets, $\delta=.4$ shaped endpoint target, and the four-period stress all-cutoff leakage bound. OPEN: $I_N\to0$ for the fixed original all-site mixed-field Davies bath, strong ETH in the prescribed shell, the numerical R16 uniform KMS constant, actual circuit extraction and fabrication, and measured hardware work/heat and efficiency. No external specialist solver or remote computation was performed for these ordinary matrix calculations; no old regression suite is represented as rerun. The R22 archive was checked against its 237-entry manifest and its externally recorded SHA-256; unchanged files are retained, and the earlier ledger is preserved in history.

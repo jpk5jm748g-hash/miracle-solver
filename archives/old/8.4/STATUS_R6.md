@@ -1,0 +1,18 @@
+# TOPO-QPIC R6 — 3 December 2026 KST
+**Global semiconductor-device target: NOT CLOSED.**
+
+## R6 exact results and scope
+- Spatial (not control-space) Bloch Chern line: explicit smooth triangular reciprocal-lattice gyromagnetic TM pencil. Exact whole-cell form enclosures and analytic infinite Fourier-tail Schur bound prove f1 < 0.48 and f2 > 0.49 everywhere. Integer congruence certificates: 65,536/65,536 passed, covering 32,768 inversion-reduced cells (65,536 full cells); 25 retained Fourier modes. Float eigensolver is used only to propose integer basis; exact signs and overflow bounds checked. Rotation characters rigorously imply C not divisible by 3. The full Chern integer and sign are not certified. First scalar band includes a static zero at Gamma; no full positive-frequency vector Maxwell band claim there.
+- Causal passive electric/magnetic Lorentz oscillator construction: target epsilon_zz=20w, mu_xy=2 A^-1 at omega_*; exact rational dispersive gap for |omega/omega_* - 1| <= 1e-6. Frequency-frozen TM elliptic gap topology persists. No actual measured material, bias-power or atomistic material certificate.
+- Smooth opposite-bias straight spatial interface: existing Drouot microlocal theorem applies to smooth self-adjoint elliptic scalar operator with common bulk gap and exact periodic asymptotes. Absolute normalized interface index >=2; transverse-square-integrable longitudinal Bloch mode exists for each frequency in the specified interval. Nondispersive finite PEC cavity eigenmode approximation follows by cutoff commutator. Neither proves an open finite chip's port transmission or full-vector gap.
+- Five-qubit stabilizer syndromes 16/16 distinct; mixed erasure/unheralded fault correctable pattern probability and independent hierarchical block-fault upper bound; conservative good-event throughput optimum: 36 layouts, 6 feasible, (M,ell)=(1,0), unique, normalized optimum in (0.45121986623,0.45121986625). Illustrative resource budgets, not measured hardware. Explicit block-level faults do not certify fault propagation in real encoders.
+
+## R6 execution record
+- Local exact integer and rational checks: `verify_spatial_R6.py`, `verify_resources_R6.py`, their JSON/logs. No local specialized external solver. Numerical eigensolver proposals alone are not sign evidence.
+- GitHub Meep R6 benchmark correction: run 46995037035, job 143872024146, commit 625dc41ce63fec955d78a4696e78932c6c8629c4; status completed/success. Ubuntu 22.04, Meep 1.17.1-1build1. Explicit k_point=mp.Vector3() repairs default metallic transverse boundaries. All eight raw fluxes positive; max abs transmission error 0.003775642695536763 at resolution 40, 0.0017173456515222618 at resolution 80. Numerical cross-check only, not rigorous FDTD convergence. Workflow Git blob SHA matched. Only generic public benchmark changed; no R6 private novel material uploaded. Previous R5 failures preserved. No new Deepnote run.
+
+## Remaining
+1. Physically measured or atomistically derived causal semiconductor material, bias energy, nonlinearities, loss and process tolerances.
+2. Full-vector, laterally open 3D Chern chip with all polarization and longitudinal channels, finite interfaces, radiation, ports, and rigorous scattering/resolvent error; finite PEC reference modes are not this result.
+3. Actual gate, encoding/decoding and detector fault propagation, correlated/nonstochastic noise, and a physically specified global resource and geometry optimization.
+4. Full integer of the R6 spatial scalar Chern line (not needed for its nontriviality), and full positive-frequency dispersive auxiliary-Maxwell topology. No claim of priority, 100% real hardware, or experimental success.

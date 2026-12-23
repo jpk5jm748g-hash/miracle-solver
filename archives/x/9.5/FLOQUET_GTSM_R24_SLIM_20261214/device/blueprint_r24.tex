@@ -1,0 +1,65 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=18mm]{geometry}
+\usepackage[T1]{fontenc}\usepackage{lmodern,amsmath,booktabs,tabularx,tikz,xcolor,fancyhdr,hyperref}
+\usetikzlibrary{positioning,arrows.meta}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small R24-D \quad Floquet control engineering}\fancyhead[R]{\small 14 December 2026}\fancyfoot[C]{\thepage}\setlength{\headheight}{14pt}
+\definecolor{ink}{HTML}{17314A}\definecolor{accent}{HTML}{176C78}\definecolor{fail}{HTML}{8F3334}
+\begin{document}
+{\Huge\bfseries\color{ink} R24-D circuit blueprint}\par\vspace{2mm}
+{\large Actual per-period exchange | six-transmon effective design}\par\vspace{4mm}
+\noindent\textbf{Design status:} effective control ports and candidate circuit only. No fabrication-ready mask or EM extraction. The passive active-network realization on page 2 is rejected.
+\section*{1. Topology and coupling ports}
+\begin{center}
+\begin{tikzpicture}[scale=1.1, every node/.style={font=\small}]
+\foreach \i in {0,...,5}{\coordinate (P\i) at ({90-60*\i}:2.7);}
+\foreach \i/\j in {0/1,1/2,2/3,3/4,4/5,5/0}{\draw[very thick,ink] (P\i)--(P\j);}
+\foreach \i/\j in {0/3,1/4,2/5}{\draw[very thick,accent,dashed] (P\i)--(P\j);}
+\foreach \i in {0,...,5}{\node[draw=ink,fill=white,circle,thick,minimum size=12mm] at (P\i) {$Q_{\i}$};}
+\end{tikzpicture}\par\small Solid: six switchable ZZ ports. Dashed: three simultaneous physical SWAP ports. Crossings are routing requirements, not electrical junctions.\par
+\end{center}
+\noindent Graph $K_{3,3}$ requires crossover/multilayer/interposer routing. Every port has independently specified exchange, diagonal interaction and compensation; unused ports are idealized off. Shared-site diagonal layers include the on-site drift only once.
+\section*{2. Numerical effective port values}
+\small\begin{tabularx}{\linewidth}{@{}lXr@{}}\toprule
+Component & Quantity & Target\\\midrule
+Each transmon & $f_{01}$, $\alpha/(2\pi)$ & 5 GHz, $-250$ MHz\\
+ & $E_C/h$, $E_J/h$ & 223.110 MHz, 15.347563 GHz\\
+ & $C_\Sigma$, $I_c$ & 86.8191 fF, 30.9001 nA\\
+Antipodal ON & $e/(2\pi)$, $\chi/(2\pi)$ & 45.51089, 67.95643 MHz\\
+ & Revival integer, pulse width & 2, 5.49319 ns\\
+Ring diagonal & Pulse width; half/full phase & 6 ns; $-0.12/-0.24$ rad\\
+IQ X & 16 equal slices, total width & 10 ns\\
+Uniform Z & Instantaneous logical phase update & frame-corrected\\
+\bottomrule\end{tabularx}
+\normalsize
+\clearpage
+\section*{3. One complete physical period}
+\begin{center}
+\begin{tikzpicture}[x=.19cm,y=.75cm]
+\draw[->,ink] (0,0)--(47,0) node[right]{ns};
+\foreach \t in {0,6,16,22,32,38,43.493}{\draw (\t,-.1)--(\t,.1);\node[below,font=\scriptsize] at (\t,-.13) {\pgfmathprintnumber[fixed,precision=2]{\t}};}
+\foreach \a/\b/\lab/\col in {0/6/ZZ/ink,6/16/X/accent,16/22/ZZ/ink,22/32/X/accent,32/38/ZZ/ink,38/43.493/SWAP/fail}{\fill[\col] (\a,.32) rectangle (\b,1.02);\node[white,font=\scriptsize\bfseries] at ({(\a+\b)/2},.67){\lab};}
+\end{tikzpicture}
+\end{center}
+Uniform virtual Z phase increments accompany diagonal blocks. CSV schedule is authoritative in logical-frame convention. The carrier phase of subsequent X/Y and readout must be adjusted. The 20-period active time is 0.8698638 $\mu$s. Ring and antipodal ports are not concurrently activated. No settling/reset/readout duration is included.
+\section*{4. Candidate active circuit: rejected}
+\noindent Test a two-node passive capacitance network plus pi-biased Josephson branch. In frequency units the active Hamiltonian is
+\[H/h=4E_C'(n_1^2+n_2^2)+K_c n_1n_2-(E_J'-E_s)(\cos\phi_1+\cos\phi_2)+E_l\cos(\phi_1-\phi_2).\]
+\begin{center}
+\begin{tikzpicture}[scale=.9]
+\node[circle,draw,minimum size=10mm](a) at (0,0){$Q_i$};\node[circle,draw,minimum size=10mm](b) at (8,0){$Q_j$};
+\draw[ink,thick] (a)--(1,0)--(1,1.5)--(3,1.5);\draw[ink,thick] (5,1.5)--(7,1.5)--(7,0)--(b);\node[draw,fill=white,minimum width=2cm,minimum height=8mm] at (4,1.5){$C_m$};
+\draw[accent,thick] (a)--(1,0)--(1,-1.5)--(3,-1.5);\draw[accent,thick] (5,-1.5)--(7,-1.5)--(7,0)--(b);\node[draw,fill=white,minimum width=2cm,minimum height=8mm] at (4,-1.5){$+E_l\cos\Delta\phi$};
+\node[below] at (0,-.3){\scriptsize shunt $C_g$, local JJ};\node[below] at (8,-.3){\scriptsize shunt $C_g$, local JJ};
+\end{tikzpicture}
+\end{center}
+The $m=2$ numerical RWA root requests $K_c=-225.658$ MHz, $E_l=2376.326$ MHz, $E_s=-1956.073$ MHz. It implies $C_m=-11.1546$ fF, impossible for the tested passive branch. Its full unpinched eight-level target trace overlap is only .31620. Do not implement this rejected component list as a passive circuit. A separately tunable mediated/parametric exchange path and nonlinear diagonal path must be designed and tested with their actual mode Hamiltonian. OFF-state isolation, signs, bias ranges and package extraction are not verified.
+\section*{5. Verification handoff}
+\small\begin{tabularx}{\linewidth}{@{}Xrr@{}}\toprule
+20 actual periods & Nominal & Stress\\\midrule
+729-dimensional full density overlap & .949861 & .929015\\
+Six-level no-jump extension overlap lower & .941833 & .912986\\
+Full higher-ladder leakage / energy certification & \multicolumn{2}{c}{NOT CERTIFIED}\\
+Non-RWA switched coupler / EM extraction & \multicolumn{2}{c}{NOT CLOSED}\\\bottomrule\end{tabularx}
+\normalsize\par\vspace{2mm}
+The model acceptance is not a physical efficiency metric. A conservative residual coherent-error allocation of the stress overlap margin alone gives 264 Hz per port, under the displayed nine-term uniform norm budget. This is not an extracted OFF coupling. Real layout dimensions, stack-up, dielectric losses, bias and transfer functions, noise spectra, temperature and readout require independent design inputs and validation.
+\end{document}

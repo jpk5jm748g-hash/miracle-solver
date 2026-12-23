@@ -1,0 +1,128 @@
+\section{R08: Energy recovery, radiative protection, and layout preflight}
+The R07 archive was verified against its 73-entry SHA-256 manifest before modification. We address three distinct obligations: recoverable classical controls, radiative loss and layout parameters, and a genuinely bounded spin transfer model with an exact Gibbs-stationary generator. The prior transmon remains a projected transition model. No material constants have been inferred from measurements. The R08 device drawing precedes the final passive-network refit and labels its pre-fit targets as such. The circuit pole data supersede those pre-fit component values for that separate linear surrogate only.
+
+\subsection{Exact recoverable-current ledger and its engineering barrier}
+For a series inductance $L$ and residual resistance $R\geq0$, impose $v(t)=L\dot i(t)+Ri(t)$ and a prescribed current beginning and ending at zero. Multiplying by $i(t)$ and integrating gives
+\begin{equation}
+ W_{\rm drive}=\int vi\,\dd t=\tfrac12 L[i(t_f)^2-i(0)^2]+R\int i^2\,\dd t.
+\end{equation}
+Thus a bidirectional ideal driver can recover the reactive contribution exactly, but it cannot recover the resistor heat in this model. This statement concerns the classical control-line energy; the reciprocal device backaction and the signed quantum-control work require the separate ledger of R07. For its raised-cosine ramp with $t_r=20$ ns, plateau $t_e=42.387923$ ns and $I=192.348073\,\mu$A,
+\begin{equation}
+ J_I=I^2(t_e+3t_r/4)=2.12322583\times10^{-15}\ \mathrm{A^2s}.
+\end{equation}
+With $L=10$ nH, peak reactive energy is $1.84988907\times10^{-16}$ J and the peak inductive voltage is $151.070\,\mu$V. Comparing to the R07 stored marginal exergy $A_B=3.2673273\times10^{-24}$ J, an allowance of one percent for the resistive flux cost requires
+\begin{equation}
+ \boxed{R\leq 0.01 A_B/J_I=1.53885\times10^{-11}\ \Omega.}
+\end{equation}
+An independent unrecovered fraction of the peak reactive energy would have to be at most $1.76623\times10^{-10}$ to use the same one-percent budget. If both mechanisms occur, their sum, not each individually, must fit the budget. The equal-storage resistance is $1.53885\times10^{-9}\ \Omega$. These are stringent design requirements, not measurements of superconducting losses. They also exclude the XY drive, cooling, measurement, control electronics, and switching overhead. The R07 XY preparation alone has a modeled matched-line energy of $6.99884\times10^{-19}$ J, so even eliminating the flux loss yields only $A_B/E_{\rm XY}=4.66837\times10^{-6}$ as the ratio to that gross pulse input. Eliminating flux loss alone cannot establish a useful practical efficiency for this architecture.
+
+The current, cumulative work and Joule heat were integrated with an independent ODE, not merely substituted into the analytic integral, for five resistance values (Radau for the stiff $50\ \Omega$ case; DOP853 otherwise). The maximum current discrepancy was below $6.3\times10^{-13}$ A; the ledger and exact loss comparisons passed the stated numerical tolerances. A prescribed ideal voltage and a constant lumped residual resistance do not establish the actual existence of an efficient bidirectional controller.
+\begin{table}[H]\centering\small
+\begin{tabular}{rrr}\toprule
+Residual resistance ($\Omega$)&Flux loss (J)&Flux loss / $A_B$\\\midrule
+50 &$1.06161\times10^{-13}$&$3.24918\times10^{10}$\\
+$10^{-3}$&$2.12323\times10^{-18}$&$6.49836\times10^5$\\
+$10^{-6}$&$2.12323\times10^{-21}$&649.836\\
+$10^{-9}$&$2.12323\times10^{-24}$&0.649836\\
+$10^{-12}$&$2.12323\times10^{-27}$&0.000649836\\\bottomrule
+\end{tabular}\caption{R08 flux-only ideal recovery benchmark. The actual qubit backaction, driver losses and XY preparation are not removed by this calculation.}
+\end{table}
+
+\subsection{Bandpass filter synthesis and a uniform radiative-decay certificate}
+We use the standard bandpass readout principle \cite{sete15}. Write frequencies in GHz (not angular frequencies) and use the complex mode matrix
+\begin{equation}
+ M=\begin{pmatrix}f_q&g&0\\g&f_r&j\\0&j&f_f-i\kappa_f/2\end{pmatrix}.
+\end{equation}
+The physical energy-decay rate of a pole $z$ is $-4\pi10^9\operatorname{Im} z$ per second. For the uncoupled qubit and $f_r=f_f$, set the slow readout linewidth $\kappa_r=0.002$ and filter linewidth $\kappa_f=0.100$ GHz. Direct diagonalization gives
+\begin{equation}
+ j=\tfrac12\sqrt{\kappa_r(\kappa_f-\kappa_r)}=0.007\ \mathrm{GHz}.
+\end{equation}
+The nominal qubit coupling is $g=0.030$ GHz. The isolated readout linewidth check is exact algebra. The full three-mode pole computations are numerical.
+\begin{theorem}[Uniform pole bound for the specified passive mode model]
+Let $r>0$, $d_r=|f_r-f_q|-r>0$ and $d_f=|f_f-f_q|-r>0$. If $D=d_r-j^2/d_f>0$ and $g^2/D<r$, there is exactly one pole of $M$ in $|z-f_q|<r$. Its radiative decay obeys
+\begin{equation}
+ \Gamma_q\leq 2\pi10^9\kappa_f\left(\frac{|gj|}{D d_f}\right)^2.
+\end{equation}
+\end{theorem}
+\begin{proof}
+The Schur complement of the filter and readout block gives the scalar analytic pole equation $z-f_q-g^2/[z-f_r-j^2/(z-f_f+i\kappa_f/2)]=0$ in the disk. The denominator is bounded below by $D$, with neither eliminated factor vanishing there. On the disk boundary the perturbation has modulus smaller than $r$; Rouch\'e's theorem counts one pole with multiplicity. For the eigenvector $(u,v,w)$, the last two rows give $|w/u|\leq |gj|/(D d_f)$. If $u=0$ the same invertible block forces the vector to vanish, so division is legitimate. Taking the imaginary part of the eigenvector Rayleigh quotient yields $-2\operatorname{Im}z=\kappa_f |w|^2/\| (u,v,w)\|^2$. Dropping positive terms in the denominator proves the bound.
+\end{proof}
+For independent perturbations of qubit frequency $\pm2$ MHz, resonator and filter frequencies $\pm20$ MHz each, couplings $\pm5\%$ and filter linewidth $\pm10\%$, choose $r=0.002$ GHz and the worst-case distances $|f_{r,0}-f_{q,0}|-0.024$ GHz. Substitution verifies the strict Rouch\'e criterion for each of the three operating points. Given an independent internal decay rate of at most $5000\ \mathrm{s}^{-1}$, the sum-of-rates model yields the following continuous-box bounds. The additional 729 sampled parameter combinations per point agree with the bound; sampling is not the proof. The last column is not a claim about an unknown material lifetime or correlated multiple ports.
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}\toprule
+Port, qubit (GHz)&Nominal bare $T_P$ ($\mu$s)&Filtered $T_P$ ($\mu$s)&Bound $\Gamma_P$ (Hz)&$T_1$ lower ($\mu$s)\\\midrule
+S, 5.0&199.18&183264&7.807&199.68\\
+S, 5.5&88.66&36339&40.834&198.37\\
+B, 5.0&286.72&379661&3.725&199.85\\\bottomrule
+\end{tabular}\caption{Three-mode reference model. Bounds use analytic inequalities with conservatively rounded display values.}
+\end{table}
+
+\subsection{Refit of a passive four-node circuit}
+The pre-fit component targets use $C_r=C_f=500$ fF, $L=(2\pi f_r)^{-2}/C_r$, $R_{\rm eff}=(2\pi\kappa_f C_f)^{-1}$ (SI frequencies) and series capacitor $C_p=[2\pi f_r\sqrt{50(R_{\rm eff}-50)}]^{-1}$. The port's reactive loading must be included. We therefore construct the full linear circuit with three inductive nodes $q,r,f$, capacitive couplings $C_{qr},C_{rf},C_p$, and a fourth port node terminated by $50\ \Omega$. The matrix equations are
+\begin{equation}
+ \begin{pmatrix}\dot v\\\dot i_L\end{pmatrix}=
+ \begin{pmatrix}-C^{-1}G&-C^{-1}A\\L^{-1}A^T&0\end{pmatrix}\begin{pmatrix}v\\i_L\end{pmatrix},
+\end{equation}
+where $A$ connects the three grounded inductors. Since $C>0,L>0,G\geq0$, differentiation of $E=(v^TCv+i_L^TLi_L)/2$ gives $\dot E=-v^TGv\leq0$. Numerical root fitting adjusts the three inductances and intermode capacitance so that the qubit, slow readout and filter frequencies match their targets and the slow readout linewidth is 2 MHz. Both fits have positive capacitance matrices, stable oscillatory poles and residuals below $2.3\times10^{-14}$ GHz in the four fitted conditions. These are separate linear per-port surrogates, not the nonlinear transmon Hamiltonian or a common feedline extraction. The qubit inductance is an effective harmonic fit at the target transition, not a replacement for its Josephson inductance.
+\begin{table}[H]\centering\small
+\begin{tabular}{lrr}\toprule
+Component (per port)&S (idle)&B\\\midrule
+Ground caps $q,r,f$ (fF)&75.409,496.851,437.059&75.456,496.945,439.836\\
+Inductances $q,r,f$ (nH)&10.8044,1.19953,1.20106&13.0753,1.09585,1.09736\\
+$C_{qr},C_{rf},C_p$ (fF)&2.07153,1.07747,61.8635&2.02532,1.02963,59.1343\\
+Readout linewidth (MHz)&2.000000&2.000000\\
+Filter linewidth (MHz)&98.370&98.354\\
+Linear surrogate $T_P$ ($\mu$s)&106000&3374730\\\bottomrule
+\end{tabular}\caption{Post-fit passive network parameters. The two different approximations give different off-resonant decay rates; neither is measured.}
+\end{table}
+At source 5 GHz the same network, after retuning only its effective qubit inductance, gives a 2.000229 MHz readout linewidth. The disagreement with the three-mode radiative lifetime illustrates the importance of frequency-dependent port admittance. The continuous-box theorem applies only to the stated three-mode matrix, not to the circuit refit.
+
+\subsection{Quasi-static layout, independent discretization and mask limits}
+We select a hypothetical zero-thickness CPW on a semi-infinite silicon half-space, $\epsilon_r=11.7$, width $w=10\,\mu$m and equal gap $s=6\,\mu$m. The standard conformal-mapping capacitance and impedance \cite{wen69} are
+\begin{equation}
+ k_c=w/(w+2s),\quad C'=2\epsilon_0(1+\epsilon_r)K(k_c)/K(\sqrt{1-k_c^2}),\quad Z_0=\sqrt{(1+\epsilon_r)/2}/(c C').
+\end{equation}
+They give $C'=166.780945$ pF/m and $Z_0=50.398746\ \Omega$. A straight, unloaded shunt length for the R07 ground-capacitance target is 463.639 $\mu$m in the lumped approximation; this is not the final loaded shunt length. The unloaded quarter-wave readout lengths are 4.57573 and 4.37386 mm. In a real layout, finite-length effects, junction capacitance, the readout, coupling capacitances, launches, bridges, and the substrate/package boundary must be included before retuning.
+
+A second calculation discretizes Laplace's equation on an upper rectangle. The bottom conductors impose Dirichlet voltages and the bottom slots impose zero normal derivative by reflection; the other boundaries are grounded. The reflected lower-half solution is valid for the ideal geometry because the interface normal flux vanishes in the slots. The finite-volume graph uses half horizontal-edge weights at the symmetry boundary. Its quadratic energy is minimized over the free nodes, and the capacitance is $\epsilon_0(1+\epsilon_r)\sum_e w_e(\Delta V_e)^2$ at unit voltage. Connectivity to the fixed boundary makes the discrete matrix positive definite; the discrete maximum principle follows from positive edge weights. Six mesh/domain calculations were executed, with maximum linear residual $2.2\times10^{-15}$ in the dimensionless discrete system. The $80\,\mu$m half-domain at $0.25\,\mu$m mesh has 205761 nodes, $C'=170.226582$ pF/m and $Z_0=49.378601\ \Omega$. Its capacitance differs from the infinite-domain mapping by about 2.07 percent. This is a visible discretization/domain discrepancy, not an error-certified three-dimensional extraction. The grid includes conductor edge singularities and is not assumed to converge quadratically. The generated GDSII contains a three-polygon CPW test coupon on a 1-nm database grid; the record structure and nominal gaps were checked. It contains no Josephson junction, overlap mask, readout launch, complete chip routing or production DRC. Fabrication release is not granted.
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{device_blueprint_r08.pdf}\caption{R08 functional and dimensional preflight, not a foundry-qualified mask. Filter component labels are pre-fit targets; Table above and JSON contain the refit values.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{simulation_summary_r08.pdf}\caption{Executed two-dimensional electrostatics, classical recovery loss and three-mode filter computations. These are separate model results.}\end{figure}
+
+\subsection{True bounded-spin exchange with global detailed balance}
+Consider two ideal spin-$1/2$ factors, with $H_0/h=f(n_S+n_B)$, $f=5$ GHz and exchange $H_g/h=f(n_S+n_B)+g(|01\rangle\langle10|+|10\rangle\langle01|)$, $g=5$ MHz. The initial product state has Gibbs inverse temperatures $-b,+b$ with $b=(k_B 50\,\mathrm{mK})^{-1}$. Both subsystems are genuinely finite-dimensional in this model, unlike an unrestricted transmon. With the exchange on for $t=1/(4g)=50$ ns, exact isolated evolution swaps the diagonal populations, including the double occupation and vacuum. The phase factors have no effect on the diagonal input. Since $\langle H_g-H_0\rangle=0$ on both endpoint diagonal states, the two ideal switching works vanish. This does not make a physical coupler's electronics lossless.
+
+For the finite-rate check we construct a Davies-form generator in the exact eigenbasis of $H_g$ using $X_S,X_B$ coupling operators, grouped equal Bohr frequencies and positive downward rates $\gamma_\downarrow=\Gamma/[1+\exp(-bhf)]$, $\gamma_\uparrow(\omega)=\exp(-bh\omega)\gamma_\downarrow$. Each jump pair leaves the Gibbs state of $H_g$ invariant by the KMS population ratio and the eigenoperator relation. The generator is CPTP and Gibbs-stationary; relative entropy contraction then proves $\Sigma=\Delta s-bQ\ge0$ during the constant-Hamiltonian contact. At the quench endpoints the entropy is unchanged and the work is the expectation of the Hamiltonian difference. Exact matrix exponential evaluation of the 16-dimensional Liouville representation (ordinary floating point) checks Gibbs stationarity, positivity, energy conservation, entropy production and battery exergy. The synthetic isolated-spin lifetime values are not inferred from the circuit filter calculations.
+\begin{table}[H]\centering\small
+\begin{tabular}{rrrr}\toprule
+Reference $T_1$ ($\mu$s)&Battery excited probability&Exergy delivery (\%)&$\Sigma$\\\midrule
+50&0.99084813&99.801316&0.00937954\\
+100&0.99133959&99.900335&0.00470502\\
+200&0.99158541&99.950085&0.00235643\\
+1000&0.99178212&99.990003&0.00047192\\\bottomrule
+\end{tabular}\caption{Bounded-spin exchange with a specified positive-temperature bath. The initial inverted occupation is 0.99183130. These are numerical finite-rate reference results, excluding all preparation and hardware costs.}
+\end{table}
+With a coherent detuning $|\delta|\le0.5$ MHz and exchange $g$ within $\pm2\%$, the single-excitation transfer probability is $g^2/(g^2+\delta^2/4)\sin^2(2\pi t\sqrt{g^2+\delta^2/4})$. Its uniform lower bound is obtained by minimizing the prefactor and sine term independently on the corresponding interval around $\pi/2$, giving at least 0.9962954. This is a coherent transition probability, not a thermal exergy bound or a joint open-system robust certificate. The spin Hamiltonian is a bounded reference construction; a specific spin material, tunable exchange coupler and environmental spectral density are still required for a physical implementation.
+
+\subsection{Independent external passive circuit check and preservation}
+The public solver repository was used only for a generic passive two-capacitor benchmark. Two equal capacitors $C=1$ nF, initially at 1 and 0 V, are connected by $L=100$ nH and $R=0.2\ \Omega$. Charge conservation gives $V_1+V_2=1$ V and the differential voltage solves $\ddot d+(R/L)\dot d+2d/(LC)=0$. With $\alpha=R/(2L)$, $\omega_d=\sqrt{2/(LC)-\alpha^2}$,
+\begin{equation}
+ V_2(t)=\tfrac12[1-e^{-\alpha t}(\cos\omega_dt+(\alpha/\omega_d)\sin\omega_dt)].
+\end{equation}
+At the first maximum $t=\pi/\omega_d$, the ratio of energy stored in the second capacitor to the initial energy is $[(1+e^{-\alpha\pi/\omega_d})/2]^2$. GitHub Actions actually completed with ngspice 42: 311 raw rows, sampled peak 0.97814731351 versus 0.97815063589 analytically, and maximum voltage discrepancy $3.054\times10^{-5}$ V or less. The input, raw waveform, version, solver log, workflow, original artifact bytes and SHA-256 verification are included. The original workflow was committed at \texttt{c1cbc9475010207646fe722057bf398dc149e508}; \href{https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/48969246061}{run 48969246061}, job 150616025134, artifact 16614257956, retention 90 days. The full runner log was fetched and additionally committed to the same generic branch at \texttt{27195caa6efaa7dddbd50f09d5578a9cad52032f}; its Git blob SHA is recorded in the metadata. Direct raw download of that runner-level log into the local container was unavailable; the original solver log and artifact are included, and the runner log remains in the repository. No private manuscript, device data, or research-specific code was published. No specialist full-device EM simulation or independent physical spin simulation is claimed. This independent generic circuit test verifies the passive charge-transfer principle, not a cryogenic controller's actual recovery ratio.
+
+\subsection{R08 closure matrix and resource-complete interpretation}
+The bounded-spin model and the earlier matched-replica theorem provide attainable ideal unit internal transfer. The actual R07 transmon model has only a transition-specific inversion. The new filter inequalities, passive network and CPW test coupon improve its pre-fabrication specifications, but the losses from the classical driver can overwhelm the entire inverted source exergy. The four geometry roles remain distinct: Gaussian population estimation and fluctuation bounds, periodic $T^3$ spin source, reflection/exchange involution, and closed control/thermal cycle ledger. The coupon is not a literal torus or M\"obius strip. A general non-reflected compact work register, a calibrated reciprocal coupler, exact physical device EM and full-cycle hardware efficiency are not proved by these models.
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.46\linewidth}p{.44\linewidth}}\toprule
+Obligation&Status and precise scope\\\midrule
+Finite bounded Gibbs thermodynamics and global detailed balance&Proved for the specified Hamiltonians and generators\\
+Flux recovery energy identity and loss budget&Proved in series-$RL$ model; numerical ODE checks pass\\
+Three-mode Purcell continuous tolerance&Proved for specified box and additive internal decay assumption\\
+Four-node passive filter and CPW&Numerical refit and 2D electrostatics pass; residual mesh discrepancy retained\\
+Mask-development drawing and GDSII&Three-polygon test coupon only; no foundry DRC or whole-chip layout\\
+External solver&Generic passive RLC actual ngspice run successful, raw artifact verified\\
+Material/geometry extraction, coupler control and wall-plug costs&OPEN; process, device measurements and controller specifications absent\\
+Universal real-device advantage&Refuted as an unconditional claim by R07 comparator; no new real advantage asserted\\\bottomrule
+\end{tabular}\caption{R08 final model-level preflight and remaining physical obligations.}
+\end{table}
+The project therefore remains NOT CLOSED as a fabricated device or universal practical technology. No numerical or theoretical scope has been silently extended to cover omitted measurements.

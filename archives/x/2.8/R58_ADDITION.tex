@@ -1,0 +1,116 @@
+% R58 addition, 19 Nov 2026 KST. All statements conditional on explicitly
+% certified R54 positive-margin mixed local Hamiltonian input.
+\section{R58: Finite-precision rational positive-test compilation with saturated completeness}\label{sec:r58}
+\noindent\textbf{Problem and scope.} R57 requires exact rational weights and exact positive local input effects. Here we separate three additional operations: certifiably approximate noncommuting local matrices, approximate convex weights, and preserve the one-sided QG-3/QG-4 certificate despite the ensuing two-sided errors. This is a conditional polynomial-time rational compiler, not a construction of R54's missing QMA-uniform positive-margin source mixture.
+
+\begin{lemma}[An exactly positive rationalization of an approximate local effect]\label{lem:r58rationalize}
+Let $0\preceq B\preceq\I$ act on at most $k$ qubits, and let $C=C^\dagger$ have rational real and imaginary entries and satisfy $\|C-B\|\le\eta$ for a known rational $\eta\ge0$. Then
+\begin{equation}\label{eq:r58repair}
+ D=\frac{C+\eta\I}{1+2\eta},\qquad
+ 0\preceq D\preceq\I,\qquad
+ \|D-B\|\le\frac{2\eta}{1+2\eta}.
+\end{equation}
+$D$ has rational entries and the same permitted local support as $C$. No commutativity, eigengap or full-Hilbert-space diagonalization is required.
+\end{lemma}
+\begin{proof}
+$-\eta\I\preceq C-B\preceq\eta\I$ implies $0\preceq C+\eta\I\preceq B+2\eta\I\preceq(1+2\eta)\I$. Moreover
+$D-B=(C-B+\eta(\I-2B))/(1+2\eta)$, where both terms in the numerator have norm at most $\eta$. This proves the bound exactly in the local matrix algebra, and tensoring with identity on other sites preserves it.
+\end{proof}
+
+\begin{lemma}[Normalization of approximate probability weights]\label{lem:r58weights}
+Suppose $w_a\ge0$, $\sum_a w_a=1$, and rational $r_a\ge0$ satisfy $\sum_a|r_a-w_a|\le\varepsilon_w$ with $W=\sum_a r_a>0$. Put $p_a=r_a/W$. For arbitrary positive contractions $B_a$ on one common Hilbert space,
+\begin{equation}\label{eq:r58weights}
+ \sum_a|p_a-w_a|\le2\varepsilon_w,\qquad
+ \left\|\sum_a(p_a-w_a)B_a\right\|\le\varepsilon_w.
+\end{equation}
+\end{lemma}
+\begin{proof}
+$\sum_a|r_a-p_a|=|W-1|\le\varepsilon_w$, giving the first inequality. Let $d_a=p_a-w_a$; then $\sum d_a=0$, so $\sum_{d_a>0}d_a=-\sum_{d_a<0}d_a=\frac12\sum|d_a|\le\varepsilon_w$. Positivity and contraction imply $-\varepsilon_w\I\preceq\sum_a d_aB_a\preceq\varepsilon_w\I$, proving the assertion even for noncommuting $B_a$.
+\end{proof}
+
+\begin{theorem}[Exact-rational deterministic finite-precision QG-3/QG-4 compiler]\label{thm:r58compiler}
+Let $0\preceq F\preceq\I$ act on the logical Hilbert space, $V$ be an isometry, and $\mathcal D$ an exact CPTP left inverse to $V$. Write
+\begin{equation}\label{eq:r58targets}
+ C_F=\tfrac3{32}\I+\tfrac12\mathcal D^*(F),\qquad
+ U_F=\tfrac5{32}\I+\tfrac12F.
+\end{equation}
+Suppose the physical $N$-qubit operator $K=\sum_{a=1}^m w_a B_a$ consists of $k$-local positive contractions with $w_a\ge0$, $\sum w_a=1$ and satisfies the \emph{supplied and certified} inequalities
+\begin{equation}\label{eq:r58inputcertificate}
+ K-C_F\succeq\delta\I,\quad V^\dagger KV\preceq U_F,\quad
+ 0<\delta\le\tfrac1{16}.
+\end{equation}
+Assume rational weight approximations $r_a$ and rational Hermitian local approximations $C_a$ are explicitly supplied with the certified error bounds
+\begin{equation}\label{eq:r58precision}
+ \sum_a|r_a-w_a|\le\varepsilon_w\le\frac{\delta}{128},\qquad
+ \|C_a-B_a\|\le\eta\le\frac\delta{256}.
+\end{equation}
+Let $h$ be the number of distinct supports with positive rational approximate weight. There is a deterministic rational arithmetic algorithm that outputs exactly
+\begin{equation}\label{eq:r58M}
+ \boxed{\quad M=\left\lceil\frac{4\max\{h-1,1\}}{\delta}\right\rceil\quad}
+\end{equation}
+\emph{nonzero}, equally weighted $k$-local rational positive contractions $g_1,\ldots,g_M$ on the same allowed supports. Their mean $\widehat K=M^{-1}\sum_j g_j$ satisfies
+\begin{equation}\label{eq:r58guarantee}
+ \boxed{\quad\widehat K-C_F\succeq\frac{203}{320}\delta\I,
+ \qquad V^\dagger\widehat K V\preceq U_F.\quad}
+\end{equation}
+For fixed $k$, the algorithm runs in time polynomial in the listed input size, $N$, $h$, $1/\delta$ and the rational input bit lengths. No promise is made for constructing the certified input $K$ from an arbitrary succinct QMA verifier.
+\end{theorem}
+\begin{proof}
+Apply Lemma~\ref{lem:r58rationalize} to each $C_a$ and Lemma~\ref{lem:r58weights} to the weights. For $p_a=r_a/W$ and the exact rational positive contractions $D_a$ let
+\[
+ K'=\sum_a p_aD_a,\qquad
+ e=\varepsilon_w+\frac{2\eta}{1+2\eta}.
+\]
+The preceding lemmas give $\|K'-K\|\le e\le\delta/64$. Group by equal physical supports, defining a rational weight $p_S$ and the rational positive contraction $D_S=\sum_{a:S_a=S}p_aD_a/p_S$. This grouping changes neither $K'$ nor its locality. Put $q_S=\lfloor Mp_S\rfloor$ and $R=M-\sum_Sq_S$. Then $R$ is an integer with $0\le R\le h-1$, and the downward integer realization
+\[
+ K^-=\frac1M\sum_S q_SD_S
+\]
+satisfies the full-space Loewner bounds
+\begin{equation}\label{eq:r58twosided}
+ -(e+R/M)\I\preceq K^--K\preceq e\I,
+ \qquad \frac RM\le\frac\delta4.
+\end{equation}
+Unlike R57's exact-weight conversion, a positive additive $e\I$ is possible and encoded completeness need not be automatically monotone. Since $U_F\succeq u\I$ for $u=5/32$, choose the \emph{exact rational} damping
+\begin{equation}\label{eq:r58alpha}
+ \alpha=\frac{e}{u+e},\qquad \widehat K=(1-\alpha)K^-.
+\end{equation}
+Then $(1-\alpha)(U_F+e\I)\preceq U_F$, so completeness holds, including when the original inequality in~\eqref{eq:r58inputcertificate} is saturated. Also $0\preceq K^-\preceq\I$, and hence
+\begin{align}
+ \widehat K-C_F
+ &=K^--C_F-\alpha K^-\notag\\
+ &\succeq(\delta-e-R/M-\alpha)\I\notag\\
+ &\succeq\left(1-\tfrac1{64}-\tfrac14-\tfrac1{10}\right)\delta\I
+ =\frac{203}{320}\delta\I,\label{eq:r58margin}
+\end{align}
+where $\alpha\le e/u\le\delta/10$.
+The preliminary list consists of $q_S$ copies of $(1-\alpha)D_S$ and $R$ zero effects. The bound $K^-\succeq(C_F+\delta-e-R/M)\succeq(3/32+\delta-e-R/M)\I\succ0$ guarantees a nonzero retained effect. Let $T$ count nonzero retained copies. Choose a support $S_*$ having $q_{S_*}>0$ and $D_{S_*}\ne0$. Replace its $q_{S_*}$ copies by $q_{S_*}+M-T$ copies of
+\[
+ (1-\alpha)\frac{q_{S_*}}{q_{S_*}+M-T}D_{S_*}.
+\]
+Delete every other zero copy. The new list has exactly $M$ nonzero rational positive contractions, and its average is still $\widehat K$. This construction uses only rational matrix arithmetic, quota flooring and grouping on fixed-size local supports, proving the complexity statement and both operator inequalities.
+\end{proof}
+
+\begin{proposition}[Two-qubit, noncommuting, saturated-completeness rational certificate]\label{prop:r58example}
+On two physical qubits use the logical filter $F=|1\rangle\langle1|$, the encoder $V|x\rangle=|x\rangle|0\rangle$ and partial-trace decoder. Write $P=|1\rangle\langle1|$, $X,Z$ for one-qubit Pauli matrices and
+\begin{align*}
+ B_1&=\tfrac5{32}\I+\tfrac12 P\otimes\I+\tfrac1{64}X\otimes\I,\\
+ B_2&=\tfrac5{32}\I+\tfrac12 P\otimes\I-\tfrac7{768}X\otimes\I+\tfrac1{16}\I\otimes P.
+\end{align*}
+For weights $(7/19,12/19)$, the mixture equals
+\[
+ K=\tfrac5{32}\I+\tfrac12P\otimes\I+\tfrac3{76}\I\otimes P.
+\]
+The effects are positive contractions with respective supports of size one and two, and $[B_1,B_2]\ne0$. The full-state soundness certificate has $\delta=1/16$, and encoded completeness is saturated. Given approximate weights $r_{1,2}=w_{1,2}\pm10^{-5}$ and approximate local matrices $C_1=B_1+10^{-5}Z\otimes\I$, $C_2=B_2+10^{-5}X\otimes Z$, the R58 compiler produces $M=64$ nonzero rational positive effects with floor quotas $(23,40)$ and $R=1$. Its exact rational certified lower margin is
+\begin{equation}\label{eq:r58examplemargin}
+ \delta-e-\frac1{64}-\alpha
+ =\frac{364006689519440617}{7814812563125400000}
+ >\frac{203}{5120}>0.
+\end{equation}
+The output remains noncommuting. All physical and logical positivity statements can be checked by the exact principal minors of rational $4\times4$ and $2\times2$ matrices.
+\end{proposition}
+\begin{proof}
+Both effects lie strictly in the interval $[0,\I]$ by bounding their Pauli perturbations against the respective diagonal baselines. Their commutator is nonzero because the coefficients of $P\otimes\I$ and $X\otimes\I$ are not proportional across the two effects. Weighted cancellation gives the displayed $K$, whence $K-C_F=\I/16+(3/76)\I\otimes P$ and $V^\dagger KV=U_F$. The perturbation norms equal $10^{-5}$ and the weight $\ell_1$ error is $1/50000$, satisfying~\eqref{eq:r58precision}. Exact quota arithmetic gives $(23,40)$; substituting these data into~\eqref{eq:r58alpha} and~\eqref{eq:r58margin} gives~\eqref{eq:r58examplemargin}. The rational-matrix verifier provided with the paper confirms positivity via every principal minor, including the noncommuting output after zero-slot splitting.
+\end{proof}
+
+\subsection{R58 proof interface and four-tool placement}\label{subsec:r58ledger}
+The Gaussian/Chebyshev logical filter $F$ enters only the already-certified source spectral-calculus and decoder maps; $T^3$ or solid-torus incidence and the M\"obius involution merely determine the allowed local support set and transport its labels. Rationalizing local effects changes no support or topology, and it does not create a nonlocal Gaussian term. The output is standard bounded-locality positive Local Hamiltonian data \emph{if and only if} the inputs satisfy the displayed fixed-$k$ and $\delta$ promises. The algorithm does not verify its exponential-dimensional R54 source certificate in polynomial time, derive $F$ from a QMA-hard verifier, or supply a uniform positive-$\delta$ mixture. Those are the exact remaining general-Quantum-PCP handoffs.

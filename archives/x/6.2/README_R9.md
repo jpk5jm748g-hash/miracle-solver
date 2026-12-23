@@ -1,0 +1,8 @@
+# Universal Many-Body Integrated Quantum Electrodynamics — R9
+12 December 2026 (KST). Cumulative English research manuscript, 86 A4 pages, and one-page R9 functional switchable-ring blueprint. Global verdict: NOT CLOSED. This is a mathematical research record, not a fabrication-certified chip or a proof of the unrestricted original problem.
+
+## Reproduction
+- `main.pdf`, `main.tex`, `r6.tex` through `r9.tex`, and included figures/results: cumulative manuscript. Run `pdflatex -interaction=nonstopmode -halt-on-error main.tex` at least twice from this directory, until references stabilize.
+- `blueprint_r9.pdf`, `blueprint_r9_body.tex`, `blueprint_r9_standalone.tex`: R9 optical port blueprint, dimensions and target rates. Build with `pdflatex -interaction=nonstopmode -halt-on-error blueprint_r9_standalone.tex` twice. Earlier `blueprint.pdf` and its source remain the R8 architecture.
+- `verify_r9.py`, `results_r9.json`, `verification_r9.log`, `failed_cutoff_r9.log`, `requirements_r9.txt`: four executed test groups, exact rational Schur-complement and entropy/port certificates plus floating finite-dimensional Lindblad and optical port tests. Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python verify_r9.py` using the listed environment. The failed cutoff check is retained. No external solver used.
+- `STATUS.txt`: current evidence and limitations. `SHA256SUMS.txt`: exact payload checksums; verify with `sha256sum -c SHA256SUMS.txt`. The R8 source/data history is retained, including its original status and checksum list; the latter refers to the original R8 payload (not to revised main/README/STATUS). Previous cumulative PDFs are not duplicated; all prior manuscript sections remain in the latest cumulative paper. No earlier ZIP nested.

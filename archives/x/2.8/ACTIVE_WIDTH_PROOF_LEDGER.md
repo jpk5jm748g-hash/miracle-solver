@@ -1,0 +1,15 @@
+# Active-width Clifford localization — 28 November 2026 KST
+
+## Source contract and provenance
+Reopened the 27 November register-consistency LaTeX and ledger, the 26 November exact-transfer LaTeX, the previous 143-member ZIP, and the published streaming quantum PCP theorem (CCC 2026, Theorem 1.4). This addendum does not alter the frozen R62 authority. Standard Clifford synthesis and the established classical assignment-tester theorem (Ohsaka, ICALP 2025, Theorem 2.6) are mathematical inputs. No new public priority claim is made.
+
+## CLOSED in the stated models
+- Component-resolved binary symplectic reduction: V = E ⊕ rad(V), with independent hyperbolic pairs allocated to each anticommutation component. Explicit signed Clifford circuit, polynomial runtime, exact preservation of all Pauli relations.
+- For explicit commuting-factor streaming contexts and fixed active width, efficient construction of the selector-local representation, with no global eigenbasis computation and no growth in per-context quantum support. For signed Pauli projectors this is exact; arbitrary rational-complex local projections use a fixed finite rational dictionary with error <= tau.
+- Robust midpoint replacement of a beta fraction of wide contexts: norm error E <= beta/2+(1-beta)tau. All-state coherent recovery and exact affine transfer of the represented G follow from the prior exact-transfer theorem, using the classical PCPP theorem. Constant relative gap >= (b-a)/2-E when positive with constant margin. For target F, QG margins >= 1/32-E/2 on both sides. If F is the R42 filter with thresholds 1/4 and 3/4, and E <= 1/64, the gap is at least 15/64. A discrepancy from a distinct target filter must be added to E.
+- Growing noncommuting example w=1, arbitrarily many active pairs and arbitrarily long contexts: exact source minimum (2-sqrt(2))/4 and output minimum (3-sqrt(2))/8. This is a tractable example, not a QMA-hard family.
+
+## NOT CLOSED
+- The general streaming-QPCP construction is not proved to have bounded active width, or a sufficiently small fraction of wide contexts. The all-X/all-Z long-context example has w=n and no central coordinates. Its rank-one acceptance projector cannot be supported on fewer than n of the original qubits after unitary conjugation. This boundary is limited to the direct representation without ancillary encoding; it is not a no-go theorem for general QPCP.
+- General simultaneous QG-2/3/4 on arbitrary QMA inputs, and the unrestricted fixed-qubit-local constant-energy-density QMA-hard reduction, remain NOT CLOSED. The new theorem is a sufficient condition, not a necessary condition or a proof of general hardness.
+- The code verifies finite binary and matrix calculations and rational repair. It does not implement the asymptotic assignment tester or the full general compiler. No external solver was called. Historical proofs are not independently re-proved or recompiled in this pass. The prior archive and cumulative pages are preserved as documented in the reproduction audit.

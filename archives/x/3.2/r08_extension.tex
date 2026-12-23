@@ -1,0 +1,192 @@
+\section{R08: Global calibrated-power certification and a thermodynamically charged recorder}\label{sec:r08}
+The open constrained optimization of R07 is addressed without replacing the calibrated current by a biased raw readout. We give a global dual enclosure, a sharper feasible point, and an independent full-reset comparison. A second, explicitly larger device accounts for noisy external storage. Its finite-block readout statistics and recording work are exact in the stated collision architecture. Its global optimization is bounded but not solved tightly. This distinction is essential: the previous benchmark does not include an observer's physical recorder. Finite-time information processing and autonomous clocks have separate physical costs \cite{kamijima25,erker17,faist15}. Quantum feedback TURs \cite{honmafb26} do not imply that an arbitrary controller or clock is costless. No priority claim is made.
+
+\subsection{Positive dual envelope for the R07 precision-constrained problem}
+Retain the notation $x,y,e,w$ of R07, with $s=\sin^2x$, $a=\exp(-y)$, $\lambda=\sin^2w$, $k_e=1-3e$, $E=0.02\log((1-2e)/e)$, and $D=p_h-p_c$. Put $N=100$, $\mu=sd$, and $V_N=\Var(\sum_{n=1}^N J_n)$. The normalized cycle time is
+\begin{equation}
+ t=x+y+0.2+4\pi/30+E+(\pi/2-w)/5.
+\end{equation}
+With $Q_m$ the exact memory heat and $c_0=0.005$, let $P=(\mu-Q_m-c_0)/t$. The precision constraint from Theorem~\ref{th:r07cal} is equivalent to
+\begin{equation}
+ g=\frac{N\mu^2}{16}-\frac{V_N}{N}-\sigma_{\rm cal}^2\ge0.
+\end{equation}
+The physical domain includes $0\le x\le\pi/2$, $y>0$, $E\le0.2$, $2e+\lambda(1-2e)\le0.02$. In particular $e\le0.01$, $\lambda\le0.02$ and $e\ge(e^{10}+2)^{-1}$. We retain the exact R07 physical time, work and precision conventions; no constraint on reliability is weakened in the feasible witness.
+
+Let $T_{\rm ret}$ denote the 12-state stochastic transition that retains the marked trit, i.e., the $\lambda=1$ transition before applying the refresh mixture. It acts on the joint pair and trit. Let $p_0=\pi\otimes q$ with the stationary pair distribution $\pi$ and fresh thermal trit $q$. The distribution $\nu$ of the pair and previous marked trit in R07 has the convergent positive representation
+\begin{equation}
+ \nu=(1-\lambda)\sum_{j\ge0}\lambda^j p_0 T_{\rm ret}^{j+1}.
+\end{equation}
+Consequently $\nu\ge\nu_{[2]}=(1-\lambda)(p_0T_{\rm ret}+\lambda p_0T_{\rm ret}^2)$ componentwise. Let $A_j$ denote the probability of nonzero modulo-three sum of $j$ physical currents starting from $\pi$ (no initial trit noise). In particular $A_1=s b$ and the formula for $A_2$ in R07 applies. The memory heat satisfies
+\begin{equation}
+ Q_m\ge Q_-:=E k_e(1-\lambda)^2(A_1+\lambda A_2).
+\end{equation}
+For each previous trit $r$ and current $j\pmod3$, define the conditional variance
+\begin{equation}
+ v_{rj}=\sum_{k<l}C^{(r)}_{jk}C^{(r)}_{jl}(f_k^{(r)}-f_l^{(r)})^2\ge0.
+\end{equation}
+This is equal to the bracket in Eq.~\eqref{eq:r07calnoise}. Its nonnegative form avoids cancellation in interval arithmetic. Replacing $\nu$ by $\nu_{[2]}$ defines a lower bound $n_-$ on $\sigma_{\rm cal}^2$. The omitted stationary mass is at most $\lambda^2$; the omitted heat is at most $E k_e(1-\lambda)\lambda^2$. All omitted conditional variances are nonnegative. These are sign bounds, not fitted error terms.
+
+\begin{theorem}[Certified dual domination]\label{th:r08dual}
+For every feasible R07 design with $R_{100}^{\rm cal}\ge16$ and any constant $\gamma\ge0$,
+\begin{equation}\label{eq:r08dual}
+ P\le U_\gamma:=\frac{\mu-Q_--c_0}{t}+\gamma\left(\frac{N\mu^2}{16}-\frac{V_N}{N}-n_-\right).
+\end{equation}
+The upper envelope is valid on the entire physical domain, and its maximum on any containing domain is a global upper bound on the feasible maximum.
+\end{theorem}
+\begin{proof}
+Feasibility gives $P\le P+\gamma g$. Both substitutions replace a subtracted term by a lower bound, with nonnegative coefficients because $t>0$ and $\gamma\ge0$. The resulting envelope is independent of feasibility. Taking its supremum over a relaxation can only increase the upper bound.
+\end{proof}
+We evaluate the conditional inverse without a numerical matrix inverse. Let $t_j=(0,1,-1)_j$, $c=(1-\lambda)k_e$. On zero-sum vectors the channel is $cI+\lambda S_r$, where $(S_r f)_j=f_{j+r}$. The constant term from $q$ vanishes. For $r=0$, $f=t/(c+\lambda)$. For $r=1,2$, $S_r^3=I$ and
+\begin{equation}
+ f=\frac{c^2t-c\lambda S_rt+\lambda^2S_r^2t}{c^3+\lambda^3}.
+\end{equation}
+The denominators are positive on the computational domain; hence this expression is exact and differentiable. The covariance formula uses $V_N/N=v+2C(99-100\ell+\ell^{100})/[100(1-\ell)^2]$, $\ell=a(1-2s)$, from R05.
+
+\subsection{Exhaustive enclosure with directed arithmetic}
+We choose the rational dual multiplier $\gamma=0.0570845$. Its origin is a local multiplier estimate, but the upper bound of Theorem~\ref{th:r08dual} holds for every nonnegative multiplier and does not assume that estimate is exact. The physical $w$ is bounded above by $0.14158$ and $e>0.00004539$. Let $t_0=0.2+4\pi/30+0.02\log98+(\pi/2-0.14158)/5$. For $x<0.1$, $P\le D(0.1)^2/t_0$; for $y<0.1$, $P\le D(e^{0.1}-1)/(2t_0)$ by the exact current formula; and for $y>8$, $P\le D/8$. Each is smaller than $0.03442470$, as independently enclosed by \texttt{audit\_dual\_r08.py}. Thus these tails cannot improve the known feasible point. The remaining domain is contained in the rectangular relaxation
+\begin{equation}
+ [0.1,1.6]\times[0.1,8]\times[0.00004539,0.01]\times[0,0.14158].
+\end{equation}
+The same box with $w=0$ covers the full-refresh R06 comparison, with the identical calibration and cycle conventions. The relaxation includes points that violate the blank-error bound and extends $x$ beyond $\pi/2$; these are permitted only in the upper-envelope calculation, never in a witness.
+
+The C++ certificate uses interval first derivatives of Eq.~\eqref{eq:r08dual}. It covers the full box by recursive binary subdivisions. A box can be removed if its outward-rounded value upper bound is less than the target, or if the centered first-order mean-value enclosure is less than the target. It can also be removed if a derivative is strictly positive throughout the box and the box does not touch the global upper boundary in that coordinate, or strictly negative and it does not touch the global lower boundary. Such a box contains no global maximizer of the differentiable envelope on the rectangle. The latter removal is for maximizing the relaxed envelope, not for maximizing the constrained objective directly. Compactness guarantees a maximizer; therefore termination with an empty queue proves that the relaxed maximum is below the target. The two complete subdivision trees have 21,873 and 3,717 nodes, respectively.
+
+The implementation uses binary64 arithmetic, round-to-nearest and outward expansion by \texttt{nextafter} after each elementary arithmetic operation, with contraction and fast-math disabled. Elementary transcendental functions are not delegated to uncertified library implementations: sine and cosine are enclosed by alternating Taylor sums at interval endpoints, with remainder at most $10^{-27}$ for arguments in $[0,1.61]$; their monotonicity and the possible sine maximum at $\pi/2$ determine interval ranges. For $0\le y\le8.01$, use the positive Taylor expansion for $e^{y/16}$ through order 22 with tail at most $10^{-25}$ and take the reciprocal sixteenth power. For logarithms, exact binary exponent extraction reduces to $z\in[1,2]$, followed by 24 terms of the $2\operatorname{artanh}((z-1)/(z+1))$ series with absolute tail at most $10^{-22}$. These remainder inequalities are independently checked by rational factorial and geometric bounds. Binary64 constants representing nonbinary decimal inputs are enclosed outward; the reported decimal target is rounded down before comparison. The code assumes IEEE-754 binary64 operations with the specified compiler flags; it is not a machine-checked proof of the compiler or hardware.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrr}\toprule
+Complete certificate & Partial refresh & Full refresh\\\midrule
+Total boxes & 21873 & 3717\\
+Direct value cuts & 2202 & 396\\
+Derivative cuts & 7458 & 1142\\
+Mean-value cuts & 1277 & 321\\
+Maximum active queue &30&20\\
+Certified upper &0.0344347500&0.0344300000\\\bottomrule
+\end{tabular}
+\caption{Completed local dual certificates. All times and powers are normalized. Leaf count equals $(n+1)/2$ in each binary tree. The previous attempt at a tighter target was interrupted and is preserved in the log, not counted as a success.}
+\end{table}
+
+The rational witness $(x,y,e,w)=(1.51235778,3.05091294,0.0086387184,0.01590606)$ is verified with 45-decimal interval arithmetic and a positive 14-term renewal series. In particular its precision exceeds $16.0000000201$, its blank-error probability is less than $0.01752605$, and its power exceeds $0.03443468395$. Together,
+\begin{equation}\label{eq:r08global}
+ \boxed{0.03443468395<P_{\max}^{\rm cal}<0.03443475000}.
+\end{equation}
+The width is $6.605\times10^{-8}$. The lower bound exceeds the full-refresh upper bound $0.03443000$ by more than $4.68\times10^{-6}$. This proves genuine improvement for the same calibrated objective and corrects the unresolved comparison of R07. It does not give an exact optimizer or uniqueness. A 200-point independent 12-state matrix diagnostic reproduced the dual envelope within the computed point intervals, with zero outside-interval residual in ordinary double precision. The complete interval proof, rather than these samples, provides the global certificate.
+
+\subsection{Finite-temperature recorder and exact two-layer calibration}
+We now enlarge the device to store all marked trits $R_0,\ldots,R_N$ in $N+1$ reusable three-level registers. The recorder is independent of the engine and each blank has thermal law $q^{(u)}=(1-2u,u,u)$, gap $E_r=0.02\log((1-2u)/u)$, $0<u\le0.05$, $E_r\le0.2$. Choose one copy control cap $10/t_u$, and $N+1$ independent reset channels of cap $5/t_u$ each, with fresh Gibbs partners supplied explicitly. These are model design choices, not inferred hardware specifications. The selected unitary copy is
+\begin{equation}
+ |r,b\rangle\longmapsto |r,b+r\bmod3\rangle.
+\end{equation}
+It leaves the diagonal control state and its existing pair correlations unchanged. It is inserted after marking and dephasing and before refresh. Each output label $K_n$ obeys $\Pr(K_n=k\mid R_n=r)=D^{(u)}_{rk}$, where $D^{(u)}=(1-3u)I+u\mathbf1\mathbf1^T$. Fresh blanks are mutually independent and independent of the entire latent path. Thus, conditional on the true marked path, all $K_n$ are independent. No pure-state blank is assumed. The current estimator before storage is $F_{rs}=f_s^{(r)}$. Define
+\begin{equation}\label{eq:r08G}
+ G=(D^{(u)})^{-1}F(D^{(u)})^{-T},\qquad
+ \widehat J_N^{\rm rec}=\sum_{n=1}^NG_{K_{n-1},K_n}.
+\end{equation}
+The inverse exists for $u<1/3$; explicitly $(D^{(u)})^{-1}=(I-u\mathbf1\mathbf1^T)/(1-3u)$.
+
+\begin{theorem}[Exact recorder precision with shared-label covariance]\label{th:r08rec}
+Define
+\begin{align}
+ B_{rs}&=\sum_{i,j}D_{ri}D_{sj}G_{ij}^2-F_{rs}^2,\\
+ H_{rst}&=\sum_jD_{sj}(DG)_{rj}(GD^T)_{jt}-F_{rs}F_{st}.
+\end{align}
+Let $p_2$ and $p_3$ denote the stationary two- and three-label distributions of the true marked trits. Then
+\begin{align}
+ \E\widehat J_N^{\rm rec}&=N\mu,\\
+ \Var(\widehat J_N^{\rm rec})&=V_N+N\sigma_{\rm cal}^2+N\sum_{rs}p_2(r,s)B_{rs}\\
+ &\hspace{1.5em}+2(N-1)\sum_{rst}p_3(r,s,t)H_{rst}.\label{eq:r08recvar}
+\end{align}
+The net added recorder variance is nonnegative even when some adjacent covariance terms are negative.
+\end{theorem}
+\begin{proof}
+Condition on the entire true marked path. Equation~\eqref{eq:r08G} gives $\E(G_{K_{n-1},K_n}\mid R)=F_{R_{n-1},R_n}$, since $DGD^T=F$. Its conditional variance is $B$, and adjacent terms have conditional covariance $H$ by first conditioning on their shared noisy label. Terms with disjoint noisy indices are independent given $R$. Summing conditional variances and covariances and taking the expectation gives the last two terms in Eq.~\eqref{eq:r08recvar}. Their sum is the expectation of a conditional variance, hence nonnegative. The remaining variance is exactly that of the R07 estimator, by the law of total variance. Its mean and variance are given by Theorem~\ref{th:r07cal}. This proves the result without assuming independent currents or independent estimated increments.
+\end{proof}
+
+The label probabilities are computed by a marked transition kernel $P^{(r)}$ on the 12 joint states. If $\varpi$ is stationary and $\mathbf1$ is the all-ones column, $p_1(r)=\varpi P^{(r)}\mathbf1$, $p_2(r,s)=\varpi P^{(r)}P^{(s)}\mathbf1$ and $p_3(r,s,t)=\varpi P^{(r)}P^{(s)}P^{(t)}\mathbf1$. The sum of all $P^{(r)}$ is the R07 stochastic transition. The positive renewal series encloses each component of $\varpi$ with tail $\lambda^{14}$. This avoids an unverified stationary numerical solve in the feasible certificate.
+
+\subsection{Physical recording work and finite-time reset}
+\begin{theorem}[Explicit finite mixed-blank recorder ledger]\label{th:r08ledger}
+With fixed record gap $E_r$ and the controlled-add copy above, the mean work supplied to each recorder and the subsequent heat deposited in its matching Gibbs partner are both
+\begin{equation}
+ Q_r=E_r(1-3u)\Pr(R\ne0).
+\end{equation}
+At every block end all record registers can be restored exactly to their original product Gibbs state, independently of the remaining working registers, by simultaneous full SWAPs with fresh independent matched cells. The reset time at each cap $5/t_u$ is $\pi t_u/10$; the ideal copy time at cap $10/t_u$ is $2\pi t_u/30$. The consumed partner cells carry the previous correlations and energy; they are not free reusable reservoirs.
+\end{theorem}
+\begin{proof}
+For $r=0$ the copy leaves the blank law unchanged. For $r\ne0$ the probability of its ground state becomes $u$ rather than $1-2u$, so the energy increase is exactly $E_r(1-3u)$. The source energy does not change, and the control is diagonal-preserving, so the work supplied by the switched Hamiltonian at endpoints of zero interaction equals the mean energy increase. A full SWAP with a fresh matched cell commutes with their sum Hamiltonian. It restores the target Gibbs state and transfers its energy change and all correlations to the partner. Product independent incoming cells produce product independent returned registers even for correlated input records. The SWAP Hamiltonian $\hbar h S$ implements the gate up to global phase at $\pi/(2h)$. The controlled-add operator has eigenvalues among $1,e^{\pm2\pi i/3}$; a Hermitian logarithm with operator norm $2\pi/3$ implements the entire gate, including relative control phases, within time $2\pi/(3h)$. In an interaction picture of the fixed bare Hamiltonian, the norm of the control is preserved by the conjugating free evolution. This construction presupposes the stated independently addressable controls, not an arbitrary device. Parallel resets consume $N+1$ simultaneous contact resources. No work is double counted at reset.
+\end{proof}
+
+The block has $N+1$ stationary cycles, including one charged previous-label cycle $R_0$. Nonstationary preparation is a separate startup resource. We charge copy time for each cycle and simultaneous reset time at the end, without hiding them in the previous overhead:
+\begin{equation}\label{eq:r08block}
+ T_B=(N+1)(t+2\pi/30)+\pi/10,\quad
+ W_B=(N+1)(\mu-Q_m-Q_r-c_0),\quad P_B=W_B/T_B.
+\end{equation}
+The final classical output port is read before reset; ideal access to its diagonal distribution is specified, not a demonstrated electrical transducer. If a receiver stores the result, the receiver is an additional physical resource. The energy and time of physical readout, transfer, a self-contained clock and nonstationary startup remain additional budgets.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{blueprint_r08.pdf}
+\caption{R08 normalized physical recorder blueprint. The four mathematical tools apply to distinct fluctuation, phase, reversal and cycle structures; they are not four additional physical energy sources. The record and reservoir ports are explicit.}
+\end{figure}
+
+\subsection{Certified recorder benchmark and global exclusion bound}
+The rational design $(x,y,e,w,u)=(1.52993388,3.47462078,0.00649536,0.00884199,0.00657266)$ satisfies the error and both gap caps. A 45-decimal interval calculation verifies the full two-layer covariance and block energy ledger. Values below are rounded for display; the JSON retains the complete intervals.
+\begin{table}[H]\centering\small
+\begin{tabular}{lr}\toprule
+Quantity & Value\\\midrule
+Internal gap $E/E_0$ &0.10047183\\
+Recorder gap $E_r/E_0$ &0.10023208\\
+Internal memory heat per cycle &0.03961866\\
+Recorder work/heat per copy &0.04002422\\
+Physical current variance ($N=100$)&32.29980099\\
+Added internal calibration variance &2.15635625\\
+Added recorder variance (all covariance included)&2.27520425\\
+Recorded precision &16.00115217\\
+Block time $T_B/t_u$&631.13348369\\
+Block net work $W_B/E_0$&15.93693769\\
+Block net power $P_B/(E_0/t_u)$&0.02525129485\\\bottomrule
+\end{tabular}
+\caption{Certified feasible model point, not the exact global optimizer of the enlarged recorder architecture. It is not a hardware measurement.}
+\end{table}
+
+\begin{proposition}[Global recorder exclusion bound]\label{prop:r08extupper}
+For the above recorder family, with $u\le0.05$, $N=100$ and recorded precision at least 16, the global maximum is less than $0.03138665$ in normalized units.
+\end{proposition}
+\begin{proof}
+By Theorem~\ref{th:r08rec} the internal calibrated precision is at least as large as the recorded precision, hence Eq.~\eqref{eq:r08global} bounds internal power. The refresh event of probability $1-\lambda$ gives a blank law independent of the subsequent physical current. It yields $\Pr(R\ne0)\ge(1-\lambda)(2e+k_e A_1)\ge0.98\cdot0.97 A_1$. Since $0<u\le0.05$, $E_r(1-3u)\ge0.02(0.85)\log18$. From $b=B-D(D-d)/(1+a)$, $B=p_h+p_c-2p_hp_c$, $0<d\le D$, and $B-D^2/(1+a)>0$, one has $b/d\ge B/D$. It follows that $Q_r\ge\kappa\mu$, where $\kappa=0.02(0.85)\log18(0.98)(0.97)B/D>0.07354020$. For positive net output, $\mu\ge\mu-Q_m-c_0$; hence $P_B\le(1-\kappa)P\, t/(t+2\pi/30+\pi/(10(N+1)))$. Any contender with $P_B>0.02525129$ must have $y<D/0.02525129$ since $W_B/(N+1)\le D$ and $T_B/(N+1)\ge y$. Then $t\le t_{\rm max}=\pi/2+D/0.02525129+0.2+4\pi/30+0.2+\pi/10$. Evaluating the increasing ratio at $t_{\rm max}$ and $P<0.03443475$ gives the asserted ceiling by the outward-rounded calculation in \texttt{audit\_recorder\_bound\_r08.py}. Designs below the feasible lower bound already satisfy the ceiling.
+\end{proof}
+Therefore $0.02525129<P_{B,\max}<0.03138665$. This analytic upper bound is deliberately conservative; tightening it requires optimization of the new five-variable family, rather than reusing the old four-variable optimum as a claim of full-device performance.
+
+\subsection{Controller and export resource budget; exact endpoint ledger}
+A real external controller cannot be characterized by the Hamiltonian norm cap alone. Let $W_{\rm aux}$ be the extra work draw per block from all unmodeled clock, irreversible readout, output transfer and amortized initialization/reset channels; let $t_{\rm aux}\ge0$ be their extra nonoverlapped time. If the implemented gates and probability law stay as specified, the power with these charged resources is exactly
+\begin{equation}
+ P_{\rm all}=\frac{W_B-W_{\rm aux}}{T_B+t_{\rm aux}}.
+\end{equation}
+For any target $P_0\ge0$ the necessary-and-sufficient budget within this additive-cost description is
+\begin{equation}\label{eq:r08margin}
+ W_{\rm aux}+P_0t_{\rm aux}\le W_B-P_0T_B.
+\end{equation}
+At $P_0=0.02$ the certified feasible point has a margin above $3.31426801 E_0$. Positive output requires $W_{\rm aux}<W_B$. This is an engineering acceptance boundary, not an assumption that arbitrary electronics meet it. Any feedback that changes the gate law requires recomputing the transition instrument and its variance.
+
+For an exact microscopic endpoint accounting, include all reservoirs, recorder, working system and controller as a finite composite $A$. Its external work source supplies $W_{\rm in}=\Delta E_A$ when the interactions vanish at endpoints and no other energy ports exist. For initially product subsystems and global unitary evolution, $\sum_j\Delta S_j=I(A_1:\cdots:A_m)_{\rm final}$ in dimensionless entropy units. With any reference inverse temperature $\beta_0>0$, this gives the identity
+\begin{equation}
+ W_{\rm in}=\sum_j\Delta F_{\beta_0,j}+\beta_0^{-1}I(A_1:\cdots:A_m)_{\rm final}.
+\end{equation}
+For initially correlated states replace the final total correlation by its change. A battery with nonnegligible entropy change must be counted as a free-energy resource, not pure work. If all finite reservoirs and controller return to their original states and all correlations are restored, no net energy can be extracted. An exported record is an unreturned resource unless physically restored. A known deterministic function of records may be computed by reversible logic with ancillas returned via uncomputation, but discarding the original records incurs their conditional information cost \cite{faist15}; exact pure ancillary initialization cannot be assumed at finite thermal resources. The nine transition counts $n_{rs}$ suffice to evaluate the fixed R07 estimator $\sum n_{rs}F_{rs}$, and analogous recorded counts suffice for $G$. This gives at most $\binom{N+8}{8}$ count patterns. It is not a claim that the entropy of every discarded path can vanish. The controller/clock acceptance budget is thus exact once its implementation is specified; no universal numerical clock cost or arbitrary-hardware optimum follows from a gate norm alone.
+
+\subsection{Four-geometry consistency and reproducibility}
+Gaussian denotes the covariance inner product and noise transport, not a Gaussian assumption about finite trit histories. The two-layer calibration obeys the exact law of total covariance; any subsequent Gaussian readout degradation must be separately convolved and cannot improve Fisher information under parameter-independent noise. The $\mathbb T^3$ phase lift of earlier sections can describe three periodic control phases (exchange, marking, refresh) without imposing a physical compact space or claiming phase periodicity makes dissipation disappear. M\"obius reversal remains the involution on paired path records; the record channel is a parameter-independent postprocessing and contracts the corresponding KL by the log-sum inequality. Solid-torus cycle coordinates organize the periodic schedule and its transverse admissible-state section; all buffer energy fluxes cross explicit reservoir ports. The four mathematical identifications are compatible with, not substitutes for, the finite-dimensional Hamiltonian and stochastic instrument.
+
+The baseline R07 manifest passed all 75 hashes. New floating diagnostics include 200 independent envelope point comparisons, 60 conditional four-label exhaustive cases (81 noisy paths per case), and 60 explicit 9-dimensional controlled-copy matrix cases. Maximum conditional enumeration residual was $1.14\times10^{-13}$; maximum controlled-copy residual was $1.12\times10^{-16}$. Two independent completed global dual computations use binary64 intervals; separate rational checks verify the transcendental remainder bounds, and 45-digit interval calculations verify the two new feasible points. The supplied C++ and Python programs reproduce these claims. The interrupted tighter-ceiling attempt is retained. All computations were local, using no specialized external solver, no new GitHub Actions or Deepnote run, and no paid resources. The R08 work does not establish hardware fabrication, autonomous clock costs or scientific priority. Its main mathematical advance is the certified calibrated-power comparison on the original architecture, plus a charged mixed-blank recorder with exact finite-time covariance and a physical resource budget.
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.48\linewidth}p{.43\linewidth}}\toprule
+Obligation & R08 status\\\midrule
+R07 calibrated constrained optimum & Global value enclosure, width $6.605\times10^{-8}$; exact optimizer not isolated\\
+Full-refresh comparison & CLOSED at the stated target, strict improvement certified\\
+Full-rank external record bank & Explicit finite copy/reset protocol and exact covariance/energy ledger\\
+Recorder precision-constrained maximum & Feasible point and global upper; tight optimum OPEN\\
+Controller/time/receiver ledger & Exact acceptance budget; concrete electronic/autonomous implementation OPEN\\
+Finite isolated resource restoration & Exclusion by first law; no indefinite isolated output\\
+Literature priority and experiment & OPEN\\\bottomrule
+\end{tabular}
+\caption{R08 scope. Earlier proved definitions and restrictions are retained.}
+\end{table}

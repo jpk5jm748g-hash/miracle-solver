@@ -1,0 +1,30 @@
+* Three-junction classical SFQ line -- reference ngspice deck
+* SI model from the manuscript; finite 1 fs input falling edge approximates
+* the ideal square pulse in the interval-certified Python model.
+.param PHI0=2.0678338484619295e-15 ALPHA=3.291059784754533e-16
+.param IC=100u RSH=5 CJ=65.82119569509066f LJ=8.227649461886332p
+.param P0=0.5823642378687435
+.subckt JJ p n
+* Internal voltage is the unwrapped dimensionless phase in radians.
+Bphase 0 phase I=V(p,n)/{ALPHA}
+Cphase phase 0 1 IC={P0}
+Bsuper p n I={IC}*sin(V(phase))
+Rsh p n {RSH}
+Cj p n {CJ} IC=0
+.ends JJ
+Xj1 a 0 JJ
+Xj2 b 0 JJ
+Xj3 c 0 JJ
+L12 a b {LJ} IC=0
+L23 b c {LJ} IC=0
+Ib1 0 a DC 55u
+Ib2 0 b DC 55u
+Ib3 0 c DC 55u
+Itrig 0 a PWL(0 230u 1.3164239139018132p 230u 1.3174239139018132p 0 40p 0)
+.tran 0.005p 40p 0 0.005p UIC
+.control
+run
+wrdata jtl_optimized.dat time v(a) v(b) v(c)
+quit
+.endc
+.end

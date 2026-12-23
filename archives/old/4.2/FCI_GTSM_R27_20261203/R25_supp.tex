@@ -1,0 +1,65 @@
+\section{R25 supplementary certificates and growing-patch proof}
+\subsection{Exact character frames and symmetry reduction}
+The occupation basis is enumerated at $L_x=3,L_y=5,N=5$ with all $\binom{30}{5}$ binary configurations in increasing integer order. The matrix $A=2H$ has Gaussian-integer entries. Every hop is generated with the CAR parity of the occupied indices strictly between its endpoints; the on-site and bond density coefficients are doubled. Its maximum row sum of absolute real plus imaginary components is 50. The scripts check Hermiticity and signed covariance under the two translations. Both reflection antiunitary identities are verified on the same sparse matrix. Their action on the characters is the one in R24C, so each reflection class has identical spectrum.
+
+For a translation orbit with representative $b$, the stabilizer acts by a sign representation of an odd-order group; this sign must be trivial. The code additionally checks every stabilizer sign. A character contributes one column precisely when it is trivial on the stabilizer. The column has one entry per orbit element, given by its character phase times the signed CAR permutation coefficient. Distinct columns have disjoint supports, and the exact Gram matrix is diagonal with entries the orbit sizes. The orbit-stabilizer equality is checked on every representative. These columns span the character subspace, since any eigenvector of the translations is determined by its representative coefficient on each compatible orbit. In particular no eigenvectors are lost by using the unnormalized basis. The trivial-character calculation is checked independently via the trace of the average signed translation operator.
+
+The trivial-character frame can be made real for the first reflection antiunitary. In orbit coordinates its unitary part is a signed permutation $J$, with $J^2=I$. For a pair $J e_i=s e_j$, use columns $e_i+s e_j$ and $i(e_i-s e_j)$; for a fixed point use $e_i$ or $i e_i$ as required by its sign. This gives an invertible change of columns and a Gaussian-integer antiunitary-fixed frame $V_0$, with real symmetric $C_0=V_0^* A V_0$ and diagonal Gram matrix $G_0$ whose entries lie in $[3,30]$. The exact sign, Gram and covariance identities are checked. All its sparse arithmetic is bounded far below the binary64 integer limit.
+
+\subsection{Rational root-of-unity enclosure and positive-form count}
+For the other representatives, set $s_*=2^{20}$. Use the fifteen character roots of unity, enclosing $\pi$ by Machin's identity $\pi=16\arctan(1/5)-4\arctan(1/239)$ and forty alternating rational terms for each arctangent, with the next-term remainder. The resulting interval lies strictly between $314159265358979323846/10^{20}$ and $314159265358979323847/10^{20}$. At a rational angle using the midpoint, the cosine and sine Taylor sums with thirty terms have remainders bounded by $4^{60}/60!$; the angle error is at most twice the width of the interval for $\pi$. The chosen scaled integer real and imaginary parts, after rounding the rational sums, each differ from the corresponding true component times $s_*$ by strictly less than one. No floating trigonometric values enter this count certificate.
+
+Let $V$ be the true complex character frame, $B$ its integer approximation at scale $s_*$, and $G=V^*V$. Disjoint column supports of size at most 15 imply $\|V\|\le\sqrt{15}<4$ and $\|B/s_*-V\|<8/s_*$. Since $\|A+19I\|\le69$,
+\begin{equation}
+ \|s_*^{-2}B^*(A+19I)B-V^*(A+19I)V\|<5000/s_*.
+\end{equation}
+The sparse products are exactly representable: the bound $15\cdot4\cdot69\,s_*^2<2^{53}$ dominates the absolute component sums. Set $C=B^*(A+19I)B$; in the exceptional $(1,1)$ block only, add the positive rank-one dyadic update $uu^*/s_*^2$ generated from a numerical proposal and rounded to Gaussian integers. Its role is only to establish a rigorous upper bound of one on the number of low levels. Cholesky proposes a lower triangular witness, which is rounded to the Gaussian-integer matrix $L$ at scale $s_*$. The actual certificate is the exact maximum absolute component row-sum bound for $LL^*-(C+uu^*)$, divided by $s_*^2$. In non-exceptional blocks use $u=0$. In the trivial-character real calculation $C=s_*^2(C_0+19G_0)$, with no character error or rank-one update.
+
+For reproducibility the implementation uses ordinary binary64 real or complex GEMM on integer operands; this is exact for the verified bounds. Each squared row norm is accumulated with bounded integer blocks, and the maximum row squared norm plus the maximum target component and maximum rank-one component bound is strictly below $2^{53}$. Cauchy--Schwarz bounds the absolute sum of products in each real or imaginary component of an ordinary complex dot product by the maximum squared row norm. Thus the integer multiplications, partial sums and subsequent target subtractions used by these standard GEMM kernels are exactly representable. The row-sum reduction is then performed in integer arithmetic with checked overflow bounds. The reduced-memory variant computes the lower block triangle and adds the reflected column sums; Cholesky has a zero upper triangle, so truncating its columns at the end of the current block is exact. The row-sum bound dominates the Hermitian operator norm. Cholesky success alone is not used as evidence of positive definiteness. The executed JSON records the exact numerators, scales and bounds; the rational post-check independently verifies their strict margins.
+
+Consequently for each representative,
+\begin{equation}
+ V^*(2H+96/5)V+R_k\ \ge\ (g_{\min}/5-r_k-e_k)I>0,
+\end{equation}
+where $r_k$ is the Gram residual, $e_k=5000/s_*$ for nontrivial characters and zero otherwise, $R_k=uu^*/s_*^2$ only in the exceptional class, and $g_{\min}$ is the least Gram entry. Indeed $96/5-19=1/5$. For the real trivial-character computation the exact residual is $75711131691/1099511627776$ and $g_{\min}=3$. The five nontrivial residual numerators at scale $s_*^2$ are, in the order $(0,1),(0,2),(1,0),(1,1),(1,2)$,
+\begin{equation*}
+ 106288465753,\ 106099580925,\ 106174679624,\
+ 111119586606,\ 106329557204.
+\end{equation*}
+Their least Gram entries are $15,15,3,15,15$. All six margins are strictly positive. Positivity of the updated form implies that the dimension of a nonpositive subspace of the unupdated form cannot exceed the update rank: otherwise it intersects the kernel of the update. The congruence by $V$ preserves inertia. Weighting by the reflection multiplicities gives an upper count of four, including any hypothetical eigenvalues exactly at the cut. This justifies the strict fifth-eigenvalue inequality without assuming completeness of Ritz vectors.
+
+\subsection{Independent exact residual and local transition}
+An independent sparse trial calculation proposes a vector in the $(1,1)$ block. The actual certificate rounds its full CAR coordinates at scale $2^{40}$ and applies the unnormalized projectors $3I-\sum_{j=0}^2T_x^j$ and $5I-\sum_{j=0}^4T_y^j$. Each translation sum annihilates the resulting Gaussian-integer vector exactly. Its squared norm is $272008309413371872371870240$. The relative squared residual at $E_*=-9942361431/10^9$ is
+\begin{equation*}
+ \frac{388893519669389773618981}{188894659314841578036021000000000000000000}<10^{-12}.
+\end{equation*}
+All signed sparse products have row bound 50 and maximum witness component 1748562133425, so they fit safely in signed 64-bit integer arithmetic; final squared sums and fractions use arbitrary-precision integers. The nontrivial-character invariant subspace contains an exact eigenvalue within $10^{-6}$ of $E_*$. Its reflection orbit has four distinct characters. This reproduces the R24 lower count without relying on the previous numerical proposal.
+
+For the normalized witness $v$ and the double-antiunitary partner $w$, direct integer dot products give
+\begin{align*}
+ \langle v,w\rangle&=-445219357469/2014876366024976832384224,\\
+ \langle v,n_{0,0,0}w\rangle&=2515144856171696518653307/18133887294224791491458016.
+\end{align*}
+These quantities are real in the executed certificate. The double antiunitary is unitary and preserves the Hamiltonian, so both residuals obey the same bound. For $P=\mathbf1_{(-\infty,-9.8]}(H)$ the norm of the normalized projection error is at most $\sqrt{2}\,10^{-6}/(-9.8-E_*)<10^{-5}$. The norm inequality in R25C is consequently bounded below by the absolute transition minus the absolute overlap minus $4\cdot10^{-5}$, namely
+\begin{equation*}
+ \frac{3928780469806125863713168249}{28334198897226236705403150000}>0.1386.
+\end{equation*}
+The exact ground-count theorem, rather than an approximate diagonalization, identifies this window with the four-dimensional ground space. The optional finite Gibbs trace norm bound uses the gap $>1/3$ and the exact positive Taylor partial sum $\sum_{j=0}^{60}20^j/j!<e^{20}$ in the rational post-check.
+
+\subsection{Uniform constants for the growing-rank patch}
+In the R24 construction fix $C=12(16+4\sigma)$, $J=\lceil C\rceil$, $a=2J+5$, $S_0=9a+6$, $B_0=16a+12$, $R_0=C+4S_0+32B_0+3$. For any integer $k\ge1$ and $0<\varepsilon\le1$ take $n=ak$, $s=\varepsilon/(4k)$, $S=9n+6$, $B=2S-2n$, $R=C+4S+32B/\varepsilon+1$. Then $S\le S_0k$, $B\le B_0k$, $R+2\le R_0 k/\varepsilon$. These algebraic bounds and the R24 min--max argument do not require $k$ to be fixed. The total charge is unchanged, and the assumption $M\ge24S$ still guarantees the canonical charge-exchange estimates. The $k$ independently switchable single-occupancy sites have $2^k$ orbital configurations and energy excess at most $ks+\varepsilon/2<\varepsilon$.
+
+Let $\ell_+(x)=\max(0,\log x)$. The Gaussian product bound of R24 gives
+\begin{align*}
+ -\log p\le{}&2ak\left[\ell_+(4\sigma\sqrt{2\pi})+\log k+\log(1/\varepsilon)+\frac{(J+5)^2}{2\sigma^2}\right]\\
+ &+B_0k\left[\ell_+(\sigma\sqrt{2\pi})+\frac{R_0^2k^2}{2\sigma^2\varepsilon^2}\right].
+\end{align*}
+Using $\log k\le k^2$ and $\log(1/\varepsilon)\le\varepsilon^{-2}$ gives $-\log p\le D_\sigma k^3/\varepsilon^2$, with the explicit positive constant
+\begin{align*}
+ D_\sigma={}&1+2a\left[2+\ell_+(4\sigma\sqrt{2\pi})+\frac{(J+5)^2}{2\sigma^2}\right]\\
+ &+B_0\left[\ell_+(\sigma\sqrt{2\pi})+\frac{R_0^2}{2\sigma^2}\right].
+\end{align*}
+For the $k,\varepsilon$ of R25D, eventually $M\ge24S$ and at least $cM/k$ interior disjoint rectangles of size $(3ak+2)\times3$ fit, even after excluding a bounded number intersecting the defect. The R24 moderate-count bound and independent rectangle failures give the summable failure bound of the theorem. One may take $c_\sigma=(\log2)(2D_\sigma)^{-1/3}/2$. This derivation is analytic; the eighty rational test cases in the post-check are implementation checks of the finite scaling inequalities, not a Monte Carlo proof of the Gaussian event. Constants are deliberately conservative and are not practical crossover predictions.
+
+\subsection{Execution and limitations}
+The 199-entry input manifest of R24 was verified before revision. The zero-character integer congruence, independent sparse witness, five nontrivial representative calculations and exact rational aggregation were executed locally. An initial multi-sector execution exhausted memory after the first successful nontrivial block. The first block's completed result was retained; the remaining four ran in independent reduced-memory processes and passed. Both implementations and their logs are retained. The complete 15-block conclusion follows from the six positive-form certificates and exact reflection equivalences, not from a full dense $142506\times142506$ diagonalization. No new professional external solver was required; NumPy/SciPy proposed factors and standard exact integer and rational checks verified the certificates. There is no claimed new GitHub execution, repository modification, external peer review or experiment. Older certificates and source files are preserved, but not all older programs were rerun during R25. The thermodynamic clean FCI, mobility-selected disordered sector, fractional transport and edge theorem remain unproved.

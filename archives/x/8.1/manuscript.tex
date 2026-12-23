@@ -1,0 +1,766 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,bm,booktabs,tabularx,array,graphicx,microtype}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\pagestyle{fancy}\fancyhf{}\lhead{Four-Geometry Quantum Emitters}\rhead{R11 \textbar\ 14 Dec 2026}\cfoot{\thepage}\setlength{\headheight}{15pt}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\D}{\mathcal{D}}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\ee}{\mathrm{e}}
+\newcommand{\abs}[1]{\lvert#1\rvert}
+\newcommand{\norm}[1]{\lVert#1\rVert}
+\newcommand{\ket}[1]{\lvert#1\rangle}
+\newcommand{\bra}[1]{\langle#1\rvert}
+\title{\textbf{Universal Solid-State Quantum Emitters and Wafer-Scale Quantum Photonic Integration}\\[5pt]\large Robust Model Bounds, Multiscale Error Certificates and Four-Geometry Methods}
+\author{Han Jae Jun\\Chungnam National University, Republic of Korea}
+\date{14 December 2026}
+\hypersetup{pdftitle={Universal Solid-State Quantum Emitters and Wafer-Scale Quantum Photonic Integration},pdfauthor={Han Jae Jun},pdfsubject={Research version R11: minimum exchange time, exact all-size selector, attenuating finite coupler}}\begin{document}
+\maketitle
+\begin{abstract}
+We construct a common multiscale interface for quantum emitters in GaN, AlN, hexagonal boron nitride, WSe$_2$, SiC, diamond and semiconductor quantum dots, connecting microscopic electronic and vibrational structure to one-excitation quantum electrodynamics, waveguide extraction, source synchronization and wafer-scale yield. Within a specified time-independent Markovian cavity model, we derive the exact port extraction probability including detuning, intrinsic loss and pure dephasing; its globally optimal output coupling is explicit. A finite-dimensional Lyapunov formula gives the conditional photon purity without a bad-cavity approximation on resonance. Exact two-source Hong--Ou--Mandel overlaps, Gaussian spectral-noise averages, control reachability conditions, occupancy and redundancy bounds, and a thermal scaling certificate link individual devices to integrated circuits. We prove that perfect purity, indistinguishability, extraction and yield can coexist in an ideal lossless asymptotic model, while finite cycle time, positive inaccessible loss, dephasing and stochastic defects impose distinct restrictions in the models specified. No universal numerical material-independent optimum is asserted without a resource specification. We further derive exact box-robust extraction, finite-drive counting, bounded open-system perturbation and postselection estimates, non-Markovian coherence truncation, a lossy-periodic Maxwell residual bound, a single-success-Kraus purity tradeoff, correlated-yield concentration and electrothermal stability. Three Deepnote executions check specified synthetic models. Actual material electronic structures, calibrated process covariances and physical device and layout certification remain unresolved. R03 adds finite-clock bounds, non-Markovian full-packet purity and positive-series tail estimates, exact-rational open slab mode brackets, numerical outgoing annular resonances, eight unrelaxed atomistic candidate seeds and a constructive rearrangeable tile network. R04 proves the exact single-Kraus brightness--purity frontier and cross-source overlap, distribution-free sharp yield bounds, and explicit spectral-to-rate certificates. Public GitHub Actions executions use QuTiP, PySCF, Phonopy and Meep; successful reference jobs, failed convergence tests and physical certification are reported separately. R05 establishes exact graph-dependent marginal-only wafer yield, bath-transport continuity, certified finite-difference displacement rules, robust actuator reachability, continuum thermal feedback and the bosonic passive-multiport survival formula. Additional GitHub benchmarks execute open-shell vacancy PBE, non-Markovian QuTiP, three-dimensional modal Meep, FEniCSx thermal finite elements and KLayout mask geometry. Ring passivity and convergence are not certified. R06 derives the exact capture-jitter and finite-window photon-state kernel, a local force-residual relaxation certificate, a harmonic nonradiative tail, weighted scattering passivity bounds, a pointwise thermal ceiling and exact statistical sample requirements. R07 introduces an actively gated loading--SWAP--release architecture, exact continuous and sampled bounded-coupling waveform frontiers, a layered thermal stability threshold and conceptual device blueprints. R08 proves unique fixed-clock allocation, exact continuous and sampled heterogeneous common-mode release, finite phase-step feasibility, correlated Gaussian phase overlap, and noisy-herald simultaneous-delivery bounds, adds a checked logical tile and reconciles three candidate identities. R09 supplies the exact number-selective readiness ROC and coherent-probe energy tradeoff, finite-temperature rotated harmonic rate-tail certificates, a coordinate-level two-layer routing abstraction and a sharp disjoint-reserve allocation theorem. R10 establishes an exact constant-exchange revival obstruction and constructive near-CZ sequence, an exact two-revival composite number instrument, a rational loss-aware selector tree optimization and a sharp interval-robust directional-coupler length. R11 minimizes the two-revival exact-return time, separates the noisy flag from final-photon survival, solves all reserve-tree sizes in the high-readiness regime, and derives the exact attenuating robust coupler length. It recovers both completed charged-hBN spin sectors and evaluates a finite-device reference. The result is a mathematical framework with domain-specific guarantees and professional reference calculations, not an experimentally validated universal wafer process.
+\end{abstract}
+\noindent\textbf{Keywords:} solid-state quantum emitters; cavity QED; indistinguishability; heterogeneous integration; wafer yield; photonic integrated circuits; spectral control.
+\section{Scope and optimization contract}
+The engineering target is simultaneous unit single-photon probability, unit conditional photon purity, unit port extraction and unit usable-chip yield. These are not interchangeable observables. We distinguish conditional states from unconditional throughput, probabilities from power efficiency, and a limiting construction from an attainable finite design. Quantum dots, color centers and localized excitons can have different internal dimensions and reservoirs; a common interface is not an assertion of microscopic equivalence. Near-unity conditional indistinguishability has been reported for selected quantum-dot devices \cite{near}; it must not be identified with unit extraction. Previous work established important material examples \cite{gan,aln,hbn,wse,sic,diamond,senellart}, phonon-induced limitations \cite{iles,grange}, and heterogeneous foundry integration \cite{foundry,ln,lt}. We provide constructive analytical synthesis; individual formulas may have equivalents in prior literature and priority is not asserted.
+
+Fix a resource set $\mathcal R$ specifying material and defect species, charge, temperature, bandwidth, allowed field amplitudes, cavity size and loss, clock duration, energy budget, manufacturing distribution and number of control channels. The achievable set consists of tuples $(p_1,I,\eta_{\rm ext},Y,\eta_E,f)$ of single-photon probability, overlap, port extraction, functional yield, energy efficiency and clock rate for admissible controls. We use the componentwise Pareto ordering rather than inventing a universal scalar weight. With no fixed $\mathcal R$ no unique global numerical optimum is defined. All analytic results below explicitly specify their scope. Earlier synthetic examples are distinguished from R04 public reference-material computations; neither is a calibrated device design.
+\section{Microscopic Hamiltonian and projection}
+\subsection{Electronic, nuclear and electromagnetic degrees of freedom}
+In a finite neutral sample (or a specified charge sector with compensating boundary conditions), a nonrelativistic starting Hamiltonian in Coulomb gauge is
+\begin{align}
+H={}&\sum_j\frac{[\bm p_j-q_j\bm A_\perp(\bm r_j)]^2}{2m_j}
++\sum_{j<k}\frac{q_jq_k}{4\pi\epsilon_0\abs{\bm r_j-\bm r_k}}\nonumber\\
+&+\frac12\int\left(\epsilon_0\bm E_\perp^2+\mu_0^{-1}\bm B^2\right)\dd^3r+H_{\rm SO}+H_{\rm ext} .
+\end{align}
+The particle index includes nuclei and electrons, with fermionic antisymmetry for electrons. $H_{\rm SO}$ denotes spin-orbit and other specified relativistic corrections; it is not independently added when already included in a relativistic pseudopotential. The field requires a regulator and appropriate boundary conditions. Coulomb terms contain electron--electron, electron--nucleus and nucleus--nucleus interactions. Effective dielectric screening must be derived by eliminating degrees of freedom rather than counted twice. The diamagnetic term is retained; a multipolar gauge transformation must transform both operators and states before truncation. A naive two-level projection is not exactly gauge invariant in arbitrary strong coupling.
+
+In Born--Oppenheimer coordinates $\bm R=\bm R_0+\bm u$, diagonalize the electronic operator at relaxed nuclear positions. A local optical pair $\ket{g},\ket{e}$ gives $\hbar\omega_0=E_e-E_g>0$ and transition dipole $\bm d=\bra g\sum_jq_j\bm r_j\ket e$. In an electric-dipole and rotating-wave regime, a normalized field mode has one-photon electric amplitude $\bm E_{1c}(\bm r_0)$ and coupling $g=-\bm d\cdot\bm E_{1c}^*/\hbar$, up to phase. For multiple levels the matrix elements replace the scalar. In a homogeneous weakly dispersive dielectric, a mode normalized by $\int\epsilon_r\abs{\bm f_c}^2\dd^3r=1$ has $\bm E_{1c}=\sqrt{\hbar\omega_c/(2\epsilon_0)}\bm f_c$; open/dispersive modes require an appropriate energy normalization or a reservoir formulation. $g$ has units s$^{-1}$. The RWA requires resonant terms slow compared to optical sum frequencies; it is not a uniform proof for ultrastrong coupling.
+\begin{proposition}[Local projection certificate]\label{pr:projection}
+For a self-adjoint block operator $H$ with $P+Q=1$, bounded coupling $PHQ$, and real $z$ at distance at least $d_0>0$ from $\sigma(QHQ)$, every eigenvector at $z$ satisfies
+\begin{equation}
+[PHP+PHQ(z-QHQ)^{-1}QHP]P\psi=zP\psi,
+\quad \norm{Q\psi}\le \frac{\norm{QHP}}{d_0}\norm{P\psi}.
+\end{equation}
+The correction norm is at most $\norm{QHP}^2/d_0$.
+\end{proposition}
+\begin{proof}
+Solve the $Q$-block equation and substitute into the $P$ block. The spectral theorem bounds the resolvent norm by $1/d_0$. Multiply the three operator norms. A continuum or resonant omitted level can invalidate the gap, requiring a larger retained space or a reservoir; this bound does not prove a Markov approximation.
+\end{proof}
+\subsection{Material-specific entry points}
+The common interface needs energy levels, transition dipoles, charge transition energies, electron--phonon matrix elements, optical selection rules and nonradiative channels. Ground-state Kohn--Sham eigenvalue differences are not guaranteed optical gaps. A candidate workflow is converged DFT geometries and defect formation energies, quasiparticle and electron--hole corrections (e.g. GW/BSE where appropriate), excited-state relaxation, and spin-orbit/hyperfine resolution. The exciton matrix in a truncated electron--hole basis has the form
+\begin{equation}
+H^{X}_{vc,v'c'}=(\epsilon_c-\epsilon_v)\delta_{vv'}\delta_{cc'}+K^{eh}_{vc,v'c'},
+\end{equation}
+where $K^{eh}$ contains screened attraction and exchange with conventions fixed by the electronic model. Diagonalization gives an interacting optical state and dipole as a coherent sum of interband matrix elements. Charged defects and strong configuration mixing require many-electron states, not necessarily an exciton basis. For a normalized trial eigenvector of a self-adjoint discretized operator, $\operatorname{dist}(E,\sigma(H))\le\norm{(H-E)\psi}$ follows by spectral resolution; assignment of a specific eigenstate also needs isolation. Basis residuals alone do not certify functional or pseudopotential error.
+\begin{table}[ht]
+\small\centering
+\begin{tabularx}{\linewidth}{@{}lXX@{}}\toprule
+Platform & Retained optical manifold & Missing quantitative input \\\midrule
+GaN & localized defect/inclusion transitions & species identification, charge kinetics, optical noise \\
+AlN & wide-gap defect transitions & transition assignment, charge and phonon matrix elements \\
+hBN & localized color-center states in a layered host & species-dependent charge, surface environment \\
+WSe$_2$ & localized exciton, valley/fine-structure states & localization potential, dielectric screening, valley mixing \\
+SiC & selected vacancy/antisite or other color-center states & polytype, spin/charge, ZPL branching \\
+Diamond & selected NV, SiV or other color-center manifold & strain, spin selection, charge and sidebands \\
+III--V QDs & confined excitons, trions and biexcitons & composition/shape, capture, fine structure \\\bottomrule\end{tabularx}
+\caption{Common electronic interface and material-specific obligations. Representative experimental precedents are Refs.~\cite{gan,aln,hbn,wse,sic,diamond,senellart}. No computed material parameters are claimed.}
+\end{table}
+\section{Four-geometry constructions}
+\subsection{Gaussian tools: basis, smoothing and fluctuations}
+For a finite positive covariance matrix $\Sigma$, the Gaussian convolution operator on $\mathbb R^d$ has Fourier multiplier $\exp(-k^T\Sigma k/2)$. If $F$ has bounded Hessian in operator norm $L$, Taylor's formula with zero-mean Gaussian $Z$ yields $\abs{\mathbb EF(x+Z)-F(x)}\le L\Tr\Sigma/2$. This controls smoothing bias, not a claim that arbitrary defect distributions are Gaussian. Gaussian electronic basis functions may be used with convergence checks. For a circular capture region radius $r$ and centered independent planar placement errors of variance $\sigma^2$ per coordinate, polar integration yields exact placement success $1-\exp[-r^2/(2\sigma^2)]$. To make the failure at most $\varepsilon$, require $r\ge \sigma\sqrt{2\log(1/\varepsilon)}$.
+\subsection{Torus and actual reciprocal periodicity}
+If lattice translations form $\Lambda\subset\mathbb R^3$, Bloch phases depend on $k$ modulo the reciprocal lattice $\Lambda^*$, so the Brillouin zone is the quotient $\mathbb R^3/\Lambda^*\simeq T^3$. For a monolayer the physical reciprocal torus is $T^2$; a periodic-vacuum supercell is computational, and its vacuum-height and Coulomb-image errors must be checked. A localized defect breaks primitive translational symmetry; supercells approximate an isolated defect only after finite-size convergence. For a periodic $d$-dimensional emitter array, a translation-invariant convolution matrix $K_{ij}=k(i-j)$ is diagonalized by finite Fourier characters. Substitution of a character gives $\lambda_q=\sum_r k(r)\ee^{-iq\cdot r}$. This gives exact collective linear-mode rates on an ideal cyclic grid. Actual open wafer boundaries and disorder are not periodic; writing $K=K_0+E$ for Hermitian matrices bounds eigenvalue shifts by $\norm E$ via the min--max principle, but does not restore missing translational invariance.
+\subsection{M\"obius: involutions, holonomy, and inversion}
+A unitary involution $J^2=1$ splits a space via $P_\pm=(1\pm J)/2$; $[H,J]=0$ implies invariant sectors. Spin, exchange and polarization symmetries must be checked in the actual Hamiltonian. Spinful time reversal can instead square to $-1$ and is antiunitary; it is not this involution. A genuine twisted real line bundle around a ring has antiperiodic sections $u(\theta+2\pi)=-u(\theta)$ with eigenmodes $\ee^{i(m+1/2)\theta}$ in a complex representation, unlike integer modes of the trivial bundle. It requires a physical holonomy implementation, not merely a ring shape. Separately, for a set-indexed device performance $F(S)$, define $c(S)=\sum_{T\subseteq S}(-1)^{|S|-|T|}F(T)$. Then $F(S)=\sum_{T\subseteq S}c(T)$, since the inner alternating sum vanishes except for the full subset. This is exact Boolean M\"obius inversion, useful for crosstalk attribution; it does not assert that high-order terms vanish or that a physical M\"obius strip exists.
+\subsection{Solid torus: resonator geometry}
+A tube with disk cross-section and closed centerline is homeomorphic to $D^2\times S^1$. Maxwell fields obey the specified dielectric interface conditions, and periodic propagation gives the round-trip resonance condition $\beta(\omega)L=2\pi m$ in a scalar single-mode ring. A twisted polarization channel replaces the phase by its physical holonomy eigenphase. For round-trip time $t_r$ and independent power survival factors $s_i,s_e\in(0,1]$, the sampled intracavity power is $(s_is_e)^n$. Define energy-decay rates $\kappa_i=-\log s_i/t_r$ and $\kappa_e=-\log s_e/t_r$. Their sum is exact for sampled exponential decay. A continuous two-port rate description additionally assumes a spectrally isolated mode and negligible memory across the time scale of interest. A full-vector Maxwell design must supply $g$, intrinsic loss, dispersion, parasitic modes and external coupling, rather than infer them from topology.
+\section{Phonons, nonradiative channels and charge}
+Expand the electronic Hamiltonian around relaxed nuclei, $H_{el}(\bm R_0+\bm u)=H_{el}(\bm R_0)+\sum_\ell u_\ell\partial_\ell H_{el}+O(\norm{u}^2)$ when derivatives exist and the Hessian is bounded on the relevant region. Mass-weighted harmonic normal modes give
+\begin{equation}
+H_{ep}=\sum_{mn,\nu}G^{\nu}_{mn}\ket m\bra n(b_\nu+b_\nu^\dagger),\qquad
+G^{\nu}_{mn}=\sum_\ell\sqrt{\frac{\hbar}{2M_\ell\omega_\nu}}e_{\ell\nu}\bra m\partial_\ell H_{el}\ket n .
+\end{equation}
+Here $G$ has energy units; remove exact translation zero modes or handle them separately. Diagonal coupling changes optical phase and creates phonon sidebands; off-diagonal coupling drives relaxation, orbital transitions and possible nonradiative recombination. In weak-coupling long-time continuum limits, Fermi's golden rule yields $\Gamma_{i\to f}=2\pi\abs{V_{fi}}^2\rho_f(E_i)/\hbar$. Single-phonon transitions include $n_B+1$ for emission and $n_B$ for absorption. Multiphonon capture, Auger recombination and spin shelving need their own channels and nonperturbative treatment if weak coupling fails. A golden-rule expression is not a guarantee of an actual material rate.
+\begin{proposition}[Independent-boson coherence]\label{pr:ib}
+For diagonal difference coupling $\hbar\lambda_\nu\ket e\bra e(b_\nu+b_\nu^\dagger)$ to harmonic modes, initially thermal with respect to the ground-state bath Hamiltonian, the magnitude of the normalized optical coherence is
+\begin{equation}
+|C(t)|=\exp\left[-\int_0^\infty\frac{J(\omega)}{\omega^2}(1-\cos\omega t)
+\coth\left(\frac{\hbar\omega}{2k_BT}\right)\dd\omega\right],
+\end{equation}
+with $J(\omega)=\sum_\nu|\lambda_\nu|^2\delta(\omega-\omega_\nu)$ and convergent exponent. If the weight $J(\omega)\coth(\hbar\omega/2k_BT)/\omega^2$ is integrable on a continuum, the long-time coherence magnitude is $Z=\exp[-\int J\coth/\omega^2]$.
+\end{proposition}
+\begin{proof}
+Complete the square for each oscillator, displacing its equilibrium by $\lambda_\nu/\omega_\nu$. The conditional evolution differs from the ground evolution by a phase and a displacement $\alpha_\nu(t)$ with $|\alpha_\nu|^2=2|\lambda_\nu/\omega_\nu|^2(1-\cos\omega_\nu t)$. The thermal expectation of a displacement is $\exp[-|\alpha_\nu|^2(2n_\nu+1)/2]$. Multiply over independent modes and take the convergent limit. The Riemann--Lebesgue lemma proves the stated asymptote only for integrable continuum weight; discrete modes can recur.
+\end{proof}
+This Debye--Waller factor is associated with an ideal independent-boson zero-phonon component; it is not an unconditional extraction bound for a frequency-selective cavity. Cavity reweighting of sidebands and phonon-induced transitions can change the tradeoff \cite{iles,grange}. A Markov rate $\gamma_\phi$ approximates only a specified coherence law; it is not universally equivalent to this non-Markovian correlation.
+
+For equilibrium charge states with grand free energies $F_q-\mu n_q$ and degeneracies absorbed into $F_q$, the desired charge occupation is $p_*=[1+\sum_{q\ne *}\exp(-\beta\Delta F_q)]^{-1}$. Thus $p_*\ge1-\varepsilon$ exactly when the sum is at most $\varepsilon/(1-\varepsilon)$. Finite competing free energies at positive temperature imply $p_*<1$. A nonequilibrium gated device can evade equilibrium statistics, but capture/escape rates, leakage and feedback then require a separate calculation.
+\section{Single-photon observables and finite drive}
+For a pulse, let $p_n$ denote the output photon-number distribution, $\mu=\sum np_n$, and $g^{(2)}=\sum n(n-1)p_n/\mu^2$ for $\mu>0$. The single-photon probability and purity convention are $p_1$ and $1-g^{(2)}$, respectively; the latter alone does not measure determinism. Since $n(n-1)\ge2$ for $n\ge2$ and $n(n-1)\ge n$ there,
+\begin{equation}
+\Pr(n\ge2)\le \frac{\mu^2g^{(2)}}2,\qquad
+p_1\ge\max(0,\mu-\mu^2g^{(2)}).
+\end{equation}
+Both follow by summation. An initially excited two-level emitter evolving under excitation-number-conserving Jaynes--Cummings dynamics, loss to vacuum and number-preserving dephasing has at most one emitted photon if not repumped. Hence $g^{(2)}=0$ for nonzero output regardless of brightness. A weak source with mostly vacuum is a counterexample to equating this metric with unit $p_1$.
+
+An ideal resonant constant-phase optical drive $H_d=\hbar\Omega(t)\sigma_x/2$ gives $p_e=\sin^2(\int\Omega\dd t/2)$ in the closed two-level system. A $\pi$ pulse is sufficient; $|\Omega|\le\Omega_{\max}$ implies duration at least $\pi/\Omega_{\max}$. In a Markov loss model the chance of any emission during a pulse is at most $\gamma_{\rm jump,max}t_p$ by integrating its bounded hazard (for a bounded multilevel jump rate). This is also an upper bound on a re-excitation-associated multiphoton event if that event requires a prior jump during the pulse. For rectangular $\pi$ driving of an unwanted isolated transition detuned by $\delta$ with Rabi rate $\Omega_u$, its excitation probability is at most $\Omega_u^2/(\delta^2+\Omega_u^2)$, from exact two-level rotation. These separate bounds illustrate the need for a window between decay and spectral selectivity, not a uniform guarantee for coupled multilevel emitters.
+
+Electrical driving may use sequential carrier capture or resonant tunneling; related device architectures are discussed in Ref.~\cite{qled}. Electrical gating of an optical drive is a separate operation; gating alone is not an electrically triggered photon. For independent exponential electron/hole capture times of rates $r_e,r_h$, the mean preparation delay is $r_e^{-1}+r_h^{-1}$ and variance $r_e^{-2}+r_h^{-2}$. For two unequal rates the completion probability by $t$ is $1-(r_he^{-r_et}-r_ee^{-r_ht})/(r_h-r_e)$, by convolution; equal rates give $1-(1+rt)e^{-rt}$. Capture may leave which-path information, charge noise and repumping; blockade and reset must be included. No general dominance of optical over electrical drive follows from the two-level model.
+\section{Exact cavity port optimization}\label{sec:cav}
+\subsection{Model and identity}
+Consider the one-excitation subspace $\ket e=\ket{e,0}$, $\ket c=\ket{g,1}$ and the vacuum $\ket0=\ket{g,0}$. Frequencies are angular frequencies, and $g$ is real and positive after a phase choice. In a rotating frame,
+\begin{equation}
+H/\hbar=\Delta\ket e\bra e+g(\ket e\bra c+\ket c\bra e).
+\end{equation}
+Use independent vacuum loss operators $\sqrt\gamma\ket0\bra e$, $\sqrt{\kappa_i}\ket0\bra c$, $\sqrt{\kappa_e}\ket0\bra c$, and pure dephasing $\sqrt{2\gamma_\phi}\ket e\bra e$. The master equation is $\dot\rho=-i[H/\hbar,\rho]+\sum_j\D[L_j]\rho$, with $\D[L]\rho=L\rho L^\dagger-\{L^\dagger L,\rho\}/2$. Initially $\rho=\ket e\bra e$. Assume $\gamma>0$, $\kappa=\kappa_i+\kappa_e>0$, $\gamma_\phi\ge0$. The model assumes a Markov reservoir, no pump after preparation, no background photons and a single cavity mode; it is not a microscopic theorem for every solid-state emitter.
+\begin{theorem}[Exact integrated extraction]\label{th:eta}
+Let $a=(\gamma+\kappa)/2+\gamma_\phi$, $R=2g^2a/(a^2+\Delta^2)$. Then
+\begin{equation}\label{eq:eta}
+\boxed{\eta=\kappa_e\int_0^\infty p_c(t)\dd t=\frac{\kappa_e R}{\gamma\kappa+(\gamma+\kappa)R}.}
+\end{equation}
+The entire probability ledger is $\gamma\int p_e+\kappa_i\int p_c+\eta=1$.
+\end{theorem}
+\begin{proof}
+Writing $p_e=\rho_{ee}$, $p_c=\rho_{cc}$ and $z=\rho_{ec}$, the equations are
+\begin{align}
+\dot p_e&=-\gamma p_e-2g\operatorname{Im}z,&\dot p_c&=-\kappa p_c+2g\operatorname{Im}z,\\
+\dot z&=-(a+i\Delta)z+ig(p_e-p_c).
+\end{align}
+The survival $S=p_e+p_c$ obeys $\dot S=-\gamma p_e-\kappa p_c\le-\min(\gamma,\kappa)S$. Thus the excited block tends to zero exponentially and all integrals converge (positivity bounds $|z|\le S/2$). Set $U=\int p_e$, $V=\int p_c$, $Z_c=\int z$. Integration gives $\gamma U+\kappa V=1$ and $(a+i\Delta)Z_c=ig(U-V)$. Hence $\kappa V=2g\operatorname{Im}Z_c=R(U-V)$. Solve the two linear equations and multiply $V$ by $\kappa_e$. The probability ledger follows from $\kappa=\kappa_i+\kappa_e$.
+\end{proof}
+\begin{theorem}[Unique global port optimum]\label{th:opt}
+For fixed $g,\gamma>0$, $\gamma_\phi,\kappa_i\ge0$, optimizing over $\Delta\in\mathbb R$ and $\kappa_e>0$ gives uniquely
+\begin{align}
+\Delta_*&=0,\\
+\kappa_{e,*}&=\sqrt{(\kappa_i+\gamma)(\kappa_i+4g^2/\gamma)+2\kappa_i\gamma_\phi},\\
+\eta_*&=\left[1+\frac{\gamma(2\kappa_*+\gamma+2\gamma_\phi)}{4g^2}\right]^{-1},\quad \kappa_*=\kappa_i+\kappa_{e,*}.
+\end{align}
+\end{theorem}
+\begin{proof}
+At fixed positive $\kappa_e$, the fraction in Eq.~\eqref{eq:eta} is strictly increasing in $R$, whose maximum is uniquely at zero detuning. On resonance write $x=\kappa_e$, $k=\kappa_i+x$ and $\eta=x/D(k)$ with
+\begin{equation}
+D(k)=\gamma+k+\frac{\gamma k(\gamma+k+2\gamma_\phi)}{4g^2}.
+\end{equation}
+Put $b=\gamma/(4g^2)>0$. The derivative numerator is $D(k)-xD'(k)=D(\kappa_i)-bx^2$, which decreases from positive to negative and vanishes once. The function tends to zero at both endpoints. Expanding $D(\kappa_i)/b$ proves the root. At the maximum $D=xD'$ and $\eta=1/D'$, proving the last expression. All rate products under the root have units s$^{-2}$.
+\end{proof}
+This result is exact in the stated model even outside the bad-cavity regime, and should not be conflated with an optimum of indistinguishability or full wafer performance. For $\gamma=0$, $g>0$, $\kappa>0$, the excited-block generator is stable: its positive-state survival derivative is $-\kappa p_c$, and an invariant trajectory with $p_c=0$ must have $z=0$ and then $\dot z=igp_e=0$. Compactness and the invariance principle give convergence to zero; equivalently the linear generator has no nondecaying excitation mode. Integrating the ledger gives $\eta=\kappa_e/\kappa$. If $\kappa_i=0$, perfect eventual extraction is possible at finite $g,\kappa_e$. If $\kappa_i>0$, extraction approaches one as $\kappa_e/\kappa_i\to\infty$ but the release time can grow in the bad-cavity limit. In all cases $g=0$ gives no extracted photon from the initially excited emitter.
+\begin{proposition}[Finite-clock obstruction and tail certificate]
+For finite constant rates,\begin{equation*}e^{-\max(\gamma,\kappa)T}\le S(T)\le e^{-\min(\gamma,\kappa)T}.\end{equation*} Consequently $\eta(T)\le 1-e^{-\max(\gamma,\kappa)T}$ and $0\le\eta(\infty)-\eta(T)\le S(T)$. The upper tail bound remains valid even when $\min(\gamma,\kappa)=0$ (but is then not useful exponentially).
+\end{proposition}
+\begin{proof}
+Use $p_e,p_c\ge0$ in the survival identity and integrate the two differential inequalities. The finite-time ledger gives $\eta(T)\le1-S(T)$; future extracted probability cannot exceed the residual excitation.
+\end{proof}
+\subsection{Connection to electromagnetic design}
+In weak dipole coupling to a passive local medium in equilibrium vacuum, the total electromagnetic rate is $\Gamma_{\rm EM}=2\omega_0^2\bm d^*\cdot\operatorname{Im}\bm G(\bm r_0,\bm r_0;\omega_0)\bm d/(\hbar\epsilon_0c^2)$, where the outgoing Green tensor solves the dyadic Maxwell equation $[\nabla\times\nabla\times-(\omega/c)^2\epsilon_r]G=I\delta$. This follows by summing mode/reservoir transition strengths using the electromagnetic spectral representation. In absorbing media the rate includes dissipation, not only useful photons; Poynting flux through the desired port defines the port fraction. For a single weakly coupled cavity on resonance with $\kappa\gg g,\gamma,\gamma_\phi$, adiabatic elimination yields $\Gamma_c\simeq4g^2/\kappa$, the usual Purcell scaling. Retain Eq.~\eqref{eq:eta} when this scale separation fails. A geometry-dependent bound on $g$ and losses needs specified susceptibility, emitter separation, minimum feature size, bandwidth and passive material constraints. No universal Maxwell optimum is inferred from the rate model.
+\section{Indistinguishability and exact cavity purity}
+\subsection{Density operators and cross-material matching}
+Let $\rho_i$ be the normalized one-photon state conditioned on successful output from source $i$. For independently prepared photons incident on an ideal balanced beamsplitter, the coincidence probability is $(1-\Tr\rho_i\rho_j)/2$. For pure states it follows by exchanging the two creation operators; mixed states follow by linearity in spectral decompositions. Thus the ideal HOM visibility is $I_{ij}=\Tr\rho_i\rho_j$. Cauchy--Schwarz gives $I_{ij}\le\sqrt{\Tr\rho_i^2\Tr\rho_j^2}\le1$. Equality holds if and only if both are the same rank-one projector. Merely matching center wavelengths is insufficient.
+\begin{theorem}[Exact direct-emitter overlap]\label{th:hom}
+For direct Markovian spontaneous emission with population decay $\Gamma_i>0$, pure dephasing $\phi_i\ge0$, optical angular frequency $\omega_i$, and identical spatial and polarization channels, the conditional temporal kernel is
+\begin{equation}
+\rho_i(t,s)=\Gamma_i e^{-\Gamma_i(t+s)/2-\phi_i|t-s|-i\omega_i(t-s)},\quad t,s\ge0.
+\end{equation}
+Let $A=(\Gamma_i+\Gamma_j)/2+\phi_i+\phi_j$ and $\delta=\omega_i-\omega_j$. Then
+\begin{equation}
+I_{ij}=\frac{2\Gamma_i\Gamma_j}{\Gamma_i+\Gamma_j}\frac{A}{A^2+\delta^2},\qquad I_{ii}=\frac{\Gamma_i}{\Gamma_i+2\phi_i}=\frac{T_2}{2T_1}.
+\end{equation}
+\end{theorem}
+\begin{proof}
+The one-excitation population decays as $e^{-\Gamma_i t}$ and the optical coherence decays at rate $\Gamma_i/2+\phi_i$. The Markov regression rule gives the normalized kernel. Integrate $\rho_i(t,s)\rho_j(s,t)$ over the two half-planes $t\ge s$ and $s\ge t$; write the larger time as $s+u$. The $s$ integral gives $1/(\Gamma_i+\Gamma_j)$ and the real part of the $u$ integral is $A/(A^2+\delta^2)$. The self-overlap result follows by substitution. $T_1=1/\Gamma_i$, $T_2=1/(\Gamma_i/2+\phi_i)$.
+\end{proof}
+For zero dephasing, equal lifetimes, and $I\ge1-\varepsilon$, the detuning tolerance is exactly $|\delta|\le\Gamma\sqrt{\varepsilon/(1-\varepsilon)}$. For random centered quasi-static Gaussian relative detuning of variance $\sigma_d^2$, the mean overlap is
+\begin{equation}
+\mathbb EI_{ij}=\frac{2\Gamma_i\Gamma_j}{\Gamma_i+\Gamma_j}\int_0^\infty e^{-Au-\sigma_d^2u^2/2}\dd u.
+\end{equation}
+Use the Gaussian characteristic function and Fubini dominated by $e^{-Au}$. The variance of a difference is $\sigma_i^2+\sigma_j^2-2\operatorname{Cov}(\delta_i,\delta_j)$; common-mode fluctuations can cancel. Since $e^{-x}\ge1-x$, the integral lies between $\max(0,1/A-\sigma_d^2/A^3)$ and $1/A$. Dynamic noise with memory must instead enter the full temporal correlation.
+\subsection{Exact Markov cavity formula on resonance}
+\begin{theorem}[Two Lyapunov equations for conditional purity]\label{th:lyap}
+For the model of Section~\ref{sec:cav}, on resonance let $x=(p_e,p_c,\operatorname{Im}z)^T$, $x_0=(1,0,0)^T$, and
+\begin{equation}
+B=\begin{pmatrix}-\gamma&0&-2g\\0&-\kappa&2g\\g&-g&-a\end{pmatrix},\quad
+M=\begin{pmatrix}-\gamma/2-\gamma_\phi&-g\\g&-\kappa/2\end{pmatrix},\quad C=\begin{pmatrix}0&0&1\\0&1&0\end{pmatrix}.
+\end{equation}
+With $E=\operatorname{diag}(0,1)$, solve $BS+SB^T=-x_0x_0^T$ and $M^TQ+QM=-E$. Then, for $\eta>0$,
+\begin{equation}\boxed{I=\frac{2\kappa_e^2}{\eta^2}\Tr(QCSC^T).}\end{equation}
+\end{theorem}
+\begin{proof}
+On resonance $z$ is imaginary and $\dot x=Bx$. The symmetric parts in the Hilbert--Schmidt weighted norm of the excited-block evolution give exponential stability: the commutator is skew and the population decay anticommutator dissipates at least $\min(\gamma,\kappa)>0$; dephasing adds nonpositive terms. $M$ has strictly negative symmetric part for $\gamma,\kappa>0$. The unique Lyapunov solutions are $S=\int_0^\infty e^{Bt}x_0x_0^Te^{B^Tt}\dd t$ and $Q=\int_0^\infty e^{M^Tu}Ee^{Mu}\dd u$, by differentiation and stability. The output first-order coherence at times $t+u,t$ is $\kappa_e$ times the cavity component of the propagated operator $\rho(t)\ket c\bra0$. Its two amplitudes have initial form $(i\operatorname{Im}z,p_c)$ and evolve as $\dot v=Mv$ in the real coordinates (imaginary emitter, real cavity). Consequently the squared coherence is $\kappa_e^2 x^TC^Te^{M^Tu}Ee^{Mu}Cx$. Integration over the two time half-planes and division by $\eta^2$ gives the formula.
+\end{proof}
+\begin{proposition}[Strict dephasing obstruction in the cavity model]
+For $g,\kappa_e>0$, finite rates, initial excitation and $\gamma_\phi=0$, the conditional extracted state is pure. If $\gamma_\phi>0$, its purity is strictly below one.
+\end{proposition}
+\begin{proof}
+Unravel the Lindblad equation with dephasing jump $\sqrt{2\gamma_\phi}\ket e\bra e$. With no dephasing jump, the successful output has a single temporal amplitude determined by the non-Hermitian two-state evolution. All undesired decay histories are orthogonal vacuum-output events, excluded by conditioning. With positive dephasing, the no-dephasing-jump successful amplitude still has nonzero support arbitrarily near the initial time ($\dot c(0)=-ig$). A dephasing jump at a positive time $s$ with no prior output projects to the excited emitter, and a subsequent successful output has amplitude supported only after $s$. For an interval of small positive $s$, the excited amplitude and subsequent extraction probability are strictly positive. The traced reservoir distinguishes these histories. Their output amplitudes are not collinear with the no-jump amplitude, so the mixture has rank greater than one. This proof uses the specified Markov reservoir and does not exclude other controlled protocols.
+\end{proof}
+For finite cycle duration one may truncate the temporal kernel and renormalize it, rather than treating infinite-time purity as a finite-rate result. Tail probability is bounded by the survival ledger. Filtering increases conditional purity in some cases at a success-probability cost: an arbitrary passive linear filter is a contraction $K$, with success $s=\Tr(K\rho K^\dagger)$. An ideal projector on the principal eigenmode succeeds with $\lambda_{\max}(\rho)$, and any passive rank-one contraction succeeds with at most that value by its operator norm. This does not assume such a temporal-mode projector is physically realizable with available bandwidth. Unitary lossless conversion cannot change eigenvalues of $\rho$; it can align two pure states when the allowed operation implements the required mode unitary. Pump energy and conversion noise must be accounted for when frequency conversion is used.
+\section{Deterministic control and simultaneous synchronization}
+Consider emitter frequencies $\bm\omega=\bm\omega^0+A\bm u$ over an explicitly linear response region, where $u$ may include local gate voltages, strain and heater settings. This model is obtained by Taylor expansion; if the second derivative is bounded by $L$ on the control region, the norm of the omitted remainder is at most $L\norm{u}^2/2$. Stark shifts arise from differential permanent dipoles and polarizabilities, strain shifts from deformation-potential matrix elements. Position is a fabrication variable, not ordinarily an in-situ electrical control.
+\begin{theorem}[Reachability and control resources]
+Let $P=I-\bm1\bm1^T/N$, the orthogonal projection onto frequency differences. Exact alignment to some common frequency by unconstrained linear controls is possible iff $-P\bm\omega^0\in\operatorname{ran}(PA)$. Arbitrary mismatch vectors can be aligned iff $\operatorname{rank}(PA)=N-1$. The minimum Euclidean-norm control is $u_*=-(PA)^+P\bm\omega^0$. Under a norm bound $\norm u\le U$, exact alignment is possible iff the range condition holds and $\norm{u_*}\le U$.
+\end{theorem}
+\begin{proof}
+Alignment means $P(\bm\omega^0+A\bm u)=0$. The singular value decomposition yields the range criterion and minimum-norm solution; all other solutions differ by a null-space vector orthogonal to $u_*$. Rank gives the dimension of the reachable difference space. Box-constrained voltages require a separate feasibility problem, not just the Euclidean test.
+\end{proof}
+For independent scalar tuners of half-range $b_i$, a common frequency exists exactly when $\max_i(\omega_i^0-b_i)\le\min_i(\omega_i^0+b_i)$. With a fixed target and Gaussian offsets of standard deviation $\sigma_i$, ideal symmetric tuning succeeds with $\operatorname{erf}(b_i/(\sqrt2\sigma_i))$. If only $N-1$ independent differences are to be controlled, a common-mode actuator is optional; matching a fixed absolute frequency generally requires rank $N$. For independent timing jitter, detuning and polarization errors, their overlap reductions multiply only if the state factors into independent degrees of freedom; otherwise use the full density kernel. A pure exponentially decaying pulse of rate $\Gamma$ delayed by $\tau$ relative to its identical partner has overlap $e^{-\Gamma|\tau|}$, by direct integration. Thus fast emitters demand tighter timing. A sufficient per-pair tolerance is $|\tau|\le-\log(1-\varepsilon)/\Gamma$ in this model.
+
+For synchronized arrays, choose a reference optical mode $\ket f$ and independent outputs $\rho_i$ with $\bra f\rho_i\ket f\ge1-\varepsilon_i$. The product-state fidelity to $\ket f^{\otimes N}$ (squared convention) is at least $\prod_i(1-\varepsilon_i)\ge1-\sum_i\varepsilon_i$. The trace distance is at most $\sqrt{1-\prod_i(1-\varepsilon_i)}$ by the pure-state fidelity bound. A uniform total fidelity budget therefore admits per-source errors of order $1/N$ as a sufficient allocation; this is not a universal necessary bound for correlated sources or error-corrected tasks.
+\section{Wafer-scale yield and heat}\label{sec:wafer}
+\begin{theorem}[Occupancy and redundant yield]
+If emitter creation events in a cell are Poisson with mean $\lambda$, the probability of exactly one event is $\lambda e^{-\lambda}\le e^{-1}$. For $N$ independent required sites with identical functional probability $p$, the all-site yield is $p^N$. If $M\ge N$ independent candidate sites are available and any $N$ functional ones can be routed without extra failures, the functional yield is
+\begin{equation}
+Y_{M,N}=\sum_{j=N}^M\binom{M}{j}p^j(1-p)^{M-j}.
+\end{equation}
+For $p\in(0,1)$ and $N<Mp$, $1-Y_{M,N}\le\exp[-M D((N-1)/M\Vert p)]$, with Bernoulli relative entropy $D(a\Vert p)=a\log(a/p)+(1-a)\log[(1-a)/(1-p)]$ and the standard endpoint convention.
+\end{theorem}
+\begin{proof}
+Differentiate $\lambda e^{-\lambda}$: its unique maximum is at one. Independence gives the product and binomial sum. For $X\sim\operatorname{Bin}(M,p)$, use Markov's inequality on $e^{-tX}$: $\Pr(X\le N-1)\le e^{t(N-1)}(1-p+pe^{-t})^M$. Minimization over $t>0$ yields the divergence, with endpoint by a limit. The routing hypothesis is essential; without it the binomial tail is an upper bound on the success probability of that selection-only architecture.
+\end{proof}
+For nonidentical or correlated sites, the union bound gives $\Pr(\text{all good})\ge1-\sum_i\Pr(\text{site }i\text{ bad})$, independent of correlations. The product generally fails under common wafer shifts. A sufficient all-site target $1-\varepsilon$ is each failure $\le\varepsilon/N$; independent identical sites require exactly $p\ge(1-\varepsilon)^{1/N}$. If $N=10^4$ and $Y=0.99$, this is $p\ge0.999998994967\ldots$ (about one part per million failure). Independent site probabilities must be joint functional probabilities, not products of arbitrarily correlated location, charge and frequency tests. Selection, deterministic placement, transfer printing and spare routing are constructive ways to escape the Poisson-one-event ceiling. They do not turn random finite processes into certainty without additional assumptions.
+
+As a design example, $p=0.99$ and $N=1000$ give unredundant yield $4.3171\times10^{-5}$. The smallest candidate count for the 99\% binomial target is 1018, giving $Y=0.991759\ldots$ under the stated assumptions. The supplied code also evaluates other site counts and probabilities. These examples are mathematical scenarios, not foundry forecasts.
+\begin{proposition}[Thermal scaling in a uniform wafer model]
+For a disk of radius $R_w$ and thickness $t_w$ with constant in-plane thermal conductivity $k_{th}>0$, uniform deposited areal power $q''\ge0$, insulated faces and edge fixed at $T_0$, the unique steady thin-plate temperature is
+\begin{equation}
+T(r)-T_0=\frac{q''(R_w^2-r^2)}{4k_{th}t_w}.
+\end{equation}
+Thus $q''\le4k_{th}t_w\Delta T_{\max}/R_w^2$ is necessary and sufficient for the peak temperature cap in this model.
+\end{proposition}
+\begin{proof}
+Solve $-k_{th}t_w\Delta_{2D}T=q''$ with radial regularity and Dirichlet boundary. Since $\Delta r^2=4$, the displayed quadratic solves the equation. Uniqueness follows by integrating the squared gradient of a homogeneous difference with zero boundary. Units are K. The thin-plate assumption and insulated faces are design-specific, not true for every package.
+\end{proof}
+For distributed vertical heat sinking with uniform conductance $h>0$ per area and heat input at most $q''_{\max}$, the operator $-k_{th}t_w\Delta+h$ with nonpositive excess-temperature boundary upper bound yields $T-T_0\le q''_{\max}/h$ by the maximum principle. For a discrete thermal network $L\theta+G\theta=p$ with nonnegative symmetric edge conductances, $G$ diagonal and $G_{ii}\ge g_0>0$, evaluate at the maximum component to obtain $\theta_{\max}\le p_{\max}/g_0$. Multiplying the homogeneous equation by $\theta$ proves uniqueness. Local cooling avoids the edge-only $R_w^2$ penalty under these assumptions; interface resistances, cryogenic conductivities and hotspot geometries need separate validation.
+\section{Modular QPIC architecture and energy ledger}
+\begin{figure}[ht]
+\centering
+\setlength{\fboxsep}{7pt}
+\fbox{\begin{minipage}{0.93\linewidth}\centering\small
+Emitter tile: defect/QD + charge gate + strain tuner\\[4pt]
+$\downarrow$\\[-2pt]
+Single-mode ring or waveguide coupler + pump rejection\\[4pt]
+$\downarrow$\\[-2pt]
+Optional coherent frequency conversion + delay alignment\\[4pt]
+$\downarrow$\\[-2pt]
+Redundant tile selection + programmable low-loss routing mesh\\[4pt]
+$\downarrow$\\[-2pt]
+Computing/interference \quad $|$ \quad communication port \quad $|$ \quad sensing/readout\\[6pt]
+Shared clock, calibration, cryogenic/thermal management and electrical control
+\end{minipage}}
+\caption{Proposed heterogeneous architecture, not a fabricated chip. A material-specific emitter tile feeds a common optical and control interface. Each optional block requires a calibrated quantum channel and energy ledger.}
+\end{figure}
+For a linear passive waveguide of power attenuation $\alpha$ (m$^{-1}$), $\dd P/\dd z=-\alpha P$ gives transmission $e^{-\alpha L}$. If each subsequent channel has state-independent single-photon success $t_j$, independent conditional stages give $p_{\rm out}=p_{\rm prep}\eta\prod_jt_j$. This relation follows by conditional probability; it does not require device noise independence if each conditional probability is correct. The detector efficiency is included only when defining detection success, not on-chip source brightness. A passive scattering transfer matrix $S$ is a contraction under flux normalization; $S^\dagger S\preceq I$ follows from energy conservation including unobserved loss channels. An ideal lossless mesh can synthesize any finite-dimensional unitary by Givens rotations (successively eliminate subdiagonal entries; a final diagonal unitary remains), requiring at most $N(N-1)/2$ two-mode rotations plus phases. Loss, footprint and tuning power are not removed by this factorization. A binary selector among $M=2^m$ candidates has depth $m$; under independent stage transmission $t$ its transmission is $t^m=M^{\log_2t}$, illustrating redundancy versus switching loss. Non-powers of two can be padded; architecture-dependent routing constraints remain.
+
+In independent simultaneous generation of $N$ photons with identical success $s$, the joint success is $s^N$, so $s\ge(1-\varepsilon)^{1/N}$ is required to exceed $1-\varepsilon$. Multiplexing and quantum memories change the event definition and consume additional resources. Without independence, the union bound on individual failure remains a valid sufficient condition. Computing requires appropriate multiphoton interference and gate error budgets, communication requires channel transmission and encoding/security analysis, and sensing may favor spin coherence and readout instead of identical photons. The architecture is a shared physical interface, not a proof of fault-tolerant computation, a complete secure communication protocol, or optimal metrology.
+
+For an operation period $T_c$, let input electrical energy $E_{in}$ count the complete wall supply to sources, optics pumps, tuning, control, detector bias and refrigerator. In periodic steady state with no other uncounted input, the first-law ledger is $E_{in}=E_{\rm desired}+E_{\rm other,out}+Q_{\rm ambient}$, where desired output is not also counted in the other two terms and net stored energy per cycle is zero. Absorbed environmental heat, external optical inputs and frequency-conversion pumps must be counted if present. For a monochromatic port with at most one photon, $E_{\rm desired}=p_{\rm out}\hbar\omega$. In the absence of other net energy inputs and with nonnegative outgoing heat and undesired energy, $\eta_E=p_{\rm out}\hbar\omega/E_{in}\le1$. A cold-stage load $Q_c$ at temperature $T_c^{\rm cold}<T_h$ requires refrigerator work $W\ge Q_c(T_h/T_c^{\rm cold}-1)$ for reversible heat pumping, by the entropy inequality; irreversible work is larger. The cold-stage heat is not double counted in the outer boundary. In an electrical injection model delivering one electron-hole pair per trial at bias $V$, the pair supply energy is $eV$ (for net one elementary charge transported across the supply voltage), plus other loads. Optical pumping energy depends on absorbed fraction, beam-mode overlap and laser wall efficiency, not just $\hbar\omega$. Neither route has a universal efficiency ordering absent those parameters.
+\section{Simultaneous ideal limit and its precise restrictions}
+\begin{theorem}[Constructive ideal sequence and model-specific strict bounds]
+Within the single-excitation Markov cavity model, take $g,\kappa_e>0$ fixed, $\gamma=\kappa_i=\gamma_\phi=0$, exact excitation and identical emitters with identical pure output channels. Then eventual extraction and conditional overlap are one, with no multiphoton event. For a finite number $N$ of sites and deterministic defect creation and perfect routing, yield is one by assumption. A sequence of finite clock durations tending to infinity approaches the ideal probability of output per cycle; no finite clock duration gives exact unit extraction in this constant-rate model. For $\gamma>0$ and finite $g,\kappa_e$, $\eta<1$; for $\kappa_i>0$ with nonzero intracavity occupancy, the same holds. For $\gamma_\phi>0$, conditional purity is strictly below one. Independent imperfect sites with $p<1$ have yield below one for any finite candidate count.
+\end{theorem}
+\begin{proof}
+For the ideal cavity the no-jump amplitudes solve $\dot c_e=-igc_c$, $\dot c_c=-igc_e-\kappa_ec_c/2$. The eigenvalues satisfy $\lambda^2+(\kappa_e/2)\lambda+g^2=0$ and have negative real part, so the survival tends to zero. The only loss channel is the desired port. With no dephasing all successful photons have the same normalized amplitude. Excitation conservation gives no multiphoton component. The finite-time survival lower bound was proved above. For positive $\gamma$, $\int p_e>0$ by continuity from $p_e(0)=1$. For positive $\kappa_i$, $p_c$ is positive for small positive times because $g>0$. The ledger proves strict extraction loss. The strict dephasing result follows from the earlier proposition. Finally the event that every independent candidate fails has positive probability $(1-p)^M$ for $M<\infty$, excluding unit yield if at least one source is required.
+\end{proof}
+The ideal construction is a consistency example, not a derivation of zero loss, perfect control, or deterministic fabrication for any listed real material. It also approaches the unit per-cycle extraction with vanishing repetition rate if the only limit taken is an increasingly long clock. Active coherent release with time-dependent couplers or engineered non-Markov reservoirs is outside the constant-rate obstruction. This distinction prevents an invalid universal no-go claim. With fixed positive losses and bounded resources, optimize on the actual achievable set; with relaxed resources one must state the limiting sequence and quantify throughput, energy and stability.
+\section{Material-resolved input contract and multiscale certificates}
+\label{sec:contract}
+The seven hosts need not share a band gap, spin manifold, phonon bath, or fabrication technology. To make the previously abstract interface operational, Table~\ref{tab:material_r02} selects representative candidates. These are design choices, not claims that every observed line has been uniquely identified. GaN carbon complexes and AlN vacancy complexes have been proposed in first-principles studies \cite{ganc,aln}; visible hBN emission has evidence of carbon involvement, but that does not identify every defect \cite{hbncarbon}. In WSe$_2$, localized strain and defect-exciton hybridization are plausible and sample dependent \cite{vdwreview}. The foundry result of Ref.~\cite{foundry} supports heterogeneous integration of InAs/InP emitters into silicon photonics, not deterministic fabrication of all seven hosts. The nonradiative capture method in Ref.~\cite{alkauskas} supplies a physical computational route, not a universal capture coefficient.
+\begin{table}[ht]
+\small\centering
+\begin{tabularx}{\linewidth}{@{}lXX@{}}\toprule
+Host & Selected candidate for subsequent material computation & Required differentiation or verification \\\midrule
+GaN & $N_{\rm Ga}V_{\rm N}C_{\rm N}$ complex & competing configurations, charge, excited state \\
+AlN & $N_{\rm Al}V_{\rm N}$ and $V_{\rm Al}V_{\rm N}$ & charge and line assignment \\
+hBN & $V_{\rm B}C_{\rm N}^{-}$ candidate & distinguish carbon complexes, layer/environment \\
+WSe$_2$ & strain-localized defect exciton & actual atomic defect, strain and spin-valley state \\
+4H-SiC & negative silicon vacancy candidate & inequivalent lattice sites and spin branches \\
+Diamond & SiV$^{-}$ & charge stability, phonons, spin and polarization \\
+QD & InAs/InP confined exciton & dot shape/composition, strain and biexciton spectrum \\\bottomrule
+\end{tabularx}
+\caption{Representative candidate manifolds. These choices do not constitute seven completed DFT calculations or uniquely established assignments.}\label{tab:material_r02}
+\end{table}
+For each candidate, the input record must fix the crystal phase, atomic coordinates, charge and compensating-boundary convention, spin, strain, chemical potentials, temperature, dielectric environment and electronic Hamiltonian. Supercell-size, basis-cutoff, $k$-mesh, vacuum (for layers), charge correction and excited-state convergence have to be separated. Defect formation energies can be compared only using the same reference chemical potentials and charge correction; the optical gap requires the actual excited-state manifold rather than a bare Kohn--Sham gap. Electronic energies, dipoles, vibrational dynamical matrices, nonadiabatic couplings and leakage channels enter the optical model as intervals, not unexplained point estimates. The companion material contract lists which of these inputs remain absent. An apparent convergence of a DFT functional does not bound its error relative to the interacting many-body Hamiltonian.
+
+\begin{proposition}[Time-dependent projection with a computable leakage integrand]
+Let $H(t)$ be a bounded self-adjoint Hamiltonian on a finite retained-plus-omitted Hilbert space, with fixed orthogonal $P$, $Q=1-P$. Let $\psi_P(t)$ be the normalized evolution generated by $PHP$ in $P$ from $\psi_0\in P$. If $\psi(t)$ evolves from the same state under $H(t)$, then
+\begin{equation}
+\norm{\psi(T)-\psi_P(T)}\le\hbar^{-1}\int_0^T\norm{QH(t)P\psi_P(t)}\dd t.
+\end{equation}
+\end{proposition}
+\begin{proof}
+Embed the projected evolution in the full space. The difference satisfies the inhomogeneous Schr\"odinger equation with forcing $QHP\psi_P$. Variation of constants using the full unitary propagator gives the bound by the triangle inequality. The omitted-population probability is bounded by the square of the right-hand side, clipped at one. The argument applies to a specified bounded model; for unbounded operators it requires domain invariance and integrable forcing.
+\end{proof}
+The time-dependent bound differs from the static resolvent bound in Proposition~\ref{pr:projection}. Neither may be inferred merely from a large nominal optical gap. In a 125-site synthetic nearest-neighbor $T^3$ Hamiltonian with hopping $-1$ and one on-site potential $-9$, the Deepnote diagonalization verifies the static certificate on the lowest eigenpair. This is a mathematically explicit lattice benchmark, not an atomic GaN/AlN/hBN calculation.
+
+\begin{proposition}[Non-Markovian phonon coherence truncation]
+For the independent-boson model of Proposition~\ref{pr:ib}, let $W(\omega)=J(\omega)\coth(\hbar\omega/(2k_BT))/\omega^2$. Suppose a nonnegative portion $W_{\rm omit}$ is omitted. At $0\le t\le T$,
+\begin{align}
+\big||C_{\rm full}(t)|-|C_{\rm ret}(t)|\big|
+&\le\int W_{\rm omit}(\omega)\min\{2,\omega^2T^2/2\}\dd\omega .
+\end{align}
+For a finite set of initially vacuum harmonic oscillators displaced by a prescribed amplitude vector $\bm\alpha$, the probability of total occupation exceeding integer $K$ is
+\begin{equation}
+q_K=1-e^{-S}\sum_{n=0}^K\frac{S^n}{n!},\qquad S=\sum_\nu|\alpha_\nu|^2.
+\end{equation}
+The trace distance between this coherent product state and its normalized occupation-truncated projection equals $\sqrt{q_K}$.
+\end{proposition}
+\begin{proof}
+The independent-boson exponents are nonnegative. The function $e^{-x}$ is 1-Lipschitz on $x\ge0$, and $1-\cos y\le\min(2,y^2/2)$. For the second part, the coherent-state occupation law of each oscillator is Poisson by its Fock expansion; independence makes their sum Poisson. The squared overlap of a normalized projection with the original pure state equals $1-q_K$, and the pure-state trace-distance formula completes the proof.
+\end{proof}
+At $S=3$, $K=24$, the Deepnote calculation gives $q_K\simeq3.0724\times10^{-15}$ and distance $5.5429\times10^{-8}$. This certifies a prescribed vacuum displacement snapshot only. It is not a cutoff certificate for arbitrary finite-temperature driven electron-phonon dynamics, off-diagonal couplings, or a nonradiative continuum. For a thermal initial product, the initial occupation cutoff can instead be controlled by the geometric oscillator probabilities and a union bound; the subsequent Hamiltonian leakage must still be integrated. Complex coherence phases, optical spectra and photon density kernels require separate error bounds. These distinctions prevent replacement of non-Markovian dynamics by an unverified constant dephasing rate.
+
+\section{Finite drive and count-resolved quantum channels}
+\begin{theorem}[Count-resolved finite-dimensional dynamics]
+In a bounded Markov model, let $\mathcal L$ be the trace-preserving Lindblad generator and $\mathcal J(\rho)=\sum_{j\in D}L_j\rho L_j^\dagger$ the desired-photon jump map. The exact density operators resolved by zero, one, or at least two desired jumps satisfy
+\begin{align}
+\dot\rho_0&=(\mathcal L-\mathcal J)\rho_0,\\
+\dot\rho_1&=(\mathcal L-\mathcal J)\rho_1+\mathcal J\rho_0,\\
+\dot\rho_{2+}&=\mathcal L\rho_{2+}+\mathcal J\rho_1.
+\end{align}
+They start with $\rho_0=\rho_{\rm in}$ and the other blocks zero. The sum is the original density operator and $p_j=\Tr\rho_j$. If after a drive of duration $T_p$ at most one desired photon can be emitted, and $\sum_{j\in D}L_j^\dagger L_j\preceq rI$ throughout the drive, then $p_{2+}(\infty)\le1-e^{-rT_p}\le rT_p$.
+\end{theorem}
+\begin{proof}
+The no-desired-jump propagator is completely positive and trace-nonincreasing, by the quantum-jump expansion (the undesired jumps are retained). Iteration of Duhamel's formula sorts trajectories by desired jump count; merging all higher counts yields the displayed equations. Their sum has generator $\mathcal L$ and conserves trace. The no-count probability $p_0(t)$ has derivative $-\Tr\mathcal J\rho_0\ge-rp_0$, so $p_0(T_p)\ge e^{-rT_p}$. Two final counts require at least one within the drive under the stated post-drive hypothesis.
+\end{proof}
+The three-level example in the third Deepnote run uses a desired transition $g\leftrightarrow e$, a leakage transition $g\leftrightarrow s$, decay rates 1 and 0.7, leakage Rabi ratio 0.1, detuning 60, and a rectangular $\pi$ pulse. The count-resolved integration determines $p_0,p_1,p_{2+}$ after complete relaxation. It is not a measured pulse protocol for any particular candidate. For $T_p=0.025,0.1,0.4$, the returned $p_{2+}$ are approximately $0.003086,0.012090,0.044218$, respectively. The analytic inequality is independent of those numerical observations. Finite time and finite detuning prevent declaring a universal ideal pulse; the leakage and the count error have to be included in the common budget. For electrical injection the same construction applies after explicitly including charge sectors and capture jumps; the charge supply energy and the radiative count statistics cannot be inferred from the optical model.
+
+\begin{theorem}[Open-system and postselection error contract]
+For two bounded time-dependent Lindblad generators on the same finite space, with CPTP propagators $\Phi$ and $\widehat\Phi$,
+\begin{equation}
+\norm{\Phi(T,0)-\widehat\Phi(T,0)}_\diamond
+\le\int_0^T\norm{\mathcal L(t)-\widehat{\mathcal L}(t)}_\diamond\dd t.
+\end{equation}
+Hamiltonian differences contribute at most $2\norm{H-\widehat H}/\hbar$ to the integrand; for paired jump operators $L,M$, the dissipator difference contributes at most $2(\norm L+\norm M)\norm{L-M}$. For successful subnormalized outputs $\sigma,\tau$ with traces $p,q>0$, if $\norm{\sigma-\tau}_1\le e$, then
+\begin{equation}
+|p-q|\le e,\qquad
+\norm{\sigma/p-\tau/q}_1\le\min(2,2e/p).
+\end{equation}
+\end{theorem}
+\begin{proof}
+Differentiate $\Phi(T,t)\widehat\Phi(t,0)$ and integrate. CPTP maps have diamond norm one. Multiplication bounds hold also on an arbitrary ancilla. Expand $L\rho L^\dagger-M\rho M^\dagger$ and $L^\dagger L-M^\dagger M$ by adding and subtracting cross terms, then use submultiplicativity of operator and trace norms. Finally add and subtract $\tau/p$ and use $|\Tr(\sigma-\tau)|\le\norm{\sigma-\tau}_1$. The trace norm of a difference of normalized states is at most two.
+\end{proof}
+With memory, the estimate may be applied on the enlarged retained system plus bath, followed by contractive tracing. It is not legitimate to compose reduced Markov maps while silently resetting a correlated bath. For optical brightness, the unnormalized output is the relevant object; postselected high purity may come with arbitrarily small success probability. The theorem provides a checkable error contract once actual Hamiltonian and jump errors are known, not those material-specific errors themselves.
+
+\section{Robust cavity inversion and electromagnetic certification}
+\begin{theorem}[Target inversion and exact box-robust extraction]
+Under Theorem~\ref{th:eta}, for a target $0<q<1$ and $\gamma>0$, $\eta\ge q$ is equivalent to
+\begin{align}
+\kappa_e&>q(\gamma+\kappa),\\
+g^2&\ge\frac{q\gamma\kappa(a^2+\Delta^2)}{2a[\kappa_e-q(\gamma+\kappa)]}.
+\end{align}
+Assume a rectangular uncertainty set in the rates $g,\gamma,\kappa_i,\phi=\gamma_\phi$ and detuning, with positive lower $g,\gamma$, nonnegative other rates, and $|\Delta|\le D$. At a fixed $x=\kappa_e>0$, the exact minimum is the smaller of the two values with $g=g_{\min}$, $\gamma=\gamma_{\max}$, $\kappa_i=\kappa_{i,\max}$, $|\Delta|=D$, and $\phi$ at either endpoint. This is an equality for the full rectangular set, or a conservative lower bound for an admissible subset.
+\end{theorem}
+\begin{proof}
+Solve Eq.~\eqref{eq:eta} for $g^2$; its positive extra denominator term rules out equality in the first inequality. To prove the box result, write $\eta=x/F$ where
+\begin{equation}
+F=\gamma+k+\frac{\gamma k}{2g^2}(a+\Delta^2/a),\quad k=\kappa_i+x.
+\end{equation}
+The inverse efficiency increases as $g$ decreases and $|\Delta|$ increases. For $f(a)=a+D^2/a$, the derivative of $k f(a)$ in $k$ is $a+k/2+D^2(a-k/2)/a^2>0$ since $a\ge k/2$. The corresponding derivative in $\gamma$ of $\gamma f(a)$ is positive since $a\ge\gamma/2$. Thus the upper loss endpoints maximize $F$. Finally $f''(a)=2D^2/a^3\ge0$, so the largest value over the dephasing interval is attained at an endpoint. No independent-increasing-dephasing assumption is used.
+\end{proof}
+\begin{proposition}[Global scalar robust optimization]
+Each of the two endpoint extraction curves is strictly unimodal on $x>0$. The global maximum of their pointwise minimum occurs at an individual stationary point or an intersection; on a compact allowed coupling interval include its endpoints. For distinct dephasing endpoints, the intersection equation is $a_1(x)a_2(x)=D^2$ and has at most one positive solution.
+\end{proposition}
+\begin{proof}
+For fixed endpoint $\phi$, let $c=\gamma/(2g^2)$, $b=\gamma+2\phi>0$, $d=b+\kappa_i$, so $a=(x+d)/2$. The sign of $\eta'$ is that of $H=F-xF'$. Direct differentiation gives
+\begin{equation}
+H'(x)=cx\left[-1+\frac{4D^2 b}{(x+d)^3}\right].
+\end{equation}
+The bracket is nonincreasing, $H(0)>0$, and $H\to-\infty$. Hence $H$ has exactly one positive zero. The two curves are continuous and vanish at $0$ and infinity. Away from their intersections the active curve is differentiable, so an interior optimum must be stationary. Equality of $a_1+D^2/a_1$ and $a_2+D^2/a_2$ implies $(a_1-a_2)(1-D^2/(a_1a_2))=0$. Distinct endpoint $a$ values increase strictly with $x$; the product is strictly increasing. If endpoints coincide, optimize the one curve directly.
+\end{proof}
+For the illustrative box $g\in[4,6]$, $\gamma\in[0.8,1.2]$, $\kappa_i\in[0.08,0.15]$, $\phi\in[0.03,0.2]$, $|\Delta|\le1.3$, Deepnote evaluates the finite candidate list and finds $x_*\simeq8.782901$ and worst-case extraction $0.73162963$. No actual material is assigned these synthetic rates. The global characterization is analytical; the displayed digits are floating point, not interval-certified enclosures of stationary roots.
+
+\begin{theorem}[A posteriori vector Maxwell certificate on a lossy periodic domain]
+Let the domain be a periodic three-torus, $k_0=\omega/c>0$, with real uniformly positive reciprocal permeability and bounded permittivity $\epsilon_r$ satisfying $\operatorname{Im}\epsilon_r\succeq m I$ for $m>0$. For fields in the operator domain of
+\begin{equation}
+A=\nabla\times\mu_r^{-1}\nabla\times-k_0^2\epsilon_r,
+\end{equation}
+let $AE=f$ and let an approximate field $\widehat E$ have $L^2$ residual $r=f-A\widehat E$. Then
+\begin{equation}
+\norm{E-\widehat E}_{L^2}\le \frac{\norm r_{L^2}}{k_0^2 m}.
+\end{equation}
+For a bounded linear field functional $\ell$, the error obeys
+\begin{equation}
+|\ell(E)-\ell(\widehat E)|\le \frac{\norm{\ell}\norm{r}_{L^2}}{k_0^2m}.
+\end{equation}
+\end{theorem}
+\begin{proof}
+With $e=E-\widehat E$, integrate by parts on the periodic domain. The curl term has real quadratic form. The magnitude of the imaginary part of $\langle e,Ae\rangle$ is at least $k_0^2m\norm e^2$. Cauchy--Schwarz and $Ae=r$ imply the inequality. Applying the definition of the bounded functional norm proves the second claim.
+\end{proof}
+For a Gaussian-smeared transition density $w(\bm r)\in L^2$, $\ell(E)=\int w^*\cdot E$ is bounded by $\norm w_2$, so this certificate can control a distributed coupling amplitude under a fixed normalization. Point evaluation of an $L^2$ field is not bounded; a point-dipole or a surface-flux certificate needs additional regularity or an appropriate trace estimate. A discrete algebraic residual without a continuum residual does not certify finite-element discretization. For a physical low-loss open solid-torus ring, absorbing boundaries, dispersive material, modal normalization and outgoing radiation all need independent error analysis; $m\to0$ makes this bound useless. The second Deepnote run solves the dimensionless homogeneous periodic Fourier operator on 1331 modes with finite-support Gaussian forcing, and verifies the residual bound for a lower Fourier cutoff. The benchmark is vector Maxwell algebra on $T^3$, not a full device simulation or fabricated ring.
+
+\section{Common photon mode, routing and wafer control}
+\begin{theorem}[Single-success-Kraus purification tradeoff]
+For a finite-dimensional one-photon density operator $\rho$ and a passive or coherent success operator $K$ satisfying $K^\dagger K\preceq I$, if $K\rho K^\dagger$ has rank one and positive trace, its success probability is at most $\lambda_{\max}(\rho)$. This upper bound is attainable by filtering the leading eigenmode into a chosen pure output mode. A lossless unitary alone preserves the entire eigenvalue spectrum and thus cannot purify a mixed photon.
+\end{theorem}
+\begin{proof}
+Set $B=K\sqrt\rho$. The condition $BB^\dagger$ has rank one implies $B=|f\rangle\langle v|$ for a unit vector $f$. Its squared operator norm equals its Hilbert--Schmidt norm squared, $p=\Tr BB^\dagger$. Since $\norm K\le1$, $p\le\norm{\sqrt\rho}^2=\lambda_{\max}(\rho)$. Choosing $K=|f\rangle\langle v_{\max}|$ attains equality. Unitary conjugation preserves eigenvalues. The restriction to one success Kraus operator is essential; a general reset channel can purify by exporting information to the environment and consuming other resources.
+\end{proof}
+In the synthetic spectrum $(0.82,0.12,0.06)$ the purity is $0.6904$ and the optimum single-Kraus perfect-mode success is $0.82$. Ideal coherent conversion can align already-pure modes across dissimilar source wavelengths, provided the physical frequency converter implements the necessary unitary on the relevant modes. Passive filtering cannot generally achieve both perfect conditional purity and perfect success for mixed inputs. This is a stronger distinction than frequency alignment alone.
+
+\begin{theorem}[Correlated wafer concentration and local routing]
+Let $X_i\in\{0,1\}$ indicate $M$ usable sites with $\Pr(X_i=1)\ge p$. Suppose they have a dependency graph admitting a proper $\chi$-coloring, such that each independent color class is a mutually independent family. For $0\le a<p$,
+\begin{equation}
+\Pr\left(\sum_{i=1}^M X_i\le Ma\right)
+\le\exp[-(M/\chi)D(a\Vert p)].
+\end{equation}
+For a partition into $B$ disjoint local tiles, where tile $j$ has $m_j$ candidates and demands $n_j$, with unrestricted local routing, the global functional yield satisfies $Y\ge1-\sum_j\Pr(S_j<n_j)$. If the tiles are independent, $Y=\prod_j\Pr(S_j\ge n_j)$. In a general bipartite reachability graph between output demands and good sites, deterministic feasibility is equivalent to Hall's inequalities $|N(U)|\ge |U|$ for all demand subsets $U$; physical simultaneous routing additionally needs compatible optical paths and switches.
+\end{theorem}
+\begin{proof}
+By H\"older's inequality on the $\chi$ color classes $C_c$, for $t>0$,
+\begin{equation}
+\mathbb E e^{-tS}\le\prod_c(\mathbb E e^{-\chi t\sum_{i\in C_c}X_i})^{1/\chi}
+\le(1-p+pe^{-\chi t})^{M/\chi}.
+\end{equation}
+Apply Markov's inequality and minimize over $\chi t>0$, obtaining the binary relative entropy; use the limit at $a=0$. The local-tile result is the union bound and, with independence, multiplication. Hall's marriage theorem gives the bipartite assignment equivalence. It is not a proof of link-disjoint physical routing when multiple paths share a switch or capacity.
+\end{proof}
+The exponent degrades by the correlation-color factor, rather than silently retaining an independent-site law. A common catastrophic failure event of probability $q_c$ on which the chip fails implies $Y\le1-q_c$ regardless of redundancy. In the fully correlated block example, 100 independent blocks of 100 required good sites each (10000 required sites) need 104 candidate blocks for the 99\% target at block success 0.99. With arbitrary cross-tile correlation but independent sites inside each of 100 tiles demanding 100 emitters, 107 candidates per tile give the union-bound certificate $Y\ge0.9986464$; independent tiles give $0.9986473$. A global pool and a tile-constrained architecture do not have the same redundancy cost. These are hypothetical distributions rather than actual wafer maps.
+
+\begin{proposition}[Electrothermal feedback certificate]
+Let $A=L+G$ be a symmetric graph thermal conductance matrix with nonnegative edge conductances and $G_{ii}\ge g_0>0$. Let $P(\theta)$ be nonnegative heat input on the temperature box $[0,R]^M$, with $\norm{P(0)}_\infty\le p_0$ and Lipschitz constant $\alpha<g_0$ in maximum norm. If $R\ge p_0/(g_0-\alpha)$, then the fixed point $A\theta=P(\theta)$ exists uniquely within the box. For heat capacities $C_i>0$, any two solutions of $C\dot\theta=-A\theta+P(\theta)$ remaining in the box contract at least at rate $(g_0-\alpha)/\max_i C_i$ in maximum norm.
+\end{proposition}
+\begin{proof}
+A negative minimum of $A^{-1}p$ for $p\ge0$ contradicts the corresponding row equation, so the inverse is nonnegative; at a maximum, $\norm{A^{-1}}_\infty\le1/g_0$. The map $A^{-1}P$ maps the box into itself since $(p_0+\alpha R)/g_0\le R$, and has contraction constant $\alpha/g_0<1$. Banach's theorem gives existence and uniqueness there. At an active maximum absolute component of the difference of two trajectories, the signed graph Laplacian term is nonnegative and the signed sink term is at least $g_0$ times the maximum norm. The source difference is at most $\alpha$ times that norm. The upper Dini derivative is thus bounded by the stated negative rate times the norm; integrate the differential inequality. The box is forward invariant for this ODE: at a lower face the derivative is nonnegative, at an upper face it is nonpositive by the same estimates.
+\end{proof}
+For the 32-node synthetic ring network with $g_0=2$, $\alpha=0.4$, and heat loads in $[0.1,0.2]$, the first Deepnote run gives a maximum excess temperature about $0.11027$, within the bound $0.12364$. Actual thermal conductances, heat capacity, optical dissipation, controller power and temperature dependence must be obtained for the package. The theorem explicitly detects positive thermal feedback that invalidates a static heat-flow estimate.
+
+\section{System-level acceptance and resource allocation}
+Define an ideal target channel for each tile and the network, and the complete physical operation including vacuum, failure heralds, dark counts, spectral and timing modes. A sufficient total trace-distance budget follows from the diamond-norm telescoping rule with the finite-drive and bath estimates above. For independent sources with individual success $s_i$ and target-mode fidelity $F_i$ given success, the probability of passing all ideal projective mode tests in one trial is $\prod_i s_i F_i$ under the stated independent-output assumption. Without independence one may use the union bound on actual marginal failures for commuting local tests. For each required photon, the path loss, conversion success and detector efficiency have to be included when that detector is part of the task; postselection cannot be counted as unconditional efficiency.
+
+In the ideal model, choose a finite clock long enough that its positive-rate survival bound is at most a specified tolerance, select the external coupling using the robust theorem, allocate per-stage error and success budgets, and use local redundancy and stable distributed heat sinking. If all assumptions are met these steps give explicit finite-resource inequalities. They do not assert that all needed parameter intervals are physically attainable simultaneously. For example, waveguide power transmission $e^{-\alpha L}$ and switch transmission $t<1$ imply $t^{\lceil\log_2 m\rceil}$ for a balanced selector with that many serial switches on a path. With fixed $t<1$, unbounded redundancy does not imply unit per-shot photon throughput. Reversible or active switching, different network layouts, and multiplexing alter the assumptions, not the energy ledger. The same tile interface is compatible with computing, communication and sensing, but each application still requires its task-specific logical gate, channel/security or metrological model. The first-law and refrigerator bounds in the earlier section apply to the entire chip and any external pumps; no omitted heat flow is an efficiency resource.
+
+\paragraph{Scope of the four structures.} The new Fourier Maxwell test and lattice diagonalization implement actual $T^3$ periodicity; Gaussian spectral forcing and Gaussian oscillator statistics are used in mathematically defined roles. The $Z_2$ and Boolean M\"obius tools retain their distinct earlier definitions; they do not imply the real chip has a nontrivial holonomy. For a cyclic interaction network, the Boolean coefficients reconstruct every subset contribution, but crosstalk truncation is bounded only if the omitted coefficients are known. A physical solid-torus resonator remains an explicit candidate geometry; its field, dispersion and coupling are not obtained from topology alone. No topological device advantage is claimed from a change of coordinates.
+
+\section{Reproducibility and validation ledger}
+The earlier R01 Python program independently integrates population equations in twelve synthetic cases, evaluates the exact integrated extraction by linear inversion over 120 seeded random cases, numerically optimizes external coupling, solves both Lyapunov equations, and cross-checks the direct-emitter overlap by quadrature. It writes CSV examples and machine-readable test results. Rates are in a common arbitrary unit. Floating-point agreement is not interval arithmetic, a proof of physical parameter accuracy, or independent experimental reproduction.
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}Xr@{}}\toprule
+Numerical diagnostic & Maximum observed error/residual \\\midrule
+Integrated extraction vs linear solve & $2.22\times10^{-16}$\\
+External coupling vs scalar numerical optimum (relative) & $6.34\times10^{-8}$\\
+Integrated extraction vs time-domain ODE & $3.53\times10^{-13}$\\
+Lyapunov equation residual (matrix norm) & $8.35\times10^{-15}$\\
+Zero-dephasing conditional purity vs one & $7.82\times10^{-12}$\\
+Direct-emitter overlap vs quadrature & $4.03\times10^{-11}$\\\bottomrule\end{tabularx}
+\caption{Reproducibility checks from \texttt{verify\_r01.py}, seed 20261127. These are observed numerical discrepancies, not certified roundoff bounds.}
+\end{table}
+For example, using dimensionless rates $g=20$, $\gamma=1$, $\kappa_i=0.1$ and $\gamma_\phi=0.1$, the exact port optimum is $\kappa_e=41.954\ldots$, giving $\eta=0.949381\ldots$ and conditional $I=0.994018\ldots$ from the Lyapunov formula. These are not jointly optimized metrics and are not assigned to any specific host. The finite-time extraction tail is analytically bounded by the survival probability. For a stable finite-dimensional linear system, if $A$ is invertible and $r=A\widehat x-b$, then $\norm{\widehat x-x}\le\norm{A^{-1}}\norm r$; a verified inverse-norm bound is needed to certify a numerical solution. Analogous residual bounds hold for the Lyapunov operators on vectorized matrices. No such interval inverse-norm calculation is claimed here. A microscopic-to-chip error contract could use a diamond-norm bound on each channel approximation; for two sequences of CPTP maps, telescoping and contractivity bound the total diamond-norm difference by the sum of per-channel differences. This proves a composition rule, not the material-specific component bounds.
+\subsection{Independent execution provenance and additional diagnostics}
+Three separate Deepnote notebook executions returned success. The first was detached; a second detached submission was refused by the concurrent-project quota, and the second and third completed in the existing live kernel. The project, notebook, run identifiers, returned outputs and source hashes are stored in \texttt{deepnote\_results.json}. The supplied stage scripts exactly match the SHA-256 content hashes returned by the connector. These are floating-point calculations, with no verified roundoff enclosure. No physical material calculation was delegated or claimed complete. The older R01 checks are retained in \texttt{verification\_r01.json} and the original code in \texttt{verify\_r01.py}.
+\begin{table}[ht]
+\small\centering
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}\toprule
+Deepnote benchmark & Result & Relevant certificate \\\midrule
+Cavity integral, 80 cases (max discrepancy) & $1.11\times10^{-16}$ & linear integral identity \\
+Robust cavity box, 5000 trials (violation) & $0$ & exact box extremum \\
+Periodic vector field error & $0.23748$ & $\le2.88388$ \\
+Phonon truncated displacement distance & $5.54\times10^{-8}$ & Poisson tail \\
+Thermal maximum excess & $0.11027$ & $\le0.12364$ \\
+Torus defect projection ratio & $0.30426$ & $\le0.65608$ \\
+Finite-drive probability ledger error & $6.66\times10^{-16}$ & sum equals 1 \\\bottomrule
+\end{tabularx}
+\caption{Diagnostics returned by the three Deepnote executions. All are synthetic models; the inequalities have analytical proofs independent of numerical sampling.}\label{tab:r02tests}
+\end{table}
+\begin{table}[ht]
+\small\centering
+\begin{tabular}{@{}rrrr@{}}\toprule
+Normalized pulse duration & $p_0$ & $p_1$ & $p_{2+}$ \\\midrule
+0.025 & 0.008699 & 0.988215 & 0.003086 \\
+0.1 & 0.001211 & 0.986699 & 0.012090 \\
+0.4 & 0.003720 & 0.952062 & 0.044218 \\\bottomrule
+\end{tabular}
+\caption{Count-resolved three-level drive results from Deepnote, after post-pulse relaxation. Numbers are not material-specific predictions.}\end{table}
+Twelve obligations remain distinct. The following table distinguishes model-level proof from the physical closure requirements. No percentages of proof completion are assigned.
+\begin{table}[ht]
+\small\centering
+\begin{tabularx}{\linewidth}{@{}rXX@{}}\toprule
+Task & Established mathematical result & Missing physical certification \\\midrule
+1 & static/time-dependent projection; candidate contract & seven actual atomic and excited-state solutions \\
+2 & phonon coherence tails, displacement cutoff, channel perturbation & calibrated nonradiative/memory kernels \\
+3 & count-resolved drive, exact cavity optimum, robust box & actual multilevel joint performance frontier \\
+4 & jump-count and energy comparison contract & optical/electrical source-specific energy and noise \\
+5 & charge, placement and actuator reachability & calibrated deterministic placement process \\
+6 & global robust port optimum; periodic Maxwell residual & actual open, dispersive, low-loss geometry and port error \\
+7 & exact overlap and single-Kraus tradeoff & actual frequency conversion, noise and mode matching \\
+8 & synchronization and channel composition & collective control/drive and memory resource budget \\
+9 & dependency-graph bound, Hall feasibility, electrothermal contraction & process covariances and package conductance \\
+10 & tile/route architecture and acceptance inequalities & mask layout, PDK and optical path compatibility \\
+11 & common interface and task budget & computing, communication and sensing implementations \\
+12 & explicit error contracts and first-law ledger & certified material-to-chip input intervals \\\bottomrule
+\end{tabularx}
+\caption{Updated audit of all twelve obligations. Results are closed within their stated assumptions only.}\end{table}
+
+\section{R03: finite-clock photon generation certificates}
+\begin{theorem}[Uniform finite-clock port bound]
+In the undriven single-excitation cavity model of Theorem~\ref{th:eta}, with emitter initially excited and cavity initially empty, let $C(t)$ be cavity population and $p(t)=\kappa_e\int_0^t C(s)\,\dd s$. For $\kappa=\kappa_e+\kappa_i>0$,
+\begin{equation}
+ p(T)\le\min\left\{\eta_{\rm ext},\ \frac{\kappa_e}{\kappa}(1-e^{-\kappa T}),\ \frac{\kappa_e g^2T^3}{3}\right\}.
+\end{equation}
+For fixed positive finite $\kappa$ and finite $T$ the second term is strictly less than one. The claim is restricted to the monitored irreversible port and a single initial excitation, not to arbitrary coherent state-transfer protocols.
+\end{theorem}
+\begin{proof}
+The excitation survival $S=E+C$ satisfies $\dot S=-\gamma E-\kappa C$; hence $S(t)=1-\gamma\int_0^t E-\kappa\int_0^t C$. For $\kappa_e>0$, $\dot p=\kappa_e C\le\kappa_e S\le\kappa_e-\kappa p$. Scalar comparison yields the exponential bound. Positivity of the two-dimensional excitation block implies $|\rho_{ec}|^2\le EC$. Thus $\dot C\le 2|g|\sqrt C$ since $E\le1$ and $-\kappa C\le0$. Regularize with $\sqrt{C+\epsilon}$: its derivative is at most $|g|$; integration from $C(0)=0$ and passage to $\epsilon\downarrow0$ give $C(t)\le g^2t^2$. Integrate to obtain the cubic bound. Monotonicity of the accumulated count gives $p(T)\le p(\infty)$. When $\kappa_e=0$ the claim is trivial. All rates have units of inverse time.
+\end{proof}
+For a clock requiring success $q$, the exponential bound implies $q<\kappa_e/\kappa$ and $T\ge-\log(1-q\kappa/\kappa_e)/\kappa$. The cubic bound also requires $T\ge(3q/(\kappa_e g^2))^{1/3}$. These are necessary, not sufficient, conditions. An augmented matrix exponential simultaneously propagates the four excitation variables and three integrated losses. Across 350 positive-rate and detuning examples, the largest observed energy-population ledger discrepancy is $1.45\times10^{-15}$ and no positive bound violation is observed. This is a numerical diagnostic, not a proof of the inequality.
+
+\section{R03: non-Markovian phonons and photon purity}
+\begin{theorem}[Independent-boson time-mode purity]
+Consider a two-level source prepared in its excited state, a harmonic bath with diagonal difference coupling, and a frequency-flat irreversible photon channel plus competing irreversible nonradiative loss, with constant total population hazard $\Gamma>0$. The bath is initially stationary thermal under the excited conditional Hamiltonian. Assume the desired channel acts as the identity on the bath (Condon jump), no drive or re-excitation occurs, and collection covers its entire temporal and spectral output. Define the finite nonnegative measure
+\begin{equation}
+ \mu(\dd\omega)=J(\omega)\omega^{-2}\coth(\hbar\omega/(2k_BT))\,\dd\omega,
+ \quad S=\int\mu(\dd\omega).
+\end{equation}
+Conditional on a desired photon, its temporal density operator has squared kernel magnitude
+\begin{equation}
+ |\rho(t,s)|^2=\Gamma^2e^{-\Gamma(t+s)}
+ \exp\left[-2\int(1-\cos\omega(t-s))\mu(\dd\omega)\right],\quad t,s\ge0.
+\end{equation}
+Its purity, and the HOM overlap of two independent identical such states, is
+\begin{equation}\label{eq:r03purity}
+ I=\Gamma\int_0^\infty e^{-\Gamma\tau}\exp\left[-2\int(1-\cos\omega\tau)\mu(\dd\omega)\right]\dd\tau.
+\end{equation}
+If $B=\int\omega^2\mu(\dd\omega)<\infty$, then $I\ge\Gamma\int_0^\infty e^{-\Gamma\tau-B\tau^2}\dd\tau$. Removing a nonnegative spectral tail of mass $s$ changes $I$ by at most $1-e^{-4s}\le4s$; the truncated purity is an upper bound. If $\mu$ has positive mass on positive frequencies then $I<1$ for finite $\Gamma$.
+\end{theorem}
+\begin{proof}
+In a purification of the thermal bath, the environment vector associated with emission at time $t$ at a later common time $L$ is the conditional bath evolution $U_g(L-t)U_e(t)$ applied to the initial purification. The norm of the jump amplitude is proportional to $e^{-\Gamma t/2}$, independently of the bath, because the sum of jump-rate operators is scalar on the excited manifold. Normalizing the desired-photon probability gives diagonal $\Gamma e^{-\Gamma t}$. For $t\ge s$, taking the inner product of the two environment vectors and using $[\rho_B,H_e]=0$ reduces the bath trace to $\Tr[\rho_B U_g^\dagger(t-s)U_e(t-s)]$ up to conjugation. Completing the oscillator squares and taking thermal displacement traces as in Proposition~\ref{pr:ib} gives the kernel modulus. The difference of two independent exponentially distributed times has absolute-value density $\Gamma e^{-\Gamma\tau}$. Integration of the squared kernel yields \eqref{eq:r03purity}. The cosine inequality $1-\cos x\le x^2/2$ and positivity give the lower bound; the omitted exponent lies in $[0,4s]$. For strictness, Tonelli's theorem applied to $\int_0^\infty e^{-\Gamma\tau}\int (1-\cos\omega\tau)\mu(\dd\omega)\dd\tau$ gives a positive integral when positive-frequency mass exists: each such frequency contributes $\omega^2/[\Gamma(\Gamma^2+\omega^2)]>0$. The exponential integrand is therefore strictly reduced on a set of positive measure.
+\end{proof}
+This result is not a cavity-dressed phonon theory: spectrally selective reservoirs, off-diagonal transitions, bath nonequilibrium, spectral diffusion or time-dependent pumping invalidate the given reduction. The full photon kernel phase is required for cross-material overlap; its modulus alone establishes identical-source purity.
+\begin{proposition}[Gaussian continuum and discrete phonon sideband series]
+For the half-normal measure $\mu(\dd\omega)=S\sqrt{2/\pi}\,\sigma^{-1}e^{-\omega^2/(2\sigma^2)}\dd\omega$ on positive frequencies, let $h_0=1$ and $h_n=\sqrt\pi z_n\operatorname{erfcx}(z_n)$ for $z_n=\Gamma/(\sqrt{2n}\sigma)$, $n\ge1$. Then
+\begin{equation} I=e^{-2S}\sum_{n=0}^\infty \frac{(2S)^n}{n!}h_n.
+\end{equation}
+Truncation at $n=K$ gives a lower bound with upper remainder $\Pr\{\mathrm{Pois}(2S)>K\}$. For a single mode $\mu=S\delta_{\omega_0}$,
+\begin{equation}
+ I=e^{-2S}\left[I_0(2S)+2\sum_{n\ge1}I_n(2S)\frac{\Gamma^2}{\Gamma^2+n^2\omega_0^2}\right],
+\end{equation}
+where $I_n$ is the modified Bessel function. Truncation at $|n|\le K$ has remainder bounded by the same Poisson tail.
+\end{proposition}
+\begin{proof}
+The Gaussian cosine transform is $Se^{-\sigma^2\tau^2/2}$. Expand the resulting exponential in nonnegative terms and apply Tonelli. The integral of each Gaussian times the exponential is obtained by completing the square. Since $0<h_n\le1$, the remainder is at most the omitted Poisson mass. For the discrete case, the characteristic function $e^{-2S(1-\cos\theta)}$ is that of the difference of two independent Poisson($S$) variables. Its Fourier coefficients are nonnegative and sum to one, with coefficient $e^{-2S}I_{|n|}(2S)$. The Laplace cosine transform is $\Gamma^2/(\Gamma^2+n^2\omega_0^2)$. Since the magnitude of the difference is no larger than the sum of the two counts, the same tail bound follows.
+\end{proof}
+The synthetic Gaussian examples use $S\in\{0.1,0.5,1,3\}$, $\sigma/\Gamma\in\{0.1,1,10\}$, and $K=36$. Their analytic truncation bound is distinct from floating-point error. In the fast-bath continuum limit, $I\to e^{-2S}$ by dominated convergence; at fixed $S,\sigma$ and $\Gamma\to\infty$, $I\to1$. In contrast, for one discrete mode and $\omega_0/\Gamma\to\infty$, $I\to e^{-2S}I_0(2S)$; the discrete recurrence structure cannot be replaced by a continuum Debye--Waller law. These are specific spectral models, not calibrated hBN or quantum-dot baths. The unconditional target-mode probability after a single-Kraus pure-mode filter obeys the earlier $\lambda_{\max}$ bound; $\lambda_{\max}\le\sqrt I$ follows from $\lambda_{\max}^2\le\Tr\rho^2$. Thus mixed-state purification cannot be counted as lossless success within that filter model.
+
+\section{R03: open electromagnetic cross-section and annular resonances}
+\subsection{Measured dispersion inputs and rational eigenvalue brackets}
+Use the published Sellmeier parametrizations of LPCVD silicon nitride and fused silica \cite{luke,malitson}. In micrometre units, $n^2=1+\sum_j B_j\lambda^2/(\lambda^2-c_j^2)$, with coefficient pairs as follows:\begin{align*}\text{SiN: }&(3.0249,0.1353406),\ (40314,1239.842);\\\text{silica: }&(0.6961663,0.0684043),\ (0.4079426,0.1162414),\\&(0.8974794,9.896161).\end{align*} These fits are treated as specified real coefficients, not uncertainty intervals for a new film. Consider a symmetric lossless planar slab of thickness $2a=0.16\,\mu$m with infinite silica cladding. At a real frequency define\begin{align*} k_0&=2\pi/\lambda,\quad u=a\sqrt{n_c^2 k_0^2-\beta^2},\\ w&=a\sqrt{\beta^2-n_s^2 k_0^2},\quad V^2=u^2+w^2=a^2k_0^2(n_c^2-n_s^2).\end{align*}
+\begin{theorem}[Open slab fundamental modes and exact brackets]
+If $0<V<\pi/2$ there is exactly one guided TE mode and one guided TM mode (for each propagation direction) in the symmetric slab. The even-mode roots in $(0,V)$ solve
+\begin{align}
+ u^2&=V^2\cos^2u &&(\mathrm{TE}),\\
+ u^2(\tan^2u+r^2)&=r^2 V^2,\quad r=n_c^2/n_s^2 &&(\mathrm{TM}).
+\end{align}
+Their effective indices are $n_{\rm eff}^2=n_c^2-u^2/(a k_0)^2$. At the seven sampled wavelengths in Table~\ref{tab:r03slab}, the root signs and index intervals returned by the rational algorithm enclose the exact values for the decimal-coefficient models.
+\end{theorem}
+\begin{proof}
+TE electric field, respectively TM magnetic field, is an even cosine in the core and a decaying exponential in the cladding. Continuity of field and its derivative for TE, or field and dielectric-weighted derivative for TM, gives $u\tan u=w$ or $u\tan u=r w$. Both sides are nonnegative on $(0,V)$; squaring and using $w^2=V^2-u^2$ yields the displayed formulas. The left-minus-right functions strictly increase on $(0,V)$ from negative to positive; therefore each has one root. An odd mode would require $-u\cot u=w$ or $r w$, impossible for $u<\pi/2$. The next even branch also requires larger $u$. The bisection signs are evaluated with exact fractions, Machin's identity for $\pi$ and alternating Taylor bounds for cosine. The positive cosine interval allows exact reciprocal and square bounds in TM. Squaring the effective index and taking integer-square-root lower and upper bounds yields the printed interval. The final bisection retains strict opposite signs even if an intermediate sign is uncertain; thus the interval does not depend on floating-point roundoff. Outward decimal bounds use integer floor and ceiling. Material-model uncertainty, dispersion-fit residual and fabrication errors are excluded from the numerical width.
+\end{proof}
+\begin{table}[ht]\small\centering
+\begin{tabular}{rrrr}\toprule
+$\lambda$ (nm)&$V$&TE $n_{\mathrm{eff}}$ (lower endpoint)&TM $n_{\mathrm{eff}}$ (lower endpoint)\\\midrule
+550&1.318260&1.823832415875&1.723246129823\\
+620&1.158571&1.784070660991&1.674683527851\\
+737&0.964693&1.729682626639&1.614707493055\\
+862&0.819007&1.683519945701&1.571319993573\\
+916&0.768930&1.666515315326&1.557172984468\\
+1000&0.702172&1.642945903326&1.539135019831\\
+1550&0.446999&1.545000485871&1.480180654138\\\bottomrule
+\end{tabular}
+\caption{Exact-decimal lower endpoints; each corresponding upper endpoint is the lower endpoint plus $10^{-12}$. These are seven discrete sample wavelengths, not a continuous-band certificate. A planar slab has no lateral confinement, and two polarization modes are present.}\label{tab:r03slab}
+\end{table}
+\subsection{Outgoing annulus calculation}
+To move beyond periodic Fourier testing, solve an open two-dimensional dielectric annulus, inner radius $4.8\,\mu$m and outer radius $5.2\,\mu$m. This is an axially invariant analogue of a solid-torus resonator, not a finite-height three-dimensional torus. Freeze the lossless material indices at $1.55\,\mu$m ($n_c\simeq1.99628$, $n_s\simeq1.44402$). For the axial electric component $E_z=F(r)e^{im\theta-i\omega t}$, the radial functions are $A J_m(n_s k r)$ in the inner region, $B J_m(n_c k r)+C Y_m(n_c k r)$ in the annulus, and $D H_m^{(1)}(n_s k r)$ outside. Regularity at zero and outgoing radiation select the Bessel and Hankel functions. At each interface continuity of $E_z$ and $\partial_r E_z$ (equal permeability) gives four linear equations; a zero determinant gives an outgoing resonance. For complex $k$, the exterior is analytically continued from outgoing real-frequency fields; it is not a square-integrable closed-domain eigenfunction. The computation finds the following candidate resonances using column-scaled complex residuals.
+\begin{table}[ht]\small\centering\begin{tabular}{rrrr}\toprule
+$m$&$2\pi/\Re k$ ($\mu$m)&$-\Re k/(2\Im k)$&$\sigma_{\min}$ (scaled)\\\midrule
+32&1.70258&287.91&$2.15\times10^{-15}$\\
+34&1.61302&447.89&$1.41\times10^{-15}$\\
+35&1.57188&562.66&$5.02\times10^{-15}$\\
+36&1.53289&710.14&$6.27\times10^{-15}$\\
+38&1.46074&1146.42&$3.40\times10^{-15}$\\\bottomrule
+\end{tabular}\caption{Selected outgoing annular numerical roots; the $Q$ estimate is for the frozen-index, axially invariant radiation model. Singular-value residuals are not certified complex eigenvalue enclosures. No bus coupling, material absorption, full dispersion or finite-height radiation is included.}\end{table}
+The annular boundary-value calculation shows how a physically open radial radiation channel differs from a lossless periodic surrogate. The full three-dimensional dispersive device still needs its outgoing port normalization, material tensors, verified complex resonance or scattering error, and dipole alignment. The computed $Q$ cannot be inserted as an experimentally certified loss rate. The topology fixes angular periodicity and allowable integer $m$; half-integer angular phases would require an actual twisted polarization holonomy, not this annulus.
+
+\section{R03: atomistic candidate preparation and external evidence}
+The following literature anchors identify the physical problem rather than a universal set of measured parameters. No data from different samples are combined into a fabricated joint figure of merit.
+\begin{table}[ht]\small\centering
+\begin{tabularx}{\linewidth}{@{}lXX@{}}\toprule
+Host & External evidence & Candidate geometry in this work\\\midrule
+GaN & Red emission associated with cubic inclusions in hexagonal GaN \cite{gan}; impurity candidates are distinct hypotheses. & Wurtzite N-on-Ga plus N vacancy (191 atoms); not a cubic inclusion.\\
+AlN & Reported emission lines near 550--1000 nm; antisite--vacancy and divacancy hypotheses \cite{aln}. & N-on-Al plus N vacancy (191 atoms).\\
+hBN & Carbon-related visible emitters; proposed $V_B C_N^-$; ensemble ZPL centroid 2.122 eV in a particular dataset \cite{hbncarbon}. & Vacancy and adjacent substitution (127 atoms); not a charge-relaxed structure.\\
+WSe$_2$ & Localized exciton energies 20--100 meV below extended excitons \cite{wse}. & Monolayer Se vacancy (146 atoms); mechanism not uniquely assigned.\\
+4H-SiC & Negative silicon vacancy optical lines near 862 and 916 nm; h and k sites, spin quartet \cite{sicspin}. & Both ideal stacking-site vacancies (255 atoms each).\\
+Diamond & SiV$^-$ optical line near 737 nm and split-vacancy structure \cite{siv}. & Silicon at midpoint of adjacent carbon vacancies (215 atoms).\\
+InAs/InP & C-band devices: exciton $g^{(2)}(0)=0.005(1)$, full packet overlap up to 35(3)\% under stated excitation \cite{telecomqd}. & Coherent ellipsoidal InAs inclusion on InP lattice (800 atoms), not the measured dot geometry.\\\bottomrule
+\end{tabularx}
+\caption{Material-specific public evidence and explicit unrelaxed starting configurations. These are not equivalent to first-principles predictions or a validated defect assignment.}\end{table}
+Eight extended XYZ seed files are generated in a local Jupyter kernel using nominal wurtzite, monolayer, 4H, diamond and zinc-blende cells. Wurtzite lattice constants $a,c$ are chosen as 3.189, 5.185 Angstrom for GaN and 3.112, 4.982 for AlN, with internal parameters 0.377 and 0.382; these approximate published structural values \cite{wurtzite}. Other nominal cell choices are specified in code as starting design parameters: hBN 2.50 Angstrom, WSe$_2$ 3.28 Angstrom and Se height 1.67 Angstrom, SiC 3.073 and 10.053 Angstrom, diamond 3.567 Angstrom, InP 5.8687 Angstrom. They are not certified lattice measurements for the samples in the table. Candidate defects are generated by site deletion, substitution or midpoint placement, not a force-minimization procedure. Minimum interatomic distance is checked over neighboring periodic translations (and no vertical images for monolayer geometry). The electronic calculations must use compatible Coulomb boundary conditions, charge compensation and finite-size correction; the geometry files contain no charge assignment. An atomistic input generated from nominal coordinates cannot be called a solved microscopic Hamiltonian. The available environment has no installed Quantum ESPRESSO, GPAW, PySCF or validated pseudopotential set for these models. Consequently, forces, relaxed geometries, spin/charge energies, dipoles, phonon spectral densities, GW/BSE excitations and nonradiative rates remain uncomputed. The earlier hBN candidate literature provides relaxed computational data, but its linked data payload was not retrieved in this run; no numerical DFT outputs are imputed.
+
+\section{R03: constructive simultaneous routing, loss and heat}
+\begin{theorem}[Rearrangeable tile routing]
+Let $P=2^h$ ports be connected by a Bene\v{s} network: an input and output layer of $P/2$ two-by-two switches and two copies of a $P/2$ network between them, with base $P=2$ one switch. Every permutation can be routed without port conflicts. Each route traverses $2h-1$ switches and the network has $P(2h-1)/2$ switches.
+\end{theorem}
+\begin{proof}
+Build a bipartite multigraph whose left vertices are input pairs and right vertices output pairs. Each requested permutation edge joins its input and output pair. Every vertex has degree two, including parallel edges, so each component is an even cycle. Color edges alternately with two colors. Each pair has one edge of each color; input switches separate colors into the two subnetworks and output switches combine them. Within each color the induced pair map is a permutation, solved recursively. Induction gives conflict-free routes. The depth recurrence $d_h=d_{h-1}+2$ with $d_1=1$ yields $2h-1$. The switch count recurrence $s_h=2s_{h-1}+P$ with $s_1=1$ yields $P(2h-1)/2$. A partial injection extends to a full permutation by matching unused inputs and outputs arbitrarily, so it too is routable.
+\end{proof}
+For a tile with 107 candidate sites, 100 desired outputs and 128 padded ports, $h=7$, $d=13$ and 832 switches. One hundred tiles therefore use 83,200 switches. Using independent Bernoulli($99/100$) sites inside each tile, the exact failure probability is $b_m=100^{-m}\sum_{j=0}^{99}\binom mj99^j$. Across tiles no independence is required for $Y\ge1-100b_m$. Exact integer arithmetic gives $1-100b_{107}\simeq0.9986464251755485$ and $1-100b_{106}\simeq0.9897261922017272$. Monotonicity follows from coupling by adding a Bernoulli trial; thus 107 is the minimal per-tile count certified by this union-bound criterion for 99\% (not necessarily minimal under a specified joint distribution). Independent tiles give $Y=(1-b_{107})^{100}\simeq0.9986473316962472$. Two hundred random permutations of 128 ports were routed in the Jupyter kernel, with exact combinatorial conflict checks. The theorem, not random tests, establishes all permutations in the abstract network. Padded ports and dummy routes need not emit photons.
+
+If each traversed switch has independent or memoryless power transmission $t=10^{-\ell/10}$ for insertion loss $\ell$ in dB, and there are no other losses, per-photon survival is $t^{13}$. Independent pure-loss channels on the 10,000 occupied paths give all-photon survival $t^{130000}$. The example $\ell=0.1$ dB yields individual survival 0.741310 and all-photon survival $10^{-1300}$. Requiring all-photon routing survival at least 0.99 in this model alone requires
+\begin{equation}\ell\le\frac{-10\log_{10}(0.99)}{130000}\simeq3.35754\times10^{-7}\ \mathrm{dB}.
+\end{equation}
+The requirement does not apply to a different task that tolerates losses, multiplexes in time, or needs fewer simultaneous photons. The wafer functionality probability and conditional per-shot transfer are independent concepts. Crosstalk, crossings, bends, control wiring and layout constraints remain physical engineering problems; no mask-level layout is certified.
+
+For an additional continuum thermal reference, distribute total power $P_h$ uniformly as a surface heat flux on a slab of area $A$, thickness $d$ and thermal conductivity $k_{th}>0$. With the bottom isothermal, lateral sides insulating and steady conduction with no internal volumetric source, $T''(z)=0$; the boundary conditions give $\Delta T=P_h d/(A k_{th})$. The illustrative 10 W, $A=10^{-4}$ m$^2$, $d=0.5$ mm, $k_{th}=100$ W/(m K) yields 0.5 K. This is an exact one-dimensional boundary-value model, not an upper bound for localized heat with thermal boundary resistance. Under spatially varying generation, the earlier matrix maximum-principle certificate must use calibrated conductances. At steady operation energy ledger includes emitted, parasitic and dissipated power, refrigeration and control; a high photon probability alone does not imply unit wall-plug efficiency.
+
+\section{R03: integrated acceptance and remaining certification}
+The finite-clock upper bound, non-Markovian purity theorem, interval slab eigenvalue brackets and constructive tile routing yield a linked conditional design path. For selected independent source channels with preparation probabilities $p_i$, finite-clock port probabilities $e_i$, pure target filter success $f_i$, and path transmissions $t_i$, the idealized all-photon success probability is $\prod_i p_i e_i f_i t_i$ when each factor is the correct sequential conditional probability and all selected channels are independent. For arbitrary inter-source correlation use actual commuting local event marginal failures and the union bound, not multiplication. Perfect joint success in the stated irreversible finite-clock model is impossible with fixed finite positive loss rates and finite clock; positive phonon mass separately forbids unit full-packet purity in the specified flat-reservoir model. Conversely, these are not general no-go statements for coherently controlled transfer, error-corrected tasks or engineered reservoirs. Unit yield under the independent finite-candidate stochastic defect model is unattainable for $p<1$ and a positive demand, since the all-failed event has positive probability. A deterministic fabrication process is outside that stochastic obstruction.
+
+For design closure, the outstanding quantities are quantitative excited-state and phonon/capture data for each material, true waveguide/emitter and finite-height annular QED parameters, calibrated joint manufacturing and thermal distributions, electrical-injection and control cost, routing geometries and process-compatible mask, and application-specific channels. We now supply candidate coordinates, explicit open-device analytic/numerical references and a switch-level routing construction, but no physical numerical optimum or 100\% finite-resource guarantee. Originality relative to all prior work has not been certified.
+\paragraph{Execution provenance.} R03 computations were executed with the local Python Jupyter kernel using \texttt{nbclient}; JupyterLab 4.5.3 is available and the four executed notebooks can be opened in JupyterLab. No interactive graphical browser session is claimed. Historical Deepnote runs remain archived but were not used for R03. Rational operations certify slab sign brackets and the binomial comparison; other calculations are floating-point diagnostics. The supplied material seeds are unrelaxed. The code does not call DFT, GW/BSE, or a finite-height three-dimensional Maxwell solver. The paper and archive include all earlier analytical text with updated scope and audit.
+
+\section{R04: exact brightness--purity frontier for mode filtering}
+The R02 rank-one theorem admits a complete finite-dimensional extension. It is a statement about an ideal single success Kraus operator on the one-photon mode Hilbert space, not about an arbitrary active reset channel or a physical filter with a prescribed bandwidth.
+\begin{theorem}[Exact fixed-success mode frontier]\label{th:r04frontier}
+Let $\rho\succeq0$ have trace one and eigenvalues $\lambda_1\ge\cdots\ge\lambda_d\ge0$. For $0<p\le1$, define $L_j=\sum_{i=1}^j\lambda_i$, $L_0=0$, and select $k$ such that $L_k\le p\le L_{k+1}$ (for $p=1$ use the full vector). Define
+\begin{equation}
+ b(p)=(\lambda_1,\ldots,\lambda_k,p-L_k,0,\ldots,0).
+\end{equation}
+Among all contractions $K$ with $\Tr K\rho K^\dagger=p$, the largest conditional purity is
+\begin{equation}\label{eq:r04frontier}
+ \max_K\Tr[(K\rho K^\dagger/p)^2]=\frac{\sum_i b_i(p)^2}{p^2}.
+\end{equation}
+Every point is attained by an eigenmode-selective attenuation, followed if needed by an output unitary. For two independent input states with prescribed successes $p,q$, eigenvalue lists $\lambda,\nu$ and fill vectors $b(p),c(q)$, the maximum conditional HOM overlap after such filtering and arbitrary relative mode unitaries is
+\begin{equation}\label{eq:r04hom}
+ I_{\max}(p,q)=\frac{\sum_i b_i(p)c_i(q)}{pq},
+\end{equation}
+with zero-padding to a common dimension if needed. Both extrema can be attained simultaneously by aligning the output eigenbases. In particular, the largest success for exactly pure output is $\lambda_1$; for $N$ independent sources to deliver one identical pure mode each, the corresponding maximum filter-only success is $\prod_i\lambda_{i,1}$.
+\end{theorem}
+\begin{proof}
+Set $B=K\sqrt\rho$. The positive matrices $BB^\dagger$ and $B^\dagger B$ have identical nonzero eigenvalues, and $0\preceq B^\dagger B=\sqrt\rho K^\dagger K\sqrt\rho\preceq\rho$. The min--max principle implies that the ordered unnormalized output spectrum $\mu$ satisfies $0\le\mu_j\le\lambda_j$, with $\sum_j\mu_j=p$. Conversely, each such vector is attained by $K=\operatorname{diag}(\sqrt{\mu_j/\lambda_j})$ in the eigenbasis, setting zero for zero eigenvalues. The prefix sums obey $\sum_{j\le m}\mu_j\le\min(p,L_m)=\sum_{j\le m}b_j(p)$. Thus $b$ majorizes every admissible $\mu$, and convexity of the square gives Eq.~\eqref{eq:r04frontier}. Alternatively, Abel summation of $(b_j-\mu_j)(b_j+\mu_j)$ proves the same inequality directly since the prefix differences are nonnegative and the weights are decreasing.
+For two positive matrices, the overlap is at most the scalar product of their ordered spectra: in eigenbases the overlap is a weighted sum with the doubly stochastic matrix of squared unitary entries; the rearrangement inequality gives the aligned maximum. Given any decreasing other spectrum $v$, Abel summation shows $\sum_j\mu_jv_j\le\sum_jb_jv_j$. Applying this argument to each spectrum yields Eq.~\eqref{eq:r04hom}. Choosing both attenuation operators and aligning their eigenbases realizes the maximum. The rank-one and independent-product statements follow immediately. No purification through an unobserved environment is included in this optimization.
+\end{proof}
+The optimal purity is continuous and nonincreasing in $p$. On an interval $L_k\le p\le L_{k+1}$ write $S_k=\sum_{i\le k}\lambda_i^2$. Its derivative is $2[L_k(p-L_k)-S_k]/p^3\le0$, since $p-L_k\le\lambda_{k+1}\le\lambda_i$ for $i\le k$. The maximum permitted success for any required purity is therefore obtained by scanning the finite breakpoints and solving a quadratic in the appropriate interval. This makes the abstract joint brightness--purity tradeoff exact, without presuming a scalar spectral linewidth model. Real hardware additionally restricts which eigenmode attenuations and frequency conversions can be implemented. Prior physical work on phonon-limited photon sources is discussed in Ref.~\cite{iles}; the theorem here specifies an optimization class and does not claim priority over all quantum majorization results.
+
+\section{R04: atomistic spectral-to-rate certification}
+\begin{proposition}[Eigenvector residual to dipole and vacuum rate]\label{pr:r04dipole}
+For a finite Hermitian Hamiltonian $H$, suppose the desired eigenvalue is simple and a unit vector $u$ has Rayleigh candidate $E$ with $\norm{(H-E)u}\le r$. Assume the distance of $E$ to every other exact eigenvalue is at least $d>0$ and $r<d$. Then there is a phase choice of the desired normalized exact eigenvector $v$ with $\norm{u-v}\le\sqrt{2}r/d$. For two such state pairs and a bounded dipole operator $D$ with approximation $\widetilde D$,
+\begin{equation}
+ |\langle v_f,Dv_i\rangle-\langle u_f,\widetilde D u_i\rangle|
+ \le\norm{D}\sqrt{2}(r_f/d_f+r_i/d_i)+\norm{D-\widetilde D}.
+\end{equation}
+The statement applies componentwise, or in Euclidean norm with a vector-valued bounded operator. If $\omega,\widetilde\omega$ are nonnegative transition angular frequencies bounded by $W$ and the true and computed dipole norms by $M$, the free-space electric dipole rate $A=C\omega^3|\mathbf d|^2$ with $C=(3\pi\epsilon_0\hbar c^3)^{-1}$ satisfies
+\begin{equation}
+ |A-\widetilde A|\le C[3W^2M^2|\omega-\widetilde\omega|+2W^3M|\mathbf d-\widetilde{\mathbf d}|].
+\end{equation}
+\end{proposition}
+\begin{proof}
+Let $P=|v\rangle\langle v|$. Spectral expansion yields $d^2\norm{(I-P)u}^2\le r^2$. Thus $Pu\ne0$; choose phase so $\langle v,u\rangle\ge0$. Then $\norm{u-v}^2=2(1-\sqrt{1-\norm{(I-P)u}^2})\le2\norm{(I-P)u}^2$. Add and subtract the two matrix elements with one approximate vector at a time and apply Cauchy--Schwarz. For the rate use the mean-value bound on the cubic and the difference-of-squares bound on the dipole norms. These are finite-Hamiltonian certificates; they are not substitutes for the underlying electronic-structure and operator-domain error estimates, or for the Green-tensor rate in a nanostructure.
+\end{proof}
+\begin{proposition}[Harmonic phonon perturbation and broadened transition rate]
+Let $D$ and $\widetilde D$ be mass-weighted Hermitian dynamical matrices at the same Bloch wavevector, with $\norm{D-\widetilde D}\le\epsilon_D$. Their ordered eigenvalues differ by at most $\epsilon_D$. On a common stable nonnegative spectrum the ordered phonon frequencies differ by at most $\sqrt{\epsilon_D}$; if both frequencies are at least $\omega_*>0$, the difference is at most $\epsilon_D/(2\omega_*)$. Let a finite broadened Fermi-golden-rule model use nonnegative weights $w_j$, transition energies $x_j$ and the normalized Gaussian $G_\sigma(x)=e^{-x^2/(2\sigma^2)}/(\sqrt{2\pi}\sigma)$ with $\sigma>0$ (energy units):
+\begin{equation}
+ R_\sigma=\frac{2\pi}{\hbar}\sum_j w_j G_\sigma(x_j).
+\end{equation}
+For nonnegative approximate weights $\widetilde w_j$ and energies $\widetilde x_j$, using the same $\sigma$ and a matched transition list,
+\begin{align}
+ |R_\sigma-\widetilde R_\sigma|\le\frac{2\pi}{\hbar\sqrt{2\pi}}\left[\frac{\sum_j|w_j-\widetilde w_j|}{\sigma}
+ +\frac{e^{-1/2}}{\sigma^2}\sum_j\widetilde w_j|x_j-\widetilde x_j|\right].
+\end{align}
+\end{proposition}
+\begin{proof}
+The min--max principle bounds the squared frequencies. For nonnegative $a,b$, $|\sqrt a-\sqrt b|\le\sqrt{|a-b|}$, with the stronger denominator bound when both square roots exceed $\omega_*$. The Gaussian has supremum $1/(\sqrt{2\pi}\sigma)$ and its derivative has supremum $e^{-1/2}/(\sqrt{2\pi}\sigma^2)$. Decompose the difference into weight and energy errors and apply these bounds. If $w_j$ includes the squared electron--phonon matrix element times an occupation probability, its perturbation follows from the preceding matrix element bound and elementary product estimates. Omitted transitions need a separate total-weight bound. Translation-mode removal must preserve the physical acoustic sum rule; the square-root estimate is not a certificate of stability if the exact spectrum is negative.
+\end{proof}
+This provides explicit Gaussian and $T^3$ bridges from a converged electronic/phonon calculation to rate uncertainty. The limit $\sigma\downarrow0$ cannot be taken at fixed nonzero numerical error. Multiphonon capture additionally requires the physical vibronic overlaps, charge corrections, and an appropriate continuum or bath limit; see Ref.~\cite{alkauskas}. A Kohn--Sham gap is not an excited-state optical transition. Replacing the unknown many-body Hamiltonian by a semilocal functional is an approximation independent of eigensolver residual.
+
+\section{R04: sharp wafer yield without independence}
+\begin{theorem}[Distribution-free yield from a known mean]\label{th:r04yield}
+Let $S=\sum_{i=1}^M X_i$, where $X_i\in\{0,1\}$ may be arbitrarily dependent, and suppose $\mathbb E S=\mu$. For $1\le N\le M$ and unrestricted assignment of any $N$ good sites, the exact range over joint laws with the given mean is
+\begin{equation}
+ \boxed{\max\{0,(\mu-N+1)/(M-N+1)\}\le\Pr(S\ge N)\le\min\{1,\mu/N\}.}
+\end{equation}
+Both endpoints are attainable even when all individual sites must have identical marginal probability $\mu/M$. If only a lower bound $\mu\ge Mp$ is available, the lower endpoint with $Mp$ remains a guarantee.
+\end{theorem}
+\begin{proof}
+Writing $Y=\Pr(S\ge N)$, the pointwise bounds $N\mathbf1_{S\ge N}\le S\le(N-1)+(M-N+1)\mathbf1_{S\ge N}$ give the inequalities. To attain the lower endpoint when $\mu\le N-1$, mix adjacent integers below $N$ to obtain mean $\mu$; when $\mu>N-1$ mix counts $N-1,M$. To attain the upper endpoint when $\mu<N$, mix $0,N$; when $\mu\ge N$, mix adjacent integers at least $N$. Conditional on each count choose a uniformly random subset of that size; each individual marginal is then $\mu/M$. This proves sharpness and does not assume independence.
+\end{proof}
+For $M=10700$, $N=10000$, $p=0.99$, the guaranteed yield with only the mean known is $594/701\simeq0.84736$, in contrast with the high independent-site estimates of R03. For $M=107,N=100$, the analogous single-tile lower bound is $0.86625$. These are sharp population-law limits, not wafer measurements. In particular, merely increasing $M$ cannot guarantee yield arbitrarily close to unity for fixed $p<1$ and adversarial correlation. Even a perfect selector requires an identified joint fabrication law or explicit deterministic placement guarantee.
+
+\begin{proposition}[Loss-optimal graph routing for exchangeable outputs]
+Consider a directed finite graph with unit integral edge capacities, where each allowed edge has power transmission $t_e\in(0,1]$. Suppose source vertices have capacity one, each output demands one photon, and every source can serve every output accessible in the graph. Assume that edge-disjoint paths are sufficient for simultaneous physical switch settings, and that propagation along them consists of independent pure-loss channels. There exist routes for all $N$ outputs precisely when the augmented source-to-sink max flow has value $N$. The best simultaneous survival probability in this graph model is $\exp(-C_*)$, where $C_*$ is the minimum cost of an integral $N$-unit flow with edge costs $c_e=-\log t_e$.
+\end{proposition}
+\begin{proof}
+Connect a supersource to candidate inputs and each required output to a supersink by capacity-one, zero-cost arcs. Integral flow decomposition into paths and cycles follows from conservation; discard cycles, since costs are nonnegative. The output arcs are all saturated for value $N$. Conversely any feasible edge-disjoint set supplies such a flow. Integrality of network flow with integer capacities follows from total unimodularity of the incidence matrix, or the integral augmenting-path construction. The product of route transmissions is the exponential of the negative sum of costs; hence minimizing additive cost solves the stated problem. A min cut certifies infeasibility; residual-network potentials with nonnegative reduced costs certify optimality of a feasible fixed-value flow. The assumption about switch compatibility is essential. Arbitrary labelled permutations, waveguide crossings, interference, and conflicting physical switch states can require further constraints beyond this flow model.
+\end{proof}
+
+\section{R04: port error, finite-resource joint acceptance and physical inputs}
+For a unit-power normalized port mode and an outgoing field $F$ in a normed trace space, let $\ell(F)$ be its bounded linear modal amplitude, with dual norm $B$. If a verified field error is $\norm{F-\widetilde F}\le\epsilon$, then
+\begin{equation}
+ \big||\ell(F)|^2-|\ell(\widetilde F)|^2\big|\le 2|\ell(\widetilde F)|B\epsilon+B^2\epsilon^2.
+\end{equation}
+This follows by expanding the squared modulus. If total outward power lies in a certified positive interval $[P_-,P_+]$, divide the bounded nonnegative modal power interval by it, intersecting with $[0,1]$ when the physical energy balance applies. This is not equivalent to collecting the flux through a finite patch of a monitor: radiation, backward fields and evanescent content can contaminate a patch. In actual open devices use a validated field error, an outgoing radiation condition, and a flux-normalized port projection; an isolated lossless cavity normalization cannot be applied unchanged to a leaky quasinormal mode. Meep's documented eigenmode decomposition~\cite{meepdocs} provides a numerical port-power method for the supported materials and modes; mesh/PML/time refinements alone are not rigorous a posteriori error bounds.
+
+The R04 optimization is now a linked sequence: atomistic spectral and dipole residuals, force-constant and Gaussian rate bounds, robust cavity extraction, exact spectrum-dependent filter frontier, and sharp correlation-aware wafer acceptance. Every link has an explicit domain and an input error contract. The actual atomic seeds remain distinct from public reference-crystal calculations. To establish simultaneous finite-resource 100\% performance, one would still need physically admissible spectra with $\lambda_1=1$, absence of inaccessible losses and failure events (or an explicitly different deterministic task), the required routing capacity and unit transmission, and a verified energy ledger for all external control resources. The exact model-specific obstructions do not rule out alternative physical transfer mechanisms.
+
+\input{r04_external_evidence.tex}
+\input{r05_theory.tex}
+\input{r05_external_evidence.tex}
+\input{r06_theory.tex}
+\input{r06_external_evidence.tex}
+\input{r07_theory.tex}
+\input{r07_external_evidence.tex}
+\input{r08_theory.tex}
+\input{r08_external_evidence.tex}
+\input{r09_theory.tex}
+\input{r09_external_evidence.tex}
+\input{r10_theory.tex}
+\input{r10_external_evidence.tex}
+\input{r11_theory.tex}
+\input{r11_external_evidence.tex}
+\section{Conclusion}
+R11 proves the minimum two-return exchange duration, the exact high-readiness comb optimum at every finite reserve size, and the attenuating interval-robust coupler optimum. The recovered spin-zero sector completes the prior finite-cell comparison. New three-dimensional finite-device simulations show substantial resolution dependence; their successful execution does not imply physical convergence. The noisy final-photon readout and sharp reserve threshold strengthen, rather than remove, the experimentally uncalibrated device requirements. R10 links readiness to an explicit exchange Hamiltonian, proves the static CZ revival obstruction and a constructive sequence plus an exact ideal composite instrument, optimizes fixed-output trees with path-dependent switch loss, and derives robust uniform two-mode coupler lengths. Vector eigenmode reference computations and failed/repaired material calculations are distinguished from a qualified component. The five physical obligations remain open.
+R09 derives the exact pure-pointer readiness measurement tradeoff, harmonic rate tails with normal-mode rotation, coordinate-level two-layer routing and minimum-depth reserve-group alternatives. It does not certify actual material, readout, optical or process parameters. R08 closes the stated fixed-clock and common-mode control problems, finite phase-step feasibility and noisy-readiness selection, and gives a connected logical control blueprint. The new physical reference results do not certify the actual seven-family architecture. R07 constructs a fixed-clock preparation and release protocol, derives exact finite-resource shape and discrete coupler bounds, and retains separate public solver diagnostics. The actual device and process remain uncertified. R06 adds clock-resolved incoherent capture, relaxation and vibronic cutoff certificates, power-metric passivity, a peak-temperature bound and manufacturing sample requirements. These close precisely stated mathematical tasks, not the seven-material physical certification. R05 adds exact graph-dependent yield, phonon-measure continuity, displacement-error optimization, finite-actuator reachability, continuum thermal feedback and coherent multiphoton survival theorems, together with independently executed open-shell vacancy, non-Markovian, modal electromagnetic, thermal and generic geometry checks. Physical certification remains open, including the ring passivity diagnostic. R04 extends the earlier results by proving the exact single-Kraus brightness--purity and pair-overlap frontier, sharp yield limits under arbitrary correlation, and spectral-to-rate error transfers. Actual professional-solver runs on the public GitHub standard runner now include periodic PBE, Phonopy, QuTiP, and three-dimensional Meep reference problems. They do not certify the private seven-family device design. The earlier revision summaries below retain their historical meaning.
+
+The unified interface provides exact finite-resource rate-model bounds and conditional error certificates connecting electronic manifolds, phonons, electromagnetic fields, optical channels, and correlated manufacturing. The ideal unit-probability limit is compatible with the mathematical model; fixed positive losses, imperfect single-Kraus filtering, finite-time excitation and catastrophic wafer faults impose separate obstacles. The exact robust scalar optimization, finite-drive count equations, dependency-graph estimate and electrothermal certificate give constructive design criteria rather than unrestricted assertions of perfect efficiency. The full physical seven-host wafer-scale problem is not closed: actual atomistic inputs, calibrated uncertainty and process statistics, open-device Maxwell and thermal certification, and a process-compatible layout remain necessary. Three historical Deepnote computations verify synthetic examples. Four R03 Jupyter notebooks extend the work with rational and floating-point checks, candidate structures, published dispersion inputs and graph routing. Neither the open annular surrogate nor unrelaxed coordinates constitute a certified full physical device. No universal priority or experimentally validated optimum is claimed.
+\paragraph{Data and code availability.} The archive contains the cumulative source, compiled paper, R01 checks, three hash-matched Deepnote scripts, returned run metadata and results, a material input contract and status ledger. R03 also uses external published dispersion fits and material-specific evidence; all new candidate geometries, clock and bath examples and manufacturing distributions are specified design inputs. The executed notebooks, seed coordinates and outputs are included. R05 adds local exact regression source and results, selected returned GitHub solver log records, immutable workflow references and a source retrieval script. The R05 public reference GDS is regenerated by its workflow; no R05 binary GDS download is claimed. R06 includes the exact new public workflow source, its verified Git blob identity, local calculation code and status snapshot.
+\begin{thebibliography}{99}\small
+\bibitem{meepapi10} Meep documentation, Python User Interface, Mode Decomposition and EigenmodeData. \url{https://meep.readthedocs.io/en/stable/Python_User_Interface/} (accessed 13 December 2026).
+\bibitem{pyscfmg10} PySCF documentation, Guidelines for PBC DFT Parameter Settings, multigrid numerical integration. \url{https://pyscf.org/user/pbc/dft-settings.html} (accessed 13 December 2026).
+\bibitem{vasilev07} G. S. Vasilev, D. Ljunggren and A. Kuhn, Single photons made-to-measure, \emph{New J. Phys.} 12, 063024 (2010). \href{https://doi.org/10.1088/1367-2630/12/6/063024}{doi:10.1088/1367-2630/12/6/063024}.
+\bibitem{dyndot07} Dynamically controlling the emission of single excitons in photonic crystal cavities, \emph{Nat. Commun.} 5, 5786 (2014). \href{https://doi.org/10.1038/ncomms6786}{doi:10.1038/ncomms6786}.
+\bibitem{shaped07} Phase-locked indistinguishable photons with synthesized waveforms from a solid-state source, \emph{Nat. Commun.} 4, 1561 (2013). \href{https://doi.org/10.1038/ncomms2601}{doi:10.1038/ncomms2601}.
+\bibitem{kiraz} A. Kiraz, M. Atat\"ure and A. Imamo\u{g}lu, Quantum-dot single-photon sources: Prospects for applications in linear optics quantum-information processing, \emph{Phys. Rev. A} 69, 032305 (2004). \href{https://doi.org/10.1103/PhysRevA.69.032305}{doi:10.1103/PhysRevA.69.032305}.
+\bibitem{gottscholl} A. Gottscholl et al., Initialization and read-out of intrinsic spin defects in a van der Waals crystal at room temperature, \emph{Nat. Mater.} 19, 540--545 (2020). \href{https://doi.org/10.1038/s41563-020-0619-6}{doi:10.1038/s41563-020-0619-6}.
+\bibitem{vbcorrelation} Ab initio theory of the negatively charged boron vacancy qubit in hexagonal boron nitride, \emph{npj Comput. Mater.} 6, 41 (2020). \href{https://doi.org/10.1038/s41524-020-0305-x}{doi:10.1038/s41524-020-0305-x}.
+\bibitem{meepnorm} Meep documentation, Python tutorial on mode decomposition and incident-field subtraction. \url{https://meep.readthedocs.io/en/latest/Python_Tutorials/Mode_Decomposition/} (accessed 2 December 2026).
+\bibitem{meepdocs} Meep documentation, Mode Decomposition. \url{https://meep.readthedocs.io/en/stable/Mode_Decomposition/}.
+\bibitem{pyscfdocs} PySCF documentation, Periodic boundary conditions and crystal structure. \url{https://pyscf.org/user/pbcgto.html}.
+\bibitem{qutipdocs} QuTiP documentation, Two-time correlation functions. \url{https://qutip.readthedocs.io/en/v5.1.1/guide/guide-correlation.html}.
+\bibitem{phonopydocs} Phonopy documentation, Generation of supercell force constants. \url{https://github.com/phonopy/phonopy/blob/main/doc/reference.md}.
+\bibitem{gan} A. M. Berhane et al., Bright room-temperature single-photon emission from defects in gallium nitride, \emph{Adv. Mater.} 29, 1605092 (2017). \href{https://doi.org/10.1002/adma.201605092}{doi:10.1002/adma.201605092}.
+\bibitem{aln} Y. Xue et al., Single-photon emission from point defects in aluminum nitride films, \emph{J. Phys. Chem. Lett.} 11, 2689--2694 (2020). \href{https://doi.org/10.1021/acs.jpclett.0c00511}{doi:10.1021/acs.jpclett.0c00511}.
+\bibitem{hbn} T. T. Tran et al., Quantum emission from hexagonal boron nitride monolayers, \emph{Nat. Nanotechnol.} 11, 37--41 (2016). \href{https://doi.org/10.1038/nnano.2015.242}{doi:10.1038/nnano.2015.242}.
+\bibitem{wse} A. Srivastava et al., Optically active quantum dots in monolayer WSe$_2$, \emph{Nat. Nanotechnol.} 10, 491--496 (2015). \href{https://doi.org/10.1038/nnano.2015.60}{doi:10.1038/nnano.2015.60}.
+\bibitem{sic} S. Castelletto et al., A silicon carbide room-temperature single-photon source, \emph{Nat. Mater.} 13, 151--156 (2014). \href{https://doi.org/10.1038/nmat3806}{doi:10.1038/nmat3806}.
+\bibitem{diamond} Manipulating single-photon emission from point defects in diamond and silicon carbide, \emph{Adv. Quantum Technol.} (2021). \href{https://doi.org/10.1002/qute.202100003}{doi:10.1002/qute.202100003}.
+\bibitem{senellart} P. Senellart, G. Solomon and A. White, High-performance semiconductor quantum-dot single-photon sources, \emph{Nat. Nanotechnol.} 12, 1026--1039 (2017). \href{https://doi.org/10.1038/nnano.2017.218}{doi:10.1038/nnano.2017.218}.
+\bibitem{iles} J. Iles-Smith et al., Phonon scattering inhibits simultaneous near-unity efficiency and indistinguishability in semiconductor single-photon sources, \emph{Nat. Photon.} 11, 521--526 (2017). \href{https://doi.org/10.1038/nphoton.2017.101}{doi:10.1038/nphoton.2017.101}.
+\bibitem{grange} T. Grange et al., Cavity-funneled generation of indistinguishable single photons from strongly dissipative quantum emitters, \emph{Phys. Rev. Lett.} 114, 193601 (2015). \href{https://doi.org/10.1103/PhysRevLett.114.193601}{doi:10.1103/PhysRevLett.114.193601}.
+\bibitem{foundry} Tunable quantum emitters on large-scale foundry silicon photonics, \emph{Nat. Commun.} 15, 5781 (2024). \href{https://doi.org/10.1038/s41467-024-50208-0}{doi:10.1038/s41467-024-50208-0}.
+\bibitem{ln} Large-scale quantum dot--lithium niobate hybrid integrated photonic circuits enabling on-chip quantum networking, \emph{Nat. Mater.} (2025, online publication). \href{https://doi.org/10.1038/s41563-025-02398-1}{doi:10.1038/s41563-025-02398-1}.
+\bibitem{lt} Hybrid integration of quantum dot single-photon sources with lithium tantalate photonics for on-chip routing, \emph{Nat. Commun.} 17, 7638 (2026). \href{https://doi.org/10.1038/s41467-026-74029-5}{doi:10.1038/s41467-026-74029-5}.
+\bibitem{near} N. Somaschi et al., Near-optimal single-photon sources in the solid state, \emph{Nat. Photon.} 10, 340--345 (2016). \href{https://doi.org/10.1038/nphoton.2016.23}{doi:10.1038/nphoton.2016.23}.
+\bibitem{qled} Towards quantum light-emitting devices based on van der Waals materials, \emph{Nat. Rev. Electr. Eng.} (2024). \href{https://doi.org/10.1038/s44287-024-00108-8}{doi:10.1038/s44287-024-00108-8}.
+\bibitem{alkauskas} A. Alkauskas, Q. Yan and C. G. Van de Walle, First-principles theory of nonradiative carrier capture via multiphonon emission, \emph{Phys. Rev. B} 90, 075202 (2014). \href{https://doi.org/10.1103/PhysRevB.90.075202}{doi:10.1103/PhysRevB.90.075202}.
+\bibitem{ganc} Carbon and silicon impurity defects in GaN: Simulating single-photon emitters by first principles, \emph{Materials} 17, 3788 (2024). \href{https://doi.org/10.3390/ma17153788}{doi:10.3390/ma17153788}.
+\bibitem{hbncarbon} N. Mendelson et al., Identifying carbon as the source of visible single-photon emission from hexagonal boron nitride, \emph{Nat. Mater.} (2021). \href{https://doi.org/10.1038/s41563-020-00850-y}{doi:10.1038/s41563-020-00850-y}.
+\bibitem{vdwreview} Creation and microscopic origins of single-photon emitters in transition-metal dichalcogenides and hexagonal boron nitride, \emph{Appl. Phys. Rev.} 12, 031333 (2025). \href{https://doi.org/10.1063/5.0278132}{doi:10.1063/5.0278132}.
+
+\bibitem{luke} K. Luke, Y. Okawachi, M. R. E. Lamont, A. L. Gaeta and M. Lipson, Broadband mid-infrared frequency comb generation in a Si$_3$N$_4$ microresonator, \emph{Opt. Lett.} 40, 4823--4826 (2015). \href{https://doi.org/10.1364/OL.40.004823}{doi:10.1364/OL.40.004823}.
+\bibitem{malitson} I. H. Malitson, Interspecimen comparison of the refractive index of fused silica, \emph{J. Opt. Soc. Am.} 55, 1205--1209 (1965). \href{https://doi.org/10.1364/JOSA.55.001205}{doi:10.1364/JOSA.55.001205}.
+\bibitem{sicspin} The silicon vacancy centers in SiC: determination of intrinsic spin dynamics for integrated quantum photonics, \emph{npj Quantum Inf.} (2024). \href{https://doi.org/10.1038/s41534-024-00861-6}{doi:10.1038/s41534-024-00861-6}.
+\bibitem{siv} Multiple intrinsically identical single-photon emitters in the solid state, \emph{Nat. Commun.} 5, 4739 (2014). \href{https://doi.org/10.1038/ncomms5739}{doi:10.1038/ncomms5739}.
+\bibitem{telecomqd} On-demand generation of indistinguishable photons in the telecom C-band using quantum dot devices, \emph{ACS Photonics} 11, 339--347 (2024). \href{https://doi.org/10.1021/acsphotonics.3c00973}{doi:10.1021/acsphotonics.3c00973}.
+\bibitem{wurtzite} Energetics of interfaces and strain partition in GaN/AlN pseudomorphic superlattices, \emph{Crystals} 13, 1272 (2023). \href{https://doi.org/10.3390/cryst13081272}{doi:10.3390/cryst13081272}.
+\end{thebibliography}
+\end{document}

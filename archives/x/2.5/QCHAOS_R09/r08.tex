@@ -1,0 +1,192 @@
+\section{R08: refined three-dimensional speed certificates}\label{sec:r08front}
+All Poisson rates and the limiting directional speed $v_*$ are those of R06--R07. We improve both analytic certificates without changing the stochastic model or replacing a bound by a simulated speed.
+\begin{theorem}[Refined frontier shrink rate and pair drift]\label{thm:r08front}
+For $d=3$ in direction $e_1$, with unit lattice spacing and undirected-edge rate $\gamma$,
+\begin{equation}\label{eq:r08speed}
+ 1.40374753\,\gamma<v_*<3.28708\,\gamma.
+\end{equation}
+In addition, writing $q=211/50$, $c=12/125$, $a_q=2+(4/5)(q+q^{-1})$, $b_q=(3/5)(10+q+q^{-1})$ and $\rho_q=a_q-cb_q$, the maximal tail obeys
+\[
+ \Pr\left(\sup_{s\le t}R(s)\ge r\right)\le (1-6c)^{-1}q^{-r}\exp(\rho_q\gamma t),\qquad r>0.
+\]
+\end{theorem}
+\begin{proof}
+For a finite nonempty support let $R$ be its greatest first coordinate and $k$ the number of occupied sites in its extremal plane. That plane contains a finite subset of the transverse square lattice with boundary $b\ge b_k=2\lceil2\sqrt k\rceil$. The count of its internal occupied edges is $(4k-b)/2$, by degree counting. Consider $G=R+g(k)$ with $g(1)=0$, nondecreasing $g$, and $g(k)=g(m)<1$ for $k\ge m$.
+
+For $k\ge2$, an advancement has rate $4k\gamma/5$ and puts exactly one occupied site on the new plane, contributing $1-g(k)$. A retreat is impossible in one event. A nonadvancing shrink has two possible types: an internal transverse edge loses one site with probability $2/5$, and an edge to the previous plane loses its upper site with probability $1/5$. The total shrink rate divided by $\gamma$ is at most
+\[
+ (2/5)(4k-b)/2+k/5=k-b/5\le k-b_k/5=:s_k.
+\]
+A transverse boundary edge produces one extra site with probability $3/5$, so the growth rate is at least $3b_k\gamma/5$. Forward edges that do not advance and transverse singleton moves do not shrink the plane. Therefore
+\[
+ \mathcal LG/\gamma\ge \tfrac45 k(1-g(k))-s_k[g(k)-g(k-1)]
+             +\tfrac35 b_k[g(k+1)-g(k)].
+\]
+For $k=1$ the R07 estimate $3/5+(12/5)g(2)$ still holds: the rate of retreat is $\gamma/5$, advancement has rate $4\gamma/5$, and transverse births have rate $12\gamma/5$; a retreat may reset the correction to a nonnegative value. For $k>m$ the right side reduces to $4k(1-g(m))/5$.
+
+Define $u_k=4k/5$, $r_k=3b_k/5$. To find a finite rational certificate, set $g(2)=5v_m/12-1/4$ and recursively
+\[
+ g(k+1)=g(k)+\frac{v_m-u_k+(u_k+s_k)g(k)-s_kg(k-1)}{r_k}
+ \quad(2\le k<m).
+\]
+All coefficients are rational affine functions of $v_m$. The last equation $v_m=u_m-(u_m+s_m)g(m)+s_mg(m-1)$ determines $v_m$. The exact arithmetic in \texttt{code/r08\_verify.py} constructs this solution for all $2\le m\le24$ and checks $0=g(1)\le\cdots\le g(m)<1$, each displayed equality, the terminal inequality $4(m+1)(1-g(m))/5\ge v_m$ and $v_{24}>140374753/10^8$. The full rational entries are stored in \texttt{data/r08\_results.json}; the value of $v_{24}$ is approximately $1.40374753395373$. These are finite rational comparisons, not approximate roots of a generator equation. The compensation argument of R05 applies since the process and its finite-time exponential moments are unchanged; it yields $\mathbb ER(t)\ge\gamma v_{24}t-g(24)$. Passing to the R06 limiting mean proves the first strict inequality of \eqref{eq:r08speed}.
+
+For the upper bound, set $w_x=q^{x_1}$, $M=\sum_{x\in S}w_x$, $P=\sum_{\{x,y\}\subset S:x\sim y}(w_x+w_y)$. The R07 counting argument, now with arbitrary $q>1$, yields $\mathcal LM/\gamma=a_qM-(4/5)P$ and $\mathcal LP/\gamma\ge b_qM-(18/5)P$. For $F=M-cP$, $0\le P\le6M$ gives $F\ge(1-6c)M>0$. Thus $\mathcal LF\le\gamma\rho_qF$ follows provided
+\[
+ c(a_q+18/5)-b_qc^2\le4/5.
+\]
+For the rational values in the theorem this inequality is checked by exact multiplication, with the left side approximately $0.799953808379147$. The initial value $F=1$ and the stopped nonnegative supermartingale $e^{-\rho_q\gamma t}F(t)$ prove the maximal tail. Integrating that tail and passing to the mean limit gives $v_*\le\gamma\rho_q/\log q$. A strictly smaller rational lower bound for $\log q$ is $2\sum_{j=0}^{49}[(q-1)/(q+1)]^{2j+1}/(2j+1)$. Its exact rational comparison gives $\rho_q/\log q<328708/10^5$; the numerical value is $3.28707924846420$. This proves the second strict inequality. No equality or boundary fluctuation law follows from these certificates.
+\end{proof}
+\begin{figure}[htbp]\centering\includegraphics[width=.83\linewidth]{figures/r08_speed.pdf}\caption{R08 refined rational lower certificates and pair-weight upper bound. The plateau near 1.40375 is the behavior of this certificate family, not an estimate of the true limiting speed.}\label{fig:r08speed}\end{figure}
+
+\section{R08: a local Floquet spectral bridge with exact finite-size error}\label{sec:r08floquet}
+The general deterministic static-Hamiltonian spectral question remains different from the exact disorder-averaged Floquet results of Bertini, Kos and Prosen \cite{BKP18,BKP21}. We use a local kicked Ising ring to construct a finite-size certificate independently of assuming random-matrix statistics. In particular, the exceptional short-time values must not be silently replaced by a nominal random-matrix ramp. The following fixed-integer-time result is deliberately not a claim about the full unfolded spacing distribution or about individual realizations.
+\begin{theorem}[Certified spatial-transfer convergence at short integer times]\label{thm:r08transfer}
+Let $L\ge2$, $t\in\{1,2,3,4,5\}$, and let $h_j$ be independent uniform phases in $[-\pi,\pi]$, quenched over all time steps. Define on a periodic qubit ring
+\[
+ U_L(\boldsymbol h)=e^{-i(\pi/4)\sum_{j=1}^{L}X_j}
+       e^{-i[(\pi/4)\sum_{j=1}^L Z_j Z_{j+1}+\sum_{j=1}^L h_j Z_j]},
+ \qquad K_L(t)=\mathbb E_{\boldsymbol h}|\Tr U_L^t|^2.
+\]
+The bond sum is over all ordered ring positions, including the duplicate bond for $L=2$. With the exact entries $r_t,h_t,m_t,\delta_t$ in Table~\ref{tab:r08transfer},
+\begin{equation}\label{eq:r08transfer}
+ |K_L(t)-h_t|\le(r_t-h_t)\delta_t^{\lfloor L/m_t\rfloor/2}.
+\end{equation}
+For $t=1$ the error is zero for all $L\ge1$. In particular the limits at the five times are $1,2,5,7,9$.
+\end{theorem}
+\begin{center}\begin{minipage}{.93\linewidth}\centering\small
+\captionof{table}{Exact transfer-matrix certificates. $h_t$ is the invariant dimension, not an assumed RMT value.}\label{tab:r08transfer}
+\begin{tabular}{rrrrl}\toprule
+$t$ & $r_t$ & $h_t$ & $m_t$ & $\delta_t$\\\midrule
+1&2&1&1&0\\
+2&6&2&1&$1/4$\\
+3&20&5&2&$5/16$\\
+4&70&7&5&$443589161/1073741824$\\
+5&252&9&7&$2086867130353/4398046511104$\\\bottomrule\end{tabular}
+\end{minipage}\end{center}
+\begin{proof}
+Use bit strings $s,r\in\{0,1\}^t$, their Hamming distance $d_H(r,s)$, temporal flip count $b(s)=\sum_{k=1}^t\mathbf1_{s_k\ne s_{k+1}}$ (cyclic), and magnetization $m(s)=t-2|s|$. The one-spin kick matrix is $2^{-1/2}(-i)^{\mathbf1_{s\ne r}}$. Expanding the trace $\Tr U_L^t$ over the spacetime torus and regrouping the factors by spatial position gives
+\[
+ \Tr U_L^t=e^{-i\pi Lt/4}\Tr[V(h_1)\cdots V(h_L)],\qquad
+ V(h)_{r,s}=2^{-t/2}i^{d_H(r,s)}(-i)^{b(s)}e^{-ihm(s)}.
+\]
+The spatial interaction contributes the common phase and the factor $i^{d_H(r,s)}$, while the kick and longitudinal field supply the column factors. The matrix $V(h)$ is unitary: the first matrix is a tensor power of $2^{-1/2}\left(\begin{smallmatrix}1&i\\i&1\end{smallmatrix}\right)$ and the remaining factors are diagonal phases. This is a space--time interchange on a periodic lattice, not a new spatial M\"obius identification.
+
+Write $W=V(0)\otimes\overline{V(0)}$. Integration of the independently quenched phases gives $\mathbb E[V(h)\otimes\overline{V(h)}]=WP$, where $P$ projects onto pairs $(s,s')$ with $m(s)=m(s')$. Hence $K_L(t)=\Tr[(WP)^L]=\Tr S^L$, with $S=PWP$ restricted to $\operatorname{ran}P$ of dimension $r_t=\binom{2t}{t}$. The latter trace equality follows by inserting $P$ using cyclicity and $P^2=P$. The matrix $S$ is a contraction with entries in $2^{-t}\mathbb Z[i]$.
+
+Let $D_t$ be the real integer matrix whose columns on the projected pair coordinates are $\mathbf1_{s=\pi(s')}$ for all cyclic translations and reflections $\pi$ of the temporal ring. These permutation matrices commute with $V(0)$ and the magnetization: cyclic flips and Hamming distances are invariant. Equivalently $S D_t=D_t$, verified directly with integer arithmetic as well. Set $E=\operatorname{ran}D_t$ and $h_t=\dim E$. The exact rank is the rank of $D_t^TD_t$, computed by rational elimination. For a contraction fixing $E$ pointwise, $E$ reduces $S$: for unit $e\in E$, $\langle S^\dagger e,e\rangle=1$ and $\|S^\dagger e\|\le1$ imply $S^\dagger e=e$. Consequently $S=I_E\oplus S_\perp$.
+
+The finite calculation needed for a quantitative certificate is simply
+\[
+ \delta_t=\|S^{m_t}\|_F^2-h_t=\|S_\perp^{m_t}\|_F^2<1.
+\]
+The integer complex numerator $A=2^t S$ is generated by the preceding formula. Compute its $m_t$th power by ordinary exact integer multiplication, sum the squares of its real and imaginary entries, divide by $2^{2tm_t}$ and subtract $h_t$. Table~\ref{tab:r08transfer} gives the resulting exact fractions. The verifier uses signed 64-bit integer arrays only under the proved sufficient bound $2r_t(2^t)^m<2^{63}$ for the next multiplication, since the contraction implies every entry of $A^m$ has modulus at most $(2^t)^m$. Frobenius squares use arbitrary-precision Python integers. Thus the certificate involves no floating eigenvalue classification. For $L=am_t+b$ with $0\le b<m_t$, $\|S_\perp^L\|\le\delta_t^{a/2}$, using contraction for the remainder. The trace bound on this complement proves \eqref{eq:r08transfer}. In the first case $S_\perp=0$.
+\end{proof}
+\paragraph{Interpretation.} The exact disorder-averaged ramp of appropriate dual-unitary circuits is an established theorem \cite{BKP21}; it is not a new general deterministic RMT theorem. The present finite-size calculation explicitly addresses a different self-dual kicked Ising model and its short-time degeneracies, rather than using asymptotic ensemble universality as input. It is compatible with the special spectral symmetries discussed by Flack, Bertini and Prosen \cite{Flack20}. The small transfer dimension is controlled by $t$, not by $L$, but the cost grows exponentially in $t$. Neither fixed $t\le5$ nor averaged traces characterize strong ETH of deterministic energy eigenstates. In particular one must not confuse the limit $L\to\infty$ at fixed $t$ with unfolded statistics at exponentially long spectral times. The raw integer matrices and powers allow independent exact checks. Twenty independent finite-ring complex trace contractions also verify the normalization and phases numerically.
+
+\section{R08: strictly finite-range interacting thermal-norm localization}\label{sec:r08fragment}
+We now construct an interacting model different from R04's finite-depth dressed integrals and R07's quasi-local conserved-density interaction. It uses an exactly conserved binary control at each cell, so no generic stability of a fully interacting disordered spin chain is assumed. An arbitrarily long connected dynamical segment is allowed. The conclusion is for thermal squared commutators, not for the worst-case operator norm over all sectors.
+\begin{theorem}[Frozen-control localization at every finite temperature]\label{thm:r08fragment}
+On a finite open chain of cells, each containing a control qubit $c_j$ and a data qubit $d_j$, let
+\[
+ H=\sum_j(h_j^{(d)}+g_j Z_j^{(c)})+\sum_j P_j^{(c)} B_{j,j+1}^{(d)},
+ \qquad P_j^{(c)}=(I+Z_j^{(c)})/2,
+\]
+where $h_j^{(d)}$ and $B_{j,j+1}^{(d)}$ are arbitrary Hermitian onsite and neighboring-data terms, respectively. Suppose $\Delta=\sup_j(2|g_j|+\|B_{j,j+1}^{(d)}\|)<\infty$ and the local coefficients are uniformly bounded. For any $\beta\ge0$ finite set $p_\beta=(1+e^{-\beta\Delta})^{-1}$. Let $A,B$ be observables supported in disjoint intervals of cells, with $A$ on the left and right edge $a$, and $B$ on the right with left edge $b>a$. For $r=b-a$,
+\begin{equation}\label{eq:r08fragment}
+ \Tr\rho_\beta [\alpha_t(A),B]^\dagger[\alpha_t(A),B]
+ \le4\|A\|^2\|B\|^2 p_\beta^{r-1},\qquad t\in\mathbb R,
+\end{equation}
+where $\rho_\beta=e^{-\beta H}/\Tr e^{-\beta H}$. The same estimate holds for the exchanged spatial order of $A,B$. It is volume independent and remains valid for any weak limit of finite-chain Gibbs states with the finite-range limiting dynamics. The localization length in this thermal squared norm is bounded by $[-\log p_\beta]^{-1}$ cells; the bound is not uniform as $\beta\to\infty$.
+\end{theorem}
+\begin{proof}
+All controls $Z_j^{(c)}$ commute with $H$. Condition on the simultaneous eigenvalues of all controls. The data Hamiltonian in each sector is the sum of onsite terms and precisely those bonds whose control is open ($P_j=1$), plus a scalar from the control fields. The conditional Gibbs weight of one control, given all others, is a ratio of two finite-dimensional partition functions. Flipping that control changes its sector Hamiltonian by an operator of norm at most $\Delta$. By the min--max eigenvalue inequality, each ordered eigenvalue changes by at most $\Delta$, so the partition-function ratio for open versus closed is at most $e^{\beta\Delta}$. Thus the conditional probability of open is at most $p_\beta$. This is a partition-sum estimate, not an assumption that the matrix exponential is operator monotone. Averaging over other controls preserves the conditional bound even when only a subset has been specified. Applying the chain rule to any $m$ distinct controls gives probability at most $p_\beta^m$ that all are open.
+
+Let $Q=\prod_{j=a+1}^{b-1}P_j$; it commutes with $A,B,H$ and $\rho_\beta$. For any assignment of these interior controls not all open there is a closed bond between the probes. On its invariant fixed-control subspace, the Hamiltonian has no term coupling the cells on opposite sides of that bond; it splits as two independent Hamiltonians and an irrelevant scalar. The restriction of $\alpha_t(A)$ acts entirely on the left and that of $B$ entirely on the right. This holds also when either observable flips controls within its own support, since it cannot alter the chosen interior control assignment. Thus $[\alpha_t(A),B]=Q[\alpha_t(A),B]Q$. Its norm is at most $2\|A\|\|B\|$, proving the operator inequality for its square with $Q$ on the right. Trace against $\rho_\beta$ and apply the conditional probability estimate with $m=r-1$. The same argument works with the evolved probe on the right. The finite-range interaction gives the usual norm thermodynamic limit of local dynamics by the R02 locality construction; compact-time convergence and weak convergence of the states pass the bound to any limiting Gibbs state at every fixed real time, with the same constant for all times.
+\end{proof}
+For example, choose $B_{j,j+1}^{(d)}=J(X_jX_{j+1}+Y_jY_{j+1})+K Z_jZ_{j+1}$ with $J,K\ne0$, and noncommuting onsite fields. In the all-open sector the adjacent terms and local fields need not commute, and the $ZZ$ term is quartic in Jordan--Wigner fermions. All bond coefficients can be nonzero; the cuts are determined by conserved quantum degrees of freedom, not by deleting all bonds at the outset. There exist arbitrarily long open sectors, so this proof gives no uniform-in-sector operator-norm localization. It proves thermal-norm localization by exact fragmentation, not conventional generic MBL of the unfragmented XXZ chain. Imbrie's distinct random-spin-chain theorem requires a specified limited-level-attraction hypothesis \cite{ImbrieFull}; its hypothesis is not established by the present construction.
+\begin{corollary}[Uniform-in-time local information recovery]\label{cor:r08recover}
+At infinite temperature, encode one logical qubit in the data qubit of cell zero, with all remaining qubits initially maximally mixed, by the Hamiltonian evolution $U_t=e^{-iHt/\hbar}$. Retain the cells $[-\ell,\ell]$ for integer $\ell\ge1$ (or the whole chain if shorter). On an open chain containing this interval,
+\[
+ F_e^*(t;[-\ell,\ell])\ge\frac{1+3(1-2^{-\ell})^2}{4}
+ \quad\text{for every }t.
+\]
+In particular an additive error at most $\varepsilon$ is guaranteed by $\ell\ge\lceil\log_2(3/(2\varepsilon))\rceil$, independently of the storage time and chain size.
+\end{corollary}
+\begin{proof}
+Fix the $\ell$ controls at sites $-\ell,\ldots,-1$ and $\ell$ controls at sites $1,\ldots,\ell$. The good event is that at least one control is closed on each side. For each good assignment, there are two closed bonds enclosing cell zero and contained between it and the complement of the retained region. The corresponding projector is supported inside the retained region and commutes with the logical Pauli and the Hamiltonian. Within this fixed-control subspace the dynamics between the two cuts is independent of the exterior. Thus the evolved Pauli times the good-event projector $P_g$ belongs to the retained operator algebra; one can extend each good-sector central operator by identity outside the cuts and multiply by its assignment projector before summing. Since the normalized Hilbert--Schmidt conditional expectation $E_A$ is the orthogonal projection onto the retained algebra, for a Pauli $L_\alpha(t)$ of norm one,
+\[
+ 1-\|E_A L_\alpha(t)\|_{2,\tau}^2
+ \le\|L_\alpha(t)-L_\alpha(t)P_g\|_{2,\tau}^2
+ =\tau(I-P_g)=1-(1-2^{-\ell})^2.
+\]
+The last identity uses the normalized trace on all qubits, so the fixed controls are independent fair bits. Time reversal leaves the argument unchanged. The R01 reverse decoder identity gives the fidelity bound. Finally $1-F_e^*\le(3/2)2^{-\ell}$ gives the stated radius. This is an explicit recovery guarantee, not a circuit-time bound for a decoder at arbitrarily late times or a measurement of a device.
+\end{proof}
+\begin{figure}[htbp]\centering\includegraphics[width=.83\linewidth]{figures/r08_fragment.pdf}\caption{Five-cell controlled-cut chain: thermal squared commutator for probes flipping a control and acting on its data qubit. Dotted lines are the volume-independent analytic upper bounds at the four inverse temperatures. The finite-time points are floating-point checks, not the proof of all-time localization.}\label{fig:r08frag}\end{figure}
+
+\section{R08: physical MSS edge budget and obstruction for the R04 realization}\label{sec:r08mss}
+The full-strip analytic extremum constructed in R04 does not by itself meet the physical time-ordered factorization hypothesis of MSS \cite{MSS}. We sharpen this distinction in two ways. First the finite-window derivative certificate of R05 can use only time-ordered estimates on its horizontal edges, with an explicit exponentially small time-boundary penalty. Second the entire R04 two-level-block realization cannot achieve physical maximal chaos while its ordered error is negligible relative to the growing deficiency.
+\begin{theorem}[Physical finite window with uncontrolled time edges]\label{thm:r08edge}
+For a finite Hamiltonian and Hermitian contractions $V,W$, put $y=\rho_\beta^{1/4}$, $a=\beta\hbar/4>0$, $\kappa=\pi/(4a)$ and $F(z)=\Tr(yVyW(z)yVyW(z))$ as before. Set $F_d=\Tr(y^2Vy^2V)\Tr(y^2Wy^2W)>0$. Suppose that on a finite time interval $[t_0,t_1]$ the two ordered estimates
+\[
+ \|yW(t)Vy\|_2^2\le M,\qquad \|yVW(t)y\|_2^2\le M,
+ \quad M=F_d+\varepsilon\le1
+\]
+hold, with unnormalized Schatten norms and $\varepsilon\ge0$. No small vertical-edge bound is required. For $0<d<(t_1-t_0)/2$, define
+\[
+ M_d=\min\{1,M+2\sqrt2(1-M)e^{-\kappa d}\},\qquad \varepsilon_d=M_d-F_d.
+\]
+Then $|F(z)|\le M_d$ for $t_0+d\le\Re z\le t_1-d$, $|\Im z|\le a$. At a real $t$ with $\ell=\min(t-t_0,t_1-t)>d$ and $D=F_d-F(t)>0$,
+\begin{equation}\label{eq:r08edge}
+ \frac{D'(t)}{D(t)}\le \frac{2\kappa}{\tanh[\kappa(\ell-d)]}\left(1+\frac{\varepsilon_d}{D(t)}\right).
+\end{equation}
+Thus a growing window with $\kappa(\ell-d)\to\infty$ and $(\varepsilon+2\sqrt2e^{-\kappa d})/D\to0$ recovers the physical MSS upper rate relatively to $2\kappa$, even for varying positive temperatures. No physical factorization estimate is asserted without evidence.
+\end{theorem}
+\begin{proof}
+At the upper and lower thermal strip edges, the KMS conjugation of $W(t)$ is respectively $yW(t)y^{-1}$ and $y^{-1}W(t)y$. By cyclicity the edge expressions become traces of the square of $yW(t)Vy$ or $yVW(t)y$, possibly interchanged by cyclicity. For any matrix $A$, $|\Tr A^2|\le\|A\|_2^2$. Schatten H\"older gives both norms squared at most one, because $\|y\|_4=1$ and $V,W(t)$ are contractions. Hence $|F(z)|\le1$ on the closed strip by the three-lines theorem (for a finite matrix the function is bounded throughout the strip, using the finite spectral bandwidth and unitary real-time evolution). The ordered hypothesis gives the smaller bound $M$ on the horizontal segments.
+
+The harmonic function on the rectangle
+\[
+ h(x,y_0)=\sqrt2\big(e^{-\kappa(x-t_0)}+e^{-\kappa(t_1-x)}\big)\cos(\kappa y_0)
+\]
+is nonnegative on horizontal edges and at least one on vertical edges since $|\kappa y_0|\le\pi/4$. The subharmonic maximum principle applied to $|F|-M-(1-M)h$ gives a nonpositive value throughout. In the padded rectangle $h\le2\sqrt2 e^{-\kappa d}$; combine with the full bound one. Applying Theorem~\ref{thm:r05mss} with the padded time boundaries, normalizer $M_d$, and error $\varepsilon_d$ proves \eqref{eq:r08edge}. All time scales enter through the dimensionless products $\kappa d$ and $\kappa(\ell-d)$, so the statement does not incorrectly treat a fixed time margin as sufficient at low temperature.
+\end{proof}
+\begin{theorem}[Two-level direct sums cannot supply physical MSS saturation]\label{thm:r08obstruction}
+Use the R04 realization class: in frequency blocks, $H_j$ has two energy levels with difference $\hbar\omega_j/2$, $V_j=X$ and $W_j$ is an equatorial Pauli; other blocks have zero four-point function, with either both probes zero or a degenerate Hamiltonian and unitary Hermitian probes as in R04. Let $w_j$ be Gibbs masses of the frequency blocks, $p=\sum_j w_j$, and $q_0$ the total Gibbs mass of the zero-four-point unitary blocks. Both time-ordered edge norms squared are constant $Q=p+q_0$. Then for every real $t$,
+\begin{equation}\label{eq:r08obs}
+ |F'(t)|\le\frac{p-F(t)}a\le\frac{Q-F(t)}a.
+\end{equation}
+If the physical ordered estimate is $Q\le F_d+\varepsilon$, and $D=F_d-F(t)>0$, this gives
+\[
+ \frac{D'(t)}{D(t)}\le\frac{4}{\beta\hbar}\left(1+\frac{\varepsilon}{D(t)}\right).
+\]
+In particular, any sequence in this realization class whose deficiency rate divided by $2\pi/(\beta\hbar)$ tends to one must satisfy $\liminf\varepsilon/D\ge\pi/2-1$. It cannot have a vanishing relative ordered error. This does not rule out physical maximal chaos in other many-body systems.
+\end{theorem}
+\begin{proof}
+In a frequency block the product of the two equatorial Pauli matrices at real time is diagonal and unitary, hence commutes with the Gibbs density. Its ordered norm squared is one for the normalized block state. The unitary degenerate blocks have the same property, and zero probes contribute zero. Scaling by global block Gibbs weights yields $Q$. From R04,
+\[
+ F(t)=\sum_j w_j\operatorname{sech}(a\omega_j)\cos(\omega_jt+\phi_j).
+\]
+For $x=a\omega>0$, $s=\operatorname{sech}x$, and real $\theta$, the identity $(1-s\cos\theta)^2-(1-s^2)\sin^2\theta=(\cos\theta-s)^2\ge0$ implies
+\[
+ \frac{x s|\sin\theta|}{1-s\cos\theta}\le\frac{x s}{\sqrt{1-s^2}}=\frac{x}{\sinh x}\le1.
+\]
+The zero-frequency case has zero derivative and nonnegative deficiency, so the inequality extends without a division by zero. Multiply by $w_j/a$, sum, and use the triangle inequality to prove \eqref{eq:r08obs}. Substitution of the ordered estimate gives the physical deficiency inequality. Rearranging in units $2\kappa=2\pi/(\beta\hbar)$ gives $\varepsilon/D\ge(\pi/2)(D'/D)/(2\kappa)-1$, establishing the limit claim. Thus the normalized analytically sharp R04 construction remains mathematically valid, but it does not solve the physical MSS saturation obligation. This is a quantitative obstruction specific to its realization class, not a universal reduction of the MSS bound.
+\end{proof}
+
+\section{R08: reproducibility, geometry and exact scope}\label{sec:r08audit}
+The exact frontier computation covers cutoff $m=2$ through 24, with a separate check of 4,095 configurations and 380,928 marked transitions in a $3\times2\times2$ box including all outward incident edges. The spatial-transfer calculation certifies five invariant dimensions and five Frobenius contraction factors using exact integer/rational arithmetic; independent direct complex traces at 20 finite spacetime sizes have maximum residual below $9\times10^{-15}$. The five-cell controlled-cut calculation uses 32 control sectors with 32-dimensional data Hamiltonians, six times up to 50 in units $\hbar=1$, and four inverse temperatures. Probes explicitly flip their endpoint controls. The maximum Frobenius norm of the commutator blocks on the analytically vanishing good sectors is about $1.12\times10^{-12}$ (finite precision at long times). The analytic infinite-temperature recovery bound is checked at six times, with three retained cells; the numerical reverse-decoder fidelities at $t=3,10,50$ are approximately $0.65348,0.68918,0.69989$, all above the guaranteed $0.4375$. The 200-point two-level ratio check has a maximum quotient residual below $1.2\times10^{-10}$, including small denominators; the proof uses the exact elementary inequality, not this numerical evaluation. Raw arrays, rational certificates, input phases and parameters, and the local log are supplied. No new external specialized solver is required for these exact finite integer and standard dense linear algebra calculations. Prior external execution records remain in the archive; neither GitHub nor Deepnote has been used for a new computation in R08.
+
+The four tools retain distinct valid roles: Gaussian characteristic functions and dephasing in R01--R07; periodic $T^3$ in the Poisson spatial model and finite ring spacetime transfer; reflection/involution and the dual transfer for symmetry resolution (not a physical M\"obius boundary unless explicitly imposed); solid torus as the geometric neighborhood of the logical ring circuit. The R06 ring blueprint is preserved. The added controlled-cut family is an abstract two-qubit-per-cell spin model, not a new fabricated apparatus. No new hardware specification or performance measurement is claimed.
+
+\begin{center}\begin{minipage}{.96\linewidth}\centering\small
+\captionof{table}{R08 closure ledger.}\label{tab:r08status}
+\begin{tabular}{p{.32\linewidth}p{.59\linewidth}}\toprule
+Area & Result and outstanding obligation\\\midrule
+3D speed & Refined rigorous bracket \eqref{eq:r08speed}; exact value and critical front law open.\\
+Local spectral statistics & Five exact finite-size Floquet transfer certificates; full deterministic static strong ETH/RMT open.\\
+Interacting localization & Strictly finite-range noncommuting controlled-cut family with all-time thermal-norm bound and local recovery; generic unfragmented interacting MBL and perturbation stability open.\\
+Physical MSS & Quantitative edge budget and direct-sum obstruction; genuine low-temperature chaotic local saturation open.\\
+Recovery & Existing full-access 100\% and general finite-channel recovery results unchanged; new uniform local fidelity bound for the controlled-cut model.\\\bottomrule\end{tabular}
+\end{minipage}\end{center}
+Overall PARTIALLY CLOSED. Analytic proofs are given for the explicit models and conditions above; the complete unrestricted deterministic many-body chaos problem is not established. The new model assumptions are constructive specifications, not inferences about all physical Hamiltonians. Finite computation is not an independent formal proof or experimental test. No literature-priority claim is made.

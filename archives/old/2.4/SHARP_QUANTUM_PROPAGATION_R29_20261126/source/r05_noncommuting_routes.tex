@@ -1,0 +1,518 @@
+% R05: 2026-11-16 KST. Cumulative, finite-depth noncommuting exchange, Gaussian and flagged erasure.
+\section{Sharp reachable depth in noncommuting exchange networks}\label{sec:r05}
+\subsection{Physical Hamiltonians, depth, and the correct notion of speed}
+The preceding Ising interaction has mutually commuting edge terms, which
+makes its one-hop operator support exact for all times. We now construct an
+independent, genuinely \emph{noncommuting across successive control layers}
+family, for which both the general upper bound and a matching quantum-state
+transfer lower construction are exact in the full many-body Hilbert space.
+The time dependence and control alphabet are part of the model rather than
+claims about all time-independent interacting Hamiltonians.
+
+Let $G=(V,E)$ be an arbitrary finite simple graph with one qubit per vertex.
+A \emph{matching layer} $M_\ell\subset E$ consists of pairwise vertex-disjoint
+edges. During this layer only the chosen edge interactions are on:
+\begin{equation}\label{eq:r05ham}
+ H_\ell=\sum_{\{u,v\}\in M_\ell} J_{uv}
+ (X_uX_v+Y_uY_v+Z_uZ_v-I_{uv}),\qquad J_{uv}\in\mathbb R\setminus\{0\}.
+\end{equation}
+All other couplings are off during the pulse. This is a local, bounded,
+standard isotropic Heisenberg exchange Hamiltonian, with its scalar energy
+offset explicitly retained to fix relative vacuum phases. Let $P_{uv}$
+denote the two-qubit SWAP operator, so that
+\begin{equation}\label{eq:r05swapid}
+ P_{uv}=\frac12(I_{uv}+X_uX_v+Y_uY_v+Z_uZ_v),\qquad
+ H_{uv}=2J_{uv}(P_{uv}-I_{uv}).
+\end{equation}
+The local gate time is $\tau_{uv}=\pi/(4|J_{uv}|)$ (in units $\hbar=1$).
+For a layer of unequal $|J_{uv}|$, the bonds may be individually terminated
+when their SWAP is complete; alternatively use a uniform $|J|$ so that all
+bonds have the same time $\tau=\pi/(4|J|)$. Gate \emph{depth} counts the
+number of time-ordered matching layers, not physical time with arbitrary
+analog controls. The latter can differ under additional allowed generators.
+
+\begin{lemma}[Exact microscopic exchange pulse]\label{lem:r05pulse}
+For each $J_{uv}\ne0$, the first positive time implementing a SWAP on the
+\emph{entire} two-qubit space using the fixed Hamiltonian $H_{uv}$ is
+$\tau_{uv}=\pi/(4|J_{uv}|)$, and
+\begin{equation}\label{eq:r05swappulse}
+ e^{-i\tau_{uv}H_{uv}}=P_{uv}.
+\end{equation}
+For two adjacent edges $\{0,1\}$ and $\{1,2\}$, their exchange
+Hamiltonians do not commute if both couplings are nonzero.
+\end{lemma}
+\begin{proof}
+The swap has eigenvalues $+1$ on the triplet and $-1$ on the singlet.
+Equation~\eqref{eq:r05swapid} therefore gives eigenvalues $0$ and $-4J$
+for $H_{uv}$; its evolution is $I$ on the triplet and $e^{i4Jt}$ on the
+singlet. Equality with SWAP occurs precisely when $e^{i4Jt}=-1$, whose
+first positive solution is $\pi/(4|J|)$. On three sites, the
+permutations $P_{01}P_{12}$ and $P_{12}P_{01}$ act differently on the
+computational basis vector $|100\rangle$; hence
+$[P_{01},P_{12}]\ne0$, and by~\eqref{eq:r05swapid} so do the two
+exchange Hamiltonians.\qedhere
+\end{proof}
+
+\begin{theorem}[Exact local-circuit light cone and sharp depth]\label{thm:r05depth}
+Consider \emph{any} depth-$D$ circuit made of arbitrary two-site unitaries
+on matching layers of $G$; all gates may be entangling and the initial
+many-body state may contain arbitrary excitations and entanglement. For
+$x\ne y$ with graph distance $d_G(x,y)$ and any single-site observables
+$A_x,B_y$, if $D<d_G(x,y)$ then
+\begin{equation}\label{eq:r05cone}
+ [U_D^\dagger B_y U_D,A_x]=0.
+\end{equation}
+In particular, for any sender-local trace-preserving encoding, the reduced
+receiver state is unchanged: no classical or quantum signal can be sent.
+Conversely, in the matching-layer Heisenberg-exchange control model
+\eqref{eq:r05ham}, there exists a depth-$d_G(x,y)$ circuit that transfers
+an \emph{arbitrary} unknown qubit initially at $x$ exactly to $y$,
+including its entanglement with an external reference, with fidelity $1$.
+At this depth the universal Pauli commutator bound is saturated:
+\begin{equation}\label{eq:r05saturate}
+ \boxed{\big\|[U_D^\dagger Z_y U_D,X_x]\big\|=2,
+ \qquad D=d_G(x,y).}
+\end{equation}
+Therefore the exact minimal depth for perfect quantum state transfer,
+under the specified matching-layer architecture, is
+\begin{equation}\label{eq:r05dmin}
+ \boxed{D_{\min}(x\to y)=d_G(x,y).}
+\end{equation}
+\end{theorem}
+\begin{proof}
+One layer of disjoint two-site gates can expand an operator's support by
+at most one graph edge. Applying the layers in reverse order to $B_y$
+shows inductively that $U_D^\dagger B_y U_D$ is supported within the
+closed distance-$D$ ball about $y$. If $D<d_G(x,y)$ this support
+excludes $x$, proving~\eqref{eq:r05cone}. For any local sender CPTP
+operation $\mathcal M_x$ and any receiver observable $B_y$, its adjoint
+obeys $\mathcal M_x^*(I_x)=I_x$. Since the evolved receiver observable is
+trivial on $x$, its expectation is independent of the encoding even when
+other sites were initially entangled with $x$.
+
+For attainment choose a shortest path $x=v_0,v_1,\ldots,v_d=y$.
+At layer $j$, activate the single edge $\{v_{j-1},v_j\}$ for its
+exact SWAP time. These are valid matchings, and their product permutes
+all tensor factors, moving the \emph{entire} original state at $x$ to
+$y$ while leaving a reference system untouched. Thus
+$U_d^\dagger Z_y U_d=Z_x$ and
+$\|[Z_x,X_x]\|=2$. No shallower circuit can signal by the first part,
+so the depth is optimal.\qedhere
+\end{proof}
+
+\begin{corollary}[A noncommuting Floquet circuit attaining one edge per layer]
+\label{cor:r05brick}
+On an even cycle $C_N$, $N\ge4$, define matchings
+$M_0=\{(0,1),(2,3),\ldots,(N-2,N-1)\}$ and
+$M_1=\{(1,2),(3,4),\ldots,(N-1,0)\}$.
+Alternate the two layers, each for $\tau=\pi/(4|J|)$ with common $|J|$.
+The qubit initially at site $0$ is transported to site $\ell\bmod N$
+after exactly $\ell$ layers, and before any wrap-around it saturates
+the sharp per-layer propagation speed $a/\tau=4|J|a/\pi$ for lattice
+spacing $a$. The two layer Hamiltonians do not commute.
+\end{corollary}
+\begin{proof}
+At the first layer the carrier moves $0\to1$, at the second $1\to2$,
+and so on; for even $N$, the current edge belongs alternately to
+$M_0$ and $M_1$, including the closing seam. Each gate is a full SWAP,
+so the statement holds for an arbitrary many-body input and is an exact
+permutation identity. Noncommutativity follows from the shared-vertex
+adjacent terms in Lemma~\ref{lem:r05pulse}.\qedhere
+\end{proof}
+
+\begin{theorem}[Exact thermodynamic-limit automorphism for driven local circuits]
+\label{thm:r05thermodynamic}
+Let $G=(V,E)$ now be any countable, locally finite graph, and let
+$M_1,\ldots,M_D$ be a fixed finite sequence of matchings, possibly
+infinite as sets. Assign to each edge in each layer an arbitrary
+bounded two-site unitary (in particular the finite-time exchange gate
+above). The resulting $D$-layer evolution induces an isometric
+$*$-automorphism $\alpha_D$ of the quasi-local spin $C^*$-algebra.
+For every finite $S$ and $A\in\mathcal A_S$,
+\begin{equation}\label{eq:r05infinitesupport}
+ \boxed{\operatorname{supp}\alpha_D(A)\subseteq B_D(S),\qquad
+ \|\alpha_D(A)-\alpha_D^{\Lambda}(A)\|=0}
+\end{equation}
+whenever the finite-volume circuit includes every matching edge
+intersecting the successive propagated supports; it suffices that
+$\Lambda$ contains the closed distance-$D$ neighborhood $B_D(S)$.
+Thus, at every fixed finite depth, the local infinite-volume limit is
+\emph{exactly} attained on sufficiently large finite volumes, with
+zero truncation error rather than merely an asymptotic estimate.
+The depth lower bound and shortest-path SWAP construction therefore
+remain valid on locally finite infinite lattices for finite endpoints.
+\end{theorem}
+\begin{proof}
+For a local $A$ initially supported on finite $S$, only the finitely
+many disjoint gates whose edges touch $S$ act nontrivially in the first
+layer; all other gates commute with $A$. Their finite product
+conjugates $A$ to an operator supported inside $B_1(S)$.
+Local finiteness makes this ball finite. Repeat at the second layer,
+and so on, producing $\alpha_D(A)$ with support in $B_D(S)$.
+The construction is compatible with inclusions of finite local
+algebras and preserves products, adjoints, identity and operator
+norm. Each layer has a two-sided inverse defined by the inverse local
+gates, so its norm-preserving extension to the completion is a
+$*$-automorphism. On a finite region containing all gates touching
+the successive supports, the same finite conjugations occur in the
+same order; every other gate commutes with the propagated observable.
+The error in~\eqref{eq:r05infinitesupport} is therefore exactly zero.
+The lower bound and finite-path attainment use only the finite local
+cone and remain unchanged in this limit.\qedhere
+\end{proof}
+
+The sharp depth theorem is stronger than a numerical light-cone fit, but
+it is \emph{not} a universal continuous-time Lieb--Robinson velocity.
+During an unfinished layer an exponentially small or linear-in-time
+signal may appear immediately at the newly reached neighboring site;
+only the layer-boundary depth and its exact causal support are asserted.
+
+\subsection{Exact geometry: three torus, fiber-exchange seam, solid torus}
+\begin{theorem}[Computable shortest-depth metrics]\label{thm:r05geometry}
+For the nearest-neighbor Cartesian $T^3$ graph
+$C_{L_1}\square C_{L_2}\square C_{L_3}$, $L_j\ge3$, and coordinate
+differences $\Delta_j\in\{0,\dots,L_j-1\}$,
+\begin{equation}\label{eq:r05t3distance}
+ \boxed{d_{T^3}(x,y)=\sum_{j=1}^3\min\{\Delta_j,L_j-\Delta_j\}.}
+\end{equation}
+Define a two-fiber longitudinal ring with vertices $(j,s)$,
+$0\le j<N$, $s\in\{0,1\}$, with interior edges
+$(j,s)\!\sim\!(j+1,s)$ and a seam edge
+$(N-1,s)\!\sim\!(0,1-s)$. Its exact graph distance is
+\begin{equation}\label{eq:r05twistdistance}
+ \boxed{d_{\rm tw}((i,a),(j,b))=
+ \min_{\substack{m\in\mathbb Z\\ m\equiv a-b\ ({\rm mod}\ 2)}}
+ |j-i+mN|.}
+\end{equation}
+The twisted longitudinal graph is a single cycle of length $2N$;
+its full SWAP routing is constructive and implements the fiber exchange
+on seam crossing. For any connected finite cross-section graph $D$,
+$C_N\square D$ is a discrete solid-torus network with
+\begin{equation}\label{eq:r05solid}
+ d_{C_N\square D}((i,u),(j,v))=d_{C_N}(i,j)+d_D(u,v).
+\end{equation}
+The analogous twisted product adds $d_D$ to~\eqref{eq:r05twistdistance}.
+All these distances are exactly attainable quantum-transfer depths by
+Theorem~\ref{thm:r05depth}.
+\end{theorem}
+\begin{proof}
+Each edge of a Cartesian product changes exactly one coordinate.
+Projection of any path onto factor $j$ needs at least the factor
+shortest-path distance; concatenating factor geodesics attains the sum.
+For the twisted ring lift an interior edge to a unit displacement of an
+integer coordinate $z$ and a seam traversal to the corresponding step
+in $z$ with one fiber toggle. A lifted path from $(i,a)$ to $(j,b)$
+ends at $j+mN$ with $m\equiv a-b\pmod2$, and must have length at least
+$|j-i+mN|$. The monotone lifted route attains this lower bound;
+minimizing over the allowed winding parity proves~\eqref{eq:r05twistdistance}.
+There are $2N$ vertices on one connected, 2-regular graph, hence a
+single cycle. The product result and Theorem~\ref{thm:r05depth} finish
+the proof.\qedhere
+\end{proof}
+
+\subsection{Partial exchange pulses: exact one-pass channel and time optimum}
+Consider a \emph{specified one-pass} path
+$\mathcal P=(v_0,\ldots,v_d)$. Prepare all sites except $v_0$ in
+$|0\rangle$ and encode an unknown qubit at $v_0$. Apply only the path
+edges in their prescribed order, once each, with durations $s_e\ge0$.
+Write $\theta_e=J_e s_e$. From~\eqref{eq:r05swapid},
+\begin{equation}\label{eq:r05partial}
+ U_e(s_e)|00\rangle=|00\rangle,\qquad
+ U_e(s_e)|10\rangle=e^{2i\theta_e}
+ \big[\cos(2\theta_e)|10\rangle-i\sin(2\theta_e)|01\rangle\big].
+\end{equation}
+\begin{theorem}[Exact amplitude damping and one-pass optimal latency]
+\label{thm:r05partial}
+For the preceding sequential path protocol, after tracing out every
+site other than $v_d$ and removing a known output phase, the logical
+qubit channel is exactly amplitude damping with transmissivity
+\begin{equation}\label{eq:r05eta}
+ \boxed{\eta_{\mathcal P}=\prod_{e\in\mathcal P}\sin^2(2J_es_e).}
+\end{equation}
+Its exact unassisted quantum capacity in qubits per independent use is
+\begin{equation}\label{eq:r05partialQ}
+ Q(\eta)=\begin{cases}
+ \displaystyle\max_{0\le p\le1}
+ [h_2(\eta p)-h_2((1-\eta)p)],&\eta>1/2,\\
+ 0,&0\le\eta\le1/2.
+ \end{cases}
+\end{equation}
+Within the one-pass edge-activation protocol, the \emph{minimum physical
+interaction time for perfect transfer} is
+\begin{equation}\label{eq:r05weightedtime}
+ \boxed{T_{\mathcal P}^{\rm perfect}=\sum_{e\in\mathcal P}
+ \frac{\pi}{4|J_e|}.}
+\end{equation}
+Minimizing this time over permitted one-pass paths is a weighted
+shortest-path problem with strictly positive edge weights
+$\pi/(4|J_e|)$; it is not claimed to optimize protocols that split
+one logical state over multiple simultaneous paths or use quantum
+error-correction repeaters.
+\end{theorem}
+\begin{proof}
+The total unitary preserves the vacuum and one-excitation subspace.
+The coefficient of the final excitation $|v_d\rangle$ is
+$A=\prod_e[-ie^{2i\theta_e}\sin(2\theta_e)]$.
+The remaining one-excitation state is orthogonal to both the vacuum
+and $|v_d\rangle$, with squared norm $1-|A|^2$.
+Tracing the other sites gives the exact qubit channel with excited
+population $|A|^2$ and off-diagonal amplitude $A$ (up to conjugation
+convention), hence amplitude damping after a known phase correction.
+The exact capacity formula is the standard degradable/antidegradable
+amplitude-damping result~\cite{WildeNotes,KhatriSharmaWilde2020}.
+Perfect transfer requires $|A|=1$. Every factor has modulus at most
+one, so this is equivalent to $|\sin(2J_es_e)|=1$ for \emph{every}
+edge; the first positive such time is $\pi/(4|J_e|)$.
+Summing these individually necessary times and constructing the full
+SWAP pulses proves optimality within the stated activation protocol.
+\qedhere
+\end{proof}
+
+\subsection{Independent Gaussian coupling errors: the exact reduced channel}
+Now let each exchange pulse be targeted at the \emph{full-SWAP}
+angle $J_es_e=\operatorname{sgn}(J_e)\pi/4$ but have a zero-mean,
+real, independent integrated Gaussian error
+\begin{equation}\label{eq:r05gaussian}
+ \delta_e=\int_0^{\tau_e}\xi_e(t)\,dt,\qquad
+ \mathbb E\delta_e=0,\quad
+ V_e=\mathbb E\delta_e^2<\infty.
+\end{equation}
+The temporal covariance within each pulse can be arbitrary as long as
+the Gaussian integral exists; the edge Hamiltonian at all instants is
+proportional to the same operator, so time ordering is exact. We assume
+independence \emph{between} successive integrated pulse errors.
+\begin{theorem}[Exact non-Markovian Gaussian coupling-error channel]
+\label{thm:r05gauss}
+For the sequential vacuum--one-excitation encoding above, averaging
+independent Gaussian coupling errors gives the exact qubit channel
+\begin{equation}\label{eq:r05gaussch}
+ \boxed{\Phi_A\begin{pmatrix}r_{00}&r_{01}\\r_{10}&r_{11}\end{pmatrix}
+ =\begin{pmatrix}
+ r_{00}+(1-A)r_{11}&A r_{01}\\
+ A r_{10}&A r_{11}
+ \end{pmatrix},\qquad
+ A=\prod_{e\in\mathcal P}\frac{1+e^{-8V_e}}2.}
+\end{equation}
+It factorizes as
+$\Phi_A=\mathcal D_{\sqrt A}\circ\AD(A)$,
+where $\mathcal D_c$ fixes the populations and multiplies qubit
+coherences by $c$. In particular, \emph{the averaged coherence factor
+is $A$, not $\sqrt A$}: replacing this channel by pure amplitude
+damping with the same population $A$ is generally incorrect.
+For $A>0$, its Choi state has a negative partial transpose, so the
+channel is not entanglement breaking. Its unassisted quantum capacity
+obeys the rigorous bounds
+\begin{equation}\label{eq:r05gaussQ}
+ \boxed{\max_{0\le p\le1} I_c(p;A)\ \le\ Q(\Phi_A)\ \le\ Q(\AD(A)),}
+\end{equation}
+where $I_c(p;A)$ is explicitly computed in~\eqref{eq:r05coherent}
+below. In particular $Q(\Phi_A)=0$ if $A\le 1/2$.
+No generally exact single-letter capacity identity is asserted for
+$\Phi_A$ when $A>1/2$.
+\end{theorem}
+\begin{proof}
+For either sign of $J_e$, the arrival amplitude of a pulse at angle
+$\theta_e=\operatorname{sgn}(J_e)\pi/4+\delta_e$ in
+\eqref{eq:r05partial} is exactly
+\begin{equation}\label{eq:r05erroramp}
+ a_e=-ie^{2i\theta_e}\sin(2\theta_e)
+ =e^{2i\delta_e}\cos(2\delta_e)
+ =\frac{1+e^{4i\delta_e}}2.
+\end{equation}
+Using the Gaussian characteristic function gives
+$\mathbb E a_e=(1+e^{-8V_e})/2$ and
+$\mathbb E|a_e|^2=\mathbb E\cos^2(2\delta_e)=(1+e^{-8V_e})/2$.
+Independence between pulses makes both the final arrival probability
+and the complex coherence factor products of these numbers, proving
+\eqref{eq:r05gaussch}. As $\AD(A)$ has coherence multiplier
+$\sqrt A$, the displayed channel factorization follows by applying
+$\mathcal D_{\sqrt A}$ afterward.
+
+A Kraus representation is
+\begin{equation}\label{eq:r05kraus}
+ K_0=|0\rangle\langle0|+A|1\rangle\langle1|,\quad
+ K_1=\sqrt{A-A^2}|1\rangle\langle1|,\quad
+ K_2=\sqrt{1-A}|0\rangle\langle1|.
+\end{equation}
+Its Choi state's partial transpose has the principal block
+$\tfrac12\left(\begin{smallmatrix}0&A\\A&1-A\end{smallmatrix}\right)$,
+whose determinant is $-A^2/4<0$ for $A>0$. Thus it is not
+entanglement breaking. Postprocessing cannot increase unassisted
+quantum capacity, giving the right inequality in
+\eqref{eq:r05gaussQ}. The left inequality is the one-letter coherent
+information achievable-rate theorem~\cite{DevetakShor2005}; the
+explicit eigenvalue calculation below proves the stated expression.
+Finally $\AD(A)$ is antidegradable for $A\le1/2$, so its capacity
+and hence that of $\Phi_A$ vanish there.\qedhere
+\end{proof}
+
+For the diagonal input $\rho_p=\operatorname{diag}(1-p,p)$, the
+complementary output from~\eqref{eq:r05kraus} has eigenvalues
+\begin{equation}\label{eq:r05eigen}
+ \xi_\pm=\frac{1-(1-A)p\ \pm
+ \sqrt{[1-(1-A)p]^2-4p(1-p)A(1-A)}}2,\qquad
+ \xi_3=(1-A)p.
+\end{equation}
+Consequently the explicit capacity lower-bound function in
+\eqref{eq:r05gaussQ} is
+\begin{equation}\label{eq:r05coherent}
+ I_c(p;A)=h_2(Ap)-H(\xi_+,\xi_-,\xi_3),\quad
+ H(q_1,q_2,q_3)=-\sum_{j:q_j>0}q_j\log_2q_j.
+\end{equation}
+This is an exact algebraic spectral calculation of a \emph{lower
+bound}, not a declaration that it already equals the regularized
+quantum capacity for arbitrary $A$.
+
+\subsection{Flagged Lindblad erasure and an exactly solvable capacity threshold}
+To obtain an exact quantum-capacity optimum rather than only bounds,
+we now specify an experimentally distinguishable \emph{flagged-erasure}
+channel. Each transported register has local space
+$\mathbb C^3=\operatorname{span}\{|0\rangle,|1\rangle,|\mathrm e\rangle\}$.
+The two-qutrit SWAP $P_{uv}^{(3)}$ is generated by the bounded local
+Hamiltonian $2J_{uv}(P_{uv}^{(3)}-I)$ for the same gate time
+$\tau_{uv}=\pi/(4|J_{uv}|)$; on its two-qubit logical subspace this
+restricts to~\eqref{eq:r05ham}. After each full SWAP, subject the
+\emph{moving register} to a separate, finite noise-only dwell of duration
+$\delta_e\ge0$ with Lindblad jump operators
+\begin{equation}\label{eq:r05erasureL}
+ L_0=\sqrt{\kappa_e}|\mathrm e\rangle\langle0|,\quad
+ L_1=\sqrt{\kappa_e}|\mathrm e\rangle\langle1|,\qquad
+ \kappa_e\ge0.
+\end{equation}
+These operators annihilate the erasure flag, which is subsequently
+carried by the next qutrit SWAP. The Hamiltonian and noise-only dwells
+are \emph{not simultaneous}; no unproved commutation of an exchange
+Hamiltonian with the Lindblad loss generator is assumed.
+
+\begin{theorem}[Exact noisy-path quantum capacity and optimal reliability route]
+\label{thm:r05erasure}
+In this sequential full-SWAP plus erasure-dwell protocol on a path
+$\mathcal P$, the effective logical channel is precisely the flagged
+qubit erasure channel with survival probability
+\begin{equation}\label{eq:r05survival}
+ \boxed{q_{\mathcal P}=\prod_{e\in\mathcal P}
+ q_e,\qquad q_e=e^{-\kappa_e\delta_e}.}
+\end{equation}
+Its exact unassisted quantum capacity is
+\begin{equation}\label{eq:r05erasureQ}
+ \boxed{Q_{\mathcal P}=\max\{0,\ 2q_{\mathcal P}-1\}\quad
+ \text{qubits per independent channel use}.}
+\end{equation}
+It is strictly positive precisely if
+\begin{equation}\label{eq:r05threshold}
+ \boxed{\sum_{e\in\mathcal P}\kappa_e\delta_e<\log2.}
+\end{equation}
+For a prescribed sender and receiver, the best \emph{single-path,
+no-repeater} erasure-channel quantum capacity is attained by a path
+minimizing the nonnegative edge costs $w_e=-\log q_e=\kappa_e\delta_e$.
+This reliability-optimal path need not minimize physical transfer time
+$\sum_e(\tau_e+\delta_e)$.
+\end{theorem}
+\begin{proof}
+With exchange turned off during the dwell, the Lindblad generator
+\eqref{eq:r05erasureL} sends any logical density matrix to
+$q_e\rho+(1-q_e)|\mathrm e\rangle\langle\mathrm e|$ in time
+$\delta_e$; the logical block decays as $e^{-\kappa_e\delta_e}$,
+and the orthogonal flagged output collects the lost probability.
+A qutrit SWAP moves either the logical state or the erasure flag
+without ambiguity. Repeating the completely positive maps gives
+exactly one erasure channel with survival $\prod_e q_e$.
+The qubit erasure capacity formula in~\eqref{eq:r05erasureQ} is the
+established single-letter degradable/antidegradable channel theorem
+\cite{BennettDiVincenzoSmolin1997,BarnumSmolinTerhal1998}.
+For completeness, the Stinespring flag decomposition gives
+$I_c(\rho)=(2q-1)S(\rho)$; for $q\ge1/2$ the channel is
+degradable, while for $q\le1/2$ it is antidegradable. Thus the
+maximally mixed input achieves $2q-1$ in the degradable range, and
+antidegradability forces zero quantum capacity in the other range.
+Taking logarithms proves~\eqref{eq:r05threshold}. Since every
+$q_e\le1$, maximizing $\prod q_e$ is equivalent to minimizing the
+additive nonnegative costs $-\log q_e$; cycles cannot help the
+specified single-path protocol.\qedhere
+\end{proof}
+
+\begin{corollary}[Uniform noisy-hop distance threshold]\label{cor:r05uniform}
+For independent, identical erasure dwells of survival $q\in(0,1)$,
+a path of $d$ edges has $Q_d=\max\{0,2q^d-1\}$, and
+$Q_d>0$ if and only if $d<\log(2)/[-\log(q)]$.
+For $q=1$ the capacity is exactly one qubit per use for every finite
+path length. The graph depth remains sharp, but perfect transmission
+\emph{without a postselected erasure flag} is not asserted when $q<1$.
+\end{corollary}
+
+\subsection{Finite-size numerics and certified interfaces}
+\begin{figure}[tbp]
+\centering\includegraphics[width=.92\linewidth]{../figures/r05_sharp_depth.pdf}
+\caption{Exact matching-layer causal support versus depth $D$ for several
+graph distances $d$. The commutator bound is identically zero for $D<d$;
+a designed full-SWAP path attains norm $2$ at $D=d$. The figure represents
+exact operator identities, not a time-independent analog velocity fit.}
+\label{fig:r05depth}
+\end{figure}
+\begin{figure}[tbp]
+\centering\includegraphics[width=.92\linewidth]{../figures/r05_twisted_routes.pdf}
+\caption{Exact graph distances for a two-fiber seam-exchange ring with
+$N=7$ longitudinal cells, from source $(0,0)$. Bar heights give integer shortest-path distances
+in the connected, twisted $2N$-cycle; without the seam exchange the
+opposite fiber would be disconnected.}
+\label{fig:r05twisted}
+\end{figure}
+\begin{figure}[tbp]
+\centering\includegraphics[width=.92\linewidth]{../figures/r05_erasure_capacity.pdf}
+\caption{Rigorous unassisted flagged-erasure capacity
+$Q_d=\max\{0,2q^d-1\}$ for independent hop survivals $q$.
+This is an asymptotic memoryless channel capacity per use, not the
+finite-one-shot decoding success probability.}
+\label{fig:r05erasure}
+\end{figure}
+\begin{figure}[tbp]
+\centering\includegraphics[width=.92\linewidth]{../figures/r05_gaussian_exchange.pdf}
+\caption{Exact Gaussian-coupling-error population and coherence
+factor $A_d=[(1+e^{-8V})/2]^d$ for $d$ identical pulses, versus
+$\sqrt{A_d}$, the coherence that an incorrectly substituted pure
+amplitude-damping channel would predict. The difference is physically
+observable and follows from the full exchange pulse phase.}
+\label{fig:r05gaussian}
+\end{figure}
+
+The independent \texttt{source/verify\_r05\_routes.py} program checks full
+2-, 3-, 4-, and 5-qubit exchange matrices and noncommutation; arbitrary
+input Bloch matrices under sequential partial pulses; exact graph distances
+by breadth-first search on ordinary and twisted rings and $T^3$; numerical
+Gaussian characteristic functions by independent Gauss--Hermite quadrature
+and full two-qubit density matrices; the Kraus/Choi physics interface;
+two-qutrit SWAP gates; and the finite-time Lindblad erasure channel.
+These checks operate separately from the above algebraic proofs and do not
+promote floating-point residuals into formal interval certificates.
+
+\begin{table}[tbp]
+\centering\small
+\begin{tabular}{p{.66\linewidth}r}
+\toprule
+Independently computed R05 verification interface & Result\\
+\midrule
+Deterministic exact and floating-point assertion records & 1,585 PASS\\
+Maximum independent finite-matrix/formula absolute residual & $5.704\times10^{-16}$\\
+Exact twisted-cycle shortest distances, all vertex pairs & $N=3,\ldots,9$\\
+Full three-torus graph metric compared against BFS & $4\times5\times6$\\
+Prior cumulative R01--R04 verification programs & 4 PASS\\
+\bottomrule
+\end{tabular}
+\caption{R05 finite-dimensional numerical reproduction. Checks and
+residuals are independent from the mathematical proofs; no formal
+interval-arithmetic certification is claimed.}\label{tab:r05numerics}
+\end{table}
+
+
+\paragraph{Exact R05 ledger.}
+The noncommuting sector is CLOSED for the full-qubit matching-layer
+causal cone, shortest graph depth, exact infinite-volume local automorphism,
+and exact Heisenberg-SWAP attainment.
+The partial-exchange and colored-Gaussian statements are CLOSED for the
+specified \emph{vacuum--one-excitation sequential path} encoding; the
+Gaussian channel's general exact capacity is \emph{not} inferred beyond
+its proved capacity bounds. The qutrit-erasure capacity identity is CLOSED
+for separated exchange and Lindblad dwell operations and memoryless
+independent uses. A fully arbitrary simultaneous Hamiltonian--bath
+Lindbladian and a universal continuous-time optimal velocity across all
+noncommuting spin models are not consequences of these identities.

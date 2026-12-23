@@ -1,0 +1,55 @@
+\section{R08: executed professional-solver reference checks}
+Two independent public GitHub Actions workflows were committed and executed on standard Ubuntu-hosted runners, with Debian Bookworm containers for Meep. These are generic public benchmarks and do not disclose or simulate the private R08 device. Workflow copies in this package match their reported Git blob SHA-1 identities; the local direct raw-URL download failed DNS, so the copies were reconstructed and hash-checked. Selected returned numerical records and job identifiers are preserved in \texttt{github\_evidence\_r08.json}; this is not an archive of every raw log byte. Immutable run links and source commits are
+\begin{itemize}\small
+\item \href{https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/48915192914}{Run 48915192914}: \texttt{ff44e2cef321f9ed96d841ef03c0f81bc967f938}; PySCF and Meep jobs both completed successfully.
+\item \href{https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/48915694354}{Run 48915694354}: \texttt{99b358ddc8652e30121e66bfed39f72aeaca85fe}; independent Meep calibration job completed successfully.
+\end{itemize}
+\paragraph{PySCF 2.8.0: constrained spin and buckling references.} The seven-atom charged periodic hBN vacancy (GTH-PBE, GTH-SZV, $61\times61\times131$ FFT mesh, Fermi smearing $0.01$ Ha) is held at the 0.03 \AA\ breathing displacement studied in R07. All four SCF calculations pass their solver convergence and spin electron-count checks. They add a distinct collective out-of-plane coordinate and a separate spin-population constraint. The two spin-population sectors are not necessarily pure eigenstates of $\mathbf S^2$.
+\begin{table}[htbp]\centering\small
+\begin{tabular}{rrr}\toprule
+$N_\uparrow-N_\downarrow$ & Buckling (\AA) & Free energy (Ha)\\\midrule
+2 & 0 & $-47.844962966813$\\
+0 & 0 & $-47.822011671977$\\
+2 & $-0.04$ & $-47.844544400722$\\
+2 & $+0.04$ & $-47.844544400722$\\\bottomrule
+\end{tabular}
+\caption{Returned PBE finite-cell free energies. All SCF jobs converged; all structures other than the one scanned coordinate remain frozen.}
+\end{table}
+The difference between constrained spin populations is $0.0229512948354$ Ha (about 0.62454 eV), the central finite-difference buckling gradient is $2.043\times10^{-12}$ Ha/\AA, and the finite-difference curvature is $0.523207612755$ Ha/\AA$^2$ (about 14.2372 eV/\AA$^2$). Evenness of the planar reflection reference is consistent with the observed gradient. Positive curvature along this one collective coordinate is not positive definiteness of the full Hessian; no isolated-cell, functional, basis, displacement-step or excited-state error bound is supplied. The energy difference is a spin-constrained free-energy difference at a nonzero artificial smearing, not an optical line, spin-orbit splitting, or verified nonradiative rate.
+
+\paragraph{Meep 1.25.0: expose the normalization defect rather than clipping it.} In the first workflow, a centered $E_y$ dipole in a generic straight dielectric guide of index 2 was calculated with three reflection symmetries. Six width/resolution/PML-duration cases completed, but the raw forward-modal-power to total-outward-flux ratios reach 1.54954. This fails the proposed extraction diagnostic; the values cannot be used as probabilities. Although an inconsistent symmetry normalization is a plausible mechanism, this benchmark alone does not identify the library-level cause. No arbitrary factor or truncation to unity is applied.
+
+The independent second workflow removes longitudinal symmetry, uses full transverse mode monitors, and runs six cases, including a launched forward guided mode to check modal power against directly integrated Poynting flux. In this latter calibration the right-port net modal-to-direct flux ratios range from approximately 0.998791 to 0.999556 over the three frequencies and two transverse-symmetry settings. Their maximum discrepancy from unity is 0.00120933. This is a useful numerical calibration of the dominant forward mode; it is not a rigorous error bound for an arbitrary dipole field. For the centered dipole, the direct left and right outward fluxes agree to relative $3.4\times10^{-15}$ in the returned full-domain data, but independently projected outward modal powers still differ by up to 12.65\% at resolution 24 (up to 46.65\% at resolution 18). Thus the raw two-port projection does not yet satisfy its symmetry certificate.
+
+\begin{proposition}[Reflection-based diagnostic for a symmetric guide]
+Assume the outgoing electromagnetic problem is uniquely solvable, the dielectric and boundary conditions are invariant under reflection $x\mapsto-x$, the source is mapped to itself up to a global phase, and the two normalized outgoing port modes are reflection partners. Then their exact modal powers agree. Consequently $2P_R/P_{\rm out}$ is the exact desired two-port fraction in that model, where $P_R$ is the true right-port outgoing modal power and $P_{\rm out}$ is the true total outward power.
+\end{proposition}
+\begin{proof}
+The reflected solution obeys the same Maxwell problem with the reflected source. Uniqueness identifies it with the original solution multiplied by the source phase. Reflection takes the right normalized outgoing mode to the left normalized outgoing mode, preserving its power inner product. The two coefficients therefore differ at most by a phase and have equal squared norms. Summing the exact powers gives the expression. The claim does not assert that a finite-aperture numerical coefficient equals the exact modal coefficient.
+\end{proof}
+Accordingly we report, separately from the raw two-monitor numbers, an explicitly symmetry-based numerical estimate using the right monitor alone. The latter is not a correction to any asymmetric ring device. The following table is evaluated from the preserved log data at normalized frequency 1.35, width 0.42 and height 0.30, not from a fitted or clipped probability.
+\begin{table}[htbp]\centering\small
+\begin{tabular}{rrrrr}\toprule
+Resolution & PML & After source & Raw two-port & Reflection estimate\\\midrule
+18 & 0.60 & 55 & 0.56915509 & 0.71052937\\
+24 & 0.60 & 55 & 0.67262375 & 0.71035370\\
+24 (transverse mirrors) & 0.60 & 55 & 0.67262378 & 0.71035374\\
+24 & 0.85 & 80 & 0.67265786 & 0.71038985\\\bottomrule
+\end{tabular}
+\caption{Meep modal diagnostics, all for the same generic centered dipole. PML and time were changed together in the last row. Neither numerical estimate is an interval-certified physical extraction efficiency.}\label{tab:r08meep}
+\end{table}
+The reflection estimate changes by about $1.76\times10^{-4}$ between resolutions 18 and 24 at this frequency and by $3.62\times10^{-5}$ under the joint PML/time extension. The physical reflection identity explains why a single-port estimate is meaningful for this symmetric benchmark, without assuming that it removes numerical port error. The large independent left-modal discrepancy is not suppressed in the evidence file. The finite aperture, left-mode orientation/normalization, transverse mode projection and actual dispersive device convergence remain to be resolved. In particular, this does not optimize a ring, establish a 100\% extracted fraction or certify the R07 programmable coupler.
+
+\subsection{R08 reproducibility and obligation audit}
+The internal scripts use Python 3.13.5, NumPy 2.3.5 and SciPy 1.17.0. They perform exact rational recurrence/phase tests, ODE/LP and constrained optimization diagnostics, a Gaussian phase-noise calculation, and logical connectivity and rank/unrank checks. The initial LP regression failed a $10^{-9}$ comparison at default solver feasibility tolerances; setting the internal LP primal/dual and optimality tolerances to $10^{-10}$ gave the recorded pass, without changing the analytical theorem or sample set. This is a floating-point diagnostic and not an interval certificate. The public workflow jobs used actual PySCF 2.8.0 and Meep 1.25.0; no Deepnote was used in R08. No Quantum ESPRESSO/GW/BSE or material-specific Phonopy calculation was newly executed. Their absence is explicitly recorded rather than equating SCF or generic Maxwell success to physical completion.
+\begin{table}[htbp]\centering\small
+\begin{tabularx}{\linewidth}{@{}p{0.30\linewidth}X@{}}\toprule
+Obligation & R08 status\\\midrule
+Actual seven material families & NOT CLOSED: three seed identities corrected; spin and buckling reference is a small bare hBN vacancy, not the carbon complex. Relaxed structures, charge corrections, dipoles and correlated excited states absent.\\
+Bath and electrical capture & NOT CLOSED: exact phase covariance and rate-model results; actual phonon spectra, nonradiative rates, injection and nondestructive readiness instrument unverified.\\
+Open-device Maxwell and switching & NOT CLOSED: right-port calibration improved, independent left-modal symmetry still fails. Actual dispersive stack, physical phase actuator and verified field/port errors unavailable.\\
+Wafer process, heat and timing & NOT CLOSED: explicit noisy-selection law, control-bit and latency limits; physical distributions, power, thermal interfaces and cryogenic parameters absent.\\
+Full production QPIC & NOT CLOSED: connected logical tile and blueprint only; actual PDK, routed mask, DRC/LVS, optical transfer and system channel not certified.\\\bottomrule
+\end{tabularx}
+\caption{Remaining physical obligations, distinguished from the proven mathematical optimization results.}
+\end{table}

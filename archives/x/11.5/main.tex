@@ -1,0 +1,1020 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,amsthm,bm,booktabs,graphicx,float,microtype,geometry,hyperref,xcolor,fancyhdr}
+\geometry{margin=23mm,headheight=15pt}
+\hypersetup{pdftitle={Rigorous Interaction-Free Quantum Imaging - R07},pdfauthor={Han Jae Jun},colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black}
+\pagestyle{fancy}\fancyhf{}\lhead{IFQI / R07}\rhead{Low-dose quantum observation}\cfoot{\thepage}
+\newtheorem{theorem}{Theorem}[section]\newtheorem{lemma}[theorem]{Lemma}\newtheorem{corollary}[theorem]{Corollary}
+\newcommand{\ket}[1]{\lvert #1\rangle}\newcommand{\bra}[1]{\langle #1\rvert}\newcommand{\ip}[2]{\langle #1,#2\rangle}\newcommand{\Tr}{\operatorname{Tr}}\newcommand{\diag}{\operatorname{diag}}\newcommand{\abs}[1]{\lvert #1\rvert}\newcommand{\norm}[1]{\lVert #1\rVert}
+\title{\bf Rigorous Interaction-Free Quantum Imaging, Counterfactual Detection and Ultimate Low-Dose Physical Observation\\[3pt]\large Adaptive dose-optimal estimation and certified image acquisition}
+\author{Han Jae Jun\\Chungnam National University}
+\date{13 December 2026 \;|\; R07 cumulative}
+\begin{document}\maketitle
+\begin{abstract}
+We formulate low-dose observation as a quantum-channel discrimination and inverse problem, accounting separately for sample absorption, apparatus loss, registration, and coherent interactions. Within a passive single-photon model with fresh loss reservoirs, we prove a sharp finite-query optimum for perfect clear/opaque discrimination on the surviving branch, a finite-contrast absorption-product bound for two lossy samples, and an adaptive quantum Fisher information bound proportional to expected absorbed photon number. A phase-sensitive two-quadrature measurement reconstructs complex transmission; Gaussian Fourier filtering and discrete ray tomography provide explicit uniqueness and stability conditions. In an illustrative ring with per-pass survival 0.995 and detector efficiency 0.9, interval arithmetic certifies the optimum of 112 equal-angle cycles for the chosen registered-success constraint. A separate fixed-resource benchmark proves an advantage over positive-$P$ optical inputs in a specified high-survival ring. Synthetic numerical reconstructions and exact modular rank checks support the finite-dimensional results. We distinguish zero absorption from zero physical interaction and identify finite-time, loss, diffraction, and identifiability obstructions to unrestricted universal imaging. R02 adds a global unequal-angle certificate for the fixed-loss model, a dipole damage ledger, a local nonlinear Maxwell inverse theorem, and a comparison across static passive positive-$P$ networks. R03 proves a sharp one-sided declaration frontier, certifies a 96-cycle unequal-angle design, extends dose bounds to adaptive bosonic probes, gives nonperturbative full-response inversion, and verifies a continuous periodic Maxwell solution with exact integer residual and relative error below $10^{-6}$. A classical feedback comparator under a pathwise budget and a material disturbance ledger complete the additional scope-specific results. R04 derives an exact Gram semidefinite control formulation with a rational primal--dual witness, certifies a full-wave exterior sphere inversion, proves microscopic damage nonidentifiability with a constructive Markov branching model, establishes an exact collective-readout information frontier for iid probes, and gives an expected-budget classical feedback counterexample. R05 provides an exact multiphoton finite-query Gram program, a photon-number-unrestricted ideal no-absorption frontier, a full-wave planar layer inverse, an exponential adaptive dose lower bound behind a lossy shield, a sharp calibrated damage-operator test and a robust optical-ring concept. R06 establishes the adaptive local phase--loss information trace bound, exact diagonal weighted-cost attainment under nominal expected dose, finite-horizon expected-budget cutoff convergence, finite-resolution mode acquisition on identifiable compact classes, and a sequential binary imaging certificate. R07 proves a hard-peak single-query information frontier, free-space lossy Maxwell residual and finite-aperture translated-template bounds, coherent-memory echo and finite-process optimization, and a frame-wide stochastic dose certificate. No experimental or universal hardware certification is claimed.
+\end{abstract}
+\noindent\textbf{Keywords:} interaction-free measurement; quantum Zeno dynamics; dose; Fisher information; passive optical channel; inverse problems; ring interferometer.
+\section{Problem, hypotheses and resource ledger}
+The quantum Zeno effect was formalized in \cite{Misra}. The Elitzur--Vaidman (EV) scheme \cite{EV} and high-efficiency Zeno interrogation \cite{Kwiat} establish the possibility of detecting an opaque object without absorbing the successfully detected photon. Interaction-free imaging and semitransparent discrimination have been investigated in \cite{White,Jang,MM,MMP}. We do not claim these historical results as new. Our objective is an explicit proof chain from a reduced Hamiltonian to query bounds, estimation, image inversion and a testable design, with precisely delimited scopes.
+
+Let $\ket r,\ket s$ be orthonormal reference and sample modes and $\ket v$ the accessible vacuum. A sample is represented by a static amplitude $t=\sqrt\eta e^{i\phi}$, $0\le\eta\le1$. We assume a narrowband, linear, passive, unsaturated sample; all nontransmitted photons in the model loss port are truly absorbed. When this last assumption is not valid, the same channel measures extinction and not absorption. A query is a single opportunity to occupy the sample mode. Inter-query controls may be arbitrary parameter-independent unitaries on accessible modes and a retained ancilla, with coherent implementations of feedback. Loss reservoirs are initially empty and fresh at each query. No new photon is inserted during a one-photon trial. Additional independent trials are allowed.
+
+Resources are launched photons $M$, maximum query number $N$, sample-mode occupation summed over queries $V$, absorbed photons $A$, parasitic losses $L$, detector efficiency $d$, and wall time $T$. In a one-photon trial $A$ is a probability. In multiple trials it denotes an expectation. For a monochromatic fully thermalizing absorber, $E_{\rm abs}=\hbar\omega A$; for a spectral distribution one integrates $\hbar\omega$ against the absorption measure. Absorption is not the entire damage functional: recoil, photochemistry, elastic and inelastic scattering, radiation pressure, and persistent entanglement may matter. A general damage law requires the material's own channels and weights. The operational success event is a registered, hypothesis-identifying output without sample absorption, not merely failure to detect a photon.
+\section{Microscopic starting point and exact reduced dynamics}
+\subsection{Hamiltonian and channel}
+In the electric-dipole approximation for neutral, localized matter, a starting light--matter Hamiltonian is
+\begin{equation} H=H_{\rm EM}+H_{\rm mat}+H_{\rm bath}-\sum_j\bm d_j\cdot\bm E_\perp(\bm R_j)+H_{\rm self}+H_{\rm mat,bath}+H_{\rm ctrl}.\label{eq:micro}\end{equation}
+Here $H_{\rm self}$ denotes the self-polarization term in the multipolar gauge; the matter Hamiltonian includes kinetic, Coulomb and internal degrees of freedom. The dipole approximation requires field variation small on the constituent size. A narrowband, rotating-wave, single-mode reduction with one sample loss oscillator $b$ has an exactly unitary dilation
+\begin{equation} H_{\rm red}/\hbar=\omega(a_r^\dagger a_r+a_s^\dagger a_s+b^\dagger b)+g(a_s^\dagger b+b^\dagger a_s),\end{equation}
+followed by a phase shifter on the surviving sample mode. For an interaction duration $\Delta$, the one-excitation propagator sends $\ket s\ket 0_E$ to $\cos(g\Delta)\ket s\ket 0_E-i\sin(g\Delta)\ket v\ket 1_E$. A phase adjustment gives arbitrary $t$ in the closed unit disk. Resetting the loss port before each pass is a modeling hypothesis: a coherent returning bath would invalidate the memoryless channel. This dilation is not an ab initio prediction of a particular material's $t(\omega)$; that requires microscopic oscillator strengths, geometry, and a calibrated absorption/scattering partition. Number and total resonant energy are conserved by the dilation (and by ideal passive controls); apparent nonunitarity is a partial trace.
+
+The accessible channel has Kraus operators
+\begin{equation} K_0=\ket r\bra r+t\ket s\bra s+\ket v\bra v,\qquad K_1=\sqrt{1-\eta}\ket v\bra s.\end{equation}
+$K_0^\dagger K_0+K_1^\dagger K_1=I$. If there are separate scattering and absorption modes, replace $K_1$ by physically distinct output channels with amplitudes $r_j$, $a_j$ satisfying $\eta+\sum_j|r_j|^2+\sum_j|a_j|^2=1$. Uncollected scattered light cannot be identified as heat from the optical transmission alone. A phase-only sample ($\eta=1$) absorbs nothing but generally implements a nonidentity unitary and may interact with matter.
+\subsection{Ring recurrence and probability conservation}
+On the one-photon sector take $R(\theta)=\left(\begin{smallmatrix}\cos\theta&-\sin\theta\\\sin\theta&\cos\theta\end{smallmatrix}\right)=e^{-i\theta\sigma_y}$ and $D_t=\diag(1,t)$. The control Hamiltonian is $\hbar\Omega\sigma_y$, with angle $\int\Omega\,dt$. Let $q$ denote common round-trip intensity survival after the sample. Starting at $x_0=(1,0)^T$, define
+\begin{equation} y_j=R(\theta_j)x_{j-1},\quad x_j=\sqrt q D_ty_j,\quad A_j=(1-\eta)|(y_j)_s|^2,\quad L_j=(1-q)\norm{D_ty_j}^2.\end{equation}
+Then $\norm{x_{j-1}}^2-\norm{x_j}^2=A_j+L_j$ by unitarity of $R$. With detector efficiency $d$ and no dark counts, $P_r=d|(x_N)_r|^2$, $P_s=d|(x_N)_s|^2$, $D=(1-d)\norm{x_N}^2$, and
+\begin{equation}\label{eq:ledger} A+L+D+P_r+P_s=1,\qquad A=(1-\eta)V,\quad V=\sum_j|(y_j)_s|^2.\end{equation}
+All entries are dimensionless; multiplication by photon energy converts the absorption term to joules under the stated thermalization assumption. Equation \eqref{eq:ledger} avoids equating missing counts with sample absorption.
+\section{EV measurement and sharp Zeno optimum}
+\subsection{EV one-pass result}
+Prepare $\sqrt{1-p}\ket r+\sqrt p\ket s$ with $0<p<1$. Choose the dark output orthogonal to this state. If $t=1$, the dark probability is zero. If $t=0$, the surviving amplitude is $\sqrt{1-p}\ket r$, hence the dark probability is $p(1-p)$ and absorption probability is $p$. At $p=1/2$ these are $1/4$ and $1/2$. The usual conditional efficiency $p(1-p)/(p(1-p)+p)=(1-p)/(2-p)$ is $1/3$ at balance and has supremum $1/2$ as $p\downarrow0$, at vanishing conclusive yield. Distinguish this conditional efficiency from the per-launched-photon success probability.
+\begin{theorem}[Sharp finite-query opaque interrogation]\label{thm:zeno}
+With no parasitic loss, a clear channel ($t=1$), an opaque channel ($t=0$), one photon, and at most $N$ queries, suppose the normalized surviving opaque output must be perfectly distinguishable from the clear output. The maximum survival probability is $\cos^{2N}(\pi/(2N))$. Equal-angle two-mode rotations attain this for $N\ge2$.
+\end{theorem}
+\begin{proof}
+Undo the cumulative clear-control unitaries at each stage. In this interaction picture the opaque branch evolves by a product of orthogonal projections $P_j$ (onto the complement of the sample mode, including ancillary degrees of freedom); the clear state remains the initial unit vector $u_0$. For nonzero survival, let $u_j=P_ju_{j-1}/\norm{P_ju_{j-1}}$. Define $\alpha_j=\arccos\norm{P_ju_{j-1}}\in[0,\pi/2)$. The identity $\abs{\ip{u_{j-1}}{u_j}}=\norm{P_ju_{j-1}}$ makes $\alpha_j$ the projective Hilbert-space angle. This angle obeys the triangle inequality: for unit vectors with neighboring angles $a,b$, decompositions along the common vector give $\abs{\langle u,w\rangle}\ge\cos(a+b)$ when $a+b\le\pi/2$, and the other case is automatic. Iteration and final orthogonality imply $\sum\alpha_j\ge\pi/2$. The survival norm squared equals $\prod\cos^2\alpha_j$. Concavity of $\log\cos x$ and its monotonic decrease give the bound, including the zero-survival case by continuity. Pad fewer than $N$ queries by zero-angle steps. In the two-mode scheme with $\theta_j=\pi/(2N)$, the clear state rotates to $\ket s$ while the opaque surviving state is $\cos^N\theta\ket r$, attaining the bound. For $N=1$ the optimum survival is zero, so no nonzero successful branch exists under the stated perfect-discrimination condition.
+\end{proof}
+More generally if final projective separation is $\alpha$, the same proof gives $A\ge1-\cos^{2N}(\alpha/N)$. These statements concern complete distinguishability of the surviving output, not protocols allowing ambiguous surviving outcomes.
+\begin{corollary}[Ideal limit and convergence rate]
+For equal rotations $P_{\rm IF}=\cos^{2N}(\pi/(2N))$ and $A=1-P_{\rm IF}\le\pi^2/(4N)$; moreover $A=\pi^2/(4N)+O(N^{-2})$.
+\end{corollary}
+\begin{proof}
+$1-(1-u)^N\le Nu$ for $0\le u\le1$ and $\sin^2\theta\le\theta^2$. Taylor's theorem for $\log\cos\theta=-\theta^2/2+O(\theta^4)$ yields the expansion.\end{proof}
+\begin{theorem}[Fixed semitransparency versus clear]
+For $q=1$ and any fixed $|t|=r<1$, the equal-angle sequence has $A\le \frac{\pi^2}{4N}\frac{1+r}{1-r}$ and $x_N\to\ket r$ (reference mode). The clear output remains $\ket s$.
+\end{theorem}
+\begin{proof}
+Write $x_j=(a_j,b_j)$. Contractivity implies $|a_j|\le1$. With $s=\sin\theta$, $|b_j|\le r(s+|b_{j-1}|)$, so $|b_j|\le rs/(1-r)$. The pre-sample occupation is bounded by $s^2/(1-r)^2$ per query. Multiplication by $N(1-r^2)$ gives the claimed absorption bound. Also $|a_j-a_{j-1}|\le1-\cos\theta+rs^2/(1-r)$, so $|a_N-1|=O(1/N)$ and $b_N=O(1/N)$. This is not uniform as $r\uparrow1$ and cannot distinguish two arbitrary lossy samples in this limit.\end{proof}
+\subsection{Fixed-time and finite-loss limits}
+If the sample exposure duration is $\tau$ and $t(\tau)=\exp[(-\gamma/2+i\Delta)\tau]$, $\theta=\Omega\tau$ and $N\tau=T$ fixed, the finite-dimensional product formula gives
+\begin{equation} (D_{t(\tau)}R(\Omega\tau))^N\longrightarrow e^{T[-i\Omega\sigma_y+(-\gamma/2+i\Delta)\ket s\bra s]} .\end{equation}
+Its loss is $\gamma\int_0^T|b(u)|^2du$; for $\gamma>0,\Omega\ne0,T>0$, $b'(0)=\Omega$ ensures strictly positive loss. An ideal projection each pass is a different, strong-monitoring limit. Increasing $N$ at fixed bounded material coupling and fixed time cannot silently replace that assumption. For a ring of circumference $\ell$ and group velocity $v_g$, $T\ge N\ell/v_g$ plus preparation and readout; the angle-control bound also gives $T\ge\pi/(2\Omega_{\max})$. Fixed $q<1$ forces $P_r\le d q^N\to0$.
+\section{Information versus absorbed energy}
+\subsection{A nonlocal-in-parameter discrimination bound}
+\begin{theorem}[Absorption-product inequality]\label{thm:overlap}
+Consider two static samples $t_0,t_1$ with $\eta_i=|t_i|^2<1$ under common parameter-independent coherent controls and fresh, inaccessible absorbing ports. Assume one photon, no parasitic loss, and equiprobable hypotheses. Let $A_i$ be absorption probability under hypothesis $i$. If a binary decision has average error $e\le1/2$, then
+\begin{equation}\label{eq:bound} \sqrt{A_0 A_1}\ge\frac{\sqrt{(1-\eta_0)(1-\eta_1)}}{|1-t_0^*t_1|}\,[1-2\sqrt{e(1-e)}].\end{equation}
+\end{theorem}
+\begin{proof}
+Let $x_{i,j}$ be unnormalized no-absorption states after query $j$ and $y_{i,j}$ before it. Let $Q$ project onto the sample mode (tensored with any retained ancilla). The no-absorption operator is $I+(t_i-1)Q$. Thus
+\begin{equation} \ip{x_{0,j-1}}{x_{1,j-1}}-\ip{x_{0,j}}{x_{1,j}}=(1-t_0^*t_1)\ip{Qy_{0,j}}{Qy_{1,j}}.\end{equation}
+Summation and Cauchy--Schwarz give $|1-\ip{x_{0,N}}{x_{1,N}}|\le |1-t_0^*t_1|\sqrt{A_0A_1/[(1-\eta_0)(1-\eta_1)]}$. For any POVM $\{E_z\}$ on the accessible output, its classical Bhattacharyya overlap $\sum_z\sqrt{p_0(z)p_1(z)}$ is at least $|\ip{x_{0,N}}{x_{1,N}}|$: retain only the no-loss contribution to each probability and apply Cauchy--Schwarz for $E_z^{1/2}$, followed by the triangle inequality. For the binary decision probabilities this overlap is at most $2\sqrt{e(1-e)}$ by Cauchy--Schwarz on the correct and incorrect probabilities of the two hypotheses. Combining yields \eqref{eq:bound}.
+\end{proof}
+The result is a bound for the specified one-photon query class, related to prior absorption-free discrimination work \cite{MM,MMP}. It obstructs simultaneously vanishing absorption for two strictly lossy amplitudes at fixed $e<1/2$. If one sample is clear the prefactor vanishes, consistently with Theorem \ref{thm:zeno}. This distinction is crucial for universal imaging: the opaque-versus-clear limit cannot simply be assigned to arbitrary contrast estimation.
+\subsection{Adaptive quantum Fisher information (QFI) bound}
+For a differentiable one-parameter pure state $\ket\psi$, $F_Q=4(\norm{\dot\psi}^2-|\ip{\psi}{\dot\psi}|^2)$. For any POVM, $F_{\rm cl}\le F_Q$ follows by subtracting the purely imaginary phase derivative and applying Cauchy--Schwarz to each $\partial p_z$. Tracing out reservoirs cannot increase the attainable classical information. The quantum Fisher metric is the supremum in a scalar direction \cite{BC}; channel-extension arguments are related to \cite{DDKG,Dorner}.
+\begin{theorem}[Dose-normalized adaptive information]\label{thm:qfi}
+For $0<\eta<1$, a sequence of the passive sample queries with fresh reservoirs, parameter-independent controls (including coherently implemented measurement feedback), and expected absorbed photon number $A$, satisfies the local matrix inequality
+\begin{equation}\label{eq:qf} F_Q(\eta,\phi)\preceq\frac{A}{(1-\eta)^2}\begin{pmatrix}1/\eta&0\\0&4\eta\end{pmatrix}.
+\end{equation}
+The statement holds for the one-photon-or-vacuum per-query model, including repeated independent trials and ancillas; it does not presume simultaneous attainability of the two scalar bounds.
+\end{theorem}
+\begin{proof}
+At the parameter point, use the Stinespring isometry $W=\sum_{a=0,1}K_a\otimes\ket a_E$. For direction $u=(u_\eta,u_\phi)$, choose a local phase gauge on $K_1$, with phase derivative $-u_\phi\eta/(1-\eta)$. This gauge leaves the physical channel unchanged. Direct differentiation gives
+\begin{align} W^\dagger\dot W&=0,\\ \dot W^\dagger\dot W&=\left[\frac{u_\eta^2}{4\eta(1-\eta)}+\frac{\eta u_\phi^2}{1-\eta}\right]Q .\end{align}
+Indeed on the sample mode $K_0^\dagger\dot K_0$ contributes $u_\eta/2+i\eta u_\phi$, whereas the adjusted loss operator contributes $-u_\eta/2-i\eta u_\phi$. The two squared derivatives have no real mixed term. On vacuum and reference the derivatives vanish. For the purified global state, differentiation of each isometric step gives $\dot\psi_j=W\dot\chi_j+\dot W\chi_j$, where $\chi_j$ is the pre-query controlled state. The squared derivative norms add because $W^\dagger\dot W=0$, and controls preserve norms. Consequently the total squared derivative is bounded exactly by the coefficient times $V=\sum_j\langle\chi_j|Q|\chi_j\rangle=A/(1-\eta)$. The purified state bounds all accessible measurements and hence the directional QFI. This for every real $u$ proves the matrix inequality.\end{proof}
+For locally unbiased scalar estimation, the Cram\'er--Rao inequality gives $\operatorname{Var}\hat\eta\ge\eta(1-\eta)^2/A$ and $\operatorname{Var}\hat\phi\ge(1-\eta)^2/(4\eta A)$. Thus desired scalar variance $\sigma^2$ requires at least the corresponding numerator divided by $\sigma^2$ expected absorbed photons, and at least that many launched photons in one-photon trials ($A\le M$). At most $N$ queries per launch also gives $A\le(1-\eta)MN$, hence a query-budget bound on $M$. These are necessary, local bounds, not global achievable minima. The endpoints $\eta=0,1$ are singular statistical models and not covered by the proof. In particular pure phase imaging can have zero absorption without zero coherent interaction.
+
+For a single query with input $\sqrt{1-p}\ket r+\sqrt p\ket s$, the output is $|x\rangle\langle x|+p(1-\eta)|v\rangle\langle v|$, $x=(\sqrt{1-p},\sqrt{p\eta}e^{i\phi})$. Let $s_0=1-p+p\eta$. Orthogonality of vacuum and the one-photon sector splits QFI into a classical survival contribution and $s_0$ times the normalized-state QFI; differentiating gives $F_{\eta\eta}=p/[\eta(1-\eta)]$, $F_{\phi\phi}=4p\eta(1-p)/s_0$, and zero real cross term. Direct survival and path measurement attain the loss information for known phase. Phase information requires a reference. The noncommuting optimal measurements need not saturate both entries in a joint experiment.
+\section{Complex imaging and inverse stability}
+\subsection{Two-quadrature estimator and count budget}
+A balanced reference/sample input followed by phase $\beta$ in the analyzer gives
+\begin{equation} p_\pm(t,\beta)=\frac d4|1\pm e^{-i\beta}t|^2,\quad p_\varnothing=1-p_+-p_- .\end{equation}
+The difference $p_+-p_-=d\operatorname{Re}(e^{-i\beta}t)$ shows that measurements at $0$ and $\pi/2$ determine the two Cartesian components of $t$ without ambiguity, including $t=0$. With $n$ independent launches at each setting and $X\in\{-1,0,1\}$ the signed detector output, the estimator is
+\begin{equation} \hat t=(\overline X_0+i\overline X_{\pi/2})/d.\label{eq:est}\end{equation}
+It is unbiased and $\mathbb E|\hat t-t|^2\le 2/(nd^2)$. For $m$ independently addressed modes, Hoeffding's bound and a union bound give a simultaneous coordinate error at most $\epsilon$ with probability at least $1-4m\exp(-nd^2\epsilon^2/2)$. Taking $n\ge2\log(4m/\delta)/(d^2\epsilon^2)$ is a sufficient finite-shot budget. For direct independent sample pixels, the two settings together absorb $n(1-\eta)$ photons in expectation. For a blurred spatial mode this local dose identity is not generally valid: one must use a calibrated material-resolved absorption operator. Equation \eqref{eq:est} is a constructive universal complex-amplitude readout, not an interaction-free estimator of arbitrary lossy structure. A Zeno binary pre-screen can be used when the prior includes clear and opaque regions; the dose ledger must include every screening and refinement trial.
+\subsection{Two-dimensional finite-band Gaussian imaging}
+Let $t(x)$ be a periodic complex transmission and $B_\sigma=e^{\sigma^2\Delta/2}$ the heat semigroup. On $\mathbb T^2$ the Fourier multiplier is $h_k=e^{-\sigma^2|k|^2/2}$ (with physical reciprocal lengths in $k$). The Gaussian kernel is positive and integrates to one; a continuous periodic passive amplitude remains inside the unit disk after convolution. Our numerical model uses calibrated finite spectral samples of this transfer function and explicitly verifies passivity of the tested synthetic data. It is not asserted to describe every optical pupil.
+\begin{theorem}[Finite-band uniqueness and stability]
+On a finite Fourier set $\Lambda$, if $h_{\min}=\min_{k\in\Lambda}|h_k|>0$, $g=B_\sigma t$ uniquely determines $t$ on that subspace. For noisy data $\hat g$, the inverse $\hat t=\mathcal F^{-1}(\hat g_k/h_k)$ obeys $\norm{\hat t-t}_2\le h_{\min}^{-1}\norm{\hat g-g}_2$.
+\end{theorem}
+\begin{proof} In the orthonormal Fourier basis the forward map is diagonal. Divide by each nonzero multiplier and use Parseval's identity.\end{proof}
+For a continuous infinite band and $\sigma>0$, $h_k\to0$, so no bounded inverse exists on all of $L^2$: take a unit Fourier mode with $|k|\to\infty$. If an optical pupil eliminates any mode, the corresponding nullspace gives exact nonuniqueness. A cutoff inverse on $|k|\le K$ has error at most $e^{\sigma^2K^2/2}\delta+\|(I-P_K)t\|_2$ for noise norm $\delta$. Thus diffraction and regularization cannot be bypassed by reducing photon absorption.
+\subsection{Three-dimensional ray model}
+Assume a calibrated straight-ray, weak-refraction forward law $t_j=\exp[-(Ma)_j+i(Mb)_j]$, with nonnegative attenuation $a\in\mathbb R^m$, phase coefficient $b\in\mathbb R^m$, and known path-weight matrix $M\in\mathbb R^{r\times m}$. Choose units so each $Ma$ and $Mb$ is dimensionless. The line-integral model neglects diffraction, multiple scattering and unknown boundary conditions. Assume $|t_j|\ge t_{\min}>0$ and phases are unwrapped on a known branch; e.g. $|(Mb)_j|<\pi$ with a positive margin. Opaque rays do not satisfy this model's finite-log conditions.
+\begin{theorem}[Tomographic identifiability and stability]\label{thm:rank}
+The unwrapped log-amplitude/phase map is injective on the unrestricted real voxel coefficients precisely when $M$ has full column rank. If the minimum singular value is positive, then least-squares estimates $\hat a=M^+(-\log|\hat t|)$ and $\hat b=M^+\arg\hat t$ satisfy
+\begin{equation} \norm{\hat a-a}_2\le\frac{\norm{\delta\alpha}_2}{\sigma_{\min}(M)},\qquad\norm{\hat b-b}_2\le\frac{\norm{\delta\beta}_2}{\sigma_{\min}(M)}.\end{equation}
+If $|\hat t_j-t_j|\le t_{\min}/2$ and no branch cut is crossed, each complex log error is at most $2|\hat t_j-t_j|/t_{\min}$.
+\end{theorem}
+\begin{proof} The unwrapped data are exactly $(Ma,Mb)$. A null vector produces indistinguishable coefficient vectors (for attenuation, perturb an interior positive vector by a sufficiently small amount). A full-column-rank matrix has $M^+M=I$ and operator norm of its pseudoinverse $1/\sigma_{\min}$. Integrate $d\log z=dz/z$ along the segment between $t_j$ and $\hat t_j$, whose distance from zero is at least $t_{\min}/2$.\end{proof}
+The finite example uses $4^3$ voxel centers and thirteen primitive integer directions from $\{-1,0,1\}^3\setminus\{0\}$ modulo sign. Group centers with the same cross product $v\times x$, and sum voxel coefficients with unit weights per line. This ideal discrete line-sum model yields $M\in\{0,1\}^{364\times64}$. Gaussian elimination modulo prime 101 produces 64 pivots, an exact certificate that an integer $64\times64$ minor has nonzero determinant and that the real rank is 64. It does not prove uniqueness of a general Maxwell inverse-scattering problem. Opaque interiors offer a counterexample to unrestricted reconstruction: two bodies with identical exterior response can hide different interior structure when no interrogating mode penetrates the boundary.
+\section{Four-geometry realization and design}
+\paragraph{Gaussian.} A normalized narrowband pulse $f(u)=(2\pi\sigma_t^2)^{-1/4}\exp[-u^2/(4\sigma_t^2)-i\omega_0u]$ has temporal variance $\sigma_t^2$ and angular frequency variance $1/(4\sigma_t^2)$ in the envelope Fourier model. The pulse is an envelope approximation (strict positive-frequency support requires projection and renormalization); pulse dispersion and finite spectral variation of $t$ must be controlled. If $|t(\omega)-t(\omega_0)|\le C|\omega-\omega_0|$ over the spectrum, the one-query transmitted-amplitude norm discrepancy is at most $C/(2\sigma_t)$ by Parseval. For a full global dilation one needs the corresponding Lipschitz bound on every loss amplitude, not merely on $t$. Gaussian heat filtering applies only to the calibrated spatial model above.
+\paragraph{$\mathbb T^3$.} Three independently periodic control phases $\bm\beta\in(\mathbb R/2\pi\mathbb Z)^3$ parameterize preparation, intermediate phase and readout. The transfer operator is periodic and admits Fourier expansion in the three angles; the smooth finite product of phase and mixing matrices has finitely many harmonics for fixed $N$. A separate periodic spatial computational domain is a boundary condition, not the topology of free space. Only the combinations actually identifiable by the output should be estimated; global phase is gauge.
+\paragraph{M\"obius and $\mathbb Z_2$.} The path exchange $X\ket r=\ket s$, $X\ket s=\ket r$ obeys $X^2=I$ with even and odd eigenmodes $(\ket r\pm\ket s)/\sqrt2$. A two-mode bundle over a loop may be defined by $(0,z)\sim(2\pi,Xz)$; on real eigenlines the odd component has M\"obius sign holonomy while the even component is periodic. The complexification is not a nonorientable real line. The exchange is a symmetry of the controlled network only if the sample and reference labels and the remaining controls are exchanged together: generally $XD_tX\ne D_t$. We do not infer optical advantage solely from a topological label.
+\paragraph{Solid torus.} A tubular ring neighborhood of a simple closed guide, with orientable disk cross-section, is diffeomorphic to $D^2\times S^1$. Its round-trip map is the physical setting for the recurrence. Mode confinement, polarization mixing and losses have to be measured; a ring alone does not eliminate backaction.
+\subsection{Finite design optimum in the equal-angle family}
+For an opaque target let $z_N=\sin^2(\pi/(2N))$, $r_N=q(1-z_N)$. Then
+\begin{equation} S_N=d r_N^N,\qquad A_N=z_N\frac{1-r_N^N}{1-r_N}.\end{equation}
+The clear registered probability is $d q^N$, the opaque registered reference event is conclusive in the calibrated model. Under repeat-until-conclusive independent trials, the expected cumulative absorption under the opaque hypothesis is $A_N/S_N$: the renewal equation is $D=A_N+(1-S_N)D$. This expectation presumes the target remains unchanged; an irreversible first absorption can terminate an actual experiment, so this cost is a design metric, not a biological guarantee.
+
+We choose illustrative $q=199/200$, $d=9/10$ and minimize $A_N/S_N$ subject to $S_N\ge1/2$. Because $(9/10)(199/200)^{118}<1/2$ exactly, all $N\ge118$ are infeasible, and $N=1$ is infeasible. Evaluating $N=2,\ldots,117$ with 60-decimal interval arithmetic gives 108 feasible integers $5,\ldots,112$. The unique minimizer is $112$; the smallest competing objective exceeds it by more than $0.00021160449$. This is a certificate for the specified equal-angle family, not arbitrary control schedules. For unequal schedules the same recurrence and objective define a constrained optimal-control problem; the ideal equal-angle optimality theorem does not extend automatically to lossy apparatus. An unconstrained floating-point scan over $2\le N\le1000$ gives $N=319$, but the raw registered success is only about 0.1805.
+\begin{figure}[htbp]\centering\includegraphics[width=.9\linewidth]{ring.pdf}\caption{Synthetic equal-angle ring probabilities for a perfect absorber. Ideal survival approaches one, but realistic common loss and detector inefficiency create a finite useful operating range. The dotted line marks the certified constrained optimum $N=112$.}\label{fig:ring}\end{figure}
+\section{Fair optical comparator and counterexample to universal advantage}
+Fix the same passive ring, input port, maximum number of passes, detector loss, sample channel, and mean launched photon number one. Give classical probes an arbitrary output quantum receiver, including a phase reference independent of the sample; restrict their optical input to classical mixtures of coherent states in the same input mode (positive $P$). The two hypotheses yield registered amplitudes in orthogonal output modes with intensity transmissions $s_0,s_1$. For a single-photon source the accessible states after the receiver loss are $s_i|i\rangle\langle i|+(1-s_i)|v\rangle\langle v|$. Their trace distance is $\max(s_0,s_1)$, hence equal-prior Helstrom error is
+\begin{equation} e_1=\frac{1-\max(s_0,s_1)}2.\end{equation}
+For a coherent input $\alpha$, the two accessible outputs are coherent states with squared overlap $e^{-|\alpha|^2(s_0+s_1)}$, using the standard coherent-state overlap. Diagonalizing the difference on its two-dimensional span gives the pure-state trace distance
+\begin{equation*} \sqrt{1-e^{-|\alpha|^2(s_0+s_1)}}.\end{equation*} Convexity of trace norm bounds any mixture by the average distance, even granting the receiver the classical mixture label. Since $\sqrt{1-e^{-cx}}$ is concave for $x\ge0$, Jensen gives the classical lower error bound
+\begin{equation} e_{P}\ge\frac{1-\sqrt{1-e^{-(s_0+s_1)}}}{2}.\end{equation}
+A known coherent amplitude of unit modulus attains this bound with an ideal Helstrom receiver. Both inputs have the same mean absorption in the linear sample channel and same mean launched energy, traversal cap and prescribed cycle duration; a missing detector click does not certify nonabsorption. The comparator assumes a static, passive linear target without saturation (multi-photon coherent inputs are otherwise not the same channel). It does not encompass alternate optical networks, arbitrary classical illumination geometry, different source preparation costs or receiver overhead.
+
+With $N=100,q=0.9999,d=0.99$, $s_0=0.98014885$, $s_1=0.95625959$, mean opaque absorption $0.02425333$ and $e_1=0.00992558<e_P=0.03745838$. Thus a fixed-network nonclassical advantage exists even against arbitrary positive-$P$ receivers in this idealized benchmark. It is not universal: e.g. $s_0=s_1=0.5$ gives $e_1=0.25$ and $e_P\approx0.10247$. A classical coherent field also exhibits the same deterministic linear Zeno transfer; low absorption alone is not proof of nonclassical advantage. Optical error, damage, wall time, preparation and control resources must all be specified for a system-level advantage claim.
+\section{Reproducibility and numerical verification}
+The supplied Python program computes complex no-absorption recurrences, analytic opaque formulas, finite-difference QFI matrices, overlap bounds, and synthetic imaging. Seed 20261128 is fixed. Floating-point residuals are diagnostic, not rigorous error bounds; exact rank and interval design certificates are separate. The QFI grid uses central differences of step $10^{-6}$ in the two coordinates and checks the smallest eigenvalue of the bound minus the estimated QFI, rather than assuming diagonal dominance.
+\begin{table}[htbp]\centering\small\begin{tabular}{p{.57\linewidth}r}\toprule Test & Result\\\midrule
+Maximum probability-ledger residual & $4.863\times10^{-14}$\\
+Maximum opaque-formula residual & $9.632\times10^{-15}$\\
+Smallest sampled QFI slack eigenvalue & $0.00111134$\\
+Largest overlap inequality ratio (30 tests)&$0.99529923$\\
+Constrained optimal pass number &112\\
+Registered opaque success at optimum &0.50218019\\
+Absorption per launch at optimum &0.01673304\\
+Absorption per registered opaque success &0.03332078\\
+2D complex relative reconstruction error &0.04162004\\
+3D matrix rank (exact modulo 101) &64\\
+3D minimum singular value (floating point) &2.71697737\\
+3D attenuation / phase $\ell^2$ errors &0.00716364 / 0.02238896\\\bottomrule\end{tabular}\caption{Local numerical verification, synthetic images only. The ring optimum is additionally interval-certified.}\end{table}
+
+The 2D phantom uses a $32\times32$ complex transmission with disks, bars and a smooth phase feature, Gaussian spectral width 0.45 pixels, and 4000 shots per analyzer setting per effective mode at $d=0.95$. The estimator in \eqref{eq:est} is inverted using the known multiplier; $h_{\min}\simeq0.135526$. This is a high-shot constructive inverse benchmark, not a claim that its dose is minimal. The 3D synthetic phantom uses $4^3$ coefficients, 364 effective ray amplitudes and 16000 shots per setting at $d=0.98$. The log-domain least-squares error bounds evaluated from the simulated true noise are 0.01956875 and 0.05993765 for attenuation and phase respectively. Those quantities are a posteriori numerical checks; practical confidence bounds use calibrated noise and the margin assumptions in Theorem \ref{thm:rank}.
+\begin{figure}[htbp]\centering\includegraphics[width=.96\linewidth]{reconstruction.pdf}\caption{Synthetic 2D complex transmission: ground truth, Gaussian-blurred effective transmission, and direct quadrature-count reconstruction with known transfer function. Top: modulus. Bottom: phase in radians. The simulated count noise is propagated through the finite-band inverse.}\end{figure}
+\subsection{Hardware calibration and proof obligations}
+A feasible conceptual ring consists of a heralded single-photon source, two orthogonal polarization or spatial modes, a controllable small-angle mixer, a sample port, a stabilized ring, synchronized extraction, and two photon-number-resolving or low-dark-count detectors. Measure the empty-ring transmission and phase per round trip, mode overlap, detector efficiency/dark rates, sample absorption independently of scattering, spectral bandwidth and control-angle errors. A conservative operator-norm calibration gives for contractive actual and ideal step matrices $\tilde B_j,B_j$ the telescoping bound $\|\tilde B_N\cdots\tilde B_1-B_N\cdots B_1\|\le\sum_j\|\tilde B_j-B_j\|$. Output probability discrepancies per event are at most twice this amplitude bound for ideal final projectors; additional detector errors must be added. The bound can be loose, but it is non-asymptotic. A false-reference click under the clear hypothesis invalidates the ideal unambiguous label. Use a measured confusion matrix, not a postselected efficiency alone.
+
+The local computations are executed in the supplied package. An external verification notebook and code block were created in the existing shared Deepnote solver project; the live run request was rejected because the plan's parallel-project quota was exceeded. No Deepnote result is claimed. The attached external block is a reduced check, whereas the local scripts include the extended certificates and inversions.
+\section{R01 baseline verification status and scope}
+\begin{table}[htbp]\centering\small\begin{tabular}{p{.40\linewidth}p{.50\linewidth}}\toprule Requirement & Status and precise scope\\\midrule
+1. Total Hamiltonian & Reduced passive dilation closed; sample-specific microscopic response not derived.\\
+2--3. EV and Zeno & Exact probabilities and ideal sharp finite-query optimum proved.\\
+4. Absorption versus scattering & Separated in channel and ledger; experimental partition absent.\\
+5. Information--energy & Proved for fresh-loss, one-photon model; general material damage functional open.\\
+6. General image recovery & Complex transmission recovered; unrestricted interior response not identifiable.\\
+7. Pass, time, loss, detector & Exact model tradeoff and constrained equal-angle optimum; actual hardware open.\\
+8. Fisher information & Adaptive dose bounds and single-query QFI proved; global resource attainability open.\\
+9. Classical comparison & Fixed-ring positive-$P$ benchmark proved; general hardware-matched advantage open.\\
+10. 2D/3D uniqueness & Finite-band and full-rank log-ray conditions proved; general Maxwell tomography open.\\
+11. Optimal toroidal instrument & Conceptual design and specified equal-angle optimum; full control and fabrication certification open.\\
+12. Residual interaction & Operational distinction established; material-specific residual forces/damage unmeasured.\\\bottomrule\end{tabular}\caption{Verification matrix. Closed means only the stated mathematical subproblem, not unrestricted experimental completion.}\end{table}
+The global project is \textbf{NOT CLOSED}. The ideal opaque detection limit reaches unit success asymptotically, but at finite loss the raw throughput vanishes as the number of passes tends to infinity. Two strictly lossy hypotheses have a positive absorption-product lower bound; a pure phase specimen can interact without absorption. General inverse recovery and total damage require constraints not supplied by the problem. These are mathematically specific limitations, not an assumption that all low-dose methods are impossible.
+
+\noindent\textbf{Data and code availability.} The accompanying slim archive contains this LaTeX source, PDF, synthetic arrays, Python programs, result and certificate JSON, and status and checksum manifests. There are no experimental data. No claim of priority over the cited literature is made; novelty beyond the established results needs a dedicated literature comparison and independent peer review.
+\clearpage
+\section{R02: Global unequal-angle control under common loss}
+The baseline R01 equal-angle design is retained above for comparison. We now solve its full unequal-angle optimization, with the same declared objective and loss ordering. Variable-angle Zeno control is not historically new: Mitchison, Massar and Pironio studied variable angles for minimum absorption in transparency discrimination \cite{MMP02}. The result here is a certificate for the particular finite-loss, success-constrained optimization. Recent work by Wildfeuer \cite{Wild} also distinguishes discrimination against absence from estimation within the interior of the transmission interval. Neither the general notion of Zeno imaging nor its absorption advantage is claimed as new.
+
+Let $P=\pi/2$, $q=199/200$, $d=9/10$. For any schedule of $N$ nonnegative angles summing to $P$, set
+\begin{align}
+ S(\theta)&=dq^N\prod_{j=1}^N\cos^2\theta_j,\\
+ A(\theta)&=\sum_{j=1}^Nq^{j-1}\sin^2\theta_j\prod_{k<j}\cos^2\theta_k,\\
+ C(\theta)&=A/S=\sum_{j=1}^N w_j\tan^2\theta_j\prod_{k>j}\sec^2\theta_k,
+ \qquad w_j=q^{j-1-N}/d.
+\end{align}
+The feasible set is $S\ge1/2$. The problem includes arbitrary parameter-independent coherent controls and retained ancillas in the projection setting of Theorem \ref{thm:zeno}, provided there is a fixed query count, no early extraction, common scalar survival $q$ after each query on both hypotheses, no replenishment, and a final measurement that distinguishes the two surviving states perfectly. Indeed the interaction-picture angles $\alpha_j$ from that theorem satisfy $\sum\alpha_j\ge P$, and the probabilities have exactly the forms above. Each term of $C$ is nondecreasing in every angle on $[0,\pi/2)$, while $S$ is nonincreasing. Reducing the angles proportionally to make their sum $P$ cannot increase the cost or destroy feasibility. Any resulting schedule is attainable by real two-mode rotations. The objective is not general Bayesian error with allowed ambiguous surviving outcomes; that would be a different optimization problem.
+
+\begin{lemma}[Convexity on a high-survival domain]\label{lem:convex}
+Define $u_j=-2\log\cos\theta_j$. The function $C$ is strictly convex on the convex region of nonnegative angles with $\sum_j u_j<1/2$.
+\end{lemma}
+\begin{proof}
+For a summand, write $w f(x)e^{g(y)}$, with $f(x)=\tan^2x$, $g(y)=\sum_{k>j}(-2\log\cos y_k)$. For positive $x$ its Hessian, divided by $we^g$, has blocks $f''$, $f'\nabla g^T$, and $f(H_g+\nabla g\nabla g^T)$. Here $H_g$ is diagonal with entries $2\sec^2y_k$. The Schur complement is positive if
+\[
+ \frac{ff''}{(f')^2}>\frac{b}{1+b},\qquad b=\nabla g^T H_g^{-1}\nabla g=2\sum_{k>j}\sin^2y_k.
+\]
+This follows from the rank-one inverse formula; an empty tail requires only $f''>0$. We have $ff''/(f')^2=1/2+\sin^2x$, and $b<1$ since $\sin^2y\le-\log\cos^2y$. Thus the required inequality is strict. At $x=0$, $f=f'=0$, $f''=2$, leaving a positive second derivative in that coordinate and a positive semidefinite block. Summing gives a positive quadratic form in every nonzero direction, including boundary points, since every coordinate has its own positive diagonal contribution in a positive definite supported block (or the $x=0$ case). Convexity of $\sum u_j$ gives convexity of the domain.
+\end{proof}
+
+\begin{theorem}[Certified global design]\label{thm:globalR02}
+For the parameters and success threshold above, the unique optimal number of queries is 112. For the reduced angle problem the optimal schedule at that count is unique. The global objective obeys
+\[
+ 0.03246885444984998<C_*<0.03246885444985466.
+\]
+The supplied rational-weight schedule has certified excess cost less than $4.675\times10^{-15}$, not an assertion that rounded angles equal the exact minimizer.
+\end{theorem}
+\begin{proof}
+For $N\ge118$, $dq^N<1/2$ by the exact rational cutoff in R01. Jensen's inequality for $\log\cos$ bounds $S$ by $dq^N\cos^{2N}(P/N)$; the five integers $113$ through $117$ are individually excluded by outward interval arithmetic. For $N\le17$, discard the factors $q^{j-1-N}\ge1$ in the objective and telescope to get
+\[
+ C\ge\frac{\prod_j\sec^2\theta_j-1}{d}
+ \ge \frac{\sec^{34}(P/17)-1}{d}>0.17382469080056.
+\]
+The monotonic decrease of $\sec^{2N}(P/N)$ for $N>1$ follows from convexity of $-\log\cos x$ and its zero value at zero. $N=1$ is infeasible. For $18\le N\le112$, feasibility implies $\sum_j u_j\le\log(2dq^N)\le\log(2dq^{18})<1/2$. Thus Lemma \ref{lem:convex} applies.
+
+Let $z_j$ be positive integers summing to $D_0=10^{15}$ and let $x_j=Pz_j/D_0$. These are finite certificates for 95 integer query counts, supplied in \texttt{r02\_angle\_certificates.json}. Their feasibility in the convex domain is verified directly; they need not all satisfy the registered-success constraint to support a tangent lower bound. At each $x$ put $T_j=w_j\tan^2x_j\prod_{k>j}\sec^2x_k$. The exact derivative is
+\[
+ g_i=2\tan x_i\left(\sum_{j\le i}T_j+w_i\prod_{k>i}\sec^2x_k\right).
+\]
+For every feasible $\theta$ the supporting-hyperplane inequality and nonnegative angles imply
+\[
+ C(\theta)\ge C(x)+g^T(\theta-x)\ge C(x)+P\min_i g_i-g^Tx.
+\]
+All these quantities are evaluated by 50-decimal outward interval arithmetic. At $N=112$, the candidate has $S>0.5018975726>1/2$. Every competing $N$ has a certified lower bound above the candidate upper bound by more than $0.00022128000491$. The candidate objective minus its own tangent lower bound is below $4.675\times10^{-15}$. Strict convexity and the closed bounded feasible set (its positive survival excludes singular endpoints) give a unique exact minimizer for the winning count. The result is a global certificate, not a reliance on the convergence of a local optimizer. The numerical points proposed by SLSQP and refined by a root solver for the winning count are only witnesses; the interval checks are the certificate.
+\end{proof}
+
+\begin{table}[htbp]\centering\small
+\begin{tabular}{lrr}\toprule Metric & R01 equal angles & R02 candidate\\\midrule
+Count &112&112\\
+Registration $S$ &0.50218019&0.50189757\\
+Absorption $A$ &0.01673304&0.01629604\\
+$A/S$ &0.03332078&0.03246885\\
+First rotation (rad)&0.01402497&0.01050270\\
+Last rotation (rad)&0.01402497&0.01820840\\\bottomrule
+\end{tabular}\caption{The fixed-parameter globally certified control comparison. The R02 candidate improves absorption per registered success by 2.55675\%; both satisfy the same minimum registration probability.}
+\end{table}
+The certificate gives an implicit exact construction of the minimizer: the unique minimizer of a smooth strictly convex objective on a compact convex set, approximable to arbitrary objective tolerance by certified tangent/feasible upper bounds. It is not a global theorem for arbitrary dispersive, mode-dependent, adaptive extraction or lossy detector architectures.
+
+\section{R02: Dipole response and mechanical damage ledger}
+A concrete microscopic response is provided by a localized bound charge with mass $m$, charge magnitude $e$, restoring frequency $\omega_0$ and nonradiative damping rate $\gamma_{\rm nr}\ge0$. Use time dependence $e^{-i\omega t}$ and the linear driven equation $m(\ddot x+\gamma_{\rm nr}\dot x+\omega_0^2 x)=eE_{\rm loc}$, obtainable as the linear-response equation for a harmonic dipole with a dissipative bath. The bare polarizability in SI units is
+\[
+ \alpha_0=\frac{e^2}{m(\omega_0^2-\omega^2-i\gamma_{\rm nr}\omega)}.
+\]
+For a small isolated electric dipole in vacuum, use the outgoing radiation-reaction correction at the frequency of interrogation (real self-energy shifts are included in $\omega_0$):
+\[
+ \alpha^{-1}=\alpha_0^{-1}-i\frac{k^3}{6\pi\epsilon_0},\qquad k=\omega/c.
+\]
+This is a narrowband point-dipole effective model, not a high-frequency causal completion of a point charge. Let $\gamma_a=m\gamma_{\rm nr}\omega/e^2$ and $\gamma_s=k^3/(6\pi\epsilon_0)$. The elementary identity $\operatorname{Im}\alpha=(\gamma_a+\gamma_s)|\alpha|^2$ follows by inverting the complex denominator.
+
+\begin{theorem}[Absorption, radiation and recoil separation]
+Within the above dipole model, the extinction, nonradiative absorption and elastic scattering cross sections are nonnegative and satisfy
+\begin{align}
+ \sigma_{\rm ext}&=(k/\epsilon_0)\operatorname{Im}\alpha,\\
+ \sigma_{\rm abs}&=(k/\epsilon_0)\gamma_a|\alpha|^2,\\
+ \sigma_{\rm sca}&=k^4|\alpha|^2/(6\pi\epsilon_0^2),\\
+ \sigma_{\rm ext}&=\sigma_{\rm abs}+\sigma_{\rm sca}.
+\end{align}
+\end{theorem}
+\begin{proof}
+For complex incident amplitude $E$, the time-averaged extracted power is $\omega\operatorname{Im}(\alpha)|E|^2/2$, and the electric dipole radiation power is $\omega^4|\alpha E|^2/(12\pi\epsilon_0c^3)$ \cite{Novotny}. Divide by incident irradiance $I=\epsilon_0c|E|^2/2$. The mechanical damping power is $m\gamma_{\rm nr}\omega^2|x|^2/2$, with $ex=\alpha E$. Division by $I$ gives the nonradiative cross section. The identity for $\operatorname{Im}\alpha$ proves conservation of mean steady-state power. Each cross section has dimensions of area.
+\end{proof}
+A freely recoiling ground-state particle of rest mass $M_b$ gives a separate energy transfer in elastic scattering. Four-momentum conservation with the initial particle at rest yields
+\[
+ \omega'=\frac{\omega}{1+\hbar\omega(1-\cos\vartheta)/(M_bc^2)},\quad
+ E_{\rm rec}=\hbar(\omega-\omega').
+\]
+Indeed squaring $p+\hbar k_{\rm in}-\hbar k_{\rm out}$ and equating its invariant mass squared to that of $p$ yields the formula. In the small-recoil limit the leading energy is $\hbar^2 k^2(1-\cos\vartheta)/M_b$; a dipole pattern is even under reversal of the scattering direction, giving mean $\hbar^2 k^2/M_b$ to leading order. The fixed-center radiation cross section above neglects this small frequency shift and cannot simultaneously be used as an exact moving-particle cross section. A supported object instead transfers momentum to the support, with material-dependent mechanical energy deposition.
+
+For weak dilute independent scatterers with local fluence $\mathcal F_j$ (photons per area) and fixed frequency, the expected event counts are $\sum_j\mathcal F_j\sigma_{\rm abs,j}$ and $\sum_j\mathcal F_j\sigma_{\rm sca,j}$ to first order in optical depth; multiple scattering requires a Maxwell or quantum transport model. In a calibrated independent single-excitation channel with true absorption probability $a$ and other event probabilities $s_l$ per occupied query, the exact expectations are $aV$ and $s_lV$ for fixed parameters, by the probability ledger. A specified nonnegative per-event energy or damage weight $h_a,h_l$ yields expected additive damage
+\[
+ D_{\rm event}=V(ah_a+\sum_l s_lh_l).
+\]
+This functional does not include coherent force/strain unless a corresponding material model is supplied. With $\gamma_a=0$ and nonzero $\alpha$, $\sigma_{\rm abs}=0$ yet $\sigma_{\rm sca}>0$ and a free particle recoils. Hence an unrestricted equivalence of zero absorption and zero physical disturbance is mathematically false. For a particular biological or solid-state target, bath spectrum, geometry, chemical yields, fatigue and elastic backaction remain inputs to be measured or derived from its specified microscopic Hamiltonian; no universal material damage weights follow from quantum optics alone.
+
+\section{R02: Nonlinear three-dimensional Maxwell reconstruction}
+The ray transform in R01 is now extended to a genuine vector-wave model with multiple scattering, rather than an identification of rays with Maxwell solutions. Consider the outgoing time-harmonic Maxwell equation in vacuum with relative dielectric contrast $\chi\in L^\infty(\Omega;\mathbb C)$, magnetic permeability fixed, a bounded support $\Omega$, and $k>0$. The physical passive class has $\operatorname{Im}\chi\ge0$. For unit incident plane waves $E^{\rm in}$, the electric field on the support satisfies the volume equation (distributional derivatives)
+\[
+ E=E^{\rm in}+T(\chi E),\qquad
+ T f=\left.(k^2 I+\nabla\nabla\cdot)(G_k*f)\right|_\Omega,
+ \quad G_k(x)=\frac{e^{ik|x|}}{4\pi|x|}.
+\]
+The source is extended by zero; the outgoing potential reconstructs the exterior field. This follows from $(\nabla\times\nabla\times-k^2 I)(k^2 I+\nabla\nabla\cdot)G_k=k^2 I\delta$ using $(\Delta+k^2)G_k=-\delta$. See the general framework in \cite{ColtonKress}. The singular derivative is not evaluated as an ordinary integrable Hessian; the static distributional contribution is essential.
+
+\begin{lemma}[Explicit Maxwell volume bound]\label{lem:vol}
+Let $D_\Omega$ be the support diameter. On $L^2(\Omega)^3$,
+\[
+ \|T\|\le B=1+\frac{k^3D_\Omega^3}{9}+\frac{3k^2D_\Omega^2}{4}.
+\]
+\end{lemma}
+\begin{proof}
+Split $G_k=G_0+f$, where $G_0=1/(4\pi r)$ and $f=(ik/4\pi)\int_0^1e^{iktr}dt$. The Fourier multiplier of the distributional Hessian of $G_0$ is $-\xi\xi^T/|\xi|^2$, norm at most one by Plancherel. Extension and restriction have operator norm one. The radial derivative bounds are $|f'|\le k^2/(8\pi)$ and $|f''|\le k^3/(12\pi)$, so the remaining kernel has matrix norm at most $k^3/(12\pi)+3k^2/(8\pi r)$, using the radial Hessian formula and the $k^2G_k$ term. Both Schur integrals over the support are bounded by the integral of this majorant over the ball of radius $D_\Omega$. Integration gives the last two terms in $B$. Adding the static part proves the bound.
+\end{proof}
+If $Br<1$, $\|\chi\|_\infty\le r$, the Neumann series for $(I-T\chi)^{-1}$ converges absolutely in operator norm. This establishes existence and uniqueness in the volume formulation; the outgoing radiation condition is enforced by $G_k$. Let $m_s$ normalized coherent far-field measurements use incident directions $d_j$, outgoing directions $o_j$, and respective unit transverse polarizations $p_j,v_j$. Define the normalized data (with factor $k^2/(4\pi)$ divided out)
+\[
+ F_j(\chi)=\int_\Omega e^{-ik o_j\cdot x}v_j^*\cdot\chi(x)E_j(x)\,dx.
+\]
+Its linearization $M\chi$ replaces $E_j$ by $E_j^{\rm in}=p_j e^{ikd_j\cdot x}$. These are complex amplitudes, not merely intensities; calibrated coherent references supply both quadratures. Let $V=|\Omega|$ and choose disjoint known voxels with contrast coefficients $c$ so $\|\chi(c)-\chi(c')\|_\infty\le\|c-c'\|_2$. In this coefficient space let $\sigma=\sigma_{\min}(M)>0$.
+
+\begin{theorem}[Explicit nonlinear Maxwell stability and reconstruction]\label{thm:maxwell}
+For $\|\chi(c)\|_\infty,\|\chi(c')\|_\infty\le r$, define
+\[
+ L(r)=\sqrt{m_s}VB r\left(\frac1{1-Br}+\frac1{(1-Br)^2}\right).
+\]
+If $Br<1$ and $L(r)<\sigma$, then the full nonlinear coherent-data map satisfies
+\[
+ (\sigma-L(r))\|c-c'\|_2\le\|F(c)-F(c')\|_2
+ \le(\|M\|+L(r))\|c-c'\|_2.
+\]
+In particular it is injective, with Lipschitz inverse on its range. On any closed convex admissible coefficient set $K$ in this contrast range, the iteration
+\[
+ c_{n+1}=\Pi_K\{c_n+M^\dagger[y-F(c_n)]\}
+\]
+is a contraction with factor $L(r)/\sigma$. For data $y=F(c_*)+e$ with $c_*\in K$, its limit satisfies $\|c_\infty-c_*\|_2\le\|e\|_2/(\sigma-L(r))$.
+\end{theorem}
+\begin{proof}
+For each incident field, $\|E^{\rm in}\|_2=\sqrt V$, $\|E\|_2\le\sqrt V/(1-Br)$ and $\|E-E^{\rm in}\|_2\le Br\sqrt V/(1-Br)$. The resolvent identity gives $\|E(c)-E(c')\|_2\le B\sqrt V\|c-c'\|_2/(1-Br)^2$. Subtract the nonlinear remainders $R=F-Mc$: their integrands differ by $(\chi-\chi')(E-E^{\rm in})+\chi'(E-E')$. Each far-field functional has norm at most $\sqrt V$ by Cauchy--Schwarz. Summing the squared bounds over measurements proves $\|R(c)-R(c')\|_2\le L(r)\|c-c'\|_2$. Apply the triangle inequalities and the minimum singular value of $M$. Since $M^\dagger M=I$, the unprojected iteration equals $M^\dagger(y-R(c))$. Orthogonal projection in the Euclidean real Hilbert space underlying the complex coefficients is nonexpansive, so Banach's theorem gives the contraction. At the true coefficient the perturbation is at most $\|e\|_2/\sigma$; the fixed-point error follows by the geometric inequality.
+\end{proof}
+
+\paragraph{A completely specified full-rank data acquisition.}
+Take a cube of side 4 in units of voxel side, $4^3=64$ unit voxels, $k=3$ in inverse voxel units. Choose the 64 distinct vectors $\xi=2\pi j/4$ with each component of $j$ in $\{-2,-1,0,1\}$. Since $|\xi|\le\sqrt3\pi<2k$, unit directions can be chosen with $k(d-o)=\xi$: set $d=u+\xi/(2k)$, $o=u-\xi/(2k)$, with $u$ perpendicular to $\xi$ and $|u|^2=1-|\xi|^2/(4k^2)$. Use a common unit polarization perpendicular to both directions (arbitrary transverse polarization at zero difference). Then $v^*p=1$. For voxel center $x_l$ the Born matrix is
+\[
+ M_{jl}=e^{i\xi_j\cdot x_l}\prod_{a=1}^3\operatorname{sinc}(\xi_{j,a}/2),
+ \qquad\operatorname{sinc} z=\sin z/z.
+\]
+The phase matrix is a tensor-product discrete Fourier matrix up to diagonal unit-modulus factors, hence has singular values 8. Multiplication by the diagonal sinc factors proves the exact $\sigma=8(2/\pi)^3>2.0640982037247$. The voxel support has $V=64$, $D_\Omega=4\sqrt3$, and $B<1322.661266$. Choose
+\[
+ r_*=\frac{\sigma}{16\sqrt{m_s}VB},\qquad m_s=64.
+\]
+The interval calculation gives $r_*\simeq1.90498595065\times10^{-7}$, $Br_*<1/2$, and $L(r_*)<0.258110<\sigma/2$. For the entire cube of bounded coefficients in this class, the nonlinear data map has an explicit positive inverse stability constant (over 1.8059). The contrast radius is deliberately conservative, not an assertion of a practical imaging depth or the largest admissible radius. Units may be rescaled with voxel side $h$, $k=3/h$, and normalized data divided by $h^3$.
+
+A directly executable low-cost reconstruction of genuine full-wave data is $c_B=M^\dagger y$. The single-field bound used in the theorem also gives
+\[
+ \|R(c)\|_2\le\frac{\sqrt{m_s}VB r}{1-Br}\|c\|_2,
+ \quad \|c_B-c\|_2\le\frac{\sqrt{m_s}VB r}{(1-Br)\sigma}\|c\|_2+\frac{\|e\|_2}{\sigma}.
+\]
+For $r=r_*$, the first coefficient is strictly below 0.06252. This is a certified worst-case bound on a linear inverse used with nonlinear data, not the actual residual in a simulated sample. It supplies a baseline full-wave reconstruction without solving a nonlinear inverse numerically; the contraction above can improve it when certified forward evaluations are available.
+
+The supplied code tests the exact Born singular-value formula against an independent floating-point DFT construction; its synthetic Born inverse has relative error $2.41\times10^{-15}$. It certifies the nonlinear radius analytically and by intervals, but does not numerically solve a full Maxwell field integral equation. The contraction specifies a full-wave inversion algorithm with exact forward evaluations or certified error bounds. For a uniformly bounded approximate forward error $\epsilon_f$, the same iteration has a limsup reconstruction error at most $(\|e\|_2+\epsilon_f)/(\sigma-L(r))$, even if the approximate iteration itself is not contractive. This follows from the one-step error recursion. Implementation of a singular-kernel full-wave solver with certified discretization error is still an engineering/numerical obligation.
+
+\paragraph{Unrestricted uniqueness cannot hold.}
+For exterior illumination and measurements, a closed perfect-electric-conductor shell with fixed exterior boundary imposes the same tangential-electric boundary condition independently of the contents. Exterior outgoing Maxwell uniqueness therefore makes two different shielded interiors produce identical exterior data. This exact idealized obstruction is not an argument that all finite-contrast penetrable inverse problems are nonunique. It rules out a universal interior-recovery theorem that includes perfectly shielding opaque bodies without interior access. Moreover, the finite data acquisition above cannot stably reconstruct an unrestricted infinite-dimensional contrast; no spatial superresolution is inferred from a small count residual.
+
+\section{R02: Global passive classical comparator and local joint estimation}
+\begin{theorem}[All static passive linear coherent-probe networks]\label{thm:globalclass}
+Consider any two hypotheses represented by passive linear optical maps with vacuum ancillary loss ports, any number of optical modes, arbitrary static hypothesis-independent passive controls, and positive-$P$ classical input mixtures with total mean interrogating photon number $M$. Allow any final quantum receiver and arbitrary hypothesis-independent bypass references. For equal priors, the minimum achievable discrimination error is bounded below by
+\[
+ e_{\rm cl}\ge\frac{1-\sqrt{1-e^{-4M}}}{2}.
+\]
+This holds across networks, not just across inputs to the same ring. Active sensing feedback, nonclassical probes, and nonlinear sample saturation are outside the stated class.
+\end{theorem}
+\begin{proof}
+For a coherent input amplitude vector $\alpha$, the accessible output is coherent with amplitude $T_i\alpha$, where $\|T_i\|\le1$ because each global passive dilation is norm preserving and unobserved ports are projected out. A bypass reference identical under the two hypotheses cancels in their amplitude difference. Coherent-state squared overlap is $\exp(-\|(T_0-T_1)\alpha\|^2)\ge\exp(-4\|\alpha\|^2)$. The trace distance of two pure states is $\sqrt{1-|\langle\psi,\varphi\rangle|^2}$; thus the coherent-input distance is no more than $\sqrt{1-e^{-4\|\alpha\|^2}}$. Trace-norm convexity, even granting the receiver the classical mixture label, and concavity of $x\mapsto\sqrt{1-e^{-4x}}$ give the stated Jensen bound. Helstrom's equal-prior formula completes the proof.
+\end{proof}
+For a one-photon ring with $N=100$, $q=0.99999$, $d=0.9999$, the two surviving outputs for clear/opaque are orthogonal. Their registration probabilities satisfy $s_0=dq^N\ge s_1=d(q\cos^2(P/N))^N$. The optimal one-photon receiver assigns vacuum to opaque, so $e_1=(1-s_0)/2=0.00054970260557$. Theorem \ref{thm:globalclass} gives $e_{\rm cl}\ge0.00460007036958$ at $M=1$. Its ratio to the quantum error exceeds 8.36. The opaque absorption is 0.02436107521 per launch (zero for clear); the same upper bound on mean photon number, query cap, duration and expected opaque absorption can only restrict the classical class further. This is a sufficient separation for any static passive positive-$P$ network obeying these budgets. It is a different, higher-survival illustrative design than the $q=0.995$ optimization. The theorem does not imply that such round-trip transmission is available in a fabricated device, nor compare source or receiver energy costs or unrestricted adaptive strategies.
+
+\subsection{Locally attainable joint Fisher information and allocation}
+For an interior transmissivity $\eta\in(0,1)$, set the incident sample occupation $p\in(0,1)$ and $s=1-p+p\eta$. Measure the three outcomes reference/sample/vacuum (loss setting), or the two balanced interference outputs plus vacuum (phase setting) with reference phase in quadrature with the local parameter $\phi_0$. At the operating point the classical Fisher matrices are
+\[
+ I_L=\diag(u,0),\quad I_P=\diag(v,w),\qquad
+ u=\frac{p}{\eta(1-\eta)},\quad v=\frac{p}{s(1-\eta)},\quad
+ w=\frac{4p(1-p)\eta}{s}.
+\]
+For the first setting the probabilities are $1-p,p\eta,p(1-\eta)$, so direct differentiation gives $u$. For the second setting, the two survival probabilities are $s/2\pm\sqrt{p(1-p)\eta}\cos(\phi-\beta)$ with $\beta=\phi_0-\pi/2$ and the vacuum probability is $p(1-\eta)$. At quadrature the derivatives of the cosine term with respect to $\eta$ vanish, the two phase derivatives have opposite signs, and the vacuum is independent of phase. Substitution into $\sum_z(\partial p_z)(\partial p_z)^T/p_z$ yields $v,w$ and zero cross term. Both settings use expected absorption $p(1-\eta)$ per launch. In particular $p=1$ and direct transmission counts attain the adaptive absorption-normalized attenuation bound of Theorem \ref{thm:qfi}, with no phase information. Pure phase is a different estimation problem.
+
+For $M$ independent launches, put $x$ into the phase setting and $M-x$ into the loss setting. The Fisher matrix is $\diag(Mu-(u-v)x,wx)$. For positive weights $a,b$, the local weighted Cram\'er--Rao objective $a/[Mu-(u-v)x]+b/(wx)$ has the exact continuous optimum
+\[
+ x_*=\min\left\{M,\frac{Mu}{(u-v)+\sqrt{a(u-v)w/b}}\right\}.
+\]
+Indeed $u-v\ge0$, the objective is convex and its first derivative vanishes at the stated interior point. An integer optimum is obtained by comparing its neighboring positive integers, subject to $x\le M$. At a known local operating point the score estimator $\hat\theta=\theta_0+I^{-1}\partial_\theta\log p(Z|\theta)|_{\theta_0}$ is locally unbiased, with covariance $I^{-1}$, for the product distribution with invertible $I$. Thus the information design is locally attainable, not a global unbiased estimator on the phase circle. The phase information per launch $w$ is maximized at $p=1/(1+\sqrt\eta)$ by differentiation; its value is $4\eta/(1+\sqrt\eta)^2$. Adaptive calibration from a coarse measurement is needed for a global experiment and contributes a resource cost. This exact two-setting optimization does not claim the full Holevo optimum across arbitrary collective measurements, all probe states and nuisance parameters.
+
+\section{R02: Calibration, resource accounting and closure audit}
+For a realized ring the control rate $\Omega_{\max}$ and per-cycle duration $\Delta$ must allow $\theta_j\le\Omega_{\max}\Delta$; the candidate maximum angle is below $0.018209$ rad and $T\ge N\Delta$. The 112-query certificate applies only if the prescribed control and bandwidth can realize its schedule. For a spectral width and frequency-dependent contraction, the telescoping and Gaussian-envelope bounds in R01 propagate calibrated per-query errors; no achromaticity is assumed. With two output detectors, independent dark-count probability at most $\delta_d$ in each gate contributes at most $2\delta_d$ per trial by the union bound, irrespective of outcome; wrong-port and double-click decisions must be included. Detector and source losses must be separated from sample absorption. For a sequence of bounded step perturbations, the difference of final probability for any effect $0\le E\le I$ is at most $2\sum_j\epsilon_j$ on the contractive surviving branch, using the amplitude norm inequality in R01. A physical quantum advantage requires that the entire calibrated error budget remain below the claimed separation, not just that the ideal model predicts it.
+
+\paragraph{Four-geometry applicability.} The Gaussian spectral envelope controls calibrated bandwidth error, and finite-band Gaussian Fourier inversion is retained from R01. The discrete Fourier sampling grid above is a finite Cartesian frequency lattice, not an automatic claim that physical space is $T^3$; three independent periodic control phases can genuinely form $T^3$. Path exchange is an involution; a nontrivial M\"obius holonomy requires a specified twisted real line bundle, not just an exchange label. A tubular neighborhood of an orientable ring realizes $D^2\times S^1$; the certified schedule is a round-trip transfer map. None of these topological identifications overrides losses or Maxwell boundary conditions.
+
+\begin{table}[htbp]\centering\small\begin{tabular}{p{.35\linewidth}p{.55\linewidth}}\toprule R01 residual & R02 disposition\\\midrule
+Unequal-angle global optimization & Closed for fixed-count common scalar loss and orthogonal survival discrimination. Winning count exact; candidate cost gap certified.\\
+Material response and damage & Dipole absorption/scattering and recoil derived; arbitrary actual material and coherent damage not calibrated.\\
+3D Maxwell inversion & Exact finite-voxel nonlinear local uniqueness and stability with explicit radius; full-wave numerical error certification and large-contrast recovery unresolved. Perfect shielding gives a strict counterexample to unrestricted uniqueness.\\
+Fair optical comparison & Proved across all static passive positive-$P$ networks at fixed mean launched photons in a specified high-survival example; adaptive/active designs and hardware overhead not covered.\\
+Joint estimation and allocation & Two-setting locally attainable Fisher design optimized; unrestricted collective multiparameter optimum not proved.\\
+Actual prototype & Not fabricated or measured; losses, source purity, drift, mechanical response and total damage not experimentally authenticated.\\\bottomrule\end{tabular}\caption{R02 closure audit; no unrestricted physical or experimental closure is claimed.}\end{table}
+
+\paragraph{Verification provenance.} R02 code uses Python 3.13.5, NumPy 2.3.5, SciPy 1.17.0 and mpmath 1.3.0 locally. All embedded assertions in \texttt{verify\_r02.py} passed. The finite witnesses and interval results are archived. Independent reproduction is available through the certificate replay, which requires only the stored rational angle weights and interval arithmetic. GitHub private repository access was confirmed; this iteration did not write to a repository, trigger Actions, or receive an external execution ID. The previous Deepnote quota failure is historical R01 provenance. Local verification is not an external solver run. The manuscript is a cumulative mathematical research document, not peer-reviewed or a report of fabricated hardware.
+
+\noindent\textbf{R02 historical global status: NOT CLOSED.} The intended goal is maximal physically achievable accuracy at minimal physical damage. The fixed-model global design, a broad static optical comparator, and an explicit nonlinear Maxwell inverse theorem are established. Unrestricted recovery including shielded interiors is false as posed. The remaining physical question must be stated for a penetrable sample class and measured material and instrument parameters; general adaptive optimality and unrestricted collective joint estimation also remain open. The exact proven limits and counterexamples are retained rather than relabeled as completed experimental performance.
+
+\section{R03: Sharp unambiguous interrogation and its finite-loss optimum}
+We distinguish a registered, error-free declaration of an opaque object from a mandatory binary classification. An inconclusive outcome is permitted. The clear branch must never trigger the opaque declaration, and an absorbed photon never counts as successful detection. The relevant cost is expected absorption per registered opaque declaration. This changes the decision rule of R02; its performance is not a strict improvement under a requirement of complete discrimination of both surviving branches.
+\begin{theorem}[Sharp unambiguous finite-query frontier]\label{thm:r03frontier}
+In the one-photon, clear/opaque query model with $N\ge1$, lossless controls, fresh absorption reservoirs and arbitrary retained ancillas, the exact maximum probability of unambiguous opaque declaration is
+\[
+ S_{\max}=\cos^{2(N+1)}\left(\frac{\pi}{2(N+1)}\right).
+\]
+For any prescribed $0<s\le S_{\max}$ the smallest absorption is $1-\cos^{2N}(a/N)$, where $a$ is the smallest root in $[0,\pi/2]$ of $\cos^{2N}(a/N)\sin^2 a=s$. If instead every surviving branch has a common scalar intensity survival $q$ after each query and final registration efficiency $d$, without early extraction, the maximum registered success becomes $dq^N S_{\max}$.
+\end{theorem}
+\begin{proof}
+Use the clear interaction picture of Theorem \ref{thm:zeno}. The normalized opaque survivor $u_N$ has angle $\beta\in[0,\pi/2]$ to $u_0$, with $\beta\le\sum_j\theta_j$ where $\theta_j$ are the projective step angles. Its squared norm in the lossless model is $p=\prod_j\cos^2\theta_j$. Every positive declaration effect with zero clear probability annihilates $u_0$, so it succeeds on the opaque survivor with probability at most $p\sin^2\beta$. The projection onto $u_0^\perp$ attains this. Concavity of $\log\cos$ gives $p\le\cos^{2N}(\beta/N)$. For any $\beta$, equal real rotations in a two-dimensional subspace attain this simultaneously with the optimal declaration effect. The function $f(\beta)=\cos^{2N}(\beta/N)\sin^2\beta$ has logarithmic derivative $2\cot\beta-2\tan(\beta/N)$ on the interior. It increases up to $\beta=N\pi/[2(N+1)]$ and then decreases; substitution yields the claimed maximum. Any feasible success $s$ requires $\beta\ge a$ and hence $p\le\cos^{2N}(a/N)$. The equal rotations at $a$ attain equality. Multiplication by $dq^N$ proves the common-loss maximum. Parameter-independent intermediate measurements and classical feedback can be dilated by recording outcomes coherently in ancillary registers; the proof holds in this enlarged space. In the lossless model an early extraction can be retained in a protected register with subsequent queries acting trivially on that branch. This does not justify the same reduction for a lossy device whose extracted branch avoids later common loss.
+\end{proof}
+For $N=1$ the theorem yields $S_{\max}=1/4$, recovering balanced EV. For large $N$ the optimum approaches unity with the known $N^{-1}$ scaling. The theorem is an exact frontier for one-sided declarations, not an optimum for arbitrary two-sided inconclusive discrimination.
+
+\subsection{Global optimization with common round-trip loss}
+Use the R02 values $q=199/200$, $d=9/10$. Denote $a=\sum_j\theta_j\le P=\pi/2$ and $F(\theta)=A/[dq^N\prod\cos^2\theta_j]$, the R02 cost function. The reduced objective and constraint are
+\begin{equation} C(\theta)=\frac{F(\theta)}{\sin^2 a},\qquad S=dq^N\sin^2 a\prod_j\cos^2\theta_j\ge\frac12.\end{equation}
+This reduction is exact for the fixed-count, one-photon, common-loss model even allowing coherent adaptive controls and ancillary degrees of freedom. Given the actual projective separation $\beta$, scale all step angles down proportionally if their sum exceeds $\beta$. The original registered success is at most $dq^N\prod\cos^2\theta_j\sin^2\beta$. Scaling increases this maximum, and the R02 numerator ratio $F$ decreases coordinatewise. Thus it cannot increase the cost or destroy feasibility. Real two-mode rotations and the optimal one-sided final projection attain the reduced model.
+\begin{theorem}[Certified relaxed-decision optimum]\label{thm:r03opt}
+For the specified loss and success requirement, the unique optimal query count is 96. The global infimum over the reduced schedules satisfies
+\[
+ 0.02619056387950<C_*<0.02619056590399.
+\]
+The supplied feasible schedule has total angle approximately $1.274068$ rad. Its success is $S\simeq0.500000000281$, with absorption $A\simeq0.01309528295935$. Its certified global suboptimality is below $2.025\times10^{-9}$.
+\end{theorem}
+\begin{proof}
+For $N\ge118$ the scalar survival alone is insufficient. For $N=113,\ldots,117$ Theorem \ref{thm:r03frontier} excludes feasibility by interval evaluation of $dq^NS_{\max}$. For $N\le17$, $F\ge d^{-1}\sum_j\theta_j^2$, hence $C\ge a^2/(Nd\sin^2 a)\ge1/(17d)$, which is greater than the winning upper bound. For all remaining counts, $S\ge1/2$ implies $a\ge\pi/4$ and $\sum_j(-2\log\cos\theta_j)\le\log(2dq^N)<1/2$. Lemma \ref{lem:convex} proves strict convexity of $F$ on the latter domain. On $[\pi/4,\pi/2]$, $-\sin^2 a$ is convex. The convex constraint is
+\[
+ g(\theta)=\sum_j(-2\log\cos\theta_j)-2\log\sin a-\log(2dq^N)\le0.
+\]
+For any nonnegative $c_0,\lambda$, the function $H=F-c_0\sin^2 a+\lambda g$ is convex on the stated convex domain. At any point $x$ of this domain, all feasible $y$ satisfy $\|y-x\|_1\le\pi$; therefore $H(y)\ge H(x)-\pi\|\nabla H(x)\|_\infty$. Let $\delta=2\cdot10^{-9}$. Since $\sin^2 a\ge1/2$, positivity of
+\begin{equation} H(x)-\pi\|\nabla H(x)\|_\infty+\delta/2\label{eq:r03cert}\end{equation}
+proves $F-(c_0-\delta)\sin^2 a+\lambda g>0$, and $g\le0$ implies $C>c_0-\delta$. Thus rational coordinates, rational $c_0-\delta$ and a rational nonnegative multiplier suffice for a global lower certificate, independently of any optimization algorithm. The archived witnesses for every $N=18,\ldots,112$ pass this inequality at 55 decimal interval digits, replayed at 70 digits. The winning feasible candidate's success lower endpoint is above $1/2$. All other count lower bounds exceed its cost by more than $1.9402\times10^{-6}$. At $N=96$ the difference between the candidate upper cost and the certified lower endpoint is below $2.025\times10^{-9}$. This establishes the count exactly, not the exact real-valued minimizing angles. Compactness of the feasible set (which stays away from $\theta_j=\pi/2$) gives attainment. Strict convexity of $F-C_*\sin^2 a$ gives uniqueness of the minimizing reduced schedule at the winning count.
+\end{proof}
+The comparison cost is $0.03246885444985$ for R02, versus $0.02619056590399$ for R03, a reduction of approximately 19.34 percent under the changed decision rule. Near the success constraint a nominal margin of $2.8\times10^{-10}$ is inadequate for an actual device. For illustration only, adding $0.001/96$ radians to each candidate angle guarantees $S>0.50018816$ for $q\ge0.994999$, $d\ge0.8999$, and gives $C<0.02622020$ on those intervals. These tolerances are selected assumptions, not calibrated measurements. Monotonicity of $S$ and of the weights in $F$ proves worst-case evaluation at the lower $q,d$ endpoints. The replayable interval check is included. No robustness against arbitrary mode-dependent loss follows from this scalar result.
+
+\section{R03: General bosonic adaptive dose bounds}
+The following extension removes the one-photon-per-query restriction, with independent vacuum loss ports and finite expected incident photon number at each query. It concerns linear attenuating bosonic channels, not arbitrary material channels. Related limits and generalized channel criteria appear in \cite{MM,MMP,MMP02,HW,Wild}; in particular recent work distinguishes absence detection from estimating transmission.
+\begin{theorem}[Finite-contrast multiphoton absorption lower bound]\label{thm:r03fock}
+Let two hypotheses have complex transmission $t_i$, $\ell_i=1-|t_i|^2>0$. At each query the sample acts on one bosonic mode by a passive beam splitter with vacuum environment, with all missing photons truly absorbed. Permit arbitrary parameter-independent quantum controls and memories, photon replenishment, adaptive feedback, and any final receiver, with a finite number of queries and finite mean photon occupation. Put $A_i$ equal to total expected absorbed photon number and
+\[
+ \kappa=\frac{|1-t_0^*t_1|-\sqrt{\ell_0\ell_1}}{\sqrt{\ell_0\ell_1}}.
+\]
+Any equal-prior binary decision of error $e\le1/2$ obeys
+\begin{equation}\label{eq:r03fock}1-2\sqrt{e(1-e)}\le\kappa\sqrt{A_0A_1}.\end{equation}
+\end{theorem}
+\begin{proof}
+Purify all controls, inputs and measurements, keeping independent loss environments inaccessible. For the beam-splitter isometry $W_i$ on Fock state $|n\rangle$, each incident creation operator maps to $t_i a^\dagger+\sqrt{\ell_i} e_i^\dagger$. A phase gauge on the loss mode for the second hypothesis gives $W_0^\dagger W_1=z^{\hat n}$, where $z=t_0^*t_1+\sqrt{\ell_0\ell_1} e^{i\vartheta}$. Choose $e^{i\vartheta}=(1-t_0^*t_1)/|1-t_0^*t_1|$. The identity $|1-t_0^*t_1|^2-\ell_0\ell_1=|t_0-t_1|^2$ gives $|1-z|=|1-t_0^*t_1|-\sqrt{\ell_0\ell_1}\ge0$. The overlap of the two unit single-particle output vectors satisfies $|z|\le1$, hence $|1-z^n|\le n|1-z|$. On the two normalized global pre-query states $\psi_{i,j}$, write $P_n$ for the occupation projection on the incident sample mode. The change of overlap at that query is bounded by
+\[
+ |1-z|\sum_n n\|P_n\psi_{0,j}\|\|P_n\psi_{1,j}\|
+ \le |1-z|\sqrt{V_{0,j}V_{1,j}},
+\]
+where $V_{i,j}=\langle\hat n\rangle_{i,j}$. This uses only finite first moments; the inequality extends by truncation. The initial overlap is one, and all common isometric controls preserve overlap. Summing and applying Cauchy--Schwarz yields $|1-\langle\Psi_0,\Psi_1\rangle|\le |1-z|\sqrt{V_0V_1}$. Beam-splitter number conservation gives $A_i=\ell_i V_i$. The classical Bhattacharyya coefficient of any accessible binary decision is at least the absolute overlap of these purifications, by the POVM Cauchy--Schwarz argument in Theorem \ref{thm:overlap}; for equal priors it is at most $2\sqrt{e(1-e)}$. Combining gives the result. Loss-port gauge choices change no accessible probabilities or absorbed photon counts. Additional sample-independent losses may be included in the common purified controls.
+\end{proof}
+In particular $t_0=3/5$ and $t_1=5/13$ give $\sqrt{\ell_0\ell_1}=48/65$, $z=63/65$, and $\kappa=1/24$. Error at most $0.01$ requires mean absorption averaged over hypotheses at least $24(1-2\sqrt{0.0099})>19.22$ photons by the arithmetic--geometric mean inequality. The result also covers entangled probes and retained adaptive quantum memory in this channel class. It is a lower bound, not a claim of globally optimal attainability for every complex pair. A clear competing hypothesis ($\ell_i=0$) is a separate limit; no positive lower bound of this form is asserted there.
+\begin{theorem}[Multiphoton dose-Fisher extension]\label{thm:r03qfi}
+Under the same bosonic linear memoryless assumptions, for $0<\eta<1$ and $t=\sqrt\eta e^{i\phi}$, the local accessible QFI obeys
+\[
+ F_Q\preceq\frac{A}{(1-\eta)^2}\operatorname{diag}(1/\eta,4\eta).
+\]
+This allows arbitrary photon numbers, entanglement, and parameter-independent adaptive controls. Assume differentiable finite-energy preparations and a finite query sequence; the conclusion is for local differentiability at the parameter point.
+\end{theorem}
+\begin{proof}
+For a direction $(u_\eta,u_\phi)$ choose a local environment phase derivative $-\eta u_\phi/(1-\eta)$. The unit single-particle output vector $v$ of the beam splitter then satisfies $\langle v,\dot v\rangle=0$ and
+\[
+ \|\dot v\|^2=u_\eta^2/[4\eta(1-\eta)]+\eta u_\phi^2/(1-\eta).
+\]
+The $n$-particle output is the normalized symmetric power of $v$. Differentiation gives a sum of $n$ mutually orthogonal labeled tensor terms because $\dot v\perp v$; the derivative norm squared is $n\|\dot v\|^2$. Distinct number sectors remain orthogonal. Hence $W^\dagger\dot W=0$ and $\dot W^\dagger\dot W=\|\dot v\|^2\hat n$ in the quadratic-form sense on finite mean energy. Differentiability of this local isometry on finite-mean states follows by the same tensor norm bound along a smooth local parallel gauge and dominated convergence of the number-sector sums. For the global purified derivative the cross terms with earlier derivatives vanish, giving the sum $\|\dot v\|^2 V$. The scalar QFI is bounded by four times this norm squared, and $A=(1-\eta)V$. The directional inequalities imply the matrix inequality. Direct Fock-state transmission counting saturates the attenuation bound: a fixed $n$ gives a binomial count with Fisher information $n/[\eta(1-\eta)]$ and absorption $n(1-\eta)$. Simultaneous saturation of both matrix entries is not inferred.
+\end{proof}
+For multiple independently addressed sample modes or voxels, the same gauge can be applied separately to every loss reservoir. In any direction in the concatenated parameter vector the derivative norms add; consequently the QFI is bounded by the block diagonal matrix with each block as in Theorem \ref{thm:r03qfi} using the dose at that voxel. A known differentiable mixing map from physical parameters to these transmissivities gives the corresponding pullback bound by its Jacobian. This does not assert that general diffracting media factor into independent voxels. Unrestricted joint Holevo attainability is still open in the present analysis.
+
+\section{R03: Material disturbance and adaptive optical comparator}
+\begin{theorem}[Material disturbance ledger]
+For a pure material baseline $|b\rangle$ (including a purifying reference if needed), let $\rho_M$ be the final material state in the same reference picture as its undisturbed evolution. Write $p=1-\langle b|\rho_M|b\rangle$. Then
+\[
+ p\le \tfrac12\|\rho_M-|b\rangle\langle b|\|_1\le\sqrt p.
+\]
+For any bounded damage observable $0\le D\le D_{\max}I$, the absolute change in expectation is at most $D_{\max}\sqrt p$. If $D|b\rangle=0$, it is at most $D_{\max}p$.
+\end{theorem}
+\begin{proof}
+The first inequality follows by choosing the effect $I-|b\rangle\langle b|$ in the variational characterization of trace distance. For a pure-state decomposition of $\rho_M$, use trace-norm convexity and concavity of the square root together with the pure-state trace-distance identity. The expectation bound follows from the same variational characterization. If $D$ annihilates $b$, then $D\le D_{\max}(I-|b\rangle\langle b|)$ by positivity. For a mixed baseline, trace-out of the reference cannot increase trace distance, but the value of $p$ then depends on the chosen baseline purification and must be modeled.
+\end{proof}
+There is no universal function of photon absorption alone that bounds this disturbance and vanishes at zero absorption. For example take a degenerate material spin with $H_M=0$, initial $|0\rangle_M$, and a number-preserving optical interaction $|r\rangle\langle r|\otimes I+|s\rangle\langle s|\otimes\sigma_x$ on the single-photon subspace. For a sample-path input $|s\rangle$, the outgoing photon has identical energy, but the material becomes $|1\rangle_M$, so $A=0$ and $p=1$. This is a disturbance counterexample, not a claim that every spin flip damages a real sample. An unbounded material energy observable also cannot be controlled by a small $p$ alone: a mixture of the baseline and an energy eigenstate of energy $E$ with probability $p$ has mean excess energy $pE$, arbitrarily large if no energy budget is imposed. A real optical device must bound the actual accessible transition energies and probabilities. Spectral passivity, momentum exchange, chemical damage and heating require separate budgets as in R02; material calibration cannot be replaced by the mathematical photon channel.
+
+\begin{theorem}[Adaptive classical coherent stages under a pathwise mean budget]\label{thm:r03class}
+Consider a finite adaptive sequence of classical coherent optical stages. Conditional on the previous classical record, a fresh coherent input of mean interrogating photon number $m_h$ passes through any static passive network with vacuum loss ports, followed by any quantum measurement on that stage's accessible output. The stage leaves no retained quantum memory; later inputs and networks may depend arbitrarily on the classical record. Classical randomization is allowed and can be revealed to the receiver. On every possible record path require $\sum_h m_h\le M$. Then any equal-prior discrimination error satisfies the R02 bound
+\[
+ e_{\rm cl}\ge(1-\sqrt{1-e^{-4M}})/2.
+\]
+\end{theorem}
+\begin{proof}
+For each common history, the two coherent output amplitudes differ by at most $2\sqrt{m_h}$ in Euclidean norm. Their absolute state overlap is at least $e^{-2m_h}$; the conditional classical affinity after any measurement is no smaller. Identical bypass references do not affect the overlap. Define the remaining budget $b=M-\sum_{h'\text{ earlier}}m_{h'}$. Backwards induction on the finite stage tree shows that the affinity of all conditional future records is at least $e^{-2b}$: each child has remaining budget $b-m_h$, and summing its affinity against the geometric mean of the conditional outcome probabilities contributes at least $e^{-2(b-m_h)}e^{-2m_h}$. An early stop has affinity one. Integrals give the identical argument for general measurable outcomes with conditional probabilities defined relative to a dominating measure. Revealed randomization averages these bounds. The final record affinity is thus at least $e^{-2M}$, and total variation is at most $\sqrt{1-e^{-4M}}$ by Cauchy--Schwarz applied to the sum and difference of the square roots of the two densities. The equal-prior error formula proves the bound.
+\end{proof}
+The R02 high-survival one-photon binary benchmark $e_1=0.00054970260557$ therefore remains separated from $e_{\rm cl}\ge0.00460007036958$ for this larger feedback class at $M=1$. This is a comparison to a pathwise cap on conditional mean launched photons, not a cap on realized Poisson photon counts and not merely an expectation across histories. Feedback with retained quantum fields, active gains within a stage, or arbitrarily large conditional expenditure subject only to an average budget are not covered. The R03 unambiguous cost optimization uses another decision rule and is not substituted into this binary-error comparison. Source generation and receiver energy remain additional system-level resources.
+
+\section{R03: Global full-response inversion beyond weak contrast}
+\begin{theorem}[Nonperturbative multistatic response inversion]\label{thm:r03response}
+Let $G$ be a known bounded background Green operator, $X$ a bounded contrast operator, with $I-GX$ invertible. The full response $T_X=X(I-GX)^{-1}$ determines $X$ uniquely by
+\[
+ X=T_X(I+GT_X)^{-1}.
+\]
+For any two such contrasts with norms bounded by $K$, the exact stability inequality is
+\begin{equation}\label{eq:r03globalinverse}
+ \|X-Y\|\le(1+K\|G\|)^2\|T_X-T_Y\|.
+\end{equation}
+It holds in operator norm, and for finite matrices also in Frobenius norm on the differences. If finite-dimensional data are $D_X=B T_X A$ with known full-column-rank $B$ and full-row-rank $A$, then replace the right side of \eqref{eq:r03globalinverse} by $(1+K\|G\|)^2\|B^\dagger\|\|A^\dagger\|\|D_X-D_Y\|$, where the daggers denote Moore--Penrose pseudoinverses.
+\end{theorem}
+\begin{proof}
+The identity $I+GT_X=(I-GX)^{-1}$ proves inversion. Multiplication on the left and right gives the exact difference identity $(I-XG)(T_X-T_Y)(I-GY)=X-Y$. Submultiplicativity proves stability; the Frobenius estimate uses the operator norms of the left and right factors. Full-rank illumination and detection matrices give $B^\dagger D_X A^\dagger=T_X$. No series expansion or smallness of $\|GX\|$ was used. For a noisy full response $\widetilde T=T_X+\Delta$, invertibility follows if $(1+K\|G\|)\|G\|\|\Delta\|<1$ by factoring $I+G\widetilde T$ about $I+GT_X$. The same difference identity, now comparing $\widetilde X=\widetilde T(I+G\widetilde T)^{-1}$ with $X$, or a resolvent expansion, gives
+\[
+ \|\widetilde X-X\|\le\frac{(1+K\|G\|)^2\|\Delta\|}{1-(1+K\|G\|)\|G\|\|\Delta\|}.
+\]
+For the latter estimate use $(\widetilde X-X)(I+G\widetilde T)=(I-XG)\Delta$ and the Neumann bound on $(I+G\widetilde T)^{-1}$.
+\end{proof}
+This is an exact nonlinear full-response theorem, not the assertion that a real exterior-only experiment observes all internal response coordinates. The R02 paired exterior data are not a full response matrix; full rank of physical illuminations and receiver maps must be proved for the actual geometry. In the finite $4^3$ periodic vector curl discretization, 192 full input and output coordinates were used to test the algebra. The background is $G=(C^*C-(2+i/2)I)^{-1}$ where $C$ is the forward-difference periodic curl. $\|G\|\le2$ and the real contrast is $2.5+0.5\cos(2\pi j_x/4)$ on each vector component, so $K=3$ and the stability constant in \eqref{eq:r03globalinverse} is at most 49. Its mean contrast on a constant vector gives $\|GX\|\ge2.5/|2+i/2|>1$ rigorously. The floating-point diagnostic norm is 5.12231, inverse relative residual $2.20\times10^{-14}$ and forward solve relative residual $8.67\times10^{-15}$. These diagnostics are finite discretization checks, not continuum inverse error certificates.
+
+\section{R03: Certified continuous periodic Maxwell forward solve}
+To establish an actual continuum error rather than only a discrete inversion residual, use $T^3=(\mathbb R/2\pi\mathbb Z)^3$ with normalized volume measure, dimensionless $k_0=1$ and time convention $e^{-i\omega t}$. The medium is
+\begin{align*}
+ \epsilon(x)&=5+i/2+\tfrac34\cos x_1+\tfrac12\cos x_2\\
+ &\quad+\tfrac14\cos x_3+\tfrac14\cos(x_1+x_2).
+\end{align*}
+The background is $2+i/2$; the contrast has mean three, so the background Green operator $G$ and multiplication contrast $X$ obey $\|GX\|\ge3/|2+i/2|>1$ by projecting their action on a constant vector onto the zero Fourier mode. This explicitly lies outside the small-norm Born sufficient criterion. The source is $f=e^{ix_1}e_2$. All quantities are in normalized units, not measured device parameters.
+\begin{theorem}[Continuum residual certificate]\label{thm:r03maxwell}
+Let $L=\nabla\times\nabla\times-k_0^2\epsilon$ on periodic vector $L^2$, where $k_0>0$ and bounded scalar permittivity satisfies $\operatorname{Im}\epsilon\ge\gamma>0$ almost everywhere. For every $f\in L^2$, there is a unique $E$ in the operator domain of curl curl with $LE=f$. For any $E_h$ in that domain,
+\[
+ \|E-E_h\|_2\le\frac{\|LE_h-f\|_2}{k_0^2\gamma}.
+\]
+\end{theorem}
+\begin{proof}
+In the Fourier basis curl curl is the self-adjoint nonnegative operator with Hermitian symbols $|m|^2 I-mm^T$, on its natural maximal square-summability domain. Bounded multiplication by permittivity preserves closedness of the perturbed operator on that domain. The imaginary part of its quadratic form has magnitude at least $k_0^2\gamma\|u\|^2$, so Cauchy--Schwarz gives $\|Lu\|\ge k_0^2\gamma\|u\|$. The adjoint is curl curl minus multiplication by $k_0^2\bar\epsilon$ on the same domain and satisfies the same lower bound. Closedness and the first bound yield a closed range; the zero kernel of the adjoint yields dense range. Thus the operator is bijective and its inverse norm is at most $(k_0^2\gamma)^{-1}$. Applying the inverse to the residual proves the estimate. The divergence constraint is obtained distributionally by taking divergence of the full equation; no independent divergence-free constraint on $E$ is imposed in the inhomogeneous dielectric.
+\end{proof}
+For the example, Fourier Galerkin truncation to $[-K,K]^3$ proposes a solution by a local sparse linear solve. Round every real and imaginary Fourier coefficient to an integer divided by $2^{44}$. The material Fourier coefficients have denominator eight; therefore the residual of this rounded trigonometric polynomial in the \emph{full continuous equation}, including all exterior frequencies created by multiplication, has integer numerators and common denominator $8\cdot2^{44}$. Parseval's identity on normalized volume computes the squared residual by an exact integer sum. An integer square-root ceiling gives the rational norm upper bound. No omitted frequencies occur because the dielectric has finite Fourier support. The exact lower bound on the polynomial norm from an integer square-root floor and the triangle inequality give a certified relative error to the true solution. Thus neither the sparse solver's stopping tolerance nor a comparison of two meshes is used as proof.
+\begin{table}[htbp]\centering\small
+\begin{tabular}{rrrr}\toprule
+$K$ & Complex unknowns & Absolute $L^2$ error upper & Relative error upper\\\midrule
+1&81&$1.93533\,10^{-1}$&$3.15666$\\
+2&375&$8.13760\,10^{-2}$&$4.14094\,10^{-1}$\\
+3&1029&$8.07792\,10^{-3}$&$3.00031\,10^{-2}$\\
+4&2187&$3.27139\,10^{-4}$&$1.18107\,10^{-3}$\\
+5&3993&$7.93089\,10^{-6}$&$2.85999\,10^{-5}$\\
+6&6591&$2.66157\,10^{-7}$&$9.59773\,10^{-7}$\\\bottomrule
+\end{tabular}\caption{Outward-rounded continuum error bounds in a dissipative strong-contrast periodic Maxwell example. Exact rational bounds and dyadic Fourier coefficients are archived.}\end{table}
+For $K=6$ the exact absolute bound is $37458240/140737488355328$ and the relative bound is $37458240/39028268972080<10^{-6}$. This certificate includes roundoff in the represented polynomial, all Fourier truncation residual, and the continuum inverse bound. It does not cover a lossless real-frequency resonance, an arbitrary singular free-space Green kernel, or inversion from unknown exterior data. The $T^3$ geometry is here literal, not a notation for an unproved periodic equivalence. Gaussian spectral smoothing, the $\mathbb Z_2$ path exchange (with a specified twisted bundle if a M\"obius identification is used), and the solid-torus propagation region retain their earlier scopes.
+
+\section{R03: Cumulative closure and reproducibility}
+The prior R01/R02 sources, interval witnesses, data and logs remain in the package, with a single current manuscript. R03 uses ordinary local numerical proposals and replayable mpmath interval and integer certificates; no GitHub Actions, specialized remote solver or physical laboratory run was invoked. The numerical response-matrix diagnostics are explicitly separated from continuum error proof. Neither the chosen coherent-stage comparator nor the periodic sample parameters are claims about all hardware.
+\begin{table}[htbp]\centering\small\begin{tabular}{p{.33\linewidth}p{.57\linewidth}}\toprule
+Obligation & R03 status and scope\\\midrule
+Finite-query control & Exact unambiguous ideal frontier; certified finite-loss winning count 96, with bounded objective gap. Fixed-count common scalar loss only; general mode-dependent early extraction not solved.\\
+Multiphoton adaptive bounds & Proven finite contrast and local QFI inequalities, fresh vacuum reservoirs, arbitrary adaptive quantum controls, finite mean photon use. Full multiparameter optimal attainability not proved.\\
+Material disturbance & Exact trace-distance ledger and counterexample to a universal absorption-only damage law. Real material Hamiltonian, channels, spectrum and damage weights require specification and calibration.\\
+Strong scattering & Exact global response-matrix inversion with full response access and nonresonance; actual periodic continuum forward solve with rational residual certificate. Exterior-only strong-contrast free-space inverse problem remains unresolved by this work.\\
+Classical optical comparison & Extends binary comparison to adaptive fresh coherent stages with pathwise conditional mean budget and no retained quantum memory. General expected-budget adaptive and active optical comparators not solved.\\
+Prototype & No fabrication, measured optical efficiencies, sample injury assay or experimental quantum advantage.\\\bottomrule\end{tabular}\caption{R03 scope-specific closure audit.}\end{table}
+\paragraph{Global conclusion.} The unrestricted original claim of universal zero-damage reconstruction is false: two strictly lossy transmissions at fixed error require a positive absorption budget in the linear model, material disturbance can occur without absorption, and a closed perfect shield can hide distinct interiors. A mathematically valid ultimate design must specify the sample class, damage function, admissible control and accessible measurements. Several such exact mathematical subproblems are now solved, including the new numerical certification. The global physical research program remains \textbf{NOT CLOSED}; the impossibility statements are precise negative results, not a substitute for positive recovery in a penetrable sample class. No peer review or novelty-priority assertion is made.
+
+\section{R04: Exact finite-query control with mode-dependent loss}
+\subsection{Operational scope and Gram construction}
+Fix two hypotheses $i\in\{0,1\}$, transmission amplitudes $t_i$, and fresh orthogonal loss reservoirs. A trial launches exactly one photon. At the start of query $j=0,\ldots,N-1$, arbitrary common lossless controls split the live single-photon state into mutually orthogonal reference, sample, and terminal storage arms, allowing arbitrary accessible ancillary dimensions. Terminal storage is not returned to the sample; its surviving time bins remain coherent until a final receiver. In the live reference arm the apparatus survival probability is $q_{r,j}$; in the sample arm absorption with amplitude $t_i$ precedes independent apparatus survival $q_{s,j}$. The storage arm at that query survives with calibrated probability $d_j$. After $N$ queries the remaining live state is stored with survival $d_N$. Any sample or apparatus jump destroys the trial photon; vacuum is never accepted as a successful absorption-free declaration. We do not assume equality of the two apparatus losses or uniform Zeno angles. Hypothesis-independent feedback can be coherently retained in the live ancillary degrees of freedom, but there is no new photon after a loss and no reentry from the terminal register. This defines the finite-dimensional channel family for the theorem, not an arbitrary noisy optical network.
+
+For a pair of unnormalized live branch vectors $(v_0,v_1)$ use the Gram convention $G_{ij}=\langle v_i|v_j\rangle$, $G_0=\bm1\bm1^T$, $\bm1=(1,1)^T$. Set $D=\diag(t_0,t_1)$, $C_i=|i\rangle\langle i|$ as matrices in hypothesis-index space, and $\ell_i=1-|t_i|^2$. The following theorem is an exact reduction, rather than a relaxation of control over optical angles.
+\begin{theorem}[Gram semidefinite program for global finite-query control]\label{thm:r04gram}
+The attainable absorption and registered-outcome probabilities are precisely the projection of the following semidefinite feasible set:
+\begin{align}
+ &R_j,S_j,E_j\succeq0,\qquad R_j+S_j+E_j=G_j,\\
+ &G_{j+1}=q_{r,j}R_j+q_{s,j}D^\dagger S_jD,\quad 0\le j<N,\\
+ &A_i=\ell_i\sum_{j=0}^{N-1}(S_j)_{ii},\qquad K=\sum_{j=0}^{N-1}d_jE_j+d_NG_N,\\
+ &H_z\succeq0,\qquad \sum_z H_z=K,\qquad p(z|i)=(H_z)_{ii}.
+\end{align}
+For an unambiguous opaque declaration (hypothesis 1), required registered success $P>0$ and zero false declarations, the final constraint is simply $K-PC_1\succeq0$. Minimizing $A_1$ under this constraint is a convex semidefinite program whose infimum, if feasible, is attained. The same representation handles weighted dose, a binary decision with an inconclusive outcome, and affine resource constraints. For separate noncoherent early readout replace the final $K$ decomposition by a separate decomposition of each terminal block; the corresponding restricted attainable set is also exact.
+\end{theorem}
+\begin{proof}
+A common isometry preserves the pair's Gram matrix, and orthogonal splitting adds the three component Gram matrices. Each scalar attenuation multiplies the branch Gram by the corresponding squared amplitude or by $D^\dagger S_jD$. The jump probability equals $\ell_i(S_j)_{ii}$, which is unconditional because the branch vectors are not renormalized. Orthogonal coherent terminal bins sum their Gram matrices after attenuation. A POVM on the terminal one-photon space is a common isometry into outcome registers followed by orthogonal projection (or, equivalently, take vectors $\sqrt{M_z}v_i$). This gives the necessary constraints. For sufficiency, factor each positive Gram matrix as a pair of vectors in dimension at most two. The direct sums of the prescribed vectors have Gram matrix $G_j$. The map from the actual pair to the prescribed pair is well-defined and isometric on their span: the squared norm of any linear combination equals the same Gram quadratic form. Extend the isometry by ancillary modes. Repeat at each stage and then factor the final $H_z$. This explicitly constructs controls and a receiver from any feasible point. A positive matrix with entry $(H_z)_{00}=0$ has zero first row and column. Thus a conclusive declaration of 1 with probability at least $P$ is equivalent to $K-PC_1\succeq0$; any surplus may be discarded. Each diagonal Gram entry is bounded by the initial norm one and every off-diagonal entry by Cauchy--Schwarz. The finite feasible set is closed and bounded, so a continuous linear objective attains its optimum. Multiple scalar loss-mode groups can be accommodated by replacing the split and propagation sums by sums over groups. The theorem does not cover mode mixing inside unknown channels, returning terminal fields, or multiphoton injection.
+\end{proof}
+The apparatus loss in each live query is $(1-q_{r,j})(R_j)_{ii}+(1-q_{s,j})|t_i|^2(S_j)_{ii}$; storage loss is $(1-d_j)(E_j)_{ii}$ and $(1-d_N)(G_N)_{ii}$ at termination. Telescoping the diagonal recurrence gives exactly one for the sum of sample absorption, apparatus/storage loss, and registration probability. The objective counts absorbed photons, not all material disturbance. Timing and mode occupancies can be recorded by affine weighted sums; neither a detector click nor an absent click automatically certifies lack of all interactions.
+\subsection{Exact rational primal--dual certificate}
+For brevity write $C=\ell_1 C_1$. In the minimization with $K-PC_1\succeq0$, any $W\succeq0$ and Hermitian $Y_0,\ldots,Y_N$ satisfying $Y_N=d_N W$ and
+\begin{align}
+Y_j-q_{r,j}Y_{j+1}&\succeq0,\\
+C+Y_j-q_{s,j}D Y_{j+1}D^\dagger&\succeq0,\\
+Y_j-d_j W&\succeq0
+\end{align}
+give the lower bound $A_1\ge P W_{11}-\Tr(Y_0G_0)$. Indeed, multiply the split constraints by $Y_j$, telescope with the propagation recurrence, and use $\Tr(W(K-PC_1))\ge0$. All remaining traces are nonnegative by the displayed cone constraints. No strong duality assumption or optimizer termination flag is needed to certify a gap.
+
+An independently specified example takes $N=3$, $t_0=1,t_1=0$, $q_r=97/100$, $q_s=91/100$, all $d_j=9/10$, and $P=1/10$. The physical data are real, so real symmetric Gram matrices suffice: complex conjugation preserves feasibility and objective, and averaging yields a real solution. The initial rank-one $G_0$ forces each initial split to be a scalar multiple of $G_0$. All remaining matrices are $2\times2$. Local SciPy linear programs with sampled quadratic-form cuts propose primal and dual points; the proposal is not the proof. Rational rounding followed by mixing with an explicit strictly feasible point produces exact witnesses. Positivity is checked by the two nonnegative diagonals and the exact rational determinant. Independent replay checks every recurrence and the complete primal--dual certificate. The stored rational bounds imply
+\begin{equation}
+0.04743133917 < A_{1,*} < 0.04743295111,\qquad
+\text{witness gap}<1.612\times10^{-6}.
+\end{equation}
+These are outward rounded bounds. All rational witnesses (including the initial split) are in \texttt{r04\_results.json}; \texttt{replay\_r04.py} requires no optimization. The different losses, horizon, and success threshold make this a proof-of-construction example, not a claimed improvement over the R03 96-pass ring. The general finite-horizon program is exact, but a certified optimizer for any specific large device, continuous-time mode-dependent noisy control, or arbitrary photon reinjection is a separate computational problem.
+
+\section{R04: Exterior-only full-wave inverse Maxwell problem}
+Complete exterior field data can determine electromagnetic coefficients under appropriate regularity and constitutive hypotheses; this is established inverse scattering theory (e.g. \cite{Hahner,ColtonKress}). Such uniqueness does not supply a finite-dose stable reconstruction for arbitrary media or guarantee that full data can be measured. A concrete constructive step is an exact exterior-only inverse theorem with a usable noise certificate for a penetrable, homogeneous three-dimensional sphere. No internal response matrix or Born approximation is used.
+\subsection{Vector spherical wave and uniform inverse bound}
+Consider a known sphere radius $R>0$, centered at the known origin in vacuum, with scalar relative permittivity $\epsilon$ and relative permeability one throughout. Use time dependence $e^{-i\omega t}$, $x=k_0R>0$, $a=x^2\epsilon$ and assume $|a|\le1$, $\operatorname{Im}\epsilon\ge0$. This permits large material contrast at small $x$ but restricts optical thickness. For the transverse-electric angular momentum $l=1$ wave, $E=u(r/R)\mathbf X_{1m}/r$, where $\mathbf X_{1m}$ is a divergence-free tangential vector spherical harmonic. Substitution of this eigenmode into curl curl Maxwell gives the radial equation $u''+(a-2/s^2)u=0$, $s=r/R$. Tangential $E$ and $H=(i\omega\mu_0)^{-1}\nabla\times E$ continuity imposes continuity of $u,u'$ at $s=1$. The regular solution, normalized to one at the interface, is
+\begin{equation}
+u_a(s)=s^2\frac{y_a(s)}{y_a(1)},\qquad y_a(s)=\sum_{n=0}^\infty\frac{(-a)^n s^{2n}}{\prod_{j=1}^n2j(2j+3)}.
+\end{equation}
+The empty product equals one. Direct substitution verifies the recurrence; absolute uniform convergence of the series and its derivatives on the closed unit interval follows from the bound $1/(10^n n!)$. The solution is regular at zero; the other Frobenius exponent is $-1$ and is inadmissible. Define $m(a)=u_a'(1)=2+y_a'(1)/y_a(1)$, a dimensionless boundary logarithmic derivative.
+
+Let $d_0=53/500=0.106$, $h=53/447$ and $\delta=2h+h^2<0.253$. The series gives $|y_a-1|\le e^{1/10}-1<d_0$ and $|y_a(s)-y_a(1)|\le d_0$ (each $1-s^{2n}\le1$). In particular no interface zero occurs, and
+\[
+|u_a(s)/s^2-1|\le h,\quad |m(a)|\le 2+\frac{(1/5)e^{1/10}}{1-d_0}<9/4.
+\]
+At $s=0$ the ratio is understood by continuity. A bilinear Wronskian identity (without complex conjugation) gives
+\begin{equation}
+m(a)-m(a')=-(a-a')\int_0^1u_a(s)u_{a'}(s)\,ds.
+\end{equation}
+The endpoint at zero vanishes by regularity. The product of the normalized factors differs from one in absolute value by at most $\delta$. Hence
+\begin{align}
+|m(a)-m(a')|&\ge (1-\delta)|a-a'|/5,\\
+|a-a'+5(m(a)-m(a'))|&\le\delta |a-a'|.
+\end{align}
+These are uniform global estimates on the complex disk, not merely local derivatives at a reference contrast. The bilinear identity avoids requiring monotonicity of a complex-valued response.
+
+At the exterior interface use the regular incident radial function $\psi(x)=\sin x/x-\cos x$, and outgoing $\zeta(x)=\psi(x)+i(-\cos x/x-\sin x)$. A regular incident multipole can be synthesized by a full solid-angle coherent superposition of plane waves; the outgoing coefficient $b$ is the corresponding complex far-field partial-wave amplitude (normalized to that incident coefficient). With the phase-referenced convention $\psi(k_0r)+b\zeta(k_0r)$, the interface relation is
+\begin{equation}
+ b(a)=\frac{m(a)\psi-x\psi'}{x\zeta'-m(a)\zeta},\qquad m(a)=x\frac{\psi'+b\zeta'}{\psi+b\zeta}.
+\end{equation}
+The Wronskian $\psi\zeta'-\psi'\zeta=i$ follows by differentiating the elementary functions. Passivity ensures $\operatorname{Im}m(a)\le0$: integrate the radial equation against $\bar u_a$ and take its imaginary part, which equals $-\operatorname{Im}a\int|u_a|^2$. In contrast, $\operatorname{Im}(x\zeta'/\zeta)=x/|\zeta|^2>0$. Thus the outgoing denominator cannot vanish for passive parameters. It follows that
+\begin{equation}
+|\psi+b\zeta|\ge \beta=\frac{x}{x|\zeta'|+(9/4)|\zeta|}>0.
+\end{equation}
+\begin{theorem}[Exterior TE inverse, stability and computable reconstruction]\label{thm:r04sphere}
+For the sphere class just defined, the single complex outgoing coefficient $b$ uniquely determines $\epsilon$. For two physical coefficients,
+\begin{equation}
+|\epsilon-\epsilon'|\le \frac{5}{(1-\delta)x\beta^2}|b-b'|.
+\end{equation}
+For observed $\tilde b$ with known error $|\tilde b-b_*|\le\nu$ and $\psi+\tilde b\zeta\ne0$, put $\tilde m=x(\psi'+\tilde b\zeta')/(\psi+\tilde b\zeta)$. The iteration
+\begin{equation}
+a_{n+1}=\Pi_{\mathcal C}\{a_n+5[m(a_n)-\tilde m]\},\quad
+\mathcal C=\{|a|\le1,\operatorname{Im}a\ge0\},
+\end{equation}
+is a contraction on $\mathcal C$ with factor at most $\delta$. For any admissible candidate $\hat a$, a certified posterior bound, including noisy data, is
+\begin{equation}
+\boxed{|\hat\epsilon-\epsilon_*|\le
+\frac{5}{(1-\delta)x^2}\left(|m(\hat a)-\tilde m|+
+\frac{x\nu}{\beta|\psi+\tilde b\zeta|}\right).}
+\end{equation}
+\end{theorem}
+\begin{proof}
+Subtract the two fractional-linear formulas for $m$. The Wronskian identity gives the difference modulus $x|b-b'|/(|\psi+b\zeta||\psi+b'\zeta|)$. The lower bound for the radial Wronskian establishes injectivity and the stated Lipschitz constant. Euclidean projection onto a nonempty closed convex set is nonexpansive; the second radial estimate proves contraction even for noisy $\tilde m$. The fixed point is unique; for exact data it equals the true parameter, whereas for inconsistent data a residual need not vanish. The displayed posterior bound follows from the first radial estimate and the same fractional-linear difference with one noisy coefficient. No division by a quantity without a certified lower bound is required.
+\end{proof}
+\subsection{Certified numerical exterior inversion}
+Choose $x=1/5$ and $\epsilon_*=22+8i$ ($|a_*|<1$). The material contrast is $|\epsilon_*-1|>22$ but the sphere is optically small. Evaluate the regular radial series through order 24 with remainder enclosure: for $|a|\le1$, the tail in $y$ is at most $2/[10^{25}25!]$, and in $y'$ at most 50 times that number. The derivative bound follows by a geometric comparison of the terms $2n/(10^n n!)$. The elementary exterior functions are interval evaluated. Round the synthetic complex data to 12 decimal places per coordinate, obtaining $\tilde b=-0.000066997906+0.000159341369i$, with absolute error less than $8\times10^{-13}$. Starting from zero, 35 projected contraction steps produce the stored candidate $\hat\epsilon=22.000000042740+7.999999962162i$. Recompute its residual without iteration at 80 decimal interval digits and order 32. The true synthetic error is bounded by $8.029\times10^{-8}$ using the exact synthetic data interval; the posterior radius using only the stipulated noise bound is less than $1.552\times10^{-7}$. The global inverse Lipschitz constant is less than $223831$, reflecting poor sensitivity of the optically small TE multipole. Achieving the assumed complex data precision has a substantial photon/time cost and is not demonstrated here. This example proves exact Maxwell inversion from exterior data for a 3D class, not tomography of arbitrary interior voxel structures, arbitrary shape, unknown radius, or optically thick resonant material. The amplitude phase, multipole illumination, and geometry must be independently calibrated.
+
+\section{R04: Microscopic branching damage and nonidentifiability}
+\begin{theorem}[No universal damage observable determined by an optical channel]
+There are two energy-conserving light--matter interactions with identical full reduced optical channel, identical absorbed photon number and absorbed energy, but different expectation of a fixed microscopic damage observable on the material.
+\end{theorem}
+\begin{proof}
+Take matter states $|g\rangle,|h\rangle,|d\rangle$, with $H_M=\hbar\omega(|h\rangle\langle h|+|d\rangle\langle d|)$ and damage operator $D_M=|d\rangle\langle d|$. Coupling a sample oscillator resonantly via $\hbar g(a|e\rangle\langle g|+a^\dagger|g\rangle\langle e|)$, with $e=h$ in model H and $e=d$ in model D, commutes with the free total energy. Starting from $g$ and the vacuum/single-photon sector, both reduced optical channels have the same amplitude $\cos(g\tau)$ and vacuum-loss probability $\sin^2(g\tau)$ (including arbitrary optical reference modes and ancilla). The material energies agree, but $\langle D_M\rangle$ equals zero in H and the absorption probability in D. This is an exact model pair, not a claim of a particular real chemical degeneracy. Even complete optical process tomography cannot distinguish these two damage assignments without additional material information.
+\end{proof}
+\subsection{Constructive single-excitation damage model}
+A calibrated material model can nevertheless yield an exact damage law. Consider one ground-to-excited transition coupled to a traveling input/output channel w, radiative side reservoir r, benign nonradiative channel h, and irreversible damage channel d. In a one-excitation rotating-wave Markov model the independent continua have flat spectral densities over the pulse bandwidth; the rate $\gamma_j=2\pi |g_j(\omega_0)|^2\rho_j(\omega_0)$ follows from the delta-correlated bath kernel, with any real frequency shift absorbed into detuning $\Delta$. This standard single-photon reduction is related to the excitation models in \cite{Stobinska}; exactness here is within the Markov model, not an assertion that microscopic reservoirs of arbitrary samples are Markovian. Each decay channel is a distinct terminal material/environment sector. Let $\Gamma=\gamma_w+\gamma_r+\gamma_h+\gamma_d>0$ and $\xi$ be a normalized incoming temporal amplitude ($\int|\xi|^2=1$). Eliminating the flat continua gives
+\begin{equation}
+\dot c_e=-(\Gamma/2+i\Delta)c_e-\sqrt{\gamma_w}\xi,\quad
+\xi_{\rm out}=\xi+\sqrt{\gamma_w}c_e,\quad
+c_e(t)=-\sqrt{\gamma_w}\int_{-\infty}^t e^{-(\Gamma/2+i\Delta)(t-s)}\xi(s)\,ds.
+\end{equation}
+The excited amplitude is dimensionless, $\gamma$ has units s$^{-1}$ and $\xi$ has units s$^{-1/2}$. The identity $|\xi|^2-|\xi_{\rm out}|^2=\partial_t|c_e|^2+(\Gamma-\gamma_w)|c_e|^2$ proves excitation-number conservation including transient population; the other three outgoing fluxes are $\gamma_j|c_e|^2$. As $t\to\pm\infty$ the excitation vanishes for the Gaussian pulses used below. Write $J=\int|c_e(t)|^2dt$. Then
+\begin{equation}
+A=(\gamma_h+\gamma_d)J,\quad P_{\rm damage}=\gamma_dJ,\quad P_{\rm scatter}=\gamma_rJ,\quad
+P_{\rm transmitted}=1-(\gamma_r+\gamma_h+\gamma_d)J.
+\end{equation}
+For $\gamma_h+\gamma_d>0$, $P_{\rm damage}/A=\gamma_d/(\gamma_h+\gamma_d)$ exactly, and a specified damage probability budget translates to an absorption budget. Optical extinction alone cannot determine the branching ratio: changing $\gamma_h,\gamma_d$ while preserving their sum leaves the traveling-mode response and the total nonradiative absorption invariant. Actual deposited heat/chemical energy requires branch-specific energy accounting; equating photon loss to $\hbar\omega$ heat assumes complete thermalization and negligible bandwidth. This is an event model, not a universal injury law for tissue or a real specimen. Multiple independent trials can sum event expectations only with the appropriate sample resets or survival-conditioned dynamics.
+
+For a resonant Gaussian $\xi(t)=(2\pi\sigma^2)^{-1/4}\exp[-t^2/(4\sigma^2)]$, Parseval and the exact frequency response give ($b_0=\Gamma/2$)
+\begin{equation}
+J=\gamma_w\int_{\mathbb R}\frac{\sqrt{2/\pi}\sigma e^{-2\sigma^2\Omega^2}}{b_0^2+\Omega^2}\,d\Omega
+=\frac{\gamma_w\sqrt{2\pi}\sigma}{b_0}e^{2b_0^2\sigma^2}\operatorname{erfc}(\sqrt2 b_0\sigma).
+\end{equation}
+The integral identity follows by writing $(b_0^2+\Omega^2)^{-1}=\int_0^\infty e^{-(b_0^2+\Omega^2)v}\,dv$ and integrating the Gaussian first. As $\sigma$ increases the spectral distribution concentrates at zero; by scaling $u=\sqrt2\sigma\Omega$, the integral is increasing and tends to $\gamma_w/b_0^2$. For narrowband Markov validity the absolute bandwidth must remain in the calibrated flat spectral region; $\sigma\Gamma$ alone is not that condition.
+\begin{table}[htbp]\centering\small
+\begin{tabular}{rrrrr}\toprule
+$\sigma\Gamma$ & Absorption & Damage event & Side scatter & Transmission\\\midrule
+0.1&0.07419279&0.01854820&0.03709640&0.88871081\\
+1&0.41963491&0.10490873&0.20981745&0.37054764\\
+5&0.61698594&0.15424648&0.30849297&0.07452110\\
+20&0.63841185&0.15960296&0.31920593&0.04238222\\\bottomrule
+\end{tabular}\caption{Gaussian one-excitation branching simulation with illustrative rates $(\gamma_w,\gamma_r,\gamma_h,\gamma_d)/\Gamma=(.4,.2,.3,.1)$. Stored unrounded numerical values agree with 300-digit interval evaluation to $10^{-12}$; these are not measured material properties. Damage is exactly one quarter of nonradiative absorption in this model.}\end{table}
+The replay uses the alternating error-function series through term 1000, enclosing the remainder by the next magnitude (subsequent ratios are below one for all displayed arguments). High precision resolves cancellation at the largest argument. The result supplies a positive damage computation where channel assignments are known and a rigorous nonidentifiability theorem where they are not. It is not a justification for assuming the example rates in biological or engineering applications.
+
+\section{R04: Exact collective readout tradeoff for iid phase--loss probes}
+R02 optimized two measurement settings for a fixed incident occupation. We now show that no collective output measurement on the corresponding iid fixed-occupation probes can improve the local weighted variance frontier. The result is a two-parameter Gill--Massar-type tangent argument \cite{GillMassar}, consistent with the general phase--loss incompatibility studied in \cite{Crowley}. It does not assert optimality across entangled input states or adaptive channel uses.
+
+Let $0<p<1$, $0<\eta<1$, $s=1-p+p\eta$. Each output is a vacuum flag with probability $p(1-\eta)$ or a surviving pure qubit
+\[
+|\psi\rangle=\frac{\sqrt{1-p}|r\rangle+e^{i\phi}\sqrt{p\eta}|s\rangle}{\sqrt{s}}.
+\]
+Here the ket $|s\rangle$ denotes the sample arm, distinct from scalar $s$. The flag Fisher information for $\eta$ is $B=p/[s(1-\eta)]$; the flag has no phase information. The conditional qubit QFI matrix is $J=\diag(C/s,D/s)$, where
+\[
+ C=\frac{p(1-p)}{\eta s},\quad D=\frac{4p(1-p)\eta}{s},\quad B+C=\frac{p}{\eta(1-\eta)}.
+\]
+This follows directly by projecting derivatives orthogonally to $|\psi\rangle$; the two derivatives are real-orthogonal and complex proportional (one is an imaginary multiple of the other).
+\begin{theorem}[Exact local information frontier for independent probes]\label{thm:r04fisher}
+For $M$ independent identical probes at a fixed local operating point, any output POVM, including collective measurements on all $M$ outputs, is weakly dominated in Fisher information by a flag-resolving measurement with matrix of the form
+\begin{equation}
+ I=M\begin{pmatrix}B&0\\0&0\end{pmatrix}+M\diag(\sqrt C,\sqrt D)\,Q\,\diag(\sqrt C,\sqrt D),\quad Q\succeq0,\quad \Tr Q\le1.
+\end{equation}
+Every matrix in this family is locally attainable. For a diagonal positive weighted variance objective the optimum has $Q=\diag(u,1-u)$, $0\le u<1$, and hence coincides with the R02 two-setting optimum (allowing randomized settings).
+\end{theorem}
+\begin{proof}
+The tensor output is block diagonal in the vacuum/survival pattern. Refining a POVM by this pattern is possible without disturbing the state and can only increase classical Fisher information by Cauchy--Schwarz (the coarse score is the conditional expectation of the fine score). Given a pattern with $k$ survivors the state is pure $|\psi\rangle^{\otimes k}$; both projected derivatives again span one complex tangent line and have squared norms $kJ_{ii}/4$. For any pure state $|v\rangle$ with unit complex tangent $|e\rangle$ and projected derivatives $\sqrt{J_{11}}|e\rangle/2$ and $i\sqrt{J_{22}}|e\rangle/2$, probabilities $p_z=\langle v|M_z|v\rangle$ satisfy
+\[
+\frac{I_{11}}{J_{11}}+\frac{I_{22}}{J_{22}}
+=\sum_z\frac{|\langle v|M_z|e\rangle|^2}{p_z}
+\le \sum_z\langle e|M_z|e\rangle=1.
+\]
+The equality of the two real squared components uses the imaginary tangent relation. Zero-probability outcomes are interpreted in the regular local Fisher sense; the bound also holds by limiting nonzero-probability POVMs. The conditional Fisher matrix is positive, so its normalized matrix $Q_k$ is in the trace-one cone. The score decomposition into the pattern score and conditional score has zero cross mean. The pattern contributes $MB$; the conditional contribution averages $kJ^{1/2}Q_kJ^{1/2}$. Since $\mathbb E k=Ms$, the normalized average is a positive matrix with trace at most one. Conversely a projective measurement of the two orthogonal superpositions of $v,e$ with any relative phase realizes a normalized rank-one projector at the nominal point; classical mixtures realize all positive trace-at-most-one matrices, using an uninformative measurement for leftover weight. Separate one-copy measurements therefore suffice. For positive definite $I$, $(I^{-1})_{ii}\ge1/I_{ii}$ by Schur complements, so off-diagonal entries cannot help a diagonal weighted cost. Increasing either diagonal improves that cost, so the trace bound saturates. The score estimator at the nominal point attains the inverse classical Fisher matrix, as in R02.
+\end{proof}
+When launched photon number is not independently constrained, there is also a sharp per-dose frontier within this family. With $A=M p(1-\eta)$, let $v=(1-p)/s$ and define $a_0=1/[\eta(1-\eta)^2]$, $c_0=1/[\eta(1-\eta)]$, $d_0'=4\eta/(1-\eta)$. For diagonal designs the normalized information satisfies
+\[
+I_{\eta\eta}/A=a_0(1-v)+c_0vu,\quad I_{\phi\phi}/A=d_0'v(1-u).
+\]
+Because $a_0>c_0$, holding $w=v(1-u)$ fixed is best served by $v=w$, $u=0$. Thus the exact upper frontier is $(I_{\eta\eta}/A,I_{\phi\phi}/A)=(a_0(1-v),d_0'v)$, $0<v<1$, attained with quadrature readout and $p=(1-v)/(1-v+\eta v)$. The endpoints are limits or the pure attenuation probe. For positive weights $w_\eta,w_\phi$ the minimum of $A[w_\eta\operatorname{Var}\hat\eta+w_\phi\operatorname{Var}\hat\phi]$ in the local continuous resource design is
+\begin{equation}
+\left(\sqrt{w_\eta/a_0}+\sqrt{w_\phi/d_0'}\right)^2,
+\quad v_* =\frac{\sqrt{w_\phi/d_0'}}{\sqrt{w_\eta/a_0}+\sqrt{w_\phi/d_0'}}.
+\end{equation}
+For $\eta=3/5$, equal weights, this gives $p_*=0.5584815599$ and normalized cost $0.5156488795$. The result describes the exact achievable normalized local frontier and continuous allocation; a fixed integer launch count, limited time, calibration uncertainty, or independently capped dose restricts the available $p$. It is not the optimal frontier for all multiphoton adaptive input strategies. In particular, the adaptive QFI bounds in R03 are outer bounds, not simultaneous attainability guarantees.
+
+\section{R04: Expected-budget classical feedback and a finite counterexample}
+A pathwise cap and an average over adaptive records are mathematically different. We give both a general expected-budget lower bound in the R03 coherent-stage class and a constructive counterexample to extending the R03 pathwise lower bound unchanged.
+\begin{theorem}[Coherent-stage discrimination with expected launch budgets]\label{thm:r04mean}
+Under the same fresh coherent stage, passive optical map, arbitrary stage receiver, no retained quantum memory assumptions as R03, let $M_i$ be the expected total conditional mean launched photon number under hypothesis $i$, and let $e$ be the equal-prior binary error probability. For any finite adaptive tree,
+\begin{equation}
+e\ge \tfrac12\left(1-\sqrt{1-[\max(0,1-2\sqrt{M_0M_1})]^2}\right).
+\end{equation}
+\end{theorem}
+\begin{proof}
+Write $P_i(h)$ for the probability of reaching history $h$ and $m_h$ for the common chosen conditional input mean at that history. The conditional affinity of the next outcome distribution is at least $a_h\ge e^{-2m_h}$, by the coherent-state overlap and measurement monotonicity. Expanding the affinity down the tree gives the telescoping identity $1-B=\sum_h\sqrt{P_0(h)P_1(h)}(1-a_h)$, where the sum includes all nonterminal nodes and $B$ is the terminal record affinity. Therefore $1-B\le2\sum_h m_h\sqrt{P_0(h)P_1(h)}\le2\sqrt{M_0M_1}$ by Cauchy--Schwarz. General outcome spaces use the same proof with conditional densities and integrals. Combine with the affinity--total-variation inequality as in R03. This expected-budget bound is weaker than the pathwise bound and is vacuous at $M_i\ge1/2$. No claim of global tightness at every finite expected budget is made.
+\end{proof}
+For a constructive finite counterexample, use a passive coherent-pulse ring with $N=1000$ rotations of angle $\pi/N$, rather than $\pi/(2N)$. Let the clear object be transparent and the opaque object perfectly absorbing. The clear reference output amplitude is $-\sqrt{dq^N}\alpha$; the surviving opaque reference amplitude is $\sqrt{dq^N}\cos^N(\pi/N)\alpha$. Coherent input and vacuum reservoirs remain a product of coherent states under passive linear transformations, so ignoring lost ports does not mix the registered coherent output. Put $q=.99999$, $d=.9999$, $m=|\alpha|^2=.05$; the squared output amplitude separation is $m B_0$, where
+\[
+B_0=dq^N[1+\cos^N(\pi/N)]^2.
+\]
+Two equally likely pure coherent states admit equal-probability unambiguous readout with failure $f=\exp(-mB_0/2)$. A concrete receiver splits the registered pulse into equal coherent halves, displaces the first to vacuum for hypothesis 0 and the second to vacuum for hypothesis 1, and counts photons. A click in one half identifies the other hypothesis; the other half is exactly vacuum. The probability of no click is $f$ under either hypothesis. Receiver displacement requires a stable local oscillator; its energy is not counted as launched sample photons. It must be charged in a full electrical/optical energy comparison.
+
+Repeat independent pulses after an inconclusive record, at most $K=100$ stages. On no declaration after $K$, guess fairly. The expected launched photons, opaque absorption and error are exactly
+\begin{align}
+M_0=M_1&=m\frac{1-f^K}{1-f},\\
+A_1&=M_1\sin^2(\pi/N)\frac{1-[q\cos^2(\pi/N)]^N}{1-q\cos^2(\pi/N)},\\
+e&=f^K/2.
+\end{align}
+The mean opaque absorption formula follows by linear coherent energy partition in each ring and geometric stopping. Interval replay verifies $M_i<0.533$, $A_1<0.005209$, $e<2.636\times10^{-5}$. Thus at mean launch budget one the former pathwise bound $e\ge0.00460007$ is false for this enlarged classical class. In fact it is beaten by the displayed finite coherent feedback scheme. Its maximum pathwise mean expenditure is $Km=5$, and its expected stage-query slots exceed $10659$ (about 106.59 times the R02 single-trial 100 slots); the cap is $100000$ slots. It is \emph{not} a matched-time or matched-query counterexample to the R02/R03 quantum advantage. The correct conclusion is that a broad claim based only on expected launched photons and absorbed photons is insufficient. New comparator designs must explicitly include query opportunities, wall time, source and receiver energy, reference stability, and detector model.
+
+\clearpage
+\section{R04: Integrated closure, experimental obligations and reproducibility}
+\begin{table}[!htbp]\centering\small
+\begin{tabular}{p{.32\linewidth}p{.58\linewidth}}\toprule
+Obligation & R04 result and remaining scope\\\midrule
+Mode-dependent control & Exact Gram SDP for single-photon finite-query scalar-mode losses, coherent terminal extraction, arbitrary common live controls and receiver. Three-query instance certified by rational primal/dual gap; arbitrary noisy channels and unlimited new photons not optimized.\\
+Free-space exterior inverse & Full-wave passive sphere with known geometry, complex scalar permittivity and $|x^2\epsilon|\le1$: global uniqueness, contraction and explicit noisy-data error certificate. Arbitrary shapes, high optical thickness, full 3D voxel tomography, finite dose calibration remain open.\\
+Microscopic damage & Exact energy-conserving nonidentifiability example and Gaussian one-excitation Markov branching law with interval-verified simulation. Real material channels/rates, chemical injury criteria and recovery must be measured or independently justified.\\
+Joint estimation & Exact local classical FI frontier for arbitrary collective output POVMs on fixed iid qubit-loss probes and sharp normalized per-dose design in that family. General adaptive entangled probe inputs, nuisance parameters and global phase recovery not optimized.\\
+Classical comparator & Expected-budget lower bound and finite adaptive counterexample to unchanged pathwise lower bound; matched-resource R02/R03 theorems unaffected. Full-system energy/time comparison not certified.\\
+Hardware & No fabrication, sample-specific optical calibration, damage assay or measured advantage.\\\bottomrule
+\end{tabular}\caption{Cumulative scope audit; a theorem closed in a specified class is not closure of the unrestricted physical program.}\end{table}
+The four-geometry organization remains literal only where justified. Gaussian temporal envelopes now give an exact Markov branching integral. $T^3$ retains the R03 periodic Maxwell certificate, while the sphere calculation uses spherical harmonics rather than forcing a torus onto free space. The two-path $\mathbb Z_2$ exchange acts on the Gram representation, but differing arm losses generally break exchange invariance; no physical M\"obius topology is assumed. The solid-torus ring supplies the multi-pass coherent control and its expected-budget comparator. These are distinct tools, not a claim that a topology alone confers quantum advantage.
+
+The R03 archive was extracted and all 30 listed file hashes passed. The R02 and R03 interval/continuum replay scripts passed again. R04 used a local ordinary numerical linear-program proposal and exact rational checks, plus mpmath interval replay; no specialized remote service, GitHub Actions, paid computation or repository change was needed. The independent R04 replay uses no optimizer, and verifies the rational cone witnesses, the exterior sphere interval residual, coherent-stage bounds, 300-digit Gaussian branching values and local information allocation. The manuscript is cumulative; all earlier derivations and data retain their stated scopes. Neither numerical witness nor assumed device rate is represented as physical experimental evidence.
+
+\paragraph{Final status.} R04 closes additional precisely formulated mathematical obligations, but the unrestricted original target is \textbf{NOT CLOSED}. Universal zero-damage imaging across arbitrary materials cannot follow from optical observations alone; explicit energy-conserving nonidentifiability and opaque-interior counterexamples establish obstructions. The constructive positive route requires a penetrable material class, calibrated damage channels, physically accessible data and jointly matched resource bounds. These are concrete experimental and mathematical obligations, not claims of peer review or universal 100\% efficiency.
+
+\section{R05: Exact multiphoton adaptive finite-query formulation}
+The previous single-photon Gram program can be extended without restricting the controller to passive linear optics. The finite-horizon quantum strategy literature provides the general context \cite{GW,CDP,HW}. Here the explicit loss-history representation retains the absorbed-photon ledger and the event of no absorption, even when the latter is inaccessible to the receiver.
+\begin{theorem}[Finite Fock-cutoff Gram program]\label{thm:r05gram}
+Let the hypotheses be finitely many passive memoryless single-mode loss channels with complex transmission $t_i$. At each of $N$ slots the sample input is supported on $0,\ldots,K$ photons. Allow arbitrary common quantum operations with finite or unrestricted ancillary memory, coherent feedback, intermediate measurements, and fresh photon injection within this input cap. The attainable final outcome probabilities, joint outcome/no-absorption probabilities, and expected sample photon exposures are exactly a projection of a finite semidefinite feasible set.
+\end{theorem}
+\begin{proof}
+Purify preparations and controls into common isometries; keep the sample reservoirs inaccessible. Label the unnormalized accessible vectors by $a=(i,h)$, where $h$ is the sequence of lost photon numbers. Their Gram matrix immediately before the common control at slot $j$ is $G^{(j)}$; the initial vectors are identical, so $G^{(1)}_{i,k}=1$. After the common control, write the accessible vector as $\sum_{n=0}^K\ket n\otimes v_{a,n}$. Introduce a Hermitian PSD variable $Q^{(j)}$ with entries $\langle v_{a,n},v_{b,m}\rangle$. The isometry constraint is exactly
+\begin{equation}
+ \sum_{n=0}^K Q^{(j)}_{an,bn}=G^{(j)}_{a,b}.
+\end{equation}
+For $0\le l\le n\le K$, define the beam splitter amplitude
+\[
+ c_i(n,l)=\sqrt{\binom nl}\,t_i^{n-l}(1-|t_i|^2)^{l/2}.
+\]
+The fresh reservoir label $l$ gives a new accessible vector $w_{(a,l)}=\sum_{n=l}^K c_i(n,l)\ket{n-l}\otimes v_{a,n}$. Therefore the exact linear Gram propagation is
+\begin{equation}
+ G^{(j+1)}_{(a,l),(b,u)}=
+ \sum_{\substack{l\le n\le K,\ u\le m\le K\\n-l=m-u}}
+ \overline{c_i(n,l)}c_k(m,u)Q^{(j)}_{an,bm},
+ \label{eq:r05gramprop}
+\end{equation}
+where $b=(k,g)$. The expected query exposure and absorption are linear functionals:
+\begin{equation}
+ V_i=\sum_{j,h,n}n Q^{(j)}_{(i,h)n,(i,h)n},\qquad A_i=(1-|t_i|^2)V_i.
+\end{equation}
+The loss identity $\sum_l l|c_i(n,l)|^2=n(1-|t_i|^2)$ proves the second formula. At the terminal receiver introduce PSD Gram variables $H_y$ for each outcome $y$, with $\sum_yH_y=G^{(N+1)}$. Its accessible outcome probability is $p_i(y)=\sum_h(H_y)_{(i,h),(i,h)}$ and its joint no-absorption probability is $(H_y)_{(i,0^N),(i,0^N)}$. These formulas trace over the inaccessible loss labels; no information about $h$ is granted to the controller. The unambiguous constraints, success floors, expected dose and exposure caps, and linear objectives are affine in the variables.
+
+Conversely, factor each PSD $Q$ into vectors $v_{a,n}$. The vectors $\sum_n\ket n\otimes v_{a,n}$ have exactly the previous Gram matrix, so the linear map taking each previous branch vector to the corresponding controlled vector is well-defined and isometric on their span: every zero linear combination is preserved because its squared norm is a Gram quadratic form. Extend this map to a common isometry using additional memory. Applying the specified physical loss isometry produces the next Gram matrix by (\ref{eq:r05gramprop}). For terminal variables factor each $H_y$ and use the same Gram-preserving argument to map the last vectors into an outcome register with orthogonal labels. Measuring the register realizes the desired receiver. Thus every feasible point corresponds to one physical common strategy, not separate hypothesis-specific controls. Although unrestricted ancillary dimensions are permitted, finite Gram ranks suffice at each stage. This proves both inclusions.
+\end{proof}
+The number of history labels grows as $(K+1)^N$ per hypothesis. The result is an exact finite program, not a claim of efficient scaling. A fixed arbitrary detector channel or additional inaccessible apparatus reservoir with finite Kraus labels can be inserted by the same block Gram update: apply the given Kraus matrices to the input basis and append their labels. Correlated environments can be incorporated only if their finite-memory dynamics are specified and kept inaccessible. Photon replenishment is permitted, but total launch energy, controller work and local-oscillator power are not determined by the sample exposure alone. These must be explicitly charged using a suitable physical controller model; the theorem does not optimize them. For expected-only energy constraints the infinite Fock-cutoff limit and cost convergence are not asserted here. The work of Hasen\"ohrl and Wolf \cite{HW} supplies a broader interaction-free channel criterion; the finite Gram construction is a dose-accounting representation rather than a priority claim for the general quantum strategy formalism.
+
+The accompanying deterministic simulation uses $K=2$, $N=3$, two complex transmission hypotheses and common random unitaries on a 15-dimensional accessible space. It directly evolves all 54 terminal labeled vectors, compares their inner products against (\ref{eq:r05gramprop}), checks trace preservation and the equality between expected lost photons and the summed history counts. The largest absolute Gram residual is below $6.663\,10^{-16}$ (floating-point diagnostic). The proof above, not this diagnostic, establishes exactness. No general large-instance SDP optimum is claimed.
+
+\begin{theorem}[Unrestricted photon number does not improve the ideal no-absorption frontier]\label{thm:r05vacuum}
+In the lossless-control, clear/opaque memoryless model, with $N$ sample queries, arbitrary photon numbers and fresh photon injection, the largest joint probability of an unambiguous opaque declaration and zero absorbed photons is exactly
+\[
+ S_{\max}=\cos^{2(N+1)}\!\left(\frac{\pi}{2(N+1)}\right).
+\]
+For $0<s\le S_{\max}$ the minimum expected absorbed photon number under the opaque hypothesis is $1-\cos^{2N}(a/N)$, where $a$ is the first root of $\cos^{2N}(a/N)\sin^2a=s$ on $[0,\pi/2]$.
+\end{theorem}
+\begin{proof}
+A perfectly clear query acts as identity (known phase absorbed into controls); a perfectly absorbing query's zero-loss Kraus operator is the orthogonal projection onto vacuum of the incident sample mode, tensored with identity on the controller. This remains true on the entire bosonic Fock space. Purify every common adaptive control, including fresh photon preparation; extend the common isometries to unitaries on enlarged spaces with fresh ancillas. In the clear interaction picture the clear vector is a fixed unit vector $u_0$, and the opaque no-absorption vector evolves by a sequence of orthogonal projections. A zero norm branch cannot succeed. Otherwise let $\theta_j$ be the angle between consecutive normalized projected vectors; its norm multiplier is $\cos\theta_j$. The final squared norm $p=\prod_j\cos^2\theta_j$ is the probability of no absorbed photons. The Fubini--Study angle $\beta$ from the clear vector is at most $\sum_j\theta_j$ and at most $\pi/2$. A positive effect with zero probability under the clear pure state annihilates that vector, so its joint no-absorption probability is at most $p\sin^2\beta$. Jensen's inequality gives $p\le\cos^{2N}(\beta/N)$. Maximization and inversion now give Theorem \ref{thm:r03frontier}'s scalar frontier. Since the total absorbed photon count is an integer, $A\ge\Pr(L\ge1)=1-p$. The same equal-angle conserved single-photon strategy from R03 attains both bounds, because at most one photon can be absorbed and the optimal receiver excludes the vacuum loss branch. This proves the expected-dose statement, even for the enlarged controller class. In particular at $N=2$ the exact maximizing success is $27/64$, with expected absorption $7/16$. For $N=1$ it reduces to EV. Neither unequal mode loss nor arbitrary detector imperfections can be removed by this projection argument.
+\end{proof}
+
+\section{R05: Nonperturbative exterior layer stripping at high optical thickness}
+General electromagnetic inverse scattering has uniqueness and logarithmic stability results under specific hypotheses and data sets \cite{Hahner,MaxwellStability,ColtonKress}. We construct a different explicit, broadband, finite-dimensional inverse in a planar stratified Maxwell geometry. Unlike the R04 small-optical-thickness sphere, this permits arbitrarily large known optical propagation delay and arbitrarily strong positive refractive-index contrast. It does not claim arbitrary 3D shape recovery.
+\begin{theorem}[Exact finite-layer exterior inverse]\label{thm:r05layer}
+Consider $L$ lossless homogeneous isotropic nonmagnetic planar layers of positive real indices $n_1,\ldots,n_L$, between known half-spaces $n_0,n_{L+1}>0$. All layers have the same known one-way optical transit time $\tau>0$. At normal incidence, the complex reflection coefficient over one frequency period $\Delta f=1/(2\tau)$ uniquely determines every index and physical thickness $d_j=c\tau/n_j$. Only the first $L+1$ Taylor coefficients of the reflection transfer function are needed.
+\end{theorem}
+\begin{proof}
+Use the $e^{-i\omega t}$ convention. Tangential $E,H$ continuity at a planar interface gives the electric reflection coefficient $r_j=(n_j-n_{j+1})/(n_j+n_{j+1})\in(-1,1)$ and reverse reflection $-r_j$. Forward and reverse transmissions have product $1-r_j^2$. Put $z=e^{2i\omega\tau}$, the round-trip phase of one layer. Summing all internal reflections (or multiplying exact two-port scattering matrices) yields
+\begin{equation}
+ R_L=r_L,\quad R_j(z)=\frac{r_j+zR_{j+1}(z)}{1+r_jzR_{j+1}(z)},\quad j=L-1,\ldots,0.
+\end{equation}
+The real disk automorphism $w\mapsto(r_j+w)/(1+r_jw)$ preserves the unit disk; since $|r_L|<1$, induction gives analytic $R_j$ on a neighborhood of the closed unit disk with $|R_j|<1$ there on the disk. The boundary Fourier coefficients over a full period give the Taylor coefficients by Cauchy's formula. Inverting algebraically gives
+\begin{equation}
+ r_j=R_j(0),\qquad R_{j+1}(z)=\frac{R_j(z)-r_j}{z(1-r_jR_j(z))}.
+ \label{eq:r05strip}
+\end{equation}
+The zero at the origin cancels $z$ and $1-r_j^2>0$. Each step needs one fewer Taylor coefficient; polynomial division to order $L-j-1$ uses only the available coefficients. Thus the first $L+1$ coefficients recover all $r_j$ in order, and the recurrence $n_{j+1}=n_j(1-r_j)/(1+r_j)$ recovers all indices. Known transit time gives thickness; the final exterior index supplies an additional consistency check. No weak-scattering, small-thickness or single-reflection approximation was made.
+\end{proof}
+\paragraph{Certified noisy inversion.} Given real Taylor coefficients in closed error intervals, implement (\ref{eq:r05strip}) by finite interval series division. At each step $r_j$ lies in the constant-coefficient interval. If the denominator interval for $1-r_j^2$ excludes zero and the entire reflection interval lies in $(-1,1)$, interval arithmetic gives enclosing intervals for the next coefficients and all recovered indices. Each arithmetic operation in the supplied code is rounded outward to a rational grid of spacing $10^{-50}$; inclusion is proved by induction over the elementary arithmetic operations, so this is a genuine a posteriori error bound for every admissible exact data set inside the specified uncertainty boxes. For complex noisy coefficients use enclosures of the real parts: the exact model has real Taylor coefficients. A failure of interval separation is a failed certificate, not proof of nonuniqueness.
+
+The synthetic eight-layer test uses $(n_1,\ldots,n_8)=(4,1.5,6,2,8,1.25,5,2.5)$, with air at both ends. We form the first nine Taylor coefficients exactly as rational numbers, round them and perturb them deterministically; every coefficient error is at most $2\,10^{-12}$. Exact rational layer stripping returns the input indices. The outward rational interval inversion of the noisy data gives an a posteriori maximum interior-index error of less than $1.111\,10^{-7}$ around the reconstructed point. The proof uses no true indices to compute the error intervals. The known true indices are used only to generate synthetic data and check containment. For $\tau=50$ fs at a chosen $780$ nm reference wavelength, each layer's optical thickness is approximately 19.2 wavelengths and the full stack approximately 153.7 wavelengths. The assumed non-dispersive lossless model is exact over the measurement band; physical broadband dispersion would require a different inverse and a calibrated uncertainty allowance. The stated precision is data uncertainty, not demonstrated photon-limited acquisition precision.
+
+\section{R05: Exponentially expensive information behind a lossy shield}
+A concrete Maxwell example connects high optical thickness to the adaptive quantum dose theorem. At a fixed frequency let a planar slab have $\epsilon_r=\mu_r=1+i\kappa$, $\kappa>0$, in vacuum, so its wave impedance is matched and the propagation constant is $k(1+i\kappa)$. This is a passive fixed-frequency effective-medium model, not an assertion of broadband nondispersive complex permeability. At normal incidence there is no front reflection. Put a lossless reflecting termination with electric reflection $+1$ or $-1$ behind the slab (ideal magnetic or electric boundary, respectively). The reflected accessible amplitudes are
+\[
+ t_\pm=\pm e^{2ikd}e^{-2b},\qquad b=k\kappa d.
+\]
+The only unreturned energy in the ideal single-port model is absorption in the slab. Assume each query couples to independent vacuum loss reservoirs and that the two reflection channels are exactly the corresponding passive linear bosonic attenuators. The accessible contrast is $2e^{-2b}$, hence even exact complex-amplitude inversion of the backing has a noise amplification factor $e^{2b}$. More importantly, set $\rho=e^{-2b}$. The R03 adaptive theorem gives $\kappa_{\rm R03}=2\rho^2/(1-\rho^2)$ (distinct from the material $\kappa$). Consequently the expected absorbed photons averaged over the two equally likely backings obey
+\begin{equation}
+ \boxed{\overline A\ge\frac{e^{4b}-1}{2}\left[1-2\sqrt{e(1-e)}\right]}
+ \label{eq:r05shield}
+\end{equation}
+for binary error $e\le1/2$. This holds for any finite adaptive multiphoton protocol within the stated reflection channel model. It gives a resource obstruction, not a bound for arbitrary angular or near-field access to the slab. At error $e\le0.01$, 70-digit interval evaluation gives the following conservative lower bounds.
+\begin{table}[ht]\centering
+\begin{tabular}{rrr}\toprule
+Depth $b$ & Return amplitude $\rho$ & Mean absorbed photons (lower bound)\\\midrule
+1 & 0.135335 & 21.46\\
+2 & 0.018316 & 1193.47\\
+3 & 0.002479 & 65183.09\\
+5 & 0.00004540 & 194309269.86\\\bottomrule\end{tabular}
+\caption{Certified lower dose for normal-incidence identification of a reflecting termination behind a matched absorbing layer; not a measured material performance.}
+\end{table}
+For a fixed finite set of $m$ real-valued exterior data, an additional exact identifiability obstruction follows from invariance of domain. Suppose an admissible penetrable material class contains an open $(m+1)$-parameter family on which the measured forward map to $\mathbb R^m$ is continuous (as for finite smooth perturbations away from resonances). If this map were injective, appending a zero coordinate would give a continuous injection of an open subset of $\mathbb R^{m+1}$ into $\mathbb R^{m+1}$ with image contained in a hyperplane, contradicting invariance of domain. Thus no fixed finite such data set uniquely recovers every member of this unrestricted family. This does not rule out infinite full far-field data, finite-dimensional parameter restrictions or adaptive experiments with continuum-valued records. Together with the opaque-interior example and (\ref{eq:r05shield}), it identifies why unrestricted finite-dose universal tomography cannot be certified by improving Zeno control alone.
+
+\section{R05: Material-specific damage effects and sequential risk}
+Absorbed energy is not an intrinsic damage observable. R04 constructed indistinguishable optical channels with different damage branches. We now give the sharp operator test that a calibrated material instrument must pass, including coherent superpositions of calibration probes.
+\begin{theorem}[Sharp operator damage-to-dose factor]\label{thm:r05damage}
+Let a finite-dimensional material instrument have positive operators $A,D$ on the calibrated incident space, with $\Tr(A\rho)$ the expected absorbed photon count and $\Tr(D\rho)$ the probability of a specified irreversible damage event; $0\preceq D\preceq I$. A finite constant $\beta$ such that $\Tr(D\rho)\le\beta\Tr(A\rho)$ for every state exists exactly when $\ker A\subseteq\ker D$. The smallest such constant is
+\[
+ \beta_* =\lambda_{\max}(A_{\rm supp}^{-1/2}D_{\rm supp}A_{\rm supp}^{-1/2}).
+\]
+A lower factor $\alpha$ valid for every state is obtained analogously using the minimum eigenvalue on the support when the kernel condition holds.
+\end{theorem}
+\begin{proof}
+Testing pure states shows that the inequality for all states is equivalent to $D\preceq\beta A$. For any vector in $\ker A$, positivity then forces $D$ to annihilate it. Conversely the kernel inclusion and Hermiticity imply that $D$ has no cross-support entries. On the support of $A$, congruence with $A^{-1/2}$ reduces the inequality to $A^{-1/2}DA^{-1/2}\preceq\beta I$, giving the formula and an attaining eigenvector transformed back and normalized. If $A=0$ identically, a finite factor exists exactly when $D=0$ and the smallest nonnegative factor is zero. The minimum-eigenvalue proof uses the reverse inequality.
+\end{proof}
+For the rational illustrative instrument
+\[
+ A=\begin{pmatrix}1/4&0\\0&1/9\end{pmatrix},\quad
+ D=\begin{pmatrix}1/16&1/48\\1/48&1/36\end{pmatrix},
+\]
+both individual basis probes give ratio $1/4$, but the normalized effect has off-diagonal $1/8$ and eigenvalues $1/8,3/8$. Exact rational principal-minor tests prove
+$\frac18 A\preceq D\preceq\frac38 A$ and both factors are sharp. Also $D\preceq A\preceq I$, so this can be realized as a three-outcome instrument with effects $D,A-D,I-A$. Basis-only calibration would underestimate the worst-case factor by 50 percent. This is an illustrative instrument, not an ab initio biological or material injury model.
+
+If at every slot the conditional incident/material state (including history and quantum memory) has calibrated effects satisfying $D_j\preceq\beta A_j$, the union bound and the law of total expectation give
+\begin{equation}
+ \Pr(\text{at least one damage event})\le\min\{1,\beta\sum_j\mathbb E[A_j]\}.
+\end{equation}
+Here $\mathbb E[A_j]$ denotes the unconditional expectation of the conditional dose; the inequality must hold uniformly for every reachable conditional material state, not just the initially undamaged specimen. No independence is needed for the union bound. If a dose-free state has nonzero damage probability, no finite absorption-only guarantee is possible. For example $A=\operatorname{diag}(0,1)$ and $D=\operatorname{diag}(1/10,0)$ are positive valid effects and violate the kernel condition. Optical scattering or a coherent transition can produce such a non-absorption damage term in principle. A laboratory must define the irreversible event, calibrate the effects including off-diagonal terms and account for state changes, dose-rate effects and recovery. No material-specific rates have been measured in this research.
+
+\section{R05: Robust ring blueprint and instrument verification}
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{blueprint_r05.pdf}
+\caption{Engineering concept for the 96-pass interrogation ring. A separate vector PDF and angle table are supplied. The drawing specifies functional interfaces and acceptance targets, not a fabricated or vendor-qualified instrument.}
+\end{figure}
+We retain the R03 nominal 96-cycle angle witness, add $0.02/96=1/4800$ rad to each angle, and intentionally sacrifice a small amount of ideal dose efficiency to obtain a registration margin. This is a newly selected robust candidate, not a new global optimum. For the design assume common nominal round-trip intensity survival $q\in[0.99499,0.99501]$ and receiver registration $d\ge0.899$. At each fixed calibrated nominal $q,d$, let the actual full step isometry, including all relevant loss flags, differ in operator norm by at most $\varepsilon=10^{-5}$; let the final declaration square-root effect differ by at most $\varepsilon_M=10^{-4}$. The norm comparison requires a common physical dilation and environment identification. Separate intensity tests alone cannot establish it.
+\begin{theorem}[Finite-horizon instrument tolerance]\label{thm:r05robust}
+Under the stated common-dilation norm errors, the difference of final normalized purified state vectors is at most $N\varepsilon$. The joint declaration/no-absorption probability differs by at most $2(N\varepsilon+\varepsilon_M)$ from its nominal value, and the probability of any absorption differs by at most $2N\varepsilon$. A nominal zero clear declaration becomes at most $(N\varepsilon+\varepsilon_M)^2$.
+\end{theorem}
+\begin{proof}
+Insert and subtract each isometry in the product one at a time. Every other factor is norm one, so the telescoping bound is $N\varepsilon$. Projecting onto the no-absorption flag and applying the receiver square-root effect are contractions. Their resulting vectors differ by at most $N\varepsilon+\varepsilon_M$, since the flag projection is the same in both physical descriptions. For two vectors of norm at most one the squared norm difference is at most twice their distance. The same argument with just the absorption flag gives the absorption bound. When the nominal declaration vector is zero, square the norm difference directly. This proof is for a probability of at least one absorption event; equating it to expected absorbed photon count requires the actual hardware to preserve the single-photon sector with no replenishment or extra photons.
+\end{proof}
+At the lower $q,d$ endpoints, the ideal registered success is greater than $0.50461261560$. The nominal opaque absorption is increasing in $q$ for fixed angles and hence is less than $0.01351357382$ throughout the allowed interval. The 70-digit interval checks in the supplied code and Theorem \ref{thm:r05robust} give
+\[
+ S_{\rm actual}>0.50249,\quad P_{\rm abs,actual}<0.015434,
+ \quad P_{\rm false,clear}<1.124\,10^{-6}.
+\]
+The last bound concerns the specified optical receiver and error norm, not unmodeled detector dark events. If they are separately bounded, a union bound may be added, or they must be included in the calibrated instrument. The ratio $P_{\rm abs}/S$ is then less than $0.03072$ for this single-photon hardware model. At 780 nm, the absorbed energy per launched single photon is bounded by $0.015434hc/\lambda<3.94\,10^{-21}$ J in this monochromatic energy ledger; for a finite-band pulse use its calibrated spectral energy distribution. The R03 optimized ideal schedule had a much smaller nominal success margin; this design gives up some nominal performance to tolerate specified errors.
+
+\paragraph{Selected implementation targets.} A heralded single photon at 780 nm is injected into a polarization-encoded two-path ring. An electro-optic rotation implements the supplied 96-angle schedule; a polarizing beam splitter separates the reference and imaged sample paths, and a second splitter recombines them. A timed injection/extraction element releases the survivor into a calibrated clear-null basis and photon-counting receiver. A nominal optical path length of 3.0 m gives a round-trip group delay near 10.01 ns in a free-space model and 0.961 microseconds total dwell time; actual group delay must be measured. The nominal loss budget is $-10\log_{10}(0.995)\simeq0.02177$ dB per cycle and includes all loop elements. These are stringent, unverified engineering targets. A sample stage or calibrated beam steering provides raster acquisition, and a separate phase-sensitive readout is required for semitransparent and phase objects. There is no verified vendor component meeting the complete loss and norm-error budgets; the injection/extraction switch, phase drift, polarization leakage, mode overlap, heralding, detector counts and time gating require experimental qualification. In particular a per-step norm error of $10^{-5}$ is an acceptance assumption, not a measurement.
+
+\section{R05: Cumulative closure and reproducibility}
+The supplied R04 archive passed all 37 hash entries. The R02, R03 and R04 independent replays passed again. R05 uses exact rational layer-stripping arithmetic, rational outward-rounded intervals, exact rational damage principal minors, and 70-digit interval evaluation of shield and ring bounds; the multiphoton Gram check is a separate ordinary floating-point diagnostic. These are local computations. No external specialist solver was required for the analytic finite Gram theorem and these checks. No GitHub Actions, repository mutation, paid compute, Deepnote or experimental apparatus were used.
+
+The Gaussian tool remains the pulse and noise representation, not a universal inversion guarantee. $T^3$ is the R03 periodic continuum Maxwell domain and the frequency-phase representation in the new planar inverse is a single circle rather than an artificial three-torus. The M\"obius tool denotes the two-path exchange symmetry where losses permit it, and solid-torus geometry gives the actual ring topology of the concept. Neither topology nor the number of cycles abolishes the dose lower bound (\ref{eq:r05shield}).
+\begin{table}[H]\centering\small
+\begin{tabular}{p{.29\linewidth}p{.64\linewidth}}\toprule
+Obligation & R05 scope audit\\\midrule
+Adaptive multiphoton control & Exact finite-horizon, per-query Fock-capped Gram SDP and ideal clear/opaque no-absorption frontier proved. General unbounded-energy optimal values, full controller energy and arbitrary reservoir dynamics not certified.\\
+Strong scattering inverse & Exact broadband finite lossless planar stack inversion with certified noisy synthetic data. Exponential dose obstruction for a single-port lossy shield, noninjectivity for unrestricted families with fixed finite data. Arbitrary-shape, optically thick, exterior Maxwell inverse under actual acquisition constraints remains unresolved.\\
+Damage & Sharp calibrated operator factor, coherent calibration counterexample, and sequential risk upper bound proved. Real material-specific damage instruments and recovery remain uncalibrated.\\
+Device & Functional blueprint, candidate angle table and analytic error budget provided. No component qualification, fabrication or measured matched-resource quantum advantage.\\\bottomrule
+\end{tabular}\caption{R05 final scope audit. Earlier scope-specific results are retained.}\end{table}
+The unrestricted original goal is not a theorem of universal zero damage: the exact counterexamples and dose lower bounds forbid such a statement. The constructive design and inverse algorithms optimize restricted observable classes. Global positive engineering validation remains \textbf{NOT CLOSED}. The current research contains no claim of priority, experimental evidence or peer-review acceptance.
+
+\clearpage
+\section{R06: Sharp adaptive phase--loss information tradeoff}
+\begin{theorem}[Common complex tangent and attainable diagonal cost]\label{thm:r06joint}
+In the model of Theorem \ref{thm:r03qfi}, write $\ell=1-\eta$, $0<\eta<1$, and $A=\ell V>0$, with $V$ the mean number of sample traversals counted in photons at the nominal parameter. Every regular locally differentiable accessible measurement, including arbitrary collective and adaptive measurements, satisfies
+\begin{equation}\label{eq:r06trade} \frac{\eta\ell^2}{A}I_{\eta\eta}+\frac{\ell^2}{4\eta A}I_{\phi\phi}\le1.\end{equation}
+For any positive diagonal weight $W=\diag(w_\eta,w_\phi)$ and positive definite $I$,
+\begin{equation}\label{eq:r06cost} A\Tr(WI^{-1})\ge \ell^2\left(\sqrt{w_\eta\eta}+\sqrt{w_\phi/(4\eta)}\right)^2.\end{equation}
+For every positive nominal expected dose budget and positive weights, equality in the cost is attainable with one sample query, a flagged random mixture of number states, two-mode squeezed vacuum and vacuum, and nominal-point measurements, when no hard peak Fock cutoff, reference-energy or measurement-work restriction is imposed. Pure phase-only endpoint saturation is a limit. This statement concerns local Fisher information, not globally unbiased estimation or finite-sample uniform accuracy.
+\end{theorem}
+\begin{proof}
+At the nominal point choose a single environment phase gauge with derivative $\partial_\phi\theta=-\eta/\ell$ and $\partial_\eta\theta=0$ there. For the unit output mode vector $v=(\sqrt\eta e^{i\phi},\sqrt\ell e^{i\theta})$, both derivatives are orthogonal to $v$, and $\partial_\phi v=2i\eta\partial_\eta v$. Differentiating every symmetric tensor power gives $\partial_\phi W=2i\eta\partial_\eta W$ and $W^\dagger\partial_\eta W=0$ on the finite-mean quadratic-form domain. The strong local derivative on each finite-mean input follows by dominated convergence as in Theorem \ref{thm:r03qfi}. In the finite product of common purified controls and sample isometries, differentiation inserts one derivative at a time; strong continuity of the bounded other factors suffices for the product rule. Thus for the final purification $\Psi$,
+\[
+ \partial_\phi\Psi=2i\eta\partial_\eta\Psi,\quad
+ \langle\Psi,\partial_\eta\Psi\rangle=0,\quad
+ 4\|\partial_\eta\Psi\|^2=V/(\eta\ell).
+\]
+The last identity uses the vanishing cross terms between different query insertions. Let $e=\partial_\eta\Psi/\|\partial_\eta\Psi\|$, and lift a POVM $M_y$ on the accessible system by identity on all environments. With $p_y=\langle\Psi,M_y\Psi\rangle$ and $b_y=\langle\Psi,M_y e\rangle$, the two normalized derivative squares sum to $|b_y|^2$. In detail, $\partial_\eta p_y=2\|\partial_\eta\Psi\|\operatorname{Re}b_y$ and $\partial_\phi p_y=-4\eta\|\partial_\eta\Psi\|\operatorname{Im}b_y$. Positivity gives $|b_y|^2\le p_y\langle e,M_y e\rangle$. Sum over positive-probability outcomes (or integrate with respect to a dominating measure); regular local zero-probability outcomes are handled by the same score inequality. Completeness proves (\ref{eq:r06trade}). The argument uses one common purification, rather than incompatible separately optimized scalar gauges. It applies to the independent-loss model only.
+
+Set $c_1=\eta\ell^2$, $c_2=\ell^2/(4\eta)$ and $x_i=c_i I_{ii}/A$. For positive $I$, Schur complements give $(I^{-1})_{ii}\ge1/I_{ii}$. Therefore $A\Tr(WI^{-1})\ge\sum_i w_ic_i/x_i\ge(\sum_i\sqrt{w_ic_i})^2$ by Cauchy--Schwarz and $x_1+x_2\le1$. Equality requires zero cross information, and $x_i=\sqrt{w_ic_i}/\sum_j\sqrt{w_jc_j}$.
+
+To construct the equality point use the two-mode squeezed vacuum with mean signal occupation $U>0$, namely
+\[
+ |\psi\rangle=\sqrt{1-r}\sum_{n\ge0}r^{n/2}|n\rangle_R|n\rangle_S,
+ \qquad r=U/(1+U).
+\]
+After one sample query the accessible state is block diagonal in the measured number difference $l=n_R-n_S$ (lost photons). The probability of $l$ is geometric with mean $\mu=\ell U$. This block label is obtainable from the retained modes, not from an inaccessible bath. Conditioned on $l$, the normalized state has probabilities for $m=n_S$ proportional to $\binom{m+l}{l}(1-z)^{l+1}z^m$, $z=r\eta$, and amplitudes with phase $e^{im\phi}$. The generating function $(1-z)^{-l-1}$ gives conditional variance $(l+1)z/(1-z)^2$. The count Fisher information for $\eta$ is $U/[\ell(1+\ell U)]$, by differentiating the geometric law. In each block the projected phase tangent is $i(m-\mathbb E[m|l])|\psi_l\rangle$; the projected attenuation tangent is the same real vector divided by $2\eta$. Measuring the two nominal superpositions of the state and the unit imaginary tangent with equal magnitude realizes the phase FI $4\operatorname{Var}(m|l)$ and zero conditional attenuation FI. Split the orthogonal complement equally between the two outcomes to keep regular positive probabilities. The loss-count score and conditional score have zero cross expectation. Hence an explicit diagonal information matrix is
+\begin{equation}\label{eq:r06tmsv} I_{\eta\eta}=\frac{U}{\ell(1+\ell U)},\qquad
+ I_{\phi\phi}=\frac{4\eta U(1+U)}{1+\ell U},\qquad I_{\eta\phi}=0.
+\end{equation}
+Its dose is $\ell U$, and its normalized phase fraction $g(U)=\ell(1+U)/(1+\ell U)$ and loss fraction $\eta/(1+\ell U)$ sum to one exactly. The phase fraction increases to one. This measurement presupposes a nominal phase and coherent number-sector measurement resource; neither is free in a laboratory resource ledger.
+
+A Fock state of integer number $n$ with number counting has normalized loss fraction one and phase fraction zero. Choose finite $U$ so that $g(U)\ge x_2$, and set the intended TMSV dose fraction $b=x_2/g(U)$. Given nominal total dose $A$, increase $U,n$ if necessary so that $U,n\ge A/\ell$; recompute $b$ using the final $U$. Select TMSV with probability $bA/(\ell U)$ and Fock with probability $(1-b)A/(\ell n)$, vacuum otherwise. These probabilities sum to at most one. The classical preparation flag is retained and probabilities are fixed at the nominal point (not functions of the unknown parameter during measurement). Dose and FI are linear in this flagged mixture; the normalized FI fractions are exactly $x_1,x_2$. The weighted optimum is attained. The local score estimator at the nominal point has covariance $I^{-1}$ and derivative of its mean equal to identity, when scores are square-integrable. This is not a guarantee that rare high-energy trials give a useful global confidence region. For the phase-only endpoint take $U\to\infty$ with reduced preparation probability. All constructions use ideal lossless reference and receiver modes and arbitrary nominal-point POVMs.
+\end{proof}
+For example, $\eta=3/5$, $w_\eta=w_\phi=1$, $A=1$, take $U=n=3$ and flagged probabilities $25/48$, $5/16$, $1/6$ for TMSV, Fock and vacuum. Exact arithmetic gives $I_{\eta\eta}=125/22$, $I_{\phi\phi}=75/11$, and $A\Tr I^{-1}=121/375$. The finite example saturates the cost and (\ref{eq:r06trade}). TMSV uses a lossless reference with mean occupation $U$ when selected; the average incident sample occupation is $5/2$, not one. No total source-power claim follows. The accompanying exact rational sum verifies the geometric moment including its analytic tail. A two-query Fock-space vector diagnostic with an arbitrary intervening common unitary gives tangent relation residual $6.081\times10^{-16}$ or less. Previous fixed-number phase--loss results \cite{Crowley,Dorner} and Gaussian-probe studies \cite{Oh2017} concern related resource assumptions; no priority claim is made here. R04's stronger iid-qubit restriction is retained, not contradicted.
+
+\section{R06: Convergence of Fock-capped adaptive optimization}
+\begin{theorem}[Finite-horizon expected-exposure cutoff]\label{thm:r06cutoff}
+For finitely many hypotheses of the R05 memoryless bosonic channel, finite $N$, and each original pre-query mean sample occupation bounded by $M_j<\infty$ uniformly over hypotheses, every strategy has a Fock-capped approximation with per-slot caps $K_j$, such that every bounded terminal event probability (including a mathematically retained loss-history flag) differs by at most $\epsilon$, and total expected sample exposure and total expected absorption each increase by at most $\epsilon$. The caps depend only on $M_j,N,\epsilon$, not on the strategy. This provides convergence of bounded linear terminal-reward suprema under strictly positive upper exposure and absorption budgets, when a zero-input abort strategy is allowed and no additional exact terminal equalities are imposed.
+\end{theorem}
+\begin{proof}
+Define a common cutoff intervention just before query $j$: project onto occupations at most $K_j$; on the complementary event set an abort flag, replace the sample input by vacuum, and send vacuum at all remaining slots. Retain the flag in the controller; keep the abort flag and any discarded register in a common dilation. On a normalized purified original input the tail probability $p_j\le M_j/(K_j+1)$ by the number expectation. The overlap of the original state (with initialized ancillary flags) with the cutoff dilation is $1-p_j$: the low sector is unchanged and high-sector flag is orthogonal. Thus the trace distance is at most $\sqrt{2p_j-p_j^2}\le\sqrt{2M_j/(K_j+1)}=d_j$. The same estimate holds for subsequent event statistics by contraction, including past and future environment labels if retained for analysis only.
+
+Compare hybrids by inserting the cutoffs in reverse time order $N,N-1,\ldots,1$. At insertion $j$ the pre-query state is still original, because earlier slots have not changed. The contribution to exposure at $j$ can only decrease: projection commutes with number and the high sector is replaced by vacuum. Its mean absorbed count also cannot increase, since it equals $\ell_i$ times the occupation. Earlier contributions are unchanged. Each later slot is already capped, so its expectation of occupation or absorbed count (both bounded by $K_k$) differs by at most $K_kd_j$ under trace distance contraction. This is why naive uniform trace-distance convergence alone is insufficient for unbounded energy observables. Telescoping, event errors are at most $\sum_jd_j$, and cost increases at most $\sum_jd_j\sum_{k>j}K_k$.
+
+Construct $K_j$ backwards using $\delta_j=\epsilon/[N(1+\sum_{k>j}K_k)]$ and choose a nonnegative integer $K_j$ with $K_j+1\ge2M_j/\delta_j^2$. Then both sums are bounded by $\epsilon$. The R05 finite Gram theorem extends verbatim to unequal slot caps; alternatively use the common maximum. For strictly positive upper budgets $B_i$ (total mean exposure and/or absorption with finite occupation bounds), let $B_{\min}>0$ be their minimum. Randomize the capped approximation with the all-vacuum strategy, using capped-strategy weight $B_{\min}/(B_{\min}+\epsilon)$. All budgets hold, and bounded terminal event errors increase by at most $\epsilon/(B_{\min}+\epsilon)$. For absorption-only budgets all relevant hypotheses must have strictly positive loss to infer uniform $M_j$, or supply separate mean exposure bounds. Since capped strategies are a subset of original strategies, the resulting uniform approximation gives convergence of suprema of bounded terminal rewards as the cap tends to infinity. In particular the optimum binary error under positive mean budgets is approached by finite programs. This is not a convergence assertion for arbitrary exact zero-error constraints; an error slack or separate proof is needed. Nor does it give cost convergence for an infinite horizon or memoryful uncontrolled environment.
+\end{proof}
+For $N=2$, $M_1=M_2=1$, $\epsilon=1/10$, the conservative integer caps are $(511999999,799)$. Exact rational checks give cumulative terminal-distance upper bound $801/16000$ and possible cost increase $799/16000$. These huge caps demonstrate existence, not computational efficiency. No corresponding high-dimensional SDP has been run. The result closes the specified finite-horizon expected-only limit; the fixed-cap strategy realization theorem remains R05.
+
+\section{R06: Finite-resolution exterior inverse and certified acquisition}
+\begin{theorem}[Finite-mode separation on an identifiable compact class]\label{thm:r06compact}
+Let $(\mathcal C,d)$ be a compact object class and let $T_c$ be its passive exterior coherent scattering map between separable incident and outgoing optical mode Hilbert spaces. Assume the complex matrix elements of $T_c$ in known countable complete orthonormal mode systems are continuous in $c$, and the full exterior map is injective on $\mathcal C$. For each desired metric resolution $r>0$ there is a finite list of accessible mode-pair coefficients and a positive quadrature separation $g$ such that every pair $d(c,c')\ge r$ differs by at least $g$ in some real or imaginary coefficient on this list. A bounded-noise minimum-discrepancy reconstruction then has error less than $r$ whenever the measured quadrature error is less than $g/2$.
+\end{theorem}
+\begin{proof}
+Complete mode systems separate bounded operators: equality of all coefficients implies equality on dense finite linear combinations and then by continuity on the Hilbert spaces. For each pair in the compact set $\{(c,c'):d(c,c')\ge r\}$, some real or imaginary difference is nonzero by injectivity. Choose a strict positive threshold below its magnitude; continuity gives an open neighborhood on which that threshold holds. A finite subcover gives a finite coefficient list and minimum positive threshold $g$. If the pair set is empty the resolution is automatic. Minimize the maximum quadrature discrepancy over the compact class, where existence follows from continuity. The true object has discrepancy bounded by the noise, so any minimizer differs from it in these quadratures by at most twice the noise. The separation proves the error bound. For a finite dictionary use all pairwise separations directly; a finite cover of pairs can also be built by a greedy selection with certified coefficient enclosures. This theorem requires injectivity and calibrated accessible modes; it does not manufacture either for a shielded or nonidentifiable class.
+\end{proof}
+Full-wave exterior inverse Maxwell uniqueness and conditional stability for specified penetrable isotropic media with full complex data are established in the inverse-scattering literature, including \cite{ColtonKress,MaxwellStability}. The theorem applies to compact subclasses on which those assumptions and mode continuity actually hold, without a small-contrast Born assumption. It converts full-data injectivity to finite-resolution, finite-mode recovery, not an explicit universal stability constant or an algorithm of certified forward Maxwell solution on every admissible shape. A passive finite-aperture collection map need not be injective even when full exterior data are. The opaque-interior and finite-data obstructions in earlier sections still apply.
+
+\paragraph{Physical quadrature acquisition.} Interfere a balanced single-photon superposition of a known normalized incident mode and a bypass reference with the selected outgoing mode. Calibrated reference phase $\alpha$ and ideal balanced receiver give $p_\pm=|1\pm e^{-i\alpha}t|^2/4$, where $t=\langle u,T_c v\rangle$ and $|t|\le1$ by passivity. All other events have probability $(1-|t|^2)/2$, including scattering into uncollected modes; those events must not be identified with absorption. Recording $X=1,-1,0$ for the two ports and other events gives $\mathbb E X=\operatorname{Re}(e^{-i\alpha}t)$. Two phases $0,\pi/2$ give both quadratures. Under independent repetitions, Hoeffding's inequality for $X\in[-1,1]$ and a union bound show that $m$ shots per quadrature, $L$ complex coefficients, give
+\[
+ \Pr(\|\widehat T-T\|_{\rm quad,max}\ge a)\le4L\exp(-ma^2/2).
+\]
+Choosing $a<g/2$ and $m\ge (2/a^2)\log(4L/\alpha_0)$ ensures resolution failure probability at most $\alpha_0$. The total launches are $2Lm$ and mean sample incident occupation is $Lm$; sample absorption is at most this occupation in a passive one-traversal channel, and may be much smaller. This is a finite acquisition upper bound, not an optimal dose claim. Forward-model discrepancy and apparatus systematic error must be added to the noise before applying the separation. There is no guaranteed positive $g$ uniformly over unrestricted materials. In the independent normalized-channel synthetic dictionary of 64 lattice points, three real amplitude values encode coordinates $0,1,2,3$ via $(2+q)/8$, separation $1/8$, $a=1/24$, and $m=8168$ give failure probability below $0.01$; one seeded reconstruction recovers $(2,2,1)$. This is a test of the statistical inverse algorithm, not an electromagnetic scattering simulation of that lattice.
+
+\section{R06: Sequential image acquisition and explicit receiver faults}
+The R05 robust single-photon ring remains the optical core. For a separate illustrative acceptance specification, require at every active shot, conditional on the acquisition history, good-herald probability at least $1-b$, with $b=10^{-4}$; expected incident photon number on bad-herald events at most $B_b=2\,10^{-4}$ (unconditional over that shot); and additional receiver fault probability at most $f_d=10^{-5}$. The bad-herald category includes vacuum, multiple photons or other unqualified source events, and its photon count must be bounded independently of its event probability. Receiver faults here change the decision only, not the optical exposure. For a good herald, use R05's $S>0.50249$, $P_{\rm abs}<0.015434$, false declaration $<1.124\,10^{-6}$. The selected targets are not measured. Require these bounds also after previous illuminations, or stop when sample change invalidates them. Then per active shot the conservative opaque declaration lower bound, clear false declaration upper bound and expected opaque sample count upper bound are respectively
+\[\begin{aligned}
+ s&=(1-b)0.50249-f_d=0.502429751,\\
+ f&=1.124\,10^{-6}+b+f_d=0.000111124,\\
+ a&=0.015434+B_b=0.015634.
+\end{aligned}\]
+The first bound uses the good-branch no-absorption declaration as a subset of all declarations; the last uses sample passivity and no replenishment. In particular the reconstruction does not certify absence of absorption in earlier shots.
+\begin{theorem}[Threshold scan and early-stop dose]\label{thm:r06scan}
+At each of $P$ independently addressable binary pixels, declare opaque on the $k$th registration and otherwise clear after at most $R$ active shots. If the above per-shot bounds hold conditionally on all active histories (no independence assumption for these bounds), the pixel false and miss probabilities are bounded by $\Pr(\mathrm{Bin}(R,f)\ge k)$ and $\Pr(\mathrm{Bin}(R,s)<k)$. The probability of any wrong pixel is at most $P$ times their maximum. For an opaque pixel,
+\[
+ \mathbb E A_{\rm pix}\le a\sum_{j=0}^{R-1}\Pr(\mathrm{Bin}(j,s)<k)\le ak/s.
+\]
+\end{theorem}
+\begin{proof}
+Success indicators may be generated from independent uniform innovations by thresholding at their history-dependent conditional success probabilities (with other randomness sampled conditionally). Until stopping, the opaque successes dominate Bernoulli$(s)$ innovations, and clear successes are dominated by Bernoulli$(f)$ innovations. Extend the sequence with fictitious Bernoulli innovations after stopping. Threshold-crossing comparisons give both binomial tails and the probability of remaining active at shot $j+1$. Conditional expectation bounds the absorbed count at an active shot by $a$; sum these bounds times the probabilities of remaining active. The untruncated independent negative-binomial time to $k$ successes has expectation $k/s$ by summing $k$ geometric waiting times. A union bound does not require independent pixels. This theorem does require the stated uniform conditional instrument bounds and calibrated spatial addressing. It does not address diffraction, pixel crosstalk, or unknown changes to the object class during the scan.
+\end{proof}
+For $P=4096$ and target frame failure $0.01$, exact rational enumeration of all $R<28$ and thresholds $1\le k\le R$ excludes feasibility under the separate per-pixel budget $0.01/P$ for these binomial bounds. At $R=28,k=3$, the false and miss upper bounds are $4.487\,10^{-9}$ and $1.348\,10^{-6}$, respectively; the union bound is below $0.005522$. The expected opaque shots and absorbed photons are bounded by $5.9710$ and $0.093351$, respectively. At 780 nm, mean absorbed optical energy per opaque pixel is less than $2.378\,10^{-20}$ J (monochromatic count ledger). The total worst-case ring dwell time at 3 m vacuum optical path and 96 passes is $4096\times28\times96\times3/c<0.11018$ s; source waiting, detector dead time, stage motion, settling and readout latency are excluded. This is not a measured frame rate. A synthetic endpoint-instrument simulation with seed 20261212 reconstructed all 4096 pixels, using 95121 shots, with 87 absorbed photons among 888 opaque pixels. Its realized mean $87/888$ is above the expectation upper bound, which is permissible for a random sample; the bound is not a pathwise dose cap. No physical optical fields or experimental events are inferred from this simulation.
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{r06_scan.pdf}\caption{Synthetic sequential acquisition test. The actual sample damage function is not represented by the displayed absorbed-photon count.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{blueprint_r06.pdf}\caption{Acquisition-control and resource-ledger supplement to the R05 optical layout. Nominal engineering interface only; no calibrated component or fabricated controller is claimed.}\end{figure}
+
+\section{R06: Final scope audit and reproduction}
+R06 proves the adaptive local phase--loss FI tradeoff and exact positive-diagonal-cost attainment under expected nominal dose only, and the finite-horizon expected-resource cutoff convergence of bounded terminal rewards. It supplies a finite-resolution exterior acquisition theorem on identifiable compact classes and a certified threshold-scan design. Real arbitrary-shape strongly scattering Maxwell forward and inverse certificates with actual aperture, material dispersion and calibrated dose are not supplied. The conditional material-specific damage effects of R05 cannot be inferred from absorption alone. Non-Markovian sample channels, hard peak-resource joint optimum, full controller energy, detector/optics qualification and system-wide matched-resource advantage remain outside these results. Universal zero-damage reconstruction of arbitrary objects is ruled out by the prior counterexamples, not established by relaxing definitions.
+
+All 45 original R05 hash entries passed; R02--R04 replays and R05 verification passed in a separate scratch copy. R06 exact rational calculations verify the geometric FI moment and equality construction, cutoff integers and scan tails. The finite-dimensional tangent calculation, sampling and synthetic reconstruction are ordinary local floating-point diagnostics. No external solver, GitHub Actions, repository mutation, Deepnote, paid resources or physical experiment were used. The new design tolerances, conditional risks and geometry are selected engineering inputs. The new proof text is cumulative, and all earlier witnesses and logs remain. Gaussian remains an applicable TMSV representation and statistical noise tool; $T^3$ is retained as the earlier periodic Maxwell domain, M\"obius as the path symmetry, and solid torus as the loop topology. No forced topological identification is used to bypass the physical limitations. The unrestricted overall engineering objective remains \textbf{NOT CLOSED}.
+
+\input{r07_appendix.tex}
+
+\clearpage
+\begingroup\small
+\begin{thebibliography}{30}
+\setlength{\itemsep}{1pt}
+\bibitem{EV} A. C. Elitzur and L. Vaidman, Quantum mechanical interaction-free measurements, \emph{Found. Phys.} \textbf{23}, 987--997 (1993). \href{https://doi.org/10.1007/BF00736012}{doi:10.1007/BF00736012}.
+\bibitem{Kwiat} P. G. Kwiat et al., High-efficiency quantum interrogation measurements via the quantum Zeno effect, \emph{Phys. Rev. Lett.} \textbf{83}, 4725 (1999). \href{https://doi.org/10.1103/PhysRevLett.83.4725}{doi:10.1103/PhysRevLett.83.4725}.
+\bibitem{White} A. G. White, J. R. Mitchell, O. Nairz and P. G. Kwiat, Interaction-free imaging, \emph{Phys. Rev. A} \textbf{58}, 605 (1998). \href{https://doi.org/10.1103/PhysRevA.58.605}{doi:10.1103/PhysRevA.58.605}.
+\bibitem{Jang} J.-S. Jang, Optical interaction-free measurement of semitransparent objects, \emph{Phys. Rev. A} \textbf{59}, 2322 (1999). \href{https://doi.org/10.1103/PhysRevA.59.2322}{doi:10.1103/PhysRevA.59.2322}.
+\bibitem{MM} G. Mitchison and S. Massar, Absorption-free discrimination between semitransparent objects, \emph{Phys. Rev. A} \textbf{63}, 032105 (2001). \href{https://doi.org/10.1103/PhysRevA.63.032105}{doi:10.1103/PhysRevA.63.032105}.
+\bibitem{MMP} S. Massar, G. Mitchison and S. Pironio, Minimal absorption measurements, \emph{Phys. Rev. A} \textbf{64}, 062303 (2001). \href{https://doi.org/10.1103/PhysRevA.64.062303}{doi:10.1103/PhysRevA.64.062303}.
+\bibitem{Misra} B. Misra and E. C. G. Sudarshan, The Zeno's paradox in quantum theory, \emph{J. Math. Phys.} \textbf{18}, 756 (1977). \href{https://doi.org/10.1063/1.523304}{doi:10.1063/1.523304}.
+\bibitem{BC} S. L. Braunstein and C. M. Caves, Statistical distance and the geometry of quantum states, \emph{Phys. Rev. Lett.} \textbf{72}, 3439 (1994). \href{https://doi.org/10.1103/PhysRevLett.72.3439}{doi:10.1103/PhysRevLett.72.3439}.
+\bibitem{Dorner} R. Demkowicz-Dobrza\'nski et al., Quantum phase estimation with lossy interferometers, \emph{Phys. Rev. A} \textbf{80}, 013825 (2009). \href{https://doi.org/10.1103/PhysRevA.80.013825}{doi:10.1103/PhysRevA.80.013825}.
+\bibitem{DDKG} R. Demkowicz-Dobrza\'nski, J. Ko\l ody\'nski and M. Gut\u{a}, The elusive Heisenberg limit in quantum-enhanced metrology, \emph{Nat. Commun.} \textbf{3}, 1063 (2012). \href{https://doi.org/10.1038/ncomms2067}{doi:10.1038/ncomms2067}.
+\bibitem{MMP02} G. Mitchison, S. Massar and S. Pironio, Minimum number of photons needed to distinguish two transparencies, \emph{Phys. Rev. A} \textbf{65}, 022110 (2002). \href{https://doi.org/10.1103/PhysRevA.65.022110}{doi:10.1103/PhysRevA.65.022110}.
+\bibitem{Wild} C. F. Wildfeuer, Counterfactual quantum sensing: What interaction-free measurement can and cannot buy, \emph{Phys. Rev. A} \textbf{114}, 052437 (20 November 2026). \href{https://doi.org/10.1103/k4w9-8xwk}{doi:10.1103/k4w9-8xwk}.
+\bibitem{HW} M. Hasen\"ohrl and M. M. Wolf, ``Interaction-Free'' Channel Discrimination, \emph{Ann. Henri Poincar\'e} \textbf{23}, 3331--3390 (2022). \href{https://doi.org/10.1007/s00023-022-01175-z}{doi:10.1007/s00023-022-01175-z}.
+\bibitem{ColtonKress} D. Colton and R. Kress, \emph{Inverse Acoustic and Electromagnetic Scattering Theory}, 4th ed., Springer (2019). \href{https://doi.org/10.1007/978-3-030-30351-8}{doi:10.1007/978-3-030-30351-8}.
+\bibitem{Novotny} L. Novotny and B. Hecht, \emph{Principles of Nano-Optics}, 2nd ed., Cambridge University Press (2012).
+\bibitem{Hahner} P. H\"ahner, A uniqueness theorem for a transmission problem in inverse electromagnetic scattering, \emph{Inverse Problems} \textbf{9} (1993). \href{https://doi.org/10.1088/0266-5611/9/6/005}{doi:10.1088/0266-5611/9/6/005}.
+\bibitem{Stobinska} M. Stobi\'nska, G. Alber and G. Leuchs, Perfect excitation of a matter qubit by a single photon in free space, \emph{Europhys. Lett.} \textbf{86}, 14007 (2009). \href{https://doi.org/10.1209/0295-5075/86/14007}{doi:10.1209/0295-5075/86/14007}.
+\bibitem{GillMassar} R. D. Gill and S. Massar, State estimation for large ensembles, \emph{Phys. Rev. A} \textbf{61}, 042312 (2000). \href{https://doi.org/10.1103/PhysRevA.61.042312}{doi:10.1103/PhysRevA.61.042312}.
+\bibitem{Crowley} P. J. D. Crowley, A. Datta, M. Barbieri and I. A. Walmsley, Tradeoff in simultaneous quantum-limited phase and loss estimation in interferometry, \emph{Phys. Rev. A} \textbf{89}, 023845 (2014). \href{https://doi.org/10.1103/PhysRevA.89.023845}{doi:10.1103/PhysRevA.89.023845}.
+\bibitem{GW} G. Gutoski and J. Watrous, Toward a general theory of quantum games, \emph{Proc. 39th ACM STOC}, 565--574 (2007). \href{https://arxiv.org/abs/quant-ph/0611234}{arXiv:quant-ph/0611234}.
+\bibitem{CDP} G. Chiribella, G. M. D'Ariano and P. Perinotti, Theoretical framework for quantum networks, \emph{Phys. Rev. A} \textbf{80}, 022339 (2009). \href{https://doi.org/10.1103/PhysRevA.80.022339}{doi:10.1103/PhysRevA.80.022339}.
+\bibitem{MaxwellStability} F. Weidling and T. Hohage, Variational source conditions and stability estimates for inverse electromagnetic medium scattering problems, \emph{Inverse Problems and Imaging} \textbf{11}, 203--220 (2017). \href{https://doi.org/10.3934/ipi.2017010}{doi:10.3934/ipi.2017010}.
+\bibitem{Oh2017} C. Oh, S.-Y. Lee, H. Nha and H. Jeong, Practical resources and measurements for lossy optical quantum metrology, \emph{Phys. Rev. A} \textbf{96}, 062304 (2017). \href{https://doi.org/10.1103/PhysRevA.96.062304}{doi:10.1103/PhysRevA.96.062304}.
+\bibitem{Kuang} Z. Kuang, L. Zhang and O. D. Miller, Maximal single-frequency electromagnetic response, \emph{Optica} \textbf{7}, 1746--1757 (2020). \href{https://arxiv.org/abs/2002.00521}{arXiv:2002.00521}.
+\bibitem{Pollock} F. A. Pollock et al., Non-Markovian quantum processes: Complete framework and efficient characterization, \emph{Phys. Rev. A} \textbf{97}, 012127 (2018). \href{https://doi.org/10.1103/PhysRevA.97.012127}{doi:10.1103/PhysRevA.97.012127}.
+\bibitem{Taranto} P. Taranto, F. A. Pollock and K. Modi, Non-Markovian memory strength bounds quantum process recoverability, \emph{npj Quantum Inf.} \textbf{7}, 149 (2021). \href{https://doi.org/10.1038/s41534-021-00481-4}{doi:10.1038/s41534-021-00481-4}.
+\end{thebibliography}\endgroup
+\end{document}

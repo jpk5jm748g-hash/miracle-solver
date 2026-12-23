@@ -1,0 +1,147 @@
+% ========================= R11 cumulative extension =============================
+\clearpage
+\section{Exact noisy Bell-swap composition, Gaussian phase covariance, and conditional finite-distance certification}
+\label{sec:r11}
+\noindent\textbf{Status and purpose.} The R09--R10 exact dark-state solution removes occupation of a \emph{lossy intermediate optical mode}, and the R10 code controls independent flagged erasures under ideal decoding. Neither result controls an uncorrected Pauli-frame fault in a later Bell swap. R11 closes the corresponding \emph{algebraic and quantitative} transfer problem: explicitly compose noisy Bell links, use the four-tool Gaussian--$\T^3$--solid-torus--M\"obius operations to supply the model parameters, and derive a certified \emph{conditional} output-fidelity bound, while separately stating the remaining actual-hardware obligations. The Bell-label convolution identity is standard stabilizer algebra; our new contribution at this research stage is its exact connection to the cumulative optical, pilot, and conditional code-resource ledgers, not a claim of discovering Bell swapping itself.
+
+\subsection{Gate-level Bell-label theorem and exact Fourier composition}
+Write $G=\mathbb F_2^2$, define $P_{ab}=X^aZ^b$ and $\ket{\beta_{ab}}=(I\otimes P_{ab})\ket{\Phi^+}$ with $\ket{\Phi^+}=(\ket{00}+\ket{11})/\sqrt2$. We identify the Pauli labels modulo their physically irrelevant global phases. A Bell-diagonal elementary pair is $\rho_j=\sum_{u\in G}p_j(u)\ket{\beta_u}\!\bra{\beta_u}$, and a successfully heralded Bell operation may introduce a known-distribution, corrected residual Pauli label $r_j(u)$.
+
+\begin{theorem}[Noisy entanglement swapping is an XOR convolution]\label{thm:r11xor}
+Condition on successful heralds and Bell measurements, including the recorded Bell-outcome feed-forward. For \emph{independent} Bell-diagonal input labels and independent residual Pauli labels of each swap, the final Bell-label distribution over a chain with $N$ elementary links and $N-1$ swaps is
+\begin{equation}\label{eq:r11conv}
+ p_{\rm end}=p_1*\cdots*p_N*r_1*\cdots*r_{N-1},\qquad (p*q)(u)=\sum_{v\in G}p(v)q(u\oplus v).
+\end{equation}
+If $\widehat p(s)=\sum_{u\in G}(-1)^{s\cdot u}p(u)$ denotes its two-bit Walsh--Fourier transform, then
+\begin{equation}\label{eq:r11fourier}
+ \boxed{F_{\Phi^+}=p_{\rm end}(00)=\frac14\sum_{s\in G}\prod_{j=1}^{N}\widehat p_j(s)\prod_{j=1}^{N-1}\widehat r_j(s).}
+\end{equation}
+This is the \emph{exact} accepted-state Bell fidelity in the stated Pauli-diagonal model, not a replacement for a security proof or unconditional transmission probability.
+\end{theorem}
+\begin{proof}
+Project the middle qubits of $\ket{\beta_u}_{AB}\otimes\ket{\beta_v}_{CD}$ onto any observed Bell result $m$. Contracting the four-qubit amplitudes and applying the standard Pauli correction on $D$ gives $\ket{\beta_{u\oplus v}}_{AD}$ up to global phase, with probability $1/4$ for each $m$. The same transformation for the residual operation label $w$ gives $u\oplus v\oplus w$. Independence therefore gives convolution after summing over all input labels. For any functions $p,q$ on $G$, expand $\widehat{p*q}(s)$, substitute $u=v\oplus z$, and factor the sum to obtain $\widehat{p*q}(s)=\widehat p(s)\widehat q(s)$. The two-bit Walsh transform is its own inverse up to division by $4$; evaluating at label $00$ proves Eq.~\eqref{eq:r11fourier}. In the included code, all 64 choices of two input Bell labels and four Bell-measurement results are checked directly with a four-qubit state vector, including the outcome correction.
+\end{proof}
+
+\begin{corollary}[Exact accumulation of a fixed nonzero Pauli fault]\label{cor:r11floor}
+Suppose all $J=2N-1$ elementary-link/swap slots have the independent isotropic Bell-label distribution $(1-p,p/3,p/3,p/3)$ with $0<p<3/4$. Put $t=1-4p/3$. Then
+\begin{equation}\label{eq:r11iso}
+ \boxed{F_{\rm end}=\frac{1+3t^{J}}4\ \longrightarrow\ \frac14\quad(N\to\infty).}
+\end{equation}
+In particular, for a desired $F_* > 1/4$, a necessary condition within this homogeneous, otherwise perfect model is
+\begin{equation}\label{eq:r11necessary}
+ p\le \frac34\left[1-\left(\frac{4F_*-1}{3}\right)^{1/J}\right].
+\end{equation}
+A passive optical resonance alone cannot satisfy this condition for all $N$ with a fixed positive $p$.
+\end{corollary}
+\begin{proof}Each nontrivial Walsh character of the isotropic distribution equals $t$; insert in Eq.~\eqref{eq:r11fourier}. As $0<t<1$, the limit is $1/4$. Solving the exact equality for $p$ at $F_{\rm end}\ge F_*$ gives Eq.~\eqref{eq:r11necessary}.\end{proof}
+
+\subsection{Full-covariance Gaussian theorem and a correlated-noise counterexample}
+The R01/R08 Gaussian controller and $\T^3$ phase character provide a classical estimate of the \emph{accumulated} Bell phase. Write its residual $\Phi=\bm k^\top\bm\phi$, where $\bm k\in\{-1,0,1\}^J$ consists of signs fixed by the optical path and Bell classical feed-forward and $\bm\phi\sim\mathcal N(0,\Sigma)$ is an entire-network Gaussian residual. The R09 solid-torus bypass prevents middle-ring occupation only; the M\"obius permutation corrects its specified static differential rail phase, not an unknown cross-network stochastic $\Phi$.
+
+\begin{theorem}[Exact correlated Gaussian Bell visibility]\label{thm:r11gaussian}
+For independent postselected Bell pairs with no other fault, the Gaussian-averaged endpoint state has
+\begin{equation}\label{eq:r11cov}
+ \boxed{V=\bm k^\top\Sigma\bm k,\qquad F_{\Phi^+}^{\rm phase}=\frac{1+e^{-V/2}}2.}
+\end{equation}
+If $\lambda_{\max}(\Sigma)\le v/P$ with $P$ independent pilot observations per phase block, then
+\begin{equation}\label{eq:r11pilot}
+ V\le\frac{v\|\bm k\|_2^2}{P}\le\frac{Jv}{P},\qquad
+ 1-F_{\Phi^+}^{\rm phase}\le\frac{Jv}{4P}.
+\end{equation}
+The bound is uniform in $J$ \emph{only if the whole covariance matrix, not merely its diagonal elements}, obeys the displayed spectral condition.
+\end{theorem}
+\begin{proof}For an accumulated phase $\Phi$, the ideal final superposition is $(\ket{00}+e^{i\Phi}\ket{11})/\sqrt2$ up to a known Pauli correction. Its overlap with $\ket{\Phi^+}$ equals $(1+\cos\Phi)/2$. The characteristic function of a centered multivariate Gaussian gives $\E[e^{i\bm k^\top\bm\phi}]=e^{-\bm k^\top\Sigma\bm k/2}$. Rayleigh--Ritz bounds its variance by $\lambda_{\max}(\Sigma)\|\bm k\|_2^2$. Finally $1-e^{-x}\le x$ for $x\ge0$ gives the infidelity bound.\end{proof}
+
+\begin{remark}[Explicit correlated-noise obstruction]\label{rem:r11corr}
+For $\bm k=(1,\ldots,1)$ and perfectly shared Gaussian drift $\Sigma=(v/P)\bm1\bm1^\top$, each phase has the \emph{same} diagonal variance $v/P$ as an independent estimate, yet $V=J^2v/P$, not $Jv/P$. Therefore sitewise calibration variances alone are insufficient; the R05 full-covariance requirement cannot be omitted. If the actual signed $\bm k$ is orthogonal to $\bm1$, the common drift cancels, but that is a verifiable symmetry of a \emph{particular} circuit, not immunity to arbitrary correlated noise.
+\end{remark}
+
+\subsection{Exact anisotropic Pauli--Gaussian composition and code-resource certificate}
+Suppose a known herald has already produced a Bell pair in each elementary span, while each accepted link or swapping gadget has an independent random Pauli fault with probability $p$ and independent centered Gaussian phase with variance $v/P$. A Pauli twirl is a \emph{modelled physical operation}, not an automatic consequence of using a resonant ring. Gaussian averaging equals a phase-flip probability $p_Z=(1-e^{-v/(2P)})/2$; the Pauli and phase channels commute on their Pauli transfer eigenvalues. Applying Eq.~\eqref{eq:r11fourier} therefore yields the exact formula
+\begin{equation}\label{eq:r11mixexact}
+ \boxed{F_{\rm Bell}(J,p,v,P)=\frac{1+t^J+2t^J e^{-Jv/(2P)}}4,\quad t=1-4p/3.}
+\end{equation}
+The case $p=0$ has only phase noise and approaches $1/2$ at large $J$ with fixed positive $v/P$; the case $p>0$ approaches $1/4$. Neither limit implies photon survival or erasure recovery.
+
+\begin{theorem}[Constructive conditional finite-distance Bell-fidelity budget]\label{thm:r11budget}
+Let each of the $J=2N-1$ accepted memory/encoded-swap \emph{logical} blocks have input independent physical Pauli fault probability at most $p_0<1/10$. Assume an ideal $[[5,1,3]]$ encoder, perfect syndrome/recovery at each concatenation level, ideal encoded swapping other than the modelled Pauli faults, and Gaussian phase residuals \emph{independent of the Pauli fault indicators}. With $h$ concatenation levels,
+\begin{equation}\label{eq:r11logic}
+ p_h\le \frac{(10p_0)^{2^h}}{10}.
+\end{equation}
+If the entire phase covariance has spectral bound $\lambda_{\max}(\Sigma)\le v/P$, the postselected end-to-end Bell fidelity satisfies
+\begin{equation}\label{eq:r11fidelity}
+ \boxed{F_{\rm end}\ge 1-Jp_h-\frac{1-e^{-Jv/(2P)}}2\ \ge 1-Jp_h-\frac{Jv}{4P}.}
+\end{equation}
+For any desired $\epsilon\in(0,1)$ it is sufficient to choose integers $h,P$ such that
+\begin{equation}\label{eq:r11resource}
+ \boxed{J\frac{(10p_0)^{2^h}}{10}\le\frac\epsilon2,
+ \qquad P\ge \max\{1,\lceil Jv/(2\epsilon)\rceil\}.}
+\end{equation}
+These requirements address \emph{accepted-state fidelity}; the probability and timing of generating the required heralds are separately charged by R04/R10. They do not certify any actual noisy encoded gate.
+\end{theorem}
+\begin{proof}
+A distance-three five-qubit stabilizer code corrects any one qubit Pauli fault. With independent constituent faults of probability at most $x$, the probability of two or more faults is at most $\binom52x^2=10x^2$ by the union bound over unordered fault pairs. Perfect recovery and independent disjoint child blocks permit iteration, giving Eq.~\eqref{eq:r11logic} inductively. Across $J$ logical locations, the chance that at least one logical Pauli fault occurs is at most $Jp_h$ (this final union bound does not require independence between locations). Conditional on no such fault, the Gaussian-only endpoint fidelity is Eq.~\eqref{eq:r11cov}; independence of the Gaussian vector from the fault indicators ensures its conditional law is unchanged. Decompose the output state into no-fault and fault branches, use nonnegativity of overlap on the fault branch, and the union bound: $F_{\rm end}\ge(1-Jp_h)F_{\rm phase}\ge1-Jp_h-(1-F_{\rm phase})$. Inserting Eq.~\eqref{eq:r11pilot} gives Eq.~\eqref{eq:r11fidelity}; Eq.~\eqref{eq:r11resource} then yields $F_{\rm end}\ge1-\epsilon$.\end{proof}
+
+For a reproducible \emph{synthetic} audit, set $p_0=10^{-2}$ for faults \emph{conditional on a successful link herald}, $v=4\times10^{-4}\ \mathrm{rad}^2$ per logical location before pilot averaging, $\epsilon=10^{-3}$, and illustrative geometric segment length $\ell=25$ km. The latter does not assert that R10's five-qubit \emph{unheralded erasure} scheme meets its $1/2$ threshold at 25 km: R11 instead \emph{heralds} an elementary pair with nonunit probability before the Pauli audit. For a separate full-optical erasure-corrected implementation, use R10's shorter-span threshold and photon ledger.
+\begin{center}\small
+\begin{tabular}{r r r r r r}
+\toprule
+$L$ (km) & $J$ & $h$ & $5^h$ & $P$ per block & $F_{\rm end}$ lower bound\\
+\midrule
+200&15&2&25&3&0.9993502499\\
+1,000&79&3&125&16&0.9995064147\\
+10,000&799&3&125&160&0.9995000753\\
+1,000,000&79,999&3&125&16,000&0.9994202572\\
+\bottomrule
+\end{tabular}
+\end{center}
+Total phase-pilot samples equal $JP$: in the million-kilometre extrapolation $1,279,984,000$, not a negligible fixed overhead. The tabulated $5^h$ is \emph{per encoded logical carrier}; ancillary qubits, heralded multiplexing, classical latency, fault-tolerant circuit implementation and real device engineering are \emph{not} included. The row is a mathematical distance extrapolation, not a buildable terrestrial fiber network or experimental guarantee.
+
+\begin{corollary}[Conditional ideal asymptotic hashing yield]\label{cor:r11hash}
+Suppose, in addition to Theorem~\ref{thm:r11budget}, that the accepted end-to-end Bell-diagonal pairs are independently and identically distributed across completed rounds and that distillation uses ideal local quantum operations. If $F_{\rm end}\ge1-\epsilon$ with $0<\epsilon<3/4$, then the standard one-way hashing protocol \cite{hashing} has an asymptotic distillable-entanglement yield per \emph{accepted input Bell pair} bounded below by
+\begin{equation}\label{eq:r11hash}
+ \boxed{r_{\rm hash}\ge\max\bigl\{0,\ 1-h_2(\epsilon)-\epsilon\log_2 3\bigr\},}
+\end{equation}
+where $h_2(x)=-x\log_2x-(1-x)\log_2(1-x)$. For the four rows above the certified lower yields are respectively $0.991154$, $0.993084$, $0.993004$, and $0.992011$. These are \emph{not} secret bits per physical channel use, nor a composable finite-key statement; the low/variable heralding throughput and imperfect distillation gates must still be included.
+\end{corollary}
+\begin{proof}
+For any Bell probability vector with $p_{00}=1-e$, $0\le e\le\epsilon$, the entropy decomposition and concavity yield $H(p)\le h_2(e)+e\log_2 3$. The right-hand side is increasing for $0\le e\le3/4$, since its derivative equals $\log_2[3(1-e)/e]\ge0$. Thus $H(p)\le h_2(\epsilon)+\epsilon\log_2 3$. The standard one-way hashing protocol achieves asymptotic yield at least $\max\{0,1-H(p)\}$ for independently sampled Bell-diagonal pairs under ideal quantum processing. Substitution proves the bound.
+\end{proof}
+
+\begin{figure}[ht]\centering\includegraphics[width=.92\linewidth]{figures/r11_bell_noise_scaling.pdf}
+\caption{Exact unencoded Bell-diagonal Pauli--Gaussian decay versus the idealized conditional encoded/pilot resource certificate. The apparent recovery to above 99.9\% is \emph{only} within the assumptions of Theorem~\ref{thm:r11budget}; it does not mean physical noise is absent or that real gates have been validated.}\label{fig:r11scaling}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.84\linewidth]{figures/r11_resources.pdf}
+\caption{R11 per-location Gaussian pilot and encoded-carrier overhead. Total network pilot count is the product $JP$.}\label{fig:r11resources}\end{figure}
+
+\subsection{A general non-Pauli instrument certificate through diamond norm}
+Pauli twirling and independent errors can fail in hardware. The following separate estimate supplies an \emph{assumption-transparent} way to pass from arbitrary local Markovian noisy operations, including their measurement outcomes, to the actual accepted output, without modelling them as Pauli errors.
+\begin{theorem}[Postselection-aware diamond-norm transfer bound]\label{thm:r11diamond}
+Represent each of $J$ ideal adaptive quantum instruments (including all ancillas, Pauli frames and classical success registers) as a CPTP channel $\mathcal A_j$ and its implemented analogue as $\mathcal B_j$ on the same enlarged joint system. Assume the \emph{complete} worst-case diamond-norm bounds $\|\mathcal B_j-\mathcal A_j\|_\diamond\le d_j$ hold on the relevant system \emph{and any retained environment/memory}. Set $D=\sum_jd_j$. Suppose the ideal final success probability is at least $s>D>0$ and the ideal normalized accepted Bell fidelity is $F_{\rm id}$. Then the physical instrument success probability and conditional Bell fidelity satisfy
+\begin{equation}\label{eq:r11diamond}
+ \boxed{s_{\rm real}\ge s-D,\qquad F_{\rm real}\ge\max\{0,F_{\rm id}-D/s\}.}
+\end{equation}
+No Pauli or Gaussian distribution assumption is needed; the price is the explicit worst-case \emph{diamond} certificate for every instrument, including memory and measurement errors.
+\end{theorem}
+\begin{proof}
+The telescoping composition identity together with complete trace-norm contractivity of CPTP channels gives $\|\mathcal B_J\cdots\mathcal B_1-\mathcal A_J\cdots\mathcal A_1\|_\diamond\le D$. For any initial joint state, let $A,B\ge0$ be the \emph{subnormalized} ideal and actual final successful-flag states. Success projection, register discarding and classical feed-forward are completely positive trace-nonincreasing maps, so $\|A-B\|_1\le D$. Write $a=\operatorname{tr}A\ge s$, $b=\operatorname{tr}B$, and $|a-b|\le D$, implying $b\ge s-D>0$. Add and subtract $B/a$ to find
+\[\bigl\|A/a-B/b\bigr\|_1\le\|A-B\|_1/a+|a-b|/a\le 2D/s.\]
+For any Bell projector $\Pi$, the trace-zero Hermitian difference of the normalized states satisfies $|\operatorname{tr}[\Pi(A/a-B/b)]|\le\tfrac12\|A/a-B/b\|_1\le D/s$. The claims follow.\end{proof}
+
+For an illustrative $s=0.99$ and a total allowed \emph{additional} postselection-induced infidelity $10^{-3}$, a uniform instrument certificate would require
+\begin{equation}\label{eq:r11diamondrequired}
+ d_j\le\frac{0.99\times10^{-3}}{2N-1},\quad\text{e.g.}\quad d_j\le1.239\times10^{-6}\ (N=400).
+\end{equation}
+This is \emph{not} a measured trapped-ion diamond distance. The bound cannot be justified by substituting average gate fidelity for $d_j$, by ignoring a correlated retained environment, or by treating a Pauli model as a proof about arbitrary adversarial noise.
+
+\begin{figure}[ht]\centering\includegraphics[width=\linewidth]{figures/r11_architecture.pdf}
+\caption{Four-tool R11 end-to-end functional circuit including logical Bell measurements and verified Pauli-frame software. This is a proposed architecture, not a fabricated optical bench, foundry layout or measured device. The R10 visual appendix retains three separate AI-generated physical-looking concept illustrations.}\label{fig:r11arch}\end{figure}
+
+\subsection{Reproducibility, physical boundary and forward conclusion}
+In \texttt{source/r11\_bell\_noise.py} we directly contract four-qubit Bell measurement amplitudes and verify all 64 input/outcome combinations. A second independent algorithm computes exact two-bit Walsh products against repeated XOR convolution with randomized input distributions. Additional deterministic tests cover Gaussian positive-semidefinite covariance matrices, the correlated common-mode counterexample, the exact phase/Pauli expression and the integer-constrained R11 resource budget. The tested conditional formulas do not rely on rounding $99.99\%$ to $100\%$.
+
+Recent experimental benchmarks belong to \emph{different} systems and are not interchangeable material parameters: long-lived ion-memory experiments, the multiplexed ion--photon link and temporally multimode ion--ion entanglement report different fiber lengths, rates and fidelities \cite{longlived2026,multiplex2026,temporalmultimode2026}; a 2026 metropolitan-scale repeater has independently reported Bell-nonlocal correlations \cite{repeater2026}. None establishes the joint worst-case diamond bounds, device-specific optical port efficiencies or composable end-to-end key rate required here.
+
+\textbf{CLOSED (local mathematical obligations):} XOR Bell swapping and its finite-$N$ Fourier identity (Theorem~\ref{thm:r11xor}); the exact nonzero-Pauli-error distance limit (Corollary~\ref{cor:r11floor}); covariance-sensitive Gaussian Bell-phase fidelity (Theorem~\ref{thm:r11gaussian}); the explicitly conditional five-qubit-code/pilot fidelity certificate (Theorem~\ref{thm:r11budget}); and the postselection-aware diamond-norm transfer inequality (Theorem~\ref{thm:r11diamond}).
+
+\textbf{Uncertified physical implementation:} A calibrated physical gate error model with experimentally defensible diamond distances; complete fault-tolerant encoded swapping and repeated syndrome gadgets including measurement, leakage and correlated-memory errors; a physical ion--telecom interface with an end-to-end lower efficiency certificate; and genuine composable QKD key security. Exact real-device 100\% photon survival and literal finite-time transmission across an infinite physical distance are excluded by the R10 converse under positive loss and causality. The real-world performance claim must not be silently substituted for the proven ideal-model one.
+% ========================= end R11 =============================

@@ -1,0 +1,183 @@
+\section{Repeated noisy verification, atom--telecom heralding and finite-$T_2$ exact waiting laws}\label{sec:r07}
+
+\subsection{A common forward chain rather than disconnected geometrical labels}
+The preceding R01--R06 model isolates an exact two-rail transfer identity, a phase posterior on $\mathbb T^3$, a passive ring transfer function, a finite-distance repeater allocation, and an exactly enumerated single-fault ion-check circuit. The major missing connector is the probability distribution of \emph{photons that really herald an entangled memory} versus photons or detector events that falsely herald it, especially when a second elementary link has not yet succeeded. Here we establish three new exact results: a closed-form finite-$T_2$ geometric-waiting law; an explicit repeated-syndrome upper bound for physically noisy final verification; and a false-herald multiplexing invariant. Their joint numerical consequences are evaluated with \emph{synthetic} ion--photon parameters, not measured complete-device inputs.
+
+\begin{figure}[!ht]\centering
+\includegraphics[width=.985\linewidth]{figures/r07_integrated_wiring.pdf}
+\caption{Proposed R07 device chain, drawn at functional component rather than fabrication-mask resolution. The Gaussian posterior supplies residual phase statistics of the independent controls on $\mathbb T^3$; the solid-torus ring modes filter the two optical rails; a physical crossed-pass exchange realizes $DSD=(\det D)S$ only for reciprocal quasi-static diagonal rail transport. A \emph{separate} quantum frequency converter, single-photon detector and heralded ion--photon interaction feeds the R06 five-ion/flag memory checker and an ordinary probabilistic Bell measurement. The converter, encoded input loading and coherent logical Bell swap are presently neither realized by this manuscript nor certified by a full-device electromagnetic model.}\label{fig:r07wiring}
+\end{figure}
+
+For one elementary link of length $\ell$, write the two-photon central-herald true-success probability as
+\begin{equation}\label{eq:r07sig}
+ s=q_{\rm BSM}\bigl(\eta_{\rm emit}\eta_{\rm convert}
+ \eta_{\rm filter}\eta_{\rm detect}\bigr)^2
+ 10^{-\alpha\ell/10},\qquad 0<s<1.
+\end{equation}
+This deliberately specified model sends one photon along each half-link of length $\ell/2$, each acquiring intensity transmittance $10^{-\alpha\ell/20}$, so their joint fiber factor is $10^{-\alpha\ell/10}$. The additional optical factor $q_{\rm BSM}\le 1/2$ is the declared two-click linear-optical Bell analyzer acceptance probability; distinguishability and polarization errors are not assumed to improve that factor. No component of Gaussian--$\mathbb T^3$--solid-torus--M\"obius \emph{reverses} fiber transmission loss. The $\eta$ parameters must be interpreted as probability factors for the entire spectral, polarization, timing and waveguide acceptance window, so multiplying them does not certify their separate attainability.
+
+\subsection{Exact two-link geometric waiting distribution and renewal rate}
+\begin{theorem}[Finite-$T_2$ waiting-time transform]\label{thm:r07geowait}
+Let $J_1,J_2$ be independent geometrically distributed first-success attempts, each with parameter $s$, supported on the positive integers. Trials are synchronous with separation $\tau>0$. If the earlier of two heralded Bell memories undergoes pure Markovian dephasing during $\tau|J_1-J_2|$ with off-diagonal attenuation $\exp[-t/T_2]$, $T_2\in(0,\infty)$, then its \emph{exact ensemble-averaged} coherence is
+\begin{equation}\label{eq:r07exactV}
+\boxed{V_{\rm wait}=\mathbb E\exp\!\left[-\frac{\tau|J_1-J_2|}{T_2}\right]
+=\frac{s[1+(1-s)a]}{(2-s)[1-(1-s)a]},\quad
+ a=e^{-\tau/T_2}.}
+\end{equation}
+Furthermore the exact mean round count until both links are heralded is
+\begin{equation}\label{eq:r07max}
+\boxed{\mathbb E\max(J_1,J_2)=\frac{3-2s}{s(2-s)}.}
+\end{equation}
+For an independent local swap of success probability $q\in(0,1]$, with a fresh complete two-link generation round after each swap failure and instantaneous local swaps, the renewal-reward output rate is
+\begin{equation}\label{eq:r07rate}
+\boxed{R_{\rm swap}=\frac{q\,s(2-s)}{\tau(3-2s)}.}
+\end{equation}
+If swaps and reinitialization instead incur extra nonnegative time, the right-hand side of Eq.~\eqref{eq:r07rate} is an upper bound on that particular renewal implementation's rate.
+\end{theorem}
+\begin{proof}
+The generating function for the discrete difference $D=|J_1-J_2|$ follows from summing independent geometric masses:
+\[
+\Pr(D=0)=\sum_{n\ge1}s^2(1-s)^{2n-2}=\frac{s}{2-s},
+\quad \Pr(D=k)=\frac{2s(1-s)^k}{2-s}\quad(k\ge1).
+\]
+Consequently $\mathbb E[a^D]=\frac{s}{2-s}\left(1+2\sum_{k\ge1}[(1-s)a]^k\right)$, and summing the absolutely convergent series gives Eq.~\eqref{eq:r07exactV}. Because $\min(J_1,J_2)$ is geometric with success probability $1-(1-s)^2=s(2-s)$, the identity $\max(J_1,J_2)=J_1+J_2-\min(J_1,J_2)$ yields Eq.~\eqref{eq:r07max}. Independent renewal batches require $1/q$ expected swapping attempts; the mean elapsed time is $\tau\mathbb E\max(J_1,J_2)/q$, proving Eq.~\eqref{eq:r07rate}. Nothing in this calculation assumes a zero-time classical herald; in the numerical case $\tau$ is chosen longer than the elementary optical round-trip delay. The stated rate does, however, neglect all additional gating and feed-forward time.
+\end{proof}
+
+If the only nonideal process is the dephasing of the first-ready Bell memory, the resulting averaged Bell state is exactly a Pauli-$Z$ dephasing mixture with error probability
+\begin{equation}\label{eq:r07waiterr}
+ e_{\rm wait}=\tfrac12(1-V_{\rm wait}),\quad
+ F_{\rm wait}=\tfrac12(1+V_{\rm wait}).
+\end{equation}
+An independent explicit four-qubit Bell-projection calculation with a $Z$ dephasing channel reproduces the latter identity in \texttt{source/test\_r07.py}. This two-link relation does \emph{not} directly imply an end-to-end $N$-link error threshold.
+
+\subsection{A finite-round noisy terminal syndrome certificate}
+R06's exact decoder requires a perfect final four-bit syndrome. Repeating a measured stabilizer is not by itself a fault-tolerance theorem: data errors can occur \emph{during} the repeated verification. The next bound charges such faults instead of silently setting their probability to zero.
+
+\begin{theorem}[Noisy independent-readout majority with active verification]\label{thm:r07verify}
+Consider the R06 native $Q=284$-location flagged code block, starting in the $[[5,1,3]]$ codespace, and apply the recorded eight-flag lookup decoder once a final syndrome estimate is available. Physical Pauli faults at first-stage locations are independent with probabilities at most $r$. Following that block, perform $R=2t+1$ QND repetitions of all four commuting stabilizers, each using at most $Q_v$ quantum-operation fault locations. Assume faults across those verifier locations have marginal probability at most $r_v$ (\emph{not necessarily independent across verifier locations}). Conditioned on no quantum faults in the verifier, the underlying stabilizer syndrome is constant across its repetitions, while its four measured bits incur independent Bernoulli($p_m$) classical flips, $0\le p_m<1/2$, across time for each bit. Then majority-voting each bit and applying the R06 flagged lookup gives
+\begin{equation}\label{eq:r07verify}
+\boxed{
+\Pr(\mathrm{incorrect\ Pauli\ recovery})\le
+ {284\choose 2}r^2 +RQ_v r_v
+ +4\sum_{j=t+1}^{2t+1}{2t+1\choose j}p_m^j(1-p_m)^{2t+1-j}.}
+\end{equation}
+No hypothesis of a perfect physical syndrome readout is made, but the bound is conditional on the explicitly specified QND/independent-readout noise model and on initially clean codespace input.
+\end{theorem}
+\begin{proof}
+Let $A$ be the event of at least two faulty first-stage locations. Independence in the first stage and a pair union bound imply $\Pr(A)\le{284\choose2}r^2$. Let $B$ be the event that any verifier quantum-operation location faults. A union bound gives $\Pr(B)\le RQ_v r_v$, without verifier location independence. Outside $A\cup B$, R06's complete enumeration states that a one-fault first stage determines a unique data-error stabilizer coset from its flag record and the \emph{true} terminal stabilizer syndrome. Since all verification quantum gates now act ideally, repeated QND syndrome measurements leave that syndrome unchanged. Each syndrome bit's majority estimator is wrong only when at least $t+1$ of its $2t+1$ independent classical readout flips occur, giving the displayed exact binomial upper tail. The union bound across four bits and the first two bad events completes Eq.~\eqref{eq:r07verify}. The right side is a valid (possibly vacuous) upper bound even if these three failure events are not mutually independent.
+\end{proof}
+
+At the \emph{synthetic} choice $r=r_v=10^{-5}$, $p_m=0.01$, $Q_v=284$, the quantitative competition is
+\begin{center}\small
+\begin{tabular}{rrrr}
+\toprule
+Repetitions $R$ & Four-bit majority tail & Quantum verifier-fault bound & Total failure bound\\
+\midrule
+1 & $0.040000$ & $0.002840$ & $0.04284402$\\
+3 & $0.001192$ & $0.008520$ & $0.00971602$\\
+5 & $0.00003940$ & $0.014200$ & $0.01424342$\\
+7 & $0.00000137$ & $0.019880$ & $0.01988539$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The minimum on the explicitly searched odd grid $1\le R\le15$ occurs at $R=3$. Additional rounds lower majority-readout risk but expose the data to more gate faults; increasing $R$ indefinitely makes this union bound vacuous. This is a significant correction to the idea that redundant syndrome rounds always improve performance.
+\begin{figure}[htbp]\centering\includegraphics[width=.85\linewidth]{figures/r07_verification_tradeoff.pdf}
+\caption{Exactly evaluated Eq.~\eqref{eq:r07verify} at declared non-superconducting synthetic error probabilities. The total bound is valid under the stated QND fault model; it is not a threshold proof for indefinite operation.}\label{fig:r07verify}
+\end{figure}
+
+\subsection{False heralds are not repaired by increased parallel multiplexing}
+\begin{theorem}[First-herald purity invariance]\label{thm:r07herald}
+Each optical mode independently produces exactly one of three recorded outcomes: true herald with probability $s$, false herald with probability $b$, or no herald with probability $1-s-b$, with $s+b>0$ and $s+b\le1$. Select the first herald in a predetermined ordering of $m$ such modes. Then
+\begin{equation}\label{eq:r07false}
+\boxed{\Pr(\mathrm{some\ herald})=1-(1-s-b)^m,
+\quad \Pr(\mathrm{false}\mid\mathrm{some\ herald})=\frac{b}{s+b}.}
+\end{equation}
+Consequently increasing multiplexing $m$ raises the probability of a herald but cannot lower its conditional false-herald fraction under this first-herald selection rule.
+\end{theorem}
+\begin{proof}
+The selected first herald is false at index $j$ with probability $(1-s-b)^{j-1}b$ and any herald first occurs at $j$ with probability $(1-s-b)^{j-1}(s+b)$. Summing the same geometric factor over $j=1,\ldots,m$ and dividing gives $b/(s+b)$. The complement of ``no herald in all $m$ modes'' gives the other identity.
+\end{proof}
+For a two-detector BSM where \emph{every false accepted herald} must involve at least one dark click, assume independent dark-hit probability $d$ per detector gate and no other false-click mechanism. By the union bound, $b\le2d$. Therefore
+\begin{equation}\label{eq:r07dark}
+\boxed{e_{\rm false}:=\frac{b}{s+b}\le\frac{2d}{s+2d}.}
+\end{equation}
+This inequality is conservative and still valid if some dark events do not produce an accepted Bell signature. Pump leakage, multiphoton emission and afterpulsing must be added as separate false-event terms; they are \emph{not} absorbed into $d$ without calibration. Importantly, $m\to\infty$ at fixed $s,b>0$ leaves $e_{\rm false}$ strictly positive.
+
+\subsection{One explicit conservative two-link Bell-fidelity chain}
+\begin{theorem}[Hybrid four-geometry / noisy-memory lower bound]\label{thm:r07fidelity}
+Let two independent, correctly conditioned ion--photon elementary links have true herald probability $s$ as in Eq.~\eqref{eq:r07sig} and false-herald fractions at most $e_{\rm false}$. Suppose each genuine link experiences Gaussian residual optical phase $\phi_j\sim\mathcal N(0,\sigma^2)$ after the physical static $DSD$ echo, with independent $\phi_1,\phi_2$, and that the output pair after phase averaging undergoes dephasing with probability $e_\phi=(1-e^{-\sigma^2})/2$. Model each independent converter/ion-loading fault as an arbitrary CPTP replacement occurring with probability at most $\epsilon_c$, and the verified memory-correction failure probability per link by $e_{\rm ver}$ from Eq.~\eqref{eq:r07verify}. Assume all correctly heralded, fault-free stored links are mapped into initially clean codewords, and local Bell swapping is ideal conditional on its recorded success. The first-ready stored pair is conservatively assigned the finite-$T_2$ waiting dephasing of Theorem~\ref{thm:r07geowait}, evaluated with success probability $s$. If the hardware instead selects the first accepted click of any type, the acceptance probability $s+b$ is larger, and conditional on both clicks being true the waiting visibility is no smaller than $V_{\rm wait}(s)$.
+
+Then the heralded and successful \emph{two-link} output, corrected for the known Bell-measurement Pauli frame, satisfies
+\begin{equation}\label{eq:r07Fbudget}
+\boxed{F_{\rm Bell}\ge1-\epsilon_2,\quad
+\epsilon_2=\min\Big\{1,\frac{1-V_{\rm wait}}2+
+ \frac{1-e^{-\sigma^2}}2+2e_{\rm false}+2\epsilon_c+2e_{\rm ver}\Big\}.}
+\end{equation}
+Assume also that the microscopic verifier-location fault probabilities and classical readout flips retain their stated bounds conditional on the absence of converter, false-herald, optical-phase and storage faults (sufficiently ensured by independence of the physical fault families). No other inter-family independence is required for the final union bound.
+\end{theorem}
+\begin{proof}
+For a Gaussian rotation $e^{-i\phi Z/2}$ with $\mathbb E\phi=0$ and variance $\sigma^2$, the ensemble-averaged off-diagonal attenuation is $\mathbb E[e^{i\phi}]=e^{-\sigma^2/2}$. Under ideal Bell swapping, the two independent phase dephasings multiply, so the result equals a $Z$-dephasing channel with probability $(1-e^{-\sigma^2})/2$. Theorem~\ref{thm:r07geowait} gives the independent stored-pair dephasing channel with probability $(1-V_{\rm wait})/2$. To verify its conservative use when false clicks are also heralds, put $x=1-s$ and $a=e^{-\tau/T_2}$; then $V_{\rm wait}=\frac{1-x}{1+x}\frac{1+ax}{1-ax}$ and $\frac{d}{dx}\log V_{\rm wait}= -\frac{2(1-a)(1+ax^2)}{(1-x^2)(1-a^2x^2)}\le0$. Thus replacing the actual click probability $s+b$ by the smaller true-event probability $s$ can only decrease the waiting-visibility lower bound. Treat converter faults, false heralds and verifier failures as arbitrary bad branches; in the complement of their union and the two dephasing events, the corrected pair is exactly the target Bell state. The total weight of bad branches is at most the sum of their individual probabilities, yielding Eq.~\eqref{eq:r07Fbudget}. Positivity of Bell-state fidelity supplies the trivial lower bound zero when the sum exceeds one. All photon/ion encoding and ideal-swap conditions are stated because they are not consequences of the four mathematical geometries.
+\end{proof}
+
+\begin{corollary}[Asymptotic hashing benchmark, not finite-key security]\label{cor:r07hash}
+If independent copies of the two-link output of Theorem~\ref{thm:r07fidelity} are Bell-diagonalized by \emph{ideal bilateral twirling}, with no reduction in their Bell overlap, and $F_0:=1-\epsilon_2>1/4$, standard one-way hashing yields the conditional lower benchmark
+\begin{equation}\label{eq:r07hash}
+\boxed{Y_{\rm hash}\ge\max\Big\{0,\ 1+F_0\log_2 F_0
+ +(1-F_0)\log_2\frac{1-F_0}{3}\Big\}.}
+\end{equation}
+This is an asymptotic ideal-distillation yield per accepted independent Bell pair, \emph{not} a composable secret-key rate per optical channel use.
+\end{corollary}
+\begin{proof}
+The hashing protocol for Bell-diagonal independently identically distributed states achieves $1-H(P)$ entangled pairs per input when positive \cite{hashing}. Holding the Bell overlap $F\ge F_0>1/4$ fixed, concavity of Shannon entropy maximizes the entropy of the three remaining Bell probabilities when each equals $(1-F)/3$. Moreover $H(F,(1-F)/3,(1-F)/3,(1-F)/3)$ is decreasing for $F>1/4$, so substituting $F_0$ in $1-H$ yields the stated lower bound.
+\end{proof}
+
+\subsection{Transparent ion--photon efficiency targets and finite resource costs}
+For \emph{synthetic} calculation take $\ell=25\,\mathrm{km}$, $\alpha=0.2\,\mathrm{dB/km}$, $q_{\rm BSM}=1/2$, $\tau=250\,\mu\mathrm s$, $T_2=0.366\,\mathrm s$, $d=100\,\mathrm{s}^{-1}\cdot5\,\mathrm{ns}=5\cdot10^{-7}$, $\sigma^2=0.02$ rad$^2$, $\epsilon_c=0.001$, and three noisy verifier rounds at the assumptions of Theorem~\ref{thm:r07verify}. All telecom efficiency inputs are \emph{design parameters}. The illustrated $26.5\%$ conversion figure in the reference-like case is \emph{not} a measured 1550-nm component efficiency: an earlier $^{40}\mathrm{Ca}^+$ quantum converter reported that magnitude at \emph{1310 nm} \cite{qfc2018}. A 2026 ion-network demonstration reported 366-ms memory coherence and 4.28/s heralded ion--photon generation across 12 km \cite{multiplex2026}; these observations constrain physical expectations but do not measure any full R07 parameter set. A separate 2026 ion--ion experiment has also reported long-lived remote ion memory entanglement \cite{longlived2026}.
+
+\begin{table}[htbp]\centering\small
+\caption{Independent reproducible \emph{synthetic} inputs and exact outputs for two 25-km elementary links. Output ``swap/s'' ignores local swap/reset time and is an upper rate benchmark, not observed hardware throughput. The Bell lower bound includes noisy R06/R07 verification and false heralds but assumes ideal encoded input loading and an ideal successful local swap. The hashing yield, discussed in the text, is an \emph{ideal asymptotic} Bell-diagonal benchmark rather than a finite-key result.}\label{tab:r07cases}
+\resizebox{\textwidth}{!}{\begin{tabular}{lrrrrrrr}
+\toprule
+Case ($\eta_e,\eta_c,\eta_f,\eta_d$)& $s$ / attempt & $1/(s/\tau)$ (s)& $\mathbb E T_{\rm both}$ (s) & $V_{\rm wait}$ & $e_{\rm false}^{\rm ub}$ & $F_{\rm Bell}^{\rm lb}$ & swap/s (upper)\\
+\midrule
+Reference-like $(.20,.265,.50,.25)$ & $6.940\cdot10^{-6}$ & 36.0245 & 54.0367 & 0.01006 & 0.125949 & 0.22180 & 0.009253\\
+Efficiency target $(.50,.80,.80,.60)$ & 0.00582871 & 0.042891 & 0.064274 & 0.89538 & 0.0001715 & 0.91601 & 7.77919\\
+Stretch target $(.70,.90,.90,.80)$ & 0.0325324 & 0.007685 & 0.011463 & 0.97977 & 0.0000307 & 0.95849 & 43.6169\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+For the efficiency-target case, direct substitution gives $e_{\rm wait}=0.0523108$, $e_\phi=0.00990066$, $e_{\rm false}\le1.71535\cdot10^{-4}$, $\epsilon_c=0.001$ and $e_{\rm ver}\le0.00971602$. The sum in Eq.~\eqref{eq:r07Fbudget} is $\epsilon_2\le0.08398657$, giving $F_{\rm Bell}\ge0.91601343$ and the idealized entropy benchmark $Y_{\rm hash}\ge0.45081176$ per accepted iid pair. The reference-like case does \emph{not} meet a positive entropy certificate. \emph{None} of these synthetic inputs has been validated together on one device, and a positive per-pair hashing benchmark is not a demonstrated secure QKD bit rate.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.74\linewidth]{figures/r07_memory_visibility.pdf}
+\caption{Exact geometric first-link memory waiting factor with the same finite $T_2$ for three \emph{synthetic} optical acceptance-efficiency cases. The result exhibits the genuinely severe mismatch between herald acquisition and memory survival in a low-efficiency design.}\label{fig:r07visibility}
+\end{figure}
+
+The assumed elementary trial period of $250\,\mu\mathrm{s}$ exceeds the ideal classical round-trip across a $25\,\mathrm{km}$ silica fiber with $v=2\cdot10^8\,\mathrm{m/s}$ ($125\,\mu\mathrm{s}$). It does \emph{not} incorporate the time to prepare/verify a five-ion block. A separate physical verification schedule with gate duration, state preparation, measurement, cooling and queueing must therefore be engineered; continuous $4\,\mathrm{kHz}$ attempts and sequential multiround verification cannot be silently assigned to the same single trapped ion. The required number of concurrent communication/memory registers depends on that queueing schedule and is not certified here.
+
+\subsection{A provable obstruction at unbounded distance and the precise exRec bridge}\label{subsec:r07last}
+\begin{proposition}[Fixed uncorrected Pauli errors destroy a uniform Bell-fidelity margin]\label{prop:r07nogouncoded}
+If $N$ elementary Bell links carry mutually independent unheralded $Z$ errors with the same probability $e\in(0,1/2)$, and all intervening Bell swaps are ideal but there is no active error correction, the endpoint Bell-pair fidelity after known-frame correction is exactly
+\begin{equation}\label{eq:r07nogouncoded}
+\boxed{F_N=\frac{1+(1-2e)^N}{2}\longrightarrow\frac12
+\quad(N\to\infty).}
+\end{equation}
+In particular no fixed strictly positive per-link dephasing noise $e$ can yield an uncorrected distance-uniform fidelity bound greater than $1/2$ by optical multiplexing alone.
+\end{proposition}
+\begin{proof}
+Entanglement swapping propagates $Z$ parity. The output is $\ket{\Phi^+}$ exactly when the number of input $Z$ errors is even. For a binomial $K\sim\operatorname{Bin}(N,e)$, $\mathbb E[(-1)^K]=(1-2e)^N$. Hence $\Pr(K\text{ even})=(1+(1-2e)^N)/2$, which is the claimed fidelity. Because $0<1-2e<1$, the limit is $1/2$.
+\end{proof}
+
+The earlier R04 ideal five-qubit concatenation correctly proves $p_{h+1}\le10p_h^2$ for \emph{independent} Pauli faults in different physical code blocks and perfect lower-level decoding. However R06's perfect-terminal-syndrome single-fault enumeration and the R07 finite-$R$ bound do not alone establish a recursive logical-gadget threshold. In fact $R Q_v r_v$ from Eq.~\eqref{eq:r07verify} is a first-order error term, not a closed quadratic recursion. Replacing it by $O(r_v^2)$ by fiat would be invalid, and mapping the non-CSS five-qubit ion code's multi-qubit detection hyperedges onto R05's assumed surface-code edges has not been proved.
+
+\textbf{Exact remaining exRec obligation.} To use R04's ideal storage recursion for a \emph{real} noisy ion repeater, one must construct encoded preparation $\mathcal P_j$, noisy but fault-tolerant stabilizer verification $\mathcal V_j$, logical Bell swapping $\mathcal B_j$, reset and classical feed-forward, and prove, uniformly in concatenation level $j$, a complete extended-rectangle malignant-set bound of the form
+\begin{equation}\label{eq:r07exrec}
+\boxed{\forall j\ge0:\quad
+ p_{j+1}(\mathcal P_{j+1}\!\circ\mathcal V_{j+1}\!\circ\mathcal B_{j+1})
+ \le A\,[p_j(\mathcal P_j\!\circ\mathcal V_j\!\circ\mathcal B_j)]^2,
+ \quad A p_0<1,}
+\end{equation}
+where $A$ is independent of $j$, with a separate success-probability bound for heralded photonic erasures and all physical idle locations. The relevant rectangles must remain correct in the presence of pre-existing correctable input errors and the actual syndrome/flag history; R06's clean-input, at-most-one-fault certificate does not prove that stronger property. The newly established R07 bound does \emph{not} claim Eq.~\eqref{eq:r07exrec}. Likewise, process fidelity alone does not establish a stochastic Pauli fault model for the converter, and a physical full-distance finite-key proof still requires composable security analysis with all classical messages and herald selections.
+
+\textbf{Theorem scope.} Theorems~\ref{thm:r07geowait}, \ref{thm:r07verify}, \ref{thm:r07herald}, \ref{thm:r07fidelity}, Corollary~\ref{cor:r07hash} and Proposition~\ref{prop:r07nogouncoded} are CLOSED under their explicitly declared probabilistic/quantum-channel hypotheses, with independently executable numerical regression. The device-level long-distance and literal unbounded-distance objectives are NOT CLOSED. No distance-independent positive \emph{net rate per total transmitted optical resource}, finite-resource infinite-distance transfer, fabricated chip or experimental quantum-network performance is claimed.

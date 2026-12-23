@@ -1,0 +1,191 @@
+\clearpage
+\section{V6: First-principles evidence, interacting collisions, and robust fabrication constraints}
+V5 established local full-wave flux enclosures and exact harmonic continuous-reservoir transport, but neither a converged real-material response nor an unrestricted interacting steady state. This revision preserves the earlier theorem statements and their qualifications. It supplies three new, independently testable advances: an actual external electronic-structure/phonon calculation and a material-to-Lorentz bridge, a genuinely interacting finite-strength collision transport model, and a robust geometric design with manufacturing tolerance and elastic plate constraints. The three advances are not interchangeable with an experimental or unrestricted atomistic certification.
+
+\subsection{Executed first-principles bulk benchmark and convergence audit}
+The prior Ubuntu Quantum ESPRESSO binary aborted before SCF. A separately built, pinned conda-forge Quantum ESPRESSO 7.6 OpenMPI distribution was installed on the public standard GitHub-hosted Ubuntu 24.04 runner. The same PBE ultrasoft Si/C pseudopotential hashes from V5 were verified before any solver invocation. The primitive zincblende cell contains two atoms at fractional coordinates $(0,0,0)$ and $(1/4,1/4,1/4)$, at conventional lattice constant $4.3596$~\AA. Fixed-lattice SCF calculations with wavefunction/charge-density cutoffs 40/320, 60/480 and 80/640 Ry and unshifted meshes $4^3$, $6^3$, $8^3$ were followed by $\Gamma$-point DFPT with dielectric and Born-charge responses. The SCF threshold was $10^{-10}$ Ry and the phonon residual threshold was $10^{-13}$. All six solver invocations reported \texttt{JOB DONE}. These are actual DFT/DFPT outputs, not material parameters chosen to fit the desired heat flux. Methodological background is in Refs.~\cite{baroni,qe2017}; convergence tolerances inside a finite calculation do not bound the discretization or exchange-correlation errors.
+\begin{table}[H]\centering\small
+\caption{Extracted raw solver results. The Born charges shown are the explicitly sum-rule-adjusted values reported by DFPT. The raw acoustic frequencies and raw charge sum are independent diagnostics, not projected values.}\label{tab:v6qe}
+\begin{tabular}{rrrrrr}\toprule
+Cutoff (Ry)&Mesh&$\epsilon_\infty$&$Z^*/e$&TO (cm$^{-1}$)&Raw acoustic (cm$^{-1}$)\\\midrule
+40&$4^3$&9.390684044&2.94668&791.006508&10.950724\\
+60&$6^3$&7.541932678&2.75199&788.599556&-13.400637\\
+80&$8^3$&7.101550579&2.71876&788.242428&-11.236343\\\bottomrule
+\end{tabular}
+\end{table}
+The raw Born charge sums (in units of $e$) are $-1.00004,-0.18204,-0.03541$ respectively. Between the last two settings the TO frequency changes by $0.357128$ cm$^{-1}$, while the dielectric constant changes by $0.440382099$. Neither the raw acoustic residual nor the dielectric discretization error is negligible a priori. The negative raw acoustic frequencies are signed representations of negative eigenvalues of the unprojected mass-weighted dynamical matrix; they are not a demonstration of a physical elastic instability. Translational invariance requires the acoustic eigenvalues to vanish at $\Gamma$. The original raw matrices and every SCF/DFPT input and output are included in the archive. Enforcing a sum rule is not evidence that the other eigenvalues are converged. No experimental measurements, surface force constants or intrinsic damping are claimed.
+\input{v6_qe_refinement.tex}
+
+\subsection{Microscopic optical oscillator strength and material-to-flux bridge}
+Let $V=a^3/4$ be the primitive-cell volume, $m_1,m_2$ the atomic masses, $\mu=m_1m_2/(m_1+m_2)$ the reduced mass, and $u$ the relative ionic displacement along an optical eigenpolarization. In a charge-neutral cubic two-ion model, the physical Born charge is $Z^*e$ with dimensionless $Z^*$. The linear relative-displacement equation in a homogeneous macroscopic field is
+\[
+ \mu(\omega_{\rm TO}^2-\omega^2-i\gamma\omega)u=Z^*e E,\qquad
+ P_{\rm ion}=Z^*e u/V.
+\]
+Thus the full response of this stipulated one-mode model is
+\begin{equation}\label{v6lorentz}
+ \epsilon(\omega)=\epsilon_\infty+\frac{S}{\omega_{\rm TO}^2-\omega^2-i\gamma\omega},\qquad
+ S=\frac{(Z^*e)^2}{\epsilon_0 V\mu}.
+\end{equation}
+Here $S$ has units of s$^{-2}$. Positivity of $\gamma$ and $S$ gives passivity at positive frequency. The lossless longitudinal mode solves $\epsilon=0$, whereas the lossless electrostatic surface mode of an interface with vacuum solves $\epsilon=-1$. Consequently
+\begin{equation}
+ \omega_{\rm LO}^2=\omega_{\rm TO}^2+S/\epsilon_\infty,\quad
+ \omega_{\rm surf}^2=\omega_{\rm TO}^2+S/(\epsilon_\infty+1),\quad
+ \epsilon(0)=\epsilon_\infty+S/\omega_{\rm TO}^2.
+\end{equation}
+The first identity implies the Lyddane--Sachs--Teller ratio for this one-mode cubic model. More generally, on a finite optical subspace with positive force matrix $K$, mass-normalized charge map $C$, and positive electronic dielectric tensor $\epsilon_\infty$, the matrix determinant lemma gives
+\begin{equation}
+ \frac{\det\epsilon(\omega)}{\det\epsilon_\infty}
+ =\frac{\det(K+C\epsilon_\infty^{-1}C^*-\omega^2 I)}{\det(K-\omega^2 I)},
+\end{equation}
+provided the oscillator-strength normalization (including $\epsilon_0V$) is absorbed in $C$. This follows by factoring $\epsilon_\infty$ in $\epsilon_\infty+C^*(K-\omega^2 I)^{-1}C$ and applying $\det(I+AB)=\det(I+BA)$. At zero frequency both determinants are strictly positive and the identity is exact. It is a finite optical-subspace response relation, not a replacement for the wavevector-dependent longitudinal projection or a surface termination calculation.
+
+For the 80 Ry raw optical mode, the adjusted charge gives $S\simeq7.40512\times10^{28}$ s$^{-2}$, LO estimate $956.66684$ cm$^{-1}$, surface estimate $937.51600$ cm$^{-1}$, and static permittivity $10.46056$. The word estimate distinguishes a reconstructed lossless mode from a direct longitudinal DFPT diagonalization. The oscillator-strength calculation uses masses 28.085 and 12.011 atomic mass units and a fixed $a$. The old V4 damping $\gamma=9\times10^{11}$ s$^{-1}$ is deliberately retained as an assumed constant, not a DFPT output. To expose sensitivity, the 400/300 K electrostatic $p$-polarized flux at 10 nm is recomputed for each of the first three finite-discretization data sets.
+\begin{table}[H]\centering\small
+\caption{DFPT-anchored local Lorentz calculation; assumed common damping. Quadrature values are not rigorous bounds on actual SiC.}\label{tab:v6material}
+\begin{tabular}{rrrrr}\toprule
+Cutoff (Ry)&LO est. (cm$^{-1}$)&Surface est. (cm$^{-1}$)&Flux (MW/m$^2$)&Relative refinement\\\midrule
+40&941.6804&928.2438&1.040024&$1.15\times10^{-4}$\\
+60&951.5357&933.9311&1.225336&$3.00\times10^{-4}$\\
+80&956.6668&937.5160&1.281563&$1.25\times10^{-5}$\\\bottomrule
+\end{tabular}
+\end{table}
+The exact local model with rounded 80 Ry input decimals admits the same all-domain interval quadrature as V4: its Lorentz denominator has strictly positive modulus at real positive frequencies, and its electrostatic reflection magnitude is bounded by 14.950428. The V4 proof applies verbatim with the new positive oscillator strength and electronic permittivity. The numerical implementation recomputes the coefficient intervals with 45-digit interval arithmetic and retains the original outward binary64 arithmetic, monotone Planck weight and analytic frequency/wavevector tails. The maximum omitted tail is $2.310\times10^{-5}$ W m$^{-2}$. The fixed-model result is
+\begin{equation}
+ 1{,}131{,}223\le q_{\rm QS,p}(10\ {\rm nm})\le 1{,}421{,}092\quad {\rm W\,m^{-2}}.
+\end{equation}
+The three refinement levels (224,400, 897,600 and 3,590,400 cells) produce nested enclosures; the code retains their full endpoints. The interval certifies integration, not the DFT basis limit, missing anharmonic linewidth, electronic frequency dispersion, surface termination, or errors in the assumed local response. The prior V5 complete local retarded enclosure remains a separate result for its original parameter set.
+
+\subsection{Exact interacting repeated-contact transport beyond the harmonic class}
+Consider two occupation qubits and the genuinely nonadditive central Hamiltonian
+\begin{equation}
+ H_S=\epsilon_h n_h+\epsilon_c n_c+U n_hn_c,\qquad n_j\in\{0,1\}.
+\end{equation}
+Assume $\epsilon_j>0$, $\epsilon_j+U>0$, and two positive temperatures. The following is an exactly specified repeated-interaction system (see \cite{collision}), not an approximation to an arbitrary autonomous many-body reservoir. For a hot collision supply two independent Gibbs ancilla qubits of gaps $\epsilon_h$ and $\epsilon_h+U$, at $T_h$. Conditional on the cold occupation $n_c=m$, rotate only the resonant exchange subspace of the hot qubit and its corresponding ancilla by a fixed angle $\theta_h$. The unitary acts as identity outside this subspace and commutes with the sum of system and ancilla bare Hamiltonians. The cold collision is defined by interchanging the roles. A finite rotation is generated by the Hermitian exchange operator in each block; the projectors on the spectator occupation commute with the total energy. Thus the coupling can be implemented without net bare-energy work per collision. Preparing ancillas and timing/control costs are not included in the idealized energy ledger. Starting from diagonal populations, tracing out each Gibbs pair yields a diagonal state exactly. The conditional upward probability is $\sin^2\theta_j f_j(E)$ and the downward probability is $\sin^2\theta_j[1-f_j(E)]$, where $f_j(E)=(1+e^{E/(\kb T_j)})^{-1}$. Independent Poisson arrival rates $\lambda_j>0$ imply the exact population master equation with effective rates $r_j=\lambda_j\sin^2\theta_j>0$. There is no infinitesimal-coupling limit in this construction.
+\begin{theorem}[Interacting heat cycle and contact optimum]\label{v6ring}
+Order the states $(00,01,11,10)$ cyclically. With forward rates $a_i$ and reverse rates $b_i$ on the four directed edges, including the factors $r_c,r_h,r_c,r_h$, let $D$ be the sum of the weights of all directed spanning trees pointing to each of the four roots. Then the unique stationary population current along each oriented edge is
+\begin{equation}
+ j=\frac{\prod_{i=0}^3 a_i-\prod_{i=0}^3 b_i}{D},\qquad
+ \dot Q_h=Uj,\quad \dot Q_c=-Uj,\quad
+ \dot S_{\rm gen}=Uj(1/T_c-1/T_h)\ge0.
+\end{equation}
+For $T_h>T_c$ and $U\ne0$, heat flows strictly from hot to cold. Write $D=r_hr_c(C_c r_c+C_h r_h)$, with $C_c,C_h>0$ independent of the two contact rates. For unequal temperatures and $U\ne0$, at fixed $r_h+r_c=R>0$, the optimal allocation is
+\begin{equation}
+ \frac{r_h}{R}=\frac{\sqrt{C_c}}{\sqrt{C_c}+\sqrt{C_h}}.
+\end{equation}
+\end{theorem}
+\begin{proof}
+Every edge rate is strictly positive; the finite irreducible continuous-time Markov chain has a unique normalized stationary probability. The matrix-tree formula gives each stationary probability as its root-tree weight divided by $D$. In $p_i a_i-p_{i+1}b_i$, trees paired by reversing the edge between the two roots cancel unless the tree omits that edge; the two remaining products contain all four edges with consistent orientation. This yields the displayed cycle current, independent of $i$. Alternatively the same formula follows by elimination from the four equal-current balance equations. The successive forward system energy changes supplied by cold, hot, cold and hot are $\epsilon_c,\epsilon_h+U,-(\epsilon_c+U),-\epsilon_h$; their sum is zero. The forward/reverse product ratio is therefore $\exp[(\beta_c-\beta_h)U]$. Hence $Uj\ge0$ and the entropy identity follows from the two heat currents. Every three-edge spanning tree has one edge of one contact type and two of the other. After factoring $r_hr_c$ the two positive coefficients follow. The numerator is proportional to $r_h^2r_c^2$. For $U\ne0$ and unequal temperatures, maximizing heat is equivalent to minimizing $C_c/r_h+C_h/r_c$. This is strictly convex on $(0,R)$, diverges at its endpoints, and differentiation yields the stated unique optimum. For zero affinity the current vanishes for every allocation.
+\end{proof}
+For a reproducible rational example set $\epsilon_h=\epsilon_c=U=\kb(1200\ {\rm K})\ln2$, $T_h=400$ K, $T_c=300$ K. The rate factors without the contact multipliers are
+\[
+ a=(1/17,1/65,256/257,8/9),\quad b=(16/17,64/65,1/257,1/9).
+\]
+Enumeration of all sixteen root-trees gives $C_c=C_h=169495/170391$ and $\prod a-\prod b=1024/2555865$. At equal effective rates $r_h=r_c=r$ the normalized stationary probabilities are exactly
+\[
+ p=\frac{1}{2542425}(2139648,133184,1561,268032),
+ \qquad j/r=\frac{512}{2542425}.
+\]
+Direct rational substitution verifies positivity, normalization and all four current equations. The dimensionless affinity is $\ln2$. For the illustrative equal rates $10^{12}$ s$^{-1}$ each, $U=0.07167696$ eV, $\dot Q_h=2.3126601$ pW and $\dot S_{\rm gen}=1.9272167\times10^{-15}$ W/K. The numerical rate is stipulated, not a microscopic SiC scattering rate. The exact rational stationary solution and optimal allocation do not require a continuum or weak-coupling approximation; the external supply of fresh thermal ancillas is an explicit physical restriction.
+
+\subsection{A finite-time interacting stability bridge and its nonuniformity}
+\begin{proposition}[Volume-independent bounded-perturbation estimate]
+Let $H_0$ be self-adjoint on an arbitrary Hilbert space, $V=V^*$ bounded, and $H=H_0+V$ on the domain of $H_0$. For a bounded observable $A$, every state and every $t\ge0$ satisfy
+\begin{equation}
+ \left|\langle\alpha_t^H(A)-\alpha_t^{H_0}(A)\rangle\right|
+ \le 2\|A\|\min\{1,t\|V\|/\hc\}.
+\end{equation}
+For a common bounded current observable $J$, integration of the linear branch bounds the finite-time transferred-energy difference by $\|J\|\|V\|t^2/\hc$.
+\end{proposition}
+\begin{proof}
+Bounded perturbations preserve self-adjointness on the common domain. Duhamel's identity for the unitary propagators gives a difference norm at most $t\|V\|/\hc$ (and trivially at most 2). Applying the difference to the two factors in the Heisenberg conjugation yields the linear bound; directly comparing the two conjugates yields the other bound $2\|A\|$. Integrate the linear estimate for the current. This argument is independent of reservoir dimension. If the current operator changes with the perturbation, its bounded difference must be separately added.
+\end{proof}
+This estimate controls finite-time truncations with genuinely interacting bounded local terms, including bounded terms on an infinite-reservoir Hilbert space. It is not uniform in time, and unbounded photon/phonon interactions require their own domain estimates. In particular one cannot interchange the thermodynamic, long-time and perturbation limits on this basis. The generic autonomous electron--photon--phonon steady-state problem is still open in this research program. The exact collision theorem above closes a different explicitly constructed nonquadratic class.
+
+\subsection{Robust gap tolerance, exact maximin design, and elastic tile feasibility}
+Extend V4's reduced score to an unknown realized gap $d+e$, $|e|\le\delta$. The minimum gap is $x=d-\delta>0$ and maximum gap is $x+s$, $s=2\delta$. For the stipulated pressure and stiffness inequalities, all mechanical requirements are strongest at $x$, whereas useful optical flux is smallest at $x+s$. Hence the box-robust score with the minimum feasible support fraction is
+\begin{equation}
+ J_n(x)=\frac{A_-x^n/(x+s)^2-bB_n}{x^n+B_n},\quad
+ n=4\text{ or }5,
+\end{equation}
+where the dominating support branch is selected exactly as V4 with $d$ replaced by $x$. This is the maximin score over the entire stipulated gap uncertainty box (not a probability model). Given a pointwise box tolerance one may also use the same bound per footprint in the reduced local flux law. A genuine rough-surface Maxwell solution need not obey that local law.
+\begin{theorem}[Unique branch optimum at arbitrary box tolerance]\label{v6gap}
+For $n\ge4$, $s\ge0$ and $A_-,b,B_n>0$, the unique positive stationary point of $J_n$ solves
+\begin{equation}
+ -2A_-x^{n+1}+A_-B_n[(n-2)x+ns]+nbB_n(x+s)^3=0.
+\end{equation}
+The score increases before this root and decreases after it. After enforcing the footprint, clearance and branch-switch constraints, the finite candidate rule in V4 is globally valid with this new root and the new feasible endpoints.
+\end{theorem}
+\begin{proof}
+Differentiate and cancel the positive factor $x^{n-1}/[(x+s)^3(x^n+B_n)^2]$. The remaining expression is the displayed polynomial. Dividing by $x^{n+1}$ leaves a negative constant plus positive strictly decreasing terms: $(x+s)^3/x^{n+1}$ is decreasing for $n\ge4$, as are the terms of the linear numerator. Their sum diverges at zero and tends to zero at infinity. Thus there is one sign change. Continuity at the support-branch switch and compactness of the feasible interval prove the candidate rule.
+\end{proof}
+Using the V4 numerical inputs, actual clearances constrained to $[10,100]$ nm, and $0\le\delta\le5$ nm, the stress branch dominates because $B_5/B_4=4$ nm. The rational computation encloses $\pi$ between two 35-digit rational endpoints, uses exact decimal SI constants and bisection of the polynomial for both pressure-coefficient endpoints. The positive root increases with $B_4$ since the polynomial increases pointwise with $B_4$. Score endpoints follow from monotonicity in the support fraction and the realized maximum gap. All displayed values are rounded from the retained rational endpoints.
+\begin{table}[H]\centering\small
+\caption{Global reduced robust optima over the full stated clearance interval; $J$ is optical heat minus bypass, not electric power.}\label{tab:v6gap}
+\begin{tabular}{rrr}\toprule
+Tolerance $\delta$ (nm)&Nominal gap (nm)&Maximum score (kW/m$^2$)\\\midrule
+0&20.115379&158.844232\\
+0.5&22.032517&132.210864\\
+1&23.816802&112.770996\\
+2&27.108034&86.282487\\
+5&35.702578&48.327262\\\bottomrule
+\end{tabular}
+\end{table}
+
+To add a concrete finite-size constraint, consider a simply supported square Kirchhoff--Love plate of clear side $L$, thickness $t_p$, Young modulus $E_p$ and Poisson ratio $\nu_p$. Put $D_p=E_p t_p^3/[12(1-\nu_p^2)]$. The boundary condition is the Navier simply supported condition $w=\Delta w=0$ on the four sides. The nominal local gap before deflection is $d+e(\mathbf r)$ with $\|e\|_\infty\le\delta_0$. With a deflection allowance $\delta_b>0$ set $\delta=\delta_0+\delta_b$, $x=d-\delta$. In the local attractive-pressure model solve
+\begin{equation}
+ D_p\Delta^2 w=p(d+e-w),\quad p(z)=C_p/z^4.
+\end{equation}
+\begin{theorem}[Constructive elastic clearance certificate]\label{v6plate}
+If $x>0$ and
+\begin{equation}
+ \frac{C_p L^4}{36D_p x^4}\le\delta_b,\qquad
+ \frac{4C_p L^4}{36D_p x^5}<1,
+\end{equation}
+there exists a unique deflection in the closed $L^\infty$ ball $\|w\|_\infty\le\delta_b$, and the realized gap is at least $x$. The elastic equilibrium has positive second variation in the Navier plate energy space.
+\end{theorem}
+\begin{proof}
+The inverse of $D_p\Delta^2$ has the sine-series representation on $(0,L)^2$. If $\|f\|_\infty\le F$, the absolute Fourier sine coefficient is at most $4F$; the eigenvalue is $D_p\pi^4(m^2+n^2)^2/L^4$. The resulting uniformly absolutely convergent series is bounded by
+\[
+ \|w\|_\infty\le\frac{4FL^4}{D_p\pi^4}\sum_{m,n\ge1}(m^2+n^2)^{-2}
+ \le\frac{FL^4}{36D_p},
+\]
+using $(m^2+n^2)^2\ge4m^2n^2$ and $\zeta(2)=\pi^2/6$. On the stated ball all gaps are at least $x$, so the fixed-point map sends the ball into itself and is Lipschitz with constant at most the second displayed quantity. Banach's contraction theorem gives existence and uniqueness there. Its fixed point is also the spectral weak solution. For any perturbation $v$ the elastic quadratic form is bounded below by $4D_p\pi^4\|v\|_2^2/L^4$, whereas the magnitude of the negative attraction stiffness is at most $4C_p\|v\|_2^2/x^5$. The contraction condition implies the former is strictly greater than the latter since $4\pi^4>36$. This proves local energetic stability at the equilibrium, not absence of other equilibria outside the certified clearance ball or a full three-dimensional fracture/buckling analysis.
+\end{proof}
+
+For an explicit rail-grid model stipulate $E_p=400$ GPa, $t_p=1$~$\mu$m, $\nu_p=0.2$, $\delta_0=\delta_b=1$ nm, and set $L\le900x$ (using the same units for $L$ and $x$). With V4's stipulated ideal-conductor pressure coefficient this gives a deflection bound $0.682411$ nm and contraction constant $\le0.272965$ at $x\ge10$ nm. These inequalities are checked with rational upper endpoints. Require a square clear tile with a rail of full intertile width $w_r\ge20$ nm. Its footprint fraction occupied by the rails is $1-[L/(L+w_r)]^2$. At fixed $x$, choose the maximum allowed clear side $900x$ and the least rail width that satisfies both the geometric minimum and the V4 reduced stress constraint. The least support fraction is thus
+\[
+ \phi_g(x)=\max\left\{\frac{B_4}{x^4+B_4},\;1-\left(\frac{x}{x+k_r}\right)^2\right\},
+ \qquad k_r=20/900\ \mathrm{nm}.
+\]
+The stiffness branch is dominated at these gaps. The fill cap 0.05 holds over the entire feasible interval. A width realizing the chosen fraction is $w_r=L[(1-\phi_g)^{-1/2}-1]$; this is a construct within the simplified rail-footprint model. The box-robust score is $J_g(x)=(1-\phi_g)A_-/(x+4\ {\rm nm})^2-b\phi_g$. Each fill term is decreasing in $x$ and the optical term also decreases before multiplication by the active area. A rational interval $[l,r]$ is bounded above by replacing $x$ in the optical denominator by $l$ and in the support fraction by $r$, using the lower pressure endpoint. A feasible midpoint and the upper pressure endpoint supply a lower bound. Across 86,000 intervals of width 0.001 nm covering $[10,96]$ nm the exact global optimum enclosure is
+\begin{equation}
+ -449{,}956\le \max J_g\le-449{,}953\quad {\rm W\,m^{-2}}.
+\end{equation}
+The best tested feasible midpoint has nominal gap 97.9995 nm, clear tile side 86.39955~$\mu$m, support fraction 0.000462805, active heat flux 12.849 kW/m$^2$, and bypass 462.805 kW/m$^2$. The near-optimal wide gap is a consequence of the penalty score, not a recommendation for maximum cooling. The sign certificate rules out positive optical-minus-bypass benefit in this particular robust rail design class with the stipulated thermal conductivity, pressure, minimum rail width and plate model. It does not prove impossibility of a useful nanogap device with another material, support topology or thermodynamic objective. Stress concentration, rail buckling, actual boundary restraint, thermal expansion, pressure calculated from material response and electromagnetic edge effects remain external to this plate certificate.
+
+The preceding negative score also gives a constructive material target. In this particular geometry, $2k_rx^3+k_r^2x^2>B_4$ for all $x\ge10$ nm, so the rail branch strictly dominates. Positive score at some gap requires
+\[
+ b<\max_{x\in[10,96]\,\mathrm{nm}} \frac{A_-x^2}{(2k_rx+k_r^2)(x+s)^2}.
+\]
+The logarithmic derivative of the right-hand function has the sign of $-x^2+sx+sk_r$. At $s=4$ nm it is strictly negative throughout this interval. The maximum is therefore at $x=10$ nm. Since $b=\kappa_s(T_h-T_c)/L_s$, the exact threshold for positive box-robust score in this reduced class is
+\[
+ \kappa_s<\frac{52061049}{353192000}\ \mathrm{W/(m\,K)}\simeq0.14740155\ \mathrm{W/(m\,K)}.
+\]
+For example, with the same stipulated mechanical constants but $\kappa_s=0.1$ W/(m K), the nominal gap 12 nm and clear tile side 9~$\mu$m give a positive robust score of 209.973 kW/m$^2$. This is a feasible model-level construction, not proof that a specific rail material simultaneously realizes the required modulus, conductivity, strength, length and fabrication width. The threshold separates the mathematically feasible regime from the identified infeasible regime without assuming such a material exists.
+
+\subsection{Four-geometry scope, reproducibility and final closure ledger}
+The bulk electronic/ionic calculation uses the periodic three-dimensional crystal and its Brillouin torus; this is an actual $T^3$ application. Gaussian regularization and nonlocal lattice theory remain as in V1--V5. The two-qubit exchange involution maps the hot/cold-swapped model to the original model with reversed oriented current; unequal bath temperatures do not give a symmetry of a single fixed-temperature generator. The four-state directed cycle has graph topology, not a literal solid torus, so no extra physical topology is claimed from this example. The prior solid-torus heat-recovery ledger applies when an actual closed thermal circuit is present. The plate is planar, not a M\"obius strip. All new physical inputs, including collision rates, damping, plate modulus and the rail fabrication assumptions, are explicitly stipulated where not extracted from actual solver files.
+\begin{table}[H]\centering\small
+\caption{V6 closure audit, with the scope of each exact statement explicit.}\label{tab:v6audit}
+\begin{tabular}{p{.42\linewidth}p{.50\linewidth}}\toprule
+Obligation&V6 disposition\\\midrule
+Bulk SCF and $\Gamma$ DFPT execution&Executed successfully; raw outputs, checksums and finite-setting convergence diagnostics retained. Material response continuum error remains open.\\
+DFPT-to-local optical response&Exact algebra for a specified cubic two-ion model; fixed local integration enclosed. Actual linewidth and nonlocal surface response open.\\
+Nonquadratic heat transport&Exact finite-strength repeated-contact cycle and optimal rates; unrestricted autonomous interacting steady state open.\\
+Finite-time bounded interacting perturbations&Exact norm estimate; not a long-time uniform bound.\\
+Robust manufacturing tolerance&Global exact branch optimum and rational enclosures in reduced model.\\
+Elastic clearance and rail footprint&Constructive stable plate equilibrium and global reduced score certificate; full coupled 3D device open.\\\bottomrule
+\end{tabular}
+\end{table}
+The V5 history is preserved, including unsuccessful runs. New evidence is linked to actual run/commit identifiers; generic public calculations use only published-material inputs, and no manuscript or novel research data are put into the public solver repository. New interval and rational proofs were executed in the local Python environment; no claim of Lean/Coq formalization is made. The unrestricted original ten-obligation goal remains \textbf{NOT CLOSED}. A numerical solver finishing a finite SCF or DFPT calculation is not a proof of exact material response, and a mathematical class optimum cannot be relabeled as the maximum efficiency of an arbitrary manufactured device.

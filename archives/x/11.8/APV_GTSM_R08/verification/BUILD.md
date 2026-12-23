@@ -1,0 +1,6 @@
+# R08 build and verification
+- Original R07 payload manifest checked before replacement of superseded manuscript/ledger files. All historical data and code payloads retained; original metadata copies preserved.
+- Original expanded solver archives: exact SHA-256, CRC and extracted-file equality checks passed. Original small p4 failure preserved; finite projected matrix certificate independently computed with local integer/rational verification.
+- Three archived finite matrix audits completed, including the nested small p2 model, with positive certified gaps and rational interval endpoints. Numerical eigensolvers supplied candidates; exact integer residual inequalities established the certificates. Local scalar and covariance regressions passed (128 and 81). Source syntax and new Git blob identities checked. New external jobs have no returned artifacts at the status snapshot.
+- Two successful pdflatex passes, 49 A4 pages, no overfull boxes or undefined references in the final second pass. Rendered and visually inspected pages 43–47 (new R08 section and ledger). Existing blueprint retained.
+- Reproduce with the README commands. Exact interval fractions, logs and raw matrix archives are included.

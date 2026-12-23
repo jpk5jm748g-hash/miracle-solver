@@ -1,0 +1,1 @@
+R12 final scope and preservation audit. All 61 files from R11 preserved in place. Read R12/STATUS_R12.txt. The original README.txt and SHA256SUMS.txt are historical R11 records. Use python verify_r12.py for full current manifest verification. Optional: python verify_r12.py /path/to/original-R11.zip. Use python build_r12_pdf.py to recreate the reading PDF (PyMuPDF required).

@@ -1,0 +1,147 @@
+\clearpage
+\section{V7: Independent DFPT convergence, autonomous interacting transport, and recessed mechanical supports}
+This revision retains the V1--V6 proof texts and their scope limitations. It adds new external material evidence, a stable reciprocal-lattice interpolation, a spectral compatibility obstruction, an exact autonomous interacting continuous-lead example, and a constructive mechanical alternative to the previous short-rail thermal short. The new design is a reduced-model blueprint rather than a fabrication release. None of the new results assumes the generic interacting steady state or the full three-dimensional real-material optimization as already solved.
+
+\subsection{Retrieved high-resolution results and independent convergence checks}
+Run \texttt{46994103057} on the public generic solver repository was cancelled at its 25-minute limit. Its archive was recovered before expiration; its full SHA-256 matches the GitHub artifact digest. Both 100 and 120 Ry SCF, $\Gamma$ DFPT and \texttt{dynmat.x} outputs are complete. The $q=0.05,0.10$ results are complete at 100 Ry, and $q=0.05$ at 120 Ry; the final 120 Ry $q=0.10$ output is incomplete with a zero-length dynamical matrix and is excluded. Here $q$ denotes a Cartesian wavevector in units of $2\pi/a$ along [100]. The ASR-projected $\Gamma$ frequencies are reported to two decimal places by DYNMAT; the raw finite-$q$ frequencies are reported to six. A new independent matrix workflow \texttt{48909915435} runs the crossed cutoff and mesh cases and the missing finite-$q$ case in separate standard free runners. The two crossed cases completed and their verified raw artifacts are included. See the execution ledger for the final state of the third job.
+\begin{table}[H]\centering\small
+\caption{Executed independent cutoff and sampling checks, using fixed-lattice PBE, the original UPF digests, and the same QE 7.6 distribution. No extrapolated continuum value is asserted.}\label{tab:v7qe}
+\begin{tabular}{rrrrr}\toprule
+Cutoff (Ry)&Mesh&$\epsilon_\infty$&TO ASR (cm$^{-1}$)&LO ASR (cm$^{-1}$)\\\midrule
+100&$10^3$&6.991721587&788.26&958.37\\
+120&$10^3$&6.991730026&788.22&958.35\\
+100&$12^3$&6.964532686&788.24&958.82\\
+120&$12^3$&6.964520685&788.21&958.81\\\bottomrule
+\end{tabular}
+\end{table}
+At fixed mesh the 100-to-120 Ry changes of $\epsilon_\infty$ are $+8.439\times10^{-6}$ and $-1.2001\times10^{-5}$. At fixed cutoff the 10-to-12 mesh changes are $-0.027188901$ and $-0.027209341$. Thus the observed sampling dependence is much larger than the observed cutoff dependence. This is an independent diagnostic, not an error estimate valid beyond the tested meshes. The raw Born charge residual decreases from $-0.03541e$ (80 Ry, mesh 8) to $-0.00681e$ and $-0.00121e$ in the diagonal 100/120 Ry runs. The acoustic projection also removes the nonzero raw acoustic triplet. These observations cannot supply an anharmonic linewidth, a converged force-constant tensor at every wavevector, a surface-specific response, or a rigorous PBE-to-exact-material error.
+\begin{table}[H]\centering\small
+\caption{Completed finite-$q$ bulk optical modes. The last uncompleted 120 Ry point is not interpolated as solver data.}\label{tab:v7q}
+\begin{tabular}{rrrr}\toprule
+Cutoff/mesh&$q$&TO (cm$^{-1}$)&LO (cm$^{-1}$)\\\midrule
+100/10&0.05&787.664710&957.897362\\
+100/10&0.10&786.344695&955.764652\\
+120/12&0.05&787.633499&958.014609\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{A periodic and stable finite-data optical interpolation}
+The fcc Bravais lattice has six unoriented nearest-neighbor directions $\mathcal R$, one from each pair of the twelve vectors $\frac a2(\pm1,\pm1,0)$ and coordinate permutations. For real Cartesian wavevector $\mathbf k$ define
+\begin{equation}
+ u(\mathbf k)=\frac18\sum_{R\in\mathcal R}(1-\cos(\mathbf k\cdot R))
+ =\frac{3-C_xC_y-C_yC_z-C_zC_x}{4},\quad C_i=\cos(ak_i/2).
+\end{equation}
+The dot products are Bloch phases on the actual fcc Brillouin torus. This is not the conventional-cubic-cell scalar grid used for the V4 example.
+\begin{theorem}[Stable fcc interpolation and finite-data obstruction]\label{v7fcc}
+The function $u$ is reciprocal-lattice-periodic, cubic-invariant and lies in $[0,1]$. Along [100] at $\mathbf k=(2\pi/a)(q,0,0)$ it equals $\sin^2(\pi q/2)$. Let $f_0,f_1,f_2$ be the optical wavenumbers at zero, $q_1=0.05$, and $q_2=0.10$, and let $u_i=u(q_i)$. There is a unique interpolant in the class
+\begin{equation}
+ F(u)=f_0^2+A u+B u^2,\qquad
+ B=\frac{(f_2^2-f_0^2)/u_2-(f_1^2-f_0^2)/u_1}{u_2-u_1},\quad
+ A=(f_1^2-f_0^2)/u_1-Bu_1.
+\end{equation}
+If $A<0$, $B\ge0$ and $f_0^2+A>0$, this defines a positive optical stiffness on the entire reciprocal torus. However, neither the exact stiffness at a general unobserved wavevector nor a uniform upper bound on it follows from these three observations alone, even within the class of positive cubic-periodic scalar trigonometric polynomials.
+\end{theorem}
+\begin{proof}
+Each cosine is reciprocal-periodic because $R$ is a lattice vector. Cubic rotations permute the unoriented directions. The multiaffine polynomial $C_xC_y+C_yC_z+C_zC_x$ attains its extremal values on the vertices of the cube $[-1,1]^3$, where it equals $-1$ or 3. Thus $0\le u\le1$. On [100], $C_y=C_z=1$, which yields the stated sine square. The two linear equations for $A,B$ have nonzero determinant $u_1u_2(u_2-u_1)$. On the full torus $F\ge f_0^2+A>0$. For arbitrary $M\ge0$, add the nonnegative trigonometric polynomial $M u(u-u_1)^2(u-u_2)^2$. It preserves the three sampled values and positivity but is unbounded as $M\to\infty$ at any unsampled $u\in(0,1]$ different from $u_1,u_2$. This proves the nonidentifiability statement constructively.
+\end{proof}
+For the 100 Ry, mesh 10 data in Table~\ref{tab:v7q}, use $f_0=788.26$ cm$^{-1}$ (ASR projection), $f_1=787.664710$, $f_2=786.344695$. Retaining half of the last printed decimal unit as a rounding interval, the 40-decimal interval calculation encloses $A$ in $[-164017,-160378]$ cm$^{-2}$, $B$ in $[1504516,1679532]$ cm$^{-2}$ and $f_0^2+A>457329$ cm$^{-2}$. These are bounds for the defined interpolation of the printed values, not for the uncomputed exact DFPT or material values. Because $u=a^2|\mathbf k|^2/16+O(a^4|\mathbf k|^4)$, the coefficient of $|\mathbf k|^2$ in $\omega_{\rm TO}^2$ is $(2\pi c\,100)^2 A a^2/16$, enclosed by $[-6.9130,-6.7595]\times10^7$ m$^2$ s$^{-2}$. The negative sign is a property of this fitted class, not a proof of the physical limiting curvature from three samples.
+
+A passive bulk susceptibility for this optical branch is
+\[
+ \chi(\mathbf k,\omega)=\frac{S}{(2\pi c\,100)^2F(u(\mathbf k))-\omega^2-i\gamma\omega},\quad S,\gamma>0.
+\]
+It is causal because both oscillator poles are in the lower half-plane, and $\operatorname{Im}\chi\ge0$ on positive real frequencies. The positive stiffness defines a bounded stable finite-range convolution on the fcc lattice. The finite-$q$ LO modes are independently observed but not reproduced by this scalar TO interpolation. In particular the Coulomb longitudinal projection, electronic dispersion, boundary termination and force-constant matrix remain separate obligations. The prior V4--V5 boundary nonuniqueness is not removed by bulk fitting. Optical nonlocality can alter nanoscale polariton modes substantially \cite{gubbin2020}; bulk fitting therefore cannot certify a device's heat flux at atomic clearances.
+
+\subsection{Spectral compatibility of the SiC emitter and a higher-gap photovoltaic cell}
+A high total near-field flux does not guarantee above-gap carrier generation. The earlier ideal bandpass TPV problem uses a prescribed $0.30$--$0.35$ eV spectrum, whereas the SiC surface resonance is much lower in energy. We quantify this separation without extrapolating the old bandpass output to a real SiC device.
+\begin{theorem}[A high-energy QS spectral-tail bound]\label{v7spectral}
+Use two identical local one-mode polar dielectrics, positive $S,\gamma$, electronic background $\epsilon_\infty>1$, gap $d>0$, and the electrostatic $p$ channel of V1. Let $\omega_s^2=\omega_{\rm TO}^2+S/(\epsilon_\infty+1)$, $B=2S/(\epsilon_\infty+1)^2$ and $r_\infty=(\epsilon_\infty-1)/(\epsilon_\infty+1)$. For $\omega_g>\omega_s$ with $R=r_\infty+B/(\omega_g^2-\omega_s^2)<1$, define $M=B\gamma\omega_g/(\omega_g^2-\omega_s^2)^2$ and $a_h=\hbar/(k_BT_h)$. Then the flux carried above the energy $\hbar\omega_g$ satisfies
+\begin{equation}
+ 0\le q_{\ge\omega_g}^{\rm QS,p}\le
+ \frac{M^2}{4\pi^2d^2(1-R^2)^2}
+ \frac{\hbar e^{-a_h\omega_g}}{1-e^{-a_h\omega_g}}
+ \left(\frac{\omega_g}{a_h}+\frac{1}{a_h^2}\right).
+\end{equation}
+\end{theorem}
+\begin{proof}
+The exact electrostatic reflection coefficient is $r=r_\infty+B/(\omega_s^2-\omega^2-i\gamma\omega)$. For $\omega\ge\omega_g$, $|r|\le R$ and $0\le\operatorname{Im}r\le M$, since $\omega/(\omega^2-\omega_s^2)^2$ is decreasing on $\omega>\omega_s$. The transmission $4(\operatorname{Im}r)^2e^{-2kd}/|1-r^2e^{-2kd}|^2$ is bounded by $4M^2e^{-2kd}/(1-R^2)^2$. Integrating $k\,\dd k$ gives $M^2/[d^2(1-R^2)^2]$. The Planck difference is nonnegative and no larger than $\hbar\omega e^{-a_h\omega}/(1-e^{-a_h\omega_g})$ on the domain; integrate this exponential analytically. All bounds preserve the flux measure $\dd\omega\,k\dd k/(4\pi^2)$.
+\end{proof}
+With the rounded 120 Ry, mesh 12 ASR values and $S=\epsilon_\infty(\omega_{\rm LO}^2-\omega_{\rm TO}^2)$, the lossless surface energy is $0.11643268$ eV. With the old stipulated $\gamma=9\times10^{11}$ s$^{-1}$, $d=10$ nm, and $\hbar\omega_g=0.30$ eV, interval evaluation gives the following conservative upper bounds on the QS $p$ component alone:
+\begin{center}\begin{tabular}{rr}\toprule
+Hot temperature (K)&Above-gap QS flux upper bound (W/m$^2$)\\\midrule
+400&0.000629\\
+1000&0.347\\\bottomrule\end{tabular}\end{center}
+This is a fixed Lorentz extrapolation with no electronic interband loss and does not bound the real high-frequency response, other materials, or propagating channels. It does demonstrate that the stipulated SiC phonon-polariton spectrum cannot be substituted for the earlier ideal above-gap bandpass converter. The V7 recessed-post tile is a heat transfer design; a separate emitter/cell spectrum must be specified for electric conversion. No multiplication of a SiC cooling heat flux by the V1 ideal TPV efficiency is permitted.
+
+\subsection{An exact autonomous interacting continuous-reservoir construction}
+We now close a nonquadratic continuous-reservoir example without fresh collision ancillas. This is a conserved-impurity class, not an unrestricted interacting electron--photon--phonon model. Consider a spinless fermion chain on $\mathbb Z$, with a localized conserved occupation $n_s\in\{0,1\}$ (which may be represented by a localized fermion mode). In the CAR algebra the hopping Hamiltonian has bulk nearest-neighbor amplitude $-t$ ($t>0$) and a single impurity-dependent bond
+\begin{equation}
+ H_{\mathrm{bond}}=-t[\lambda_0+(\lambda_1-\lambda_0)n_s](c_0^\dagger c_1+c_1^\dagger c_0),\qquad 0<\lambda_0,\lambda_1\le1.
+\end{equation}
+The interaction $n_s c_0^\dagger c_1+\mathrm{h.c.}$ is quartic when the impurity is represented by a fermionic mode. It is a time-independent bounded local perturbation of the decoupled lead dynamics, with no time-dependent driving. The conserved occupation has no flips. Each fixed sector is quadratic. The state is initially block diagonal in $n_s$, with probabilities $p_0,p_1$, and within each sector the two decoupled semi-infinite leads are free Gibbs states at temperatures $T_h,T_c$ and common chemical potential zero (energy measured relative to that chemical potential). The thermodynamic limit is taken directly on the infinite CAR algebra.
+\begin{theorem}[Sector-exact interacting stationary heat current]\label{v7ness}
+For every $0<\lambda_s\le1$, the connected weak-bond one-particle Hamiltonian has purely absolutely continuous spectrum $[-2t,2t]$. Each partitioned Gibbs sector has a local steady-state limit; for a block-diagonal initial impurity mixture the heat current is $J=p_0 J_{\lambda_0}+p_1 J_{\lambda_1}$ with
+\begin{align}
+ \tau_\lambda(E)&=\frac{4\lambda^2[1-(E/2t)^2]}{(1-\lambda^2)^2+4\lambda^2[1-(E/2t)^2]},\quad |E|<2t,\\
+ J_\lambda&=\frac1h\int_{-2t}^{2t} E\,[f_h(E)-f_c(E)]\tau_\lambda(E)\,\dd E,
+ \qquad f_j(E)=(1+e^{E/(k_BT_j)})^{-1}.
+\end{align}
+For $T_h>T_c$, each current is positive, particle current vanishes, and $J(1/T_c-1/T_h)\ge0$. The sharp sector optimum over $\lambda_s\in(0,1]$ is at $\lambda_s=1$ for every populated sector. The unrestricted impurity state is not uniquely attracting because $n_s$ is conserved.
+\end{theorem}
+\begin{proof}
+Write the one-particle Hamiltonian as two half chains coupled by the weak link. Their endpoint retarded resolvent $g(z)$ solves $g=(z-t^2g)^{-1}$, and the branch $g\sim1/z$ equals $(z-\sqrt{z^2-4t^2})/(2t^2)$. The two-endpoint resolvent is the inverse of the matrix with diagonal $g^{-1}$ and off-diagonal $t\lambda$. Its determinant is $g^{-2}-t^2\lambda^2$. Outside the band $|tg|<1$, so there are no poles for $\lambda\le1$. In the interior of the band the determinant has no zeros: $tg$ has unit modulus and nonzero imaginary part; at $\lambda=1$ its square can equal one only at band endpoints. The boundary density of the spectral measures is algebraic and locally smooth in the open band. At the endpoints the strongest singularity is inverse-square-root for $\lambda=1$, which is integrable and not an atom (equivalently, the decaying eigenvector recurrence has no square-summable solution there). The endpoint vectors generate both chains under the Hamiltonian, so the absolutely continuous subspace is the whole one-particle space. The decoupled half-chain Hamiltonian is also purely absolutely continuous. Finite-rank perturbation completeness of the wave operators \cite{reed_simon_scatt} gives the incoming wave operator $W_-=\lim_{s\to\infty}e^{-ih_\lambda s/\hbar}e^{ih_0 s/\hbar}$, unitary between these spaces. The initial one-particle density is a bounded operator $\rho_0=f_h(h_L)\oplus f_c(h_R)$ commuting with $h_0$. Therefore $e^{-ih_\lambda s/\hbar}\rho_0 e^{ih_\lambda s/\hbar}\to W_-\rho_0 W_-^*$ strongly. Wick's rule and norm-density of local polynomials establish the local quasi-free steady limit in each sector. The conserved impurity mixture inherits the limit for block-diagonal observables, and for impurity off-diagonal observables the expectation vanishes identically in the stated initial state.
+
+For the transmission, insert $e^{ikn}+r e^{-ikn}$ on $n\le0$ and $a e^{ikn}$ on $n\ge1$ with $E=-2t\cos k$, $0<k<\pi$. The two endpoint equations give $a=\lambda(1+r)$ and $1+r e^{-2ik}=\lambda a$. Thus $a=\lambda(1-e^{-2ik})/(\lambda^2-e^{-2ik})$ up to the irrelevant common sign convention, and $|a|^2$ equals the displayed $\tau_\lambda$ (equivalently solve $1+r e^{-2ik}=\lambda^2(1+r)$ directly). Both leads have equal group velocity. The incoming flux density for one spinless channel is $\dd E/h$: state density $\dd k/(2\pi)$ times group velocity $\hbar^{-1}|\dd E/\dd k|$. The two incoming Gibbs occupations then give the stated heat current. The integrand is even because $f_j(-E)=1-f_j(E)$; the corresponding particle-current integrand is odd. For $E>0$ the hot occupation exceeds the cold occupation, so $J>0$. Energy conservation and the common chemical potential yield the entropy expression. Finally $(1-\lambda^2)^2/\lambda^2$ decreases strictly for $0<\lambda<1$, so $\tau_\lambda$ increases pointwise to 1 in the open band. This proves the global sector optimum and the mixture result. The conserved occupation prevents unique mixing across all initial impurity populations.
+\end{proof}
+The exact construction demonstrates that an autonomous nonlinear Hamiltonian and continuous reservoirs need not require an uncontrolled many-body transport approximation. The price here is a nonergodic conserved impurity; genuine dynamical interactions remain outside this theorem. For an illustrative $t=0.1$ eV, 400/300 K, common chemical potential zero, the code encloses the integral using 2048 positive-energy cells, reflecting the result by particle-hole symmetry. For every cell $[a,b]$, $\tau$ decreases in positive $E$, and $f_h(b)-f_c(a)\le f_h(E)-f_c(E)\le f_h(a)-f_c(b)$; intersect the lower bound with zero. Multiply the nonnegative factors by $a$ and $b$ respectively and integrate the constant bounds. The resulting outward-rounded intervals (nW) are
+\begin{center}\begin{tabular}{rr}\toprule
+Bond strength&Stationary heat current (nW)\\\midrule
+0.4&12.240--12.397\\
+0.8&28.813--29.151\\
+1&31.256--31.612\\
+Equal mixture of 0.4 and 0.8&20.526--20.774\\\bottomrule\end{tabular}\end{center}
+These are electronic single-chain heat currents, not flux densities nor predictions for SiC. They cannot be added to optical or mechanical heat transfer without specifying the common Hamiltonian and avoiding duplicate degrees of freedom.
+
+\subsection{Recessed support columns: a constructive alternative to short rails}
+The V6 short-rail design required an unrealistically small simultaneous conductivity target. A different geometry can retain the load-bearing footprint while increasing the thermal path. Stipulate a square hot plate with the V6 modulus $400$ GPa, thickness $1\,\mu$m, Poisson ratio 0.2 and ideal Navier boundary supported by a rigid guided frame. The frame translates vertically without rotation and is supported by four identical square posts, of side $w$ and axial length $\ell$, in recessed seats outside the active gap. The posts are the only modelled thermal bridges. Actual guide restraint, plate/frame stress concentration, interfacial properties and fabrication of the recesses are not modelled. Choose SiN-like target inputs $E_s=200$ GPa, $\kappa_s=3$ W/(m K), allowable compression $\sigma=500$ MPa and $\alpha_s=3\times10^{-6}$ K$^{-1}$. Published thin-film silicon nitride properties vary with process \cite{sinreview2021}; thermal conductivity near this value is reported \cite{sinthermal2014}. These sources motivate the range but do not establish that one specific film or a 100 nm square post satisfies all targets simultaneously. Prior micron-gap structured spacer experiments \cite{spacer2019} motivate recessing the mechanical support, but do not validate this nanogap geometry.
+
+Let $x$ be the guaranteed minimum gap, $10\le x\le92$ nm. Use clear plate side $L=900x$, pitch $P=L+2w$, $w\ge100$ nm and $\ell\ge200$ nm. Four independent 1 nm allowances are assigned to fabrication, thermal expansion, bending and axial displacement, so the nominal gap is $x+4$ nm and maximum gap $x+8$ nm. The stipulated ideal-conductor attraction law is $p(z)=C_p/z^4$ as in V4 and V6, not an independently calculated SiC pressure. The maximal total force is $F=C_p L^2/x^4$. With equal axial load sharing by the guided rigid frame and pinned Euler columns, a sufficient set of design inequalities is
+\begin{align}
+ \frac{F}{4w^2}&\le\sigma, & \ell&\le \ell_c=\frac{4E_sw^2\delta_c}{F},\\
+ \ell&\le\ell_b=\pi w^2\sqrt{\frac{E_s}{6F}}, & \ell&\le\ell_T=\frac{\delta_T}{\alpha_s(T_h-T_c)},\\
+ 1-(L/P)^2&\le0.05.&
+\end{align}
+Here $\delta_c=\delta_T=1$ nm. The Euler inequality is the factor-two ideal pinned buckling condition $P_{cr}=\pi^2E_sw^4/(12\ell^2)\ge F/2$. The thermal allowance bounds the maximum unconstrained axial expansion under the specified $100$ K excursion. The guide is a stipulated ideal constraint with no thermal leakage, and is not assigned a material implementation.
+\begin{theorem}[Coupled plate--frame clearance and maximin score]\label{v7design}
+With the inputs above and $w=100$ nm, the choice $\ell=\min(\ell_c,\ell_b,\ell_T)$ is feasible for every $x\in[10,92]$ nm in the reduced model. The total deflection fixed point is a contraction throughout the specified clearance ball, with contraction constant below $0.673$. For positive attainable heat-benefit score
+\begin{equation}
+ J(x,w,\ell) =\frac{A_- L^2/(x+8\ \mathrm{nm})^2-4\kappa_s w^2\Delta T/\ell}{(L+2w)^2},
+\end{equation}
+where $A_-=1.285458\times10^{-10}$ W is the V4 lower local QS coefficient, the global maximum in the stated $x,w,\ell$ class occurs at $w=100$ nm and $\ell=\min(\ell_c,\ell_b,\ell_T)$. The numerical maximum is enclosed in $[219125,219437]$ W m$^{-2}$.
+\end{theorem}
+\begin{proof}
+For an arbitrary gap-error field $|e(\mathbf r)|\le2$ nm incorporating fabrication and free axial thermal drift, let the total downward displacement be $y=w_p+s$, where $w_p$ is the plate bending and $s=K^{-1}\int p\,\dd A$ is the translation of the guided frame; $K=4E_sw^2/\ell$. The inverse plate bound of Theorem~\ref{v6plate} is $\|w_p\|_\infty\le C_p L^4/(36D_px^4)=:b_p$ on the ball $\|y\|_\infty\le2$ nm. The force bound and compression inequality give $|s|\le\delta_c$. The code verifies $b_p<0.683$ nm, hence the map sends the ball into itself. Differentiating $p$ on $[x,\infty)$ gives the common Lipschitz bound $4C_p/x^5$; the sum of the plate and frame response bounds is at most $4(b_p+\delta_c)/x<0.673$. Banach's theorem yields a unique equilibrium in this ball. The same operator is positive self-adjoint on $L^2$: its norm is no larger than $L^4/(4\pi^4D_p)+L^2/K$, which is no larger than the $L^\infty$ estimate $L^4/(36D_p)+L^2/K$. Thus its energy stiffness exceeds the maximum negative attraction derivative. More explicitly, the positive elastic energy of the plate and translation is coercive; Cauchy--Schwarz in this energy gives $\|w_p+s\|_2^2$ no larger than the preceding norm times the elastic quadratic form. Subtracting the attraction curvature leaves a strictly positive second variation. This is local stability of the specified guided elastic model only.
+
+At fixed $x,w$, increasing $\ell$ reduces bypass. The upper lengths $\ell_c,\ell_b$ scale as $w^2$ and $\ell_T$ is independent of $w$. Consequently $4w^2/\min(\ell_c,\ell_b,\ell_T)$ is nondecreasing in $w$. At fixed $x$ the numerator of $J$ cannot increase with $w$ while its denominator strictly increases; wherever the score is positive the smallest feasible $w$ is therefore optimal. The rational checks at $x=10$ nm show that $w=100$ nm meets stress, lower-length, and projected-area constraints. As $x$ increases, $F\propto x^{-2}$ decreases, $\ell_c\propto x^2$, $\ell_b\propto x$ increase, and the footprint fraction decreases, so feasibility holds throughout. A positive candidate excludes all nonpositive scores. This reduces the full stated class to a compact one-variable optimization.
+
+For each rational subinterval $[l,r]\subset[10,92]$ nm the active fraction $(L/P)^2$ increases, the optical gap factor decreases, and the post bypass decreases because $\ell_{\max}$ and $P$ increase. Thus an upper bound is $(L(r)/P(r))^2 A_-/(l+8\ \mathrm{nm})^2-4\kappa_s w^2\Delta T/(\ell_{\max}(r)P(r)^2)$. Use an upper enclosure of $\ell_{\max}(r)$ for the upper score, and a lower enclosure at the midpoint for a feasible lower score. All constants except $\pi$ are exact decimal inputs, $\pi$ has rational endpoints, and square roots are bounded by integer square root on a rational grid of width $10^{-24}$ m. The 8200 intervals of width 0.01 nm cover the complete feasible range. Taking the largest lower and upper scores gives the claimed enclosing integers. The bounds certify the defined score, not an arbitrary actual material response.
+\end{proof}
+
+A concrete nearly optimal design rounds the post length downward to a whole nanometer, which retains all inequalities. Its nominal gap is $15.985$ nm, clear plate side $10.7865\,\mu$m, pitch $10.9865\,\mu$m and four posts of width 100 nm and length 1091 nm. The projected frame fraction is 3.6077\%. The conservative plate bending is below 0.683 nm, post compression below 1 nm, free post thermal expansion 0.3273 nm, post stress below 183.29 MPa, and ideal Euler buckling load/reaction exceeds 7.53. The lower optical flux and post bypass are approximately 310.236 and 91.125 kW m$^{-2}$ respectively; the certified reduced score exceeds 219.10 kW m$^{-2}$. This concrete design is within 0.15\% of the upper bound on the defined score. Its optical-minus-bypass score is not net electric power, nor is its optical flux a lower bound on a real finite rough SiC tile; it uses the V4 local-QS coefficient for 400/300 K. For cooling both heat paths may be useful, so the score is not necessarily the proper objective for that application. The separate dimensioned blueprint is included in this archive (Figure~\ref{fig:v7blue}).
+\begin{figure}[p]\centering\includegraphics[width=.96\linewidth,height=.88\textheight,keepaspectratio]{blueprint_v7.pdf}\caption{Model-level recessed post blueprint B-01; it makes the ideal boundary restraint, assumed material properties, and unvalidated fabrication constraints explicit. Not a fabrication release.}\label{fig:v7blue}\end{figure}
+
+\clearpage
+\subsection{Four-geometry scope and V7 closure ledger}
+The fcc optical model is defined on the actual reciprocal $T^3$. Its cubic symmetries and inversion are lattice symmetries, not a physical M\"obius strip. The electron chain has a reflection exchanging reservoirs and the corresponding current sign; the impurity occupation is a conserved two-sector degree of freedom, not a topological identification. The Gaussian smoothing/regularization and solid-torus thermal recovery circuit results of earlier revisions are retained. We do not assign toroidal topology to the recessed planar tile. No new arbitrary topology is needed for the proofs.
+\begin{table}[H]\centering\small
+\caption{V7 evidence and remaining obligations. Historical exact results have their original scope.}\label{tab:v7status}
+\begin{tabular}{p{.39\linewidth}p{.53\linewidth}}\toprule
+Obligation&Disposition\\\midrule
+Bulk material evidence&Four new finite-setting Gamma/ASR sets and three prior completed finite-$q$ results recovered. Independent sampling versus cutoff diagnostic. Full convergence, damping and surfaces remain open.\\
+Nonlocal dispersion&Positive fcc scalar interpolation; exact finite-data nonidentifiability result. Not a complete material tensor or interface law.\\
+High-energy TPV compatibility&Analytic all-domain QS tail bound for the fixed SiC Lorentz example; earlier ideal TPV benchmark remains separate.\\
+Autonomous interacting steady state&Exact infinite-lead conserved-impurity example, scattering limit and heat current enclosure; dynamic multi-reservoir interactions remain open.\\
+Recessed support optimization&Globally enclosed score, contraction and Euler constraints in reduced class; full 3D Maxwell, stress, actual film properties and parasitic paths remain open.\\
+Overall original target&\textbf{NOT CLOSED}; no claim of finite-power reversible conversion, experimental validation or unrestricted material/device optimum.\\\bottomrule
+\end{tabular}\end{table}
+All newly executed interval/rational calculations and raw external artifacts are retained with provenance. Printed interval endpoints in this paper are conservatively rounded. The archive includes the previous source and data, V7 scripts, blueprint source, and solver workflow evidence. The new professional solver work is restricted to generic bulk SiC input, with no unpublished manuscript in the public repository. The proof of exact nonidentifiability is not an excuse to omit the required new material data; it specifies why additional bulk, surface and lifetime calculations are mathematically necessary. The next material evidence must be generated rather than assumed.

@@ -1,0 +1,175 @@
+\clearpage
+\section{R24: actual periodic routing, higher-ladder overlap and tilted Gibbs concentration}\label{sec:r24}
+\noindent\textbf{Scope (14 December 2026, KST).} R24 retains the R23 charge calibration and all earlier proof statements with their original hypotheses. The new direct-routing control schedule performs a physical exchange at every period, instead of deferring it to the final endpoint. The full three-level density calculation passes the selected twenty-period nominal and stress criteria in a specified effective model; a distinct six-level no-jump calculation certifies an overlap lower bound for every compatible larger adjacent-ladder truncation. The full higher-level leakage and energy budget, actual switchable coupler and non-RWA device, and the two original mixed-field asymptotic questions remain separate. All numerical evaluations are floating point. No fabrication, package extraction, or measured efficiency is claimed.
+
+\subsection{One-layer antipodal routing and parallel diagonal control}
+Index the six unfolded spin sites by $i\in\mathbb Z/6\mathbb Z$. Set $H_z=-J\sum_iZ_iZ_{i+1}-h\sum_i Z_i$, $H_x=-g\sum_iX_i$ and $W(\delta)=e^{-i\delta H_z/2}e^{-i\delta H_x}e^{-i\delta H_z/2}$. The logical values remain $(J,g,h)=(.6,1,.4)$, $\delta=.2$, $T=.4$, with two Strang steps per period. The physical time is independently measured in microseconds.
+\begin{proposition}[Physical one-layer exchange]\label{prop:r24route}
+The old even--odd--even nearest-neighbor swap sequence equals
+\[
+ M=S_{0,3}S_{1,4}S_{2,5}.
+\]
+Its three factors act on disjoint pairs. Adding the three independently controlled antipodal couplings to the six ring edges makes all six diagonal bonds and a single parallel exchange layer available. The resulting graph is $K_{3,3}$ and has no planar embedding. The period $MW(.2)^2$ is exactly unchanged on computational inputs in the ideal gate model.
+\end{proposition}
+\begin{proof}
+Track the image of each site through the three successive adjacent matchings. An even label moves three steps in one direction and an odd label three steps in the other direction, both the same displacement modulo six. Thus the permutation is $i\mapsto i+3$. The antipodal pairs have precisely that permutation, so the tensor-factor exchange operators coincide, not merely their expectation in one state. The odd and even sites give the two vertex sets of $K_{3,3}$: each has its two neighbors and its antipode on the other side. A planar simple bipartite graph with six vertices has at most $2(6)-4=8$ edges by Euler's formula and face length at least four. There are nine edges here. A physical implementation therefore needs a crossover, multilayer routing or an equivalent nonplanar interconnect; the additional couplers are not a free resource.
+\end{proof}
+
+For the effective ladder write $n=\operatorname{diag}(0,1,\ldots,d-1)$, $a_{r-1,r}=r_r$ with $r_1=1$ and the higher ratios of R23, and $K$ for its rotating-frame diagonal drift. Uniform virtual $Z$ updates are represented by $e^{i\phi\sum_i n_i}$ in the logical frame. They require compensating the phase of subsequent $X/Y$ pulses and of readout. The diagonal drift and all $n$ polynomials commute with that frame, as do number-conserving exchanges under a common phase. Also the phase of a lowering jump has no effect on its GKSL dissipator. Moving the virtual gate into the phase convention is consequently exact for this effective control model. The zero-duration approximation for the physical controller is explicit (McKay et al., Phys. Rev. A 96, 022330 (2017), DOI 10.1103/PhysRevA.96.022330).
+
+The all-bond diagonal layer of duration $\tau_z$ has interaction
+\[
+ V=\frac{b\phi}{\tau_z}\sum_{i=0}^{5}(2n_i n_{i+1}-n_i-n_{i+1}),\qquad
+ b=1\ \text{or}\ 1.01.
+\]
+Its full generator is $\mathcal A+\mathcal B$, where $\mathcal A=-i[V,\cdot]$ and $\mathcal B$ is the sum of independent on-site generators including $K$, detuning, lowering at $1/T_1$ and number dephasing at $2/T_\phi$. The six diagonal bonds are counted once. In particular, the physical on-site drift and damping are not applied twice when two active bonds meet. A product of the two-site noisy gates on overlapping bonds would be incorrect.
+
+\begin{theorem}[Analytic parallel-layer splitting certificate]\label{thm:r24split}
+Let $d\ge2$, $r_{\max}=\|a\|$, and let $N$ be the cycle size. The $s$-subdivision positive-channel product
+\[
+ \mathcal S_s=\left(e^{\tau_z\mathcal B/(2s)}e^{\tau_z\mathcal A/s}e^{\tau_z\mathcal B/(2s)}\right)^s
+\]
+obeys, on every Hermitian input of trace norm at most one (also with an inert finite reference),
+\begin{equation}\label{eq:r24split}
+ \|e^{\tau_z(\mathcal A+\mathcal B)}-\mathcal S_s\|_{1,h}
+ \le \frac{N|b\phi|\tau_z}{2sT_1}(4(d-1)-2)r_{\max}^2.
+\end{equation}
+The full schedule error is bounded by the sum of these layer bounds, without a global Magnus convergence hypothesis.
+\end{theorem}
+\begin{proof}
+For two generators of Hermiticity-preserving trace-norm contractions, the twofold Duhamel formula gives $\|e^{u(A+B)}-e^{uA}e^{uB}\|_{1,h}\le u^2\|[A,B]\|_{1,h}/2$: differentiate the interpolating product, then write the commutator with the exponential as the integral of the generator commutator. All positive-time factors are contractions. Apply this result twice at $u=\tau_z/(2s)$, in reverse orders, and telescope the $s$ products. This gives $\tau_z^2\|[\mathcal A,\mathcal B]\|_{1,h}/(4s)$. The diagonal on-site Hamiltonians, dephasing maps and loss anticommutators commute with $\mathcal A$. The only commutators are with the gain maps $J_i(\rho)=F_i\rho F_i^\dagger$, $F_i=a_i/\sqrt{T_1}$. Expanding the commutator gives two terms of combined induced norm at most $2\|[V,F_i]\|\|F_i\|$. Lowering occupation $n_i$ by one changes $V$ by $(b\phi/\tau_z)(2n_{i-1}+2n_{i+1}-2)$, whose absolute maximum for $d\ge2$ is $|b\phi|(4(d-1)-2)/\tau_z$. Sum the $N$ estimates. Tensoring identity on a reference changes none of the operator norms. All semigroups used in the telescoping are CPTP; thus no factors growing with the sequence length other than the displayed sum appear.
+\end{proof}
+
+\subsection{Selected actual-period schedule and numerical tests}
+The pre-simulation design is archived in \texttt{device/BLUEPRINT\_R24.md}. The direct exchange uses the R23 exact revival formula with integer $m=2$, $\alpha/(2\pi)=-250$ MHz, $r_2=1.3779733615$. Its width is 5.493190 ns, exchange $e/(2\pi)=45.510893$ MHz, and cross-Kerr $\chi/(2\pi)=67.956427$ MHz. The six ring diagonal gates use 6 ns common duration. The two simultaneous single-site X layers use 10 ns per layer and 16 constant IQ slices, fit with the original R23 three/four-level isometry objective. The uniform virtual Z rotations remain explicit in the logical frame. With three parallel diagonal layers, two X layers and one parallel physical SWAP layer per period, the physical period is 43.493190 ns, or 0.869863807 microseconds over twenty periods. There is no boundary deferral. Pulse transfer, nonzero interlayer settling, reset and readout time are not included.
+
+The full 729-dimensional density trajectory was computed with one and four diagonal subdivisions (the refined result uses Theorem~\ref{thm:r24split} and exact local drift/noise). The same all-zero computational input, exact continuous-spin reference target, $T_1,T_\phi=(100,150)$ microseconds or $(50,75)$ in stress, 1 percent systematic drive/coupling error and alternating 0.02 MHz detuning in stress are retained. The acceptance is unconditional overlap at least .9, maximum sampled layer-end leakage at most .01, and final reference-energy-density error at most .1. The observed overlap is not physical energy efficiency.
+\begin{center}\small
+\begin{tabular}{lrrr}\toprule
+Actual 20 periods & Physical time ($\mu$s) & Nominal overlap & Stress overlap\\\midrule
+R23 original repeated &3.41044 (approx.)& .885041 & .714097\\
+R24 direct, serial ZZ, virtual Z, $m=2$&1.909864& .922641&.877231\\
+R24 parallel ZZ, 15/10 ns X/ZZ, $m=2$&1.309864&.938226&.902345\\
+R24 parallel ZZ, 12/8 ns X/ZZ, $m=2$&1.069864&.944542&.914237\\
+R24 parallel ZZ, 10/6 ns X/ZZ, $m=2$&.869864&.949847&.928982\\
+R24 selected refined calculation&.869864&.949861&.929015\\\bottomrule
+\end{tabular}
+\end{center}
+The selected refined final leakage values are .00015274 and .00038158. Reference-energy errors are .01082426 and .01680308. For the three-level model, the analytically evaluated total splitting trace bounds are .00492172 and .00994187; subtracting half these bounds still leaves the overlap above .9. The stress prefix leakage plus the splitting error alone is below .01. A three-site overlapping-edge calculation also compares splitting directly against the full Liouvillian exponential (32 subdivisions, trace error $1.206\times10^{-6}$ for the deliberately stiff random input). This separate check is not an interval enclosure. Higher-ladder comparison is addressed below. All failed direct-routing variants, intermediate results, and larger revival integer tests are retained as raw JSON and logs. No past-version run is represented as newly executed.
+
+\subsection{No-jump higher-ladder overlap certificate}\label{subsec:r24nojump}
+\begin{theorem}[Positive no-jump lower bound in arbitrary compatible finite extensions]\label{thm:r24nojump}
+For a pure input, a time-dependent finite-dimensional GKSL equation, and any Hermitian real shift of a Hermitian jump by a scalar identity, write
+\[
+ G(t)=-iH(t)-\tfrac12\sum_a F_a(t)^\dagger F_a(t),\qquad
+ \dot\psi_0(t)=G(t)\psi_0(t).
+\]
+The unnormalized no-jump state is positive in the density-operator order: $\rho(t)\succeq |\psi_0(t)\rangle\langle\psi_0(t)|$. Let $P_d$ project onto the $d$-level reference. In the adjacent-ladder RWA model assume that the extended drift and loss restrict exactly. Only the coherent term $P_d^\perp H P_d$ crosses the boundary. For a local pulse of duration $\tau_l$ set
+\[
+ B_l(t)=P_d H(t)P_d^\perp H(t)P_d,\qquad
+ r_l=\sqrt{\tau_l\int_0^{\tau_l}\langle\psi_{0,d}(u),B_l(u)\psi_{0,d}(u)\rangle du}.
+\]
+With the embedded reference trajectory at every layer, put $r=\sum_l r_l$. Then for a computational unit target $\varphi$,
+\begin{equation}\label{eq:r24nj}
+ \langle\varphi,\rho_{\rm ext}(t)\varphi\rangle\ge
+ (|\langle\varphi,\psi_{0,d}(t)\rangle|-r)_+^2.
+\end{equation}
+The bound is independent of all coefficients above the specified first omitted adjacent transition, for any finite compatible extension whose loss is nonnegative and diagonal. It need not bound total leakage or arbitrary observable errors.
+\end{theorem}
+\begin{proof}
+A Hermitian scalar shift leaves its dissipator unchanged, by direct expansion. Split the master equation into $G\rho+\rho G^\dagger$ and the completely positive gain map $\sum_aF_a\rho F_a^\dagger$. Variation of constants and iteration give a norm-convergent sum of positive no-jump and ordered-jump terms on a finite time interval in finite dimension. In particular the no-jump contribution is a positive lower bound. Since $G+G^\dagger\le0$, all no-jump propagators are Hilbert-space contractions. Duhamel applied to the embedded reference no-jump vector gives the per-pulse difference bounded by $\int_0^{\tau_l}\|P_d^\perp H(u)P_d\psi_{0,d}(u)\|du\le r_l$. The diagonal loss terms agree exactly on the reference. The sum bound follows by a telescoping hybrid and contraction; disjoint simultaneous operations factor exactly and may be ordered for this estimate. Pure diagonal parallel layers and uniform virtual rotations have no outgoing matrix elements and contribute zero. The triangle inequality on the target amplitude and positivity of the other terms yield \eqref{eq:r24nj}. In the specified SWAP model both first omitted outgoing directions are orthogonal; the boundary observable is the sum of their squared matrix elements as in R23. All integrations take place before any cutoff limit. The same bound holds for the liminf of the overlap along a compatible sequence, without asserting existence of an infinite-ladder Lindblad semigroup.
+\end{proof}
+
+For the numerical no-jump decomposition choose the dephasing jump $\sqrt{2/T_\phi}(n-I/2)$, which is the same GKSL dephasing as in the full density simulation. The local generator is then a known complex matrix, and the parallel diagonal drift/loss is solved exactly without splitting. Integrals of the boundary observable are evaluated through the block exponential identity: the upper right block of
+\[
+ \exp\left[t\begin{pmatrix}-G^\dagger&B\\0&G\end{pmatrix}\right]
+\]
+multiplied on the left by $e^{tG^\dagger}$ equals $\int_0^t e^{uG^\dagger}Be^{uG}du$. Differentiating the block triangular exponential proves the identity. Composition of pulse slices supplies the complete integral and the reference marginal. The six-level reference vector has dimension $6^6=46656$. Results for all tested five-level and the selected six-level branches are archived, including unsuccessful bounds.
+\begin{center}\small
+\begin{tabular}{lrr}\toprule
+Selected $m=2$, six-level reference & Nominal & Stress\\\midrule
+No-jump probability&.96748051&.93591338\\
+Unconditional no-jump target overlap&.94190467&.91343712\\
+Duhamel vector bound $r$&.00003695&.00023587\\
+Evaluated lower bound in \eqref{eq:r24nj}&.94183296&.91298633\\
+Loose all-branch leakage upper&.03267125&.06513798\\\bottomrule
+\end{tabular}
+\end{center}
+The overlap lower bound meets the .9 target for the specified adjacent-ladder model. No full 46656-dimensional density calculation is implied. In particular, an upper bound on total leakage requires control of the positive jump branches, not just the displayed no-jump branch. The earlier full-density purified hybrid of R23 was also evaluated with the improved schedule and parallel-layer error. For $m=2$ its total trace bounds .14078426 and .22820727 are too conservative to certify the selected criteria in higher ladders. Larger $m=3,4,6$ reduces this discrepancy but none of the tested full-hybrid runs certifies every threshold. These are retained as failed certifications, not claimed physical failures of the larger-ladder system. Numerical roundoff is not interval-controlled.
+
+\subsection{Active two-node circuit synthesis and an explicit rejected realization}
+A physical realization of independent signed exchange, cross-Kerr and one-body compensation is a distinct synthesis problem. For a candidate two-node ON-state circuit, use charge variables and the active Hamiltonian in frequency units
+\begin{align}
+ H_c/h={}&4E_C'(n_1^2+n_2^2)+K_c n_1n_2\nonumber\\
+ &-(E_J'-E_s)(\cos\phi_1+\cos\phi_2)+E_l\cos(\phi_1-\phi_2),\label{eq:r24circuit}
+\end{align}
+where $E_C'=223.110249$ MHz and $E_J'=15347.562703$ MHz. The positive $E_l$ branch represents a pi-biased effective Josephson element. The inverse capacitance matrix must be
+\[
+ C^{-1}=\frac{2hE_C'}{e_{\rm el}^2}\begin{pmatrix}1&K_c/(8E_C')\\K_c/(8E_C')&1\end{pmatrix},
+\]
+using hertz for the displayed primed parameters. This follows by equating the coefficients of $(2e_{\rm el}n)^TC^{-1}(2e_{\rm el}n)/2$. For a passive two-node capacitor network with positive shunt and mutual capacitors, $0\le K_c<8E_C'$. Indeed, $C$ has negative off-diagonal mutual capacitance and its inverse has nonnegative off-diagonal entry. For $E_l>0$, $E_J'-E_s>2E_l$ is a sufficient global zero-phase stability condition, since $1-\cos(\phi_1-\phi_2)\le 2[(1-\cos\phi_1)+(1-\cos\phi_2)]$. These are necessary design checks, not a Maxwell calculation.
+
+The charge-basis matrix elements of $n$, $\cos\phi$, and $\sin\phi$ were calculated in the R23 eigenbasis. The product identity for $\cos(\phi_1-\phi_2)$ gives the exact two-node projected interaction. After subtracting its vacuum scalar, number-conserving pinching and the 5 GHz rotation give a single-excitation $2\times2$ symmetric block $A$ and a two-excitation symmetric block $B$ on $|11\rangle,(|20\rangle+|02\rangle)/\sqrt2$. Fit $K_c,E_l,E_s,\tau$ by requiring $2\pi\tau A_{01}=\pi/2$, $2\pi\tau A_{00}=-\pi/2$, $2\pi\tau\operatorname{Tr} B=-2\pi m$, and $2\pi\tau\sqrt{((B_{00}-B_{11})/2)^2+|B_{01}|^2}=m\pi$. These ensure exact projected revival on all computational basis vectors. The antisymmetric block is inaccessible from $|11\rangle$ by exchange symmetry. In the unpinched finite matrix, the carrier rotation is applied only after the full evolution, not to remove counter-rotating matrix entries by assumption.
+
+\begin{center}\small
+\begin{tabular}{rrrrr}\toprule
+$m$&$K_c$ (MHz)&$E_l$ (MHz)&$\tau$ (ns)&8-level unpinched overlap$^*$\\\midrule
+2&$-225.658$&2376.326&6.72364&.316199\\
+3&$-144.695$&1519.122&10.79587&.625836\\
+4&$-106.722$&1118.970&14.82880&.774263\\
+6&$-70.077$&733.847&22.86004&.896002\\\bottomrule
+\end{tabular}
+\end{center}
+{\footnotesize $^*$Squared computational target trace divided by 16, with global phase immaterial, not the six-spin state overlap.}
+Every returned root in the specified multistart search has negative $K_c$. For $m=2$ its implied mutual capacitance is $-11.1546$ fF; the unpinched eight-level calculation has worst computational leakage .02222. Therefore the tested passive network realization fails both its capacitance sign requirement and its desired gate accuracy. This numerical search does not prove absence of every possible passive root or every nonlinear coupler topology. Independent switchable mediated/parametric coupling, off-state suppression, the additional coupler modes and microwave transfer, full non-RWA pulses, multilayer EM extraction, and foundry-specific rules remain obligations. Tunable cross-Kerr and mediated coupling are established circuit directions (Phys. Rev. Lett. 125, 240502 (2020); Phys. Rev. Lett. 127, 200502 (2021); Phys. Rev. Research, DOI 10.1103/3pf2-8n9b), not verification of these nine simultaneous ports.
+
+For illustration, an additional purely Hamiltonian residual $V_{\rm err}(t)$ has target-probability error bounded by $\int\|V_{\rm err}\|dt$ using the trace-norm Duhamel inequality of R10 and the probability factor $1/2$. Allocating the entire .0129863 stress overlap margin to nine uniformly bounded residual terms during .869864 microseconds gives the sufficient per-port norm budget .001659 rad/$\mu$s (264 Hz in cycles/s). This is a conservative worst-case error budget only, not an extracted off coupling, a noise-spectrum measurement, or an all-criteria certification. Any unmodeled error consumes the same margin.
+
+\subsection{All-temperature diagonal Gibbs large deviations in the original mixed-field family}\label{subsec:r24pressure}
+The remaining strong-ETH statement asks for a worst eigenstate, not a canonical probability bound. We nevertheless strengthen R20 from a fourth moment to an exponential probability estimate without a random-matrix assumption. Keep a fixed even ring with all three nonzero couplings. For a one-site Hermitian observable $A$ of norm $a>0$, let $Q=\sum_i A_i$, $x_n=\langle n|A_0|n\rangle$ in a common energy--translation eigenbasis, and $\bar x=\operatorname{Tr}(\sigma A_0)$. Use any fixed field allowance $u_0>0$, $s_0=\beta u_0$, $\beta>0$. For $|s|\le s_0$, $H(s)=H-sQ/\beta$ is in the same uniformly bounded nearest-neighbor family, with local strength at most $j'=j+u_0 a$. The one-site field can point in any Pauli direction. Choose the common folded-cell norm upper bound $B_*$ for this enlarged family and use exactly the R16 imported auxiliary constant $\chi_{\beta B_*,2}>0$ and $K_\beta$ for that bound, not its value for the untilted Hamiltonian alone. Write $\mathcal R'=K_\beta/\chi_{\beta B_*,2}$.
+\begin{theorem}[Exponential canonical weak ETH from tilted pressure]\label{thm:r24pressure}
+With $v=a^2(8\mathcal R'+\beta j')$ and $z=\min(s_0,\varepsilon/v)$,
+\begin{equation}\label{eq:r24ld}
+ \sum_{n:\,|x_n-\bar x|\ge\varepsilon}p_n
+ \le 2\exp[-N(z\varepsilon-v z^2/2)].
+\end{equation}
+Here $p_n=e^{-\beta E_n}/Z$ and the constant is independent of $N$. For a one-site reduced state, take a common $v$ for the three norm-one Pauli directions; its trace-norm deviation $\ge\varepsilon$ has probability at most $6\exp[-N(z'\varepsilon/\sqrt3-v(z')^2/2)]$ with $z'=\min(s_0,\varepsilon/(\sqrt3v))$. These statements use the R16 imported uniform KMS auxiliary form and its scope, whose constant has not been numerically evaluated. At $\beta=0$ the separate R18 bound applies.
+\end{theorem}
+\begin{proof}
+Set $p(s)=\log\operatorname{Tr}\exp(-\beta H+sQ)$. Differentiating the exponential by its integral Duhamel derivative yields $p'(s)=\operatorname{Tr}(\sigma_s Q)$ and $p''(s)=\int_0^1\operatorname{Tr}(\sigma_s^u(Q-p'(s))\sigma_s^{1-u}(Q-p'(s)))du$. In the eigenbasis of $\sigma_s$, the integrated weight of each squared matrix entry is its logarithmic mean, bounded by the arithmetic mean. Pair the transposed entries of Hermitian $Q$ to conclude $0\le p''(s)\le\operatorname{Var}_{\sigma_s}(Q)$. Apply the R20 second-moment estimate (one-site probe) to the tilted bounded family: $\operatorname{Var}_{\sigma_s}(Q)\le Nv$. Thus $p(s)-p(0)-sN\bar x\le Nv s^2/2$ for either sign of $s$. For each energy eigenvector, scalar Jensen for the spectral measure of $-\beta H+sQ$ gives $e^{-\beta E_n+s\langle n|Q|n\rangle}\le\langle n|e^{-\beta H+sQ}|n\rangle$. The translation eigenvector property implies $\langle n|Q|n\rangle=N x_n$. Sum over the eigenbasis to bound the centered classical moment-generating function by $\exp(Nv s^2/2)$. Chernoff for each sign at the stated $z$ proves the first inequality. A one-qubit traceless density difference has trace norm equal to the Euclidean length of its three Pauli coefficients; hence at least one coefficient exceeds $\varepsilon/\sqrt3$ on the exceptional event. Apply the union bound. No logarithm of a product of noncommuting Gibbs operators is replaced by a commuting approximation.
+\end{proof}
+For a prescribed energy shell $\mathcal W$ of half-width $\Delta$, the unweighted exceptional fraction is at most $e^{2\beta\Delta}$ times the canonical exceptional probability divided by $p(\mathcal W)$. This follows from the ratio of largest to smallest Gibbs probability within the shell. It does not bound the worst state, and a subexponential lower bound for a shrinking shell's probability is a separate obligation. In particular an exponentially rare nonthermal eigenstate can remain. The proof is a direct pressure argument using the previously imported all-temperature form, not a claim of priority over concentration or weak ETH literature (Kuwahara--Saito, arXiv:1906.10872; Anshu, New J. Phys. 18, 083011 (2016); Nat. Commun. 17, 75 (2026), DOI 10.1038/s41467-025-66777-7). Finite matrices at $N=4,6,8$, $\beta=.4$, six positive/negative tilts check the Peierls bound and Kubo--Mori curvature versus ordinary variance; they do not evaluate the imported uniform $\chi$.
+
+\subsection{An inverse-pinching estimate for the unregularized original Davies problem}\label{subsec:r24pinch}
+Let $\mathfrak H_c$ be the centered KMS observable Hilbert space and $P_\mu$ its orthogonal Bohr projections under $K=\operatorname{ad}_H$. Define the positive form $D_0$ by
+\[
+ \langle B,D_0 B\rangle_K=\frac{\gamma_0}{2}\sum_{i,F=X_i,Z_i}\|[F,B]\|_K^2.
+\]
+The R16 auxiliary comparison gives a positive gap for $D_0$ on $\mathfrak H_c$. It is a quadratic-form operator here, not an asserted local physical Markov generator. R16's exact block identity implies $D_N=\sum_\mu P_\mu D_0 P_\mu$ for the positive original secular dissipation. Inverse operators below are only on centered space.
+\begin{theorem}[Variational inverse pinching and operator spreading criterion]\label{thm:r24pinch}
+For any centered $A$, with $A(t)=e^{itH}Ae^{-itH}$,
+\begin{equation}\label{eq:r24pinch}
+ I_N=\langle A,D_N^{-1}A\rangle_K\le
+ \lim_{u\to\infty}\frac1u\int_0^u\langle A(t),D_0^{-1} A(t)\rangle_Kdt.
+\end{equation}
+At $\beta=0$, expand $A(t)=\sum_{P\ne I}c_P(t)P$ in normalized Hilbert--Schmidt Pauli coefficients, and $w(P)=\#X+\#Z+2\#Y$. Define $W_{r,N}=\lim_{u\to\infty}u^{-1}\int_0^u\sum_{w(P)=r}|c_P(t)|^2dt$ and $W=\|A\|_{2,\tau}^2$. For any positive integer $R$,
+\begin{equation}\label{eq:r24pauli}
+ I_N\le\frac1{2\gamma_0}\left(\sum_{r=1}^R\frac{W_{r,N}}r+\frac{W-\sum_{r=1}^R W_{r,N}}{R+1}\right).
+\end{equation}
+If every fixed $r$ satisfies $W_{r,N}\to0$ and $W$ stays bounded, the original exact spectral density vanishes uniformly by R22. This is a sufficient operator-spreading criterion, not its proof for the mixed-field chain.
+\end{theorem}
+\begin{proof}
+For any positive definite matrix $D$ and vector $b$, completing the square gives $\langle b,D^{-1}b\rangle=\sup_x(2\Re\langle b,x\rangle-\langle x,Dx\rangle)$. For $b=P_\mu A$, restricting $x$ to the Bohr subspace gives precisely the compressed inverse quadratic form. Allowing all $x\in\mathfrak H_c$ gives its upper bound by the full $D_0^{-1}$. Sum over $\mu$. The resulting sum equals the finite-volume Ces\`aro mean on the right of \eqref{eq:r24pinch}, since $e^{i(\mu-\nu)t}$ has vanishing average for unequal frequencies and exactly one for equal frequencies. No estimate of minimum nonzero Bohr splitting is needed for that finite-volume identity. At $\beta=0$, commutation or anticommutation of Pauli strings gives $D_0 P=2\gamma_0 w(P)P$ exactly. The orthogonal normalized trace expansion gives the sum of weights and the reciprocal estimate. For $r>R$, replace $1/r$ by $1/(R+1)$. Take limsup at fixed $R$ then $R\to\infty$; all prior time averages are finite-volume. The R22 positivity estimate $\|S_N\|_\infty\le2I_N$ finishes the implication. Neither monotonicity in $N$ nor interchange of thermodynamic and long-time limits has been assumed.
+\end{proof}
+At positive temperature a corresponding sufficient criterion uses the bounded-eigenvalue spectral projections of $D_0$: if the finite-volume Ces\`aro weights below each fixed positive threshold $K_0$ vanish, then the right-hand side of \eqref{eq:r24pinch} is bounded by that low weight divided by the R16 auxiliary gap, plus $W/K_0$. The same two-limit argument applies. Proving this for the fixed mixed-field ring is open. The condition is not equivalent to the vanishing of a particular finite-moment estimate; it supplies a different upper-bound route, complementary to the R23 inverse-volume lower bound.
+\begin{center}\small
+\begin{tabular}{rrrrr}\toprule
+$N$ ($\beta=0$)&$W_{1,N}$&$W_{2,N}$&$I_N$&Upper bound ($R=2$)\\\midrule
+4&.103139&.142054&.774187&1.120443\\
+6&.028709&.036203&.501479&.943439\\
+8&.013644&.009378&.371457&.905242\\\bottomrule
+\end{tabular}
+\end{center}
+For the fixed local $Z_0$ probe, numerical Bohr grouping and independent Pauli projections produce the table. These diagnostics satisfy the inequalities. The cutoff-$R$ upper bound at fixed $R$ is not a numerical proof of the vanishing of $I_N$ for all $N$.
+
+\paragraph{R24 superseding ledger.} New exact results: direct-routing permutation and nonplanarity, shared-bond channel splitting with an explicit trace bound, no-jump higher-ladder overlap certificate, passive active-network capacitance and stability checks, all-temperature diagonal Gibbs large deviations using R16, and the original Davies inverse-pinching bound. Numerical model PASS: selected true twenty-period three-level nominal/stress simulation; evaluated six-level no-jump higher-ladder overlap lower bounds; finite tilted pressure and Pauli spreading diagnostics. Retained FAIL/NOT CERTIFIED: several direct-only schedules, all tested full higher-ladder leakage/energy hybrid certifications, and the tested static passive coupler synthesis with unpinched dynamics. Open: full higher-level noisy leakage and energy criteria, switchable actual coupler, non-RWA and Maxwell/package extraction and calibration, measured physical efficiency, original mixed-field $I_N\to0$, prescribed worst-state strong ETH, and numerical value of imported KMS constant. No external professional solver, Deepnote, or remote GitHub run was used for the finite matrix calculations. No actual EM solution or hardware experiment was performed. The original R23 data and source content are preserved in this cumulative package, with the R23 manifest and status retained in history.

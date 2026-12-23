@@ -1,0 +1,97 @@
+\section{Functional hardware architecture and experimental acceptance conditions}
+\label{sec:r21}
+
+This section completes the traceable \emph{pre-experimental functional design release}: every proposed optical or electronic link is assigned a distinct signal type and a named measurement. The architecture remains a proposal, not a manufactured or tested device. The rigorous R01--R20 results and their explicit hypotheses above are unchanged. Unlike a rendered laboratory concept image, each reference to an existing physical object is tied to the original research institution and its original description.
+
+\subsection{Signal-level photonic and electrical architecture}
+
+\paragraph{Established literature.} The native RF drive, cooling/readout optics, single-photon collection, and telecom conversion therefore remain separate ports with separate acceptance tests. \cite{lit107,lit109,lit111,lit113}.
+
+\paragraph{Established literature.} Integrated photonics, frequency conversion, graph states, and single-photon detection have distinct efficiency, noise, and mode-matching mechanisms. The proposed counterdiabatic bypass is a driven coherent coupling rather than a lossless passive three-ring guarantee. \cite{lit117,lit120,lit123,lit126,lit129,lit132,lit135,lit138,lit141}.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{figures/r21_physical_port_map.pdf}
+\caption{Physical-port map for an experimentally testable ion--telecom receiver with two optical branches. Green connections carry photons; dashed lines denote time tags, classical commands, and feed-back. Native ion-gate operations, telecom conversion, QFC pump rejection, an active counterdiabatic actuator, and gated InGaAs detectors are \emph{distinct physical tasks}. The figure describes required interfaces, not fabricated wiring, a finished PCB or a full quantum-repeater demonstrator.}
+\label{fig:r21_ports}
+\end{figure}
+
+The paths \texttt{O1--O10}, \texttt{E1--E5} and \texttt{P1} in \path{manufacturing_entry/r21_traceable_signal_nets.csv} are logical electrical/optical net identifiers, not physical connector pin numbers. The corresponding register \path{r21_interface_verification_register.csv} names an independently measurable output for each module. In particular, the microwave/RF power system maintaining a trapped-ion qubit is not interchangeable with the FPGA timing logic; the 1904-nm conversion pump is \emph{not} a quantum data photon. The 1550-nm optical Bell-state analyser is a passive partial Bell measurement rather than a deterministic two-qubit gate.
+
+The R01 two-sender interference receiver and the R02--R18 memory-repeater chain are \emph{distinct architectural modes}. One may reuse the same local photon-coupling and phase-control hardware classes, but an optical coincidence at Charlie alone does not establish a stored entangled state at the ions. A memory-repeater experiment must separately certify photon--ion entanglement, herald-to-memory state mapping, storage, and local Bell operations. No count-rate proxy from the first architecture is relabelled as a repeater key rate.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.91\linewidth]{figures/r21_cd_physical_couplings.pdf}
+\caption{Required couplings for the R09 counterdiabatic dark-state identity. A and C are occupied endpoint modes, B is a nominally lossy intermediate mode. A controlled direct A--C quadrature coupling is required in addition to A--B and B--C couplings. The figure gives a Hamiltonian functional schematic, \emph{not} an assertion that three passive rings alone implement the coupling or that the two endpoint rails are lossless.}
+\label{fig:r21_cd}
+\end{figure}
+
+\subsection{No-independence bound for false Bell heralds}
+The physical detector must distinguish a quantum-state-preserving herald from dark and afterpulse clicks. Let \(T\) denote the accepted true-herald category, \(F\) the accepted false-herald category, and let their unconditional probabilities in an attempt be \(p_T,p_F\). These categories are disjoint and exhaustive \emph{within accepted records}. Assume \(p_T+p_F>0\). Denote their conditional output density operators by \(\rho_T,\rho_F\), and let \(\Pi_\Phi=\ket{\Phi}\bra{\Phi}\) be the target Bell projector.
+
+\begin{proposition}[Exact mixture identity and sharp false-herald lower bound]\label{prop:r21_falseherald}
+Writing \(F_T=\operatorname{Tr}(\Pi_\Phi\rho_T)\), the fidelity conditional on any accepted herald obeys
+\begin{equation}\label{eq:r21_fh}
+F_{\mathrm{accepted}}=\frac{p_TF_T+p_FF_F}{p_T+p_F}
+\geq\boxed{\frac{p_T}{p_T+p_F}F_T},\qquad 0\leq F_F\leq1.
+\end{equation}
+No independence, Gaussian distribution, identical pulses, or Pauli-error model is assumed. The lower bound is sharp when the false-herald branch is orthogonal to the target Bell vector.
+\end{proposition}
+\begin{proof}
+The accepted state is the classical mixture \(\rho_{\rm acc}=(p_T\rho_T+p_F\rho_F)/(p_T+p_F)\). Taking its expectation against the positive projector \(\Pi_\Phi\) gives the identity. The inequality follows from \(F_F\geq0\). Orthogonal false-herald outputs attain equality.
+\end{proof}
+
+For a desired accepted Bell fidelity \(F_{\mathrm{target}}\) and a \emph{certified} true-herald conditional fidelity lower bound \(F_T^{\rm lb}>F_{\mathrm{target}}\), Eq.~\eqref{eq:r21_fh} gives the sufficient detector requirement
+\begin{equation}\label{eq:r21_ratio}
+\boxed{\frac{p_F}{p_T}\leq\frac{F_T^{\rm lb}}{F_{\mathrm{target}}}-1.}
+\end{equation}
+For example, the declared \emph{synthetic} pair \((p_T,p_F,F_T)=(10^{-3},10^{-5},0.995)\) gives \(F_{\mathrm{accepted}}\geq0.98514851485\). With \(F_T^{\rm lb}=0.999\), certifying \(F_{\rm target}=0.99\) requires \(p_F/p_T\leq0.0090909091\). These are target criteria, not measured SPAD efficiencies or experimental Bell fidelities. The quantities must be computed from time-tagged true-herald statistics, independently measured dark/afterpulse distributions and a validated decomposition of accepted events. A raw detector click is not itself an accepted Bell-state certificate.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.79\linewidth]{figures/r21_herald_contamination.pdf}
+\caption{Exact worst-case conditional Bell fidelity bound as a function of the false/true accepted-herald ratio. These are analytic curves from Proposition~\ref{prop:r21_falseherald}, not data collected from the proposed detector.}
+\label{fig:r21_herald}
+\end{figure}
+
+\subsection{Unmeasured temporal drift: finite pilots have a precise information-theoretic limit}
+
+\paragraph{Established literature.} Security analyses of decoy-state, measurement-device-independent, twin-field, and finite-key QKD require a specified adversary and a composable parameter-estimation transcript. Optical visibility and herald fidelity alone do not constitute this proof. \cite{lit033,lit036,lit039,lit042,lit045,lit048,lit051,lit054,lit057}.
+
+\begin{proposition}[A finite temporal pilot set cannot bound arbitrary intervening phase drift]\label{prop:r21_pilotnogo}
+Let \(t_1,\ldots,t_m\) be any finite set of pilot times and \(t_*\notin\{t_1,\ldots,t_m\}\) a signal time. In the class of all smooth real-valued phase histories, there are two phase functions which agree \emph{exactly} at every pilot time but whose signal phases differ by \(\pi\). Consequently, no correction based only on those pilot samples can guarantee vanishing signal phase error over that unrestricted class.
+\end{proposition}
+\begin{proof}
+Choose \(\epsilon>0\) small enough that the interval \((t_*-\epsilon,t_*+\epsilon)\) contains no pilot time. Let \(b(u)=\exp[-1/(1-u^2)]\) for \(|u|<1\) and \(b(u)=0\) otherwise. The identically zero phase and the smooth phase \(\phi(t)=\pi e\,b((t-t_*)/\epsilon)\) yield the same pilot samples (all zero); at \(t_*\) the second equals \(\pi\). Thus their interference signals can have opposite signs while the available pilot records coincide.
+\end{proof}
+
+The exact sufficient repair is to verify a physical regularity bound. If the phase is measured at time \(t_i\) with absolute phase error at most \(\varepsilon_\phi\), and a calibrated upper bound \(|\dot\phi(t)|\leq V\) holds between pilots, nearest-pilot correction satisfies
+\begin{equation}\label{eq:r21_spacing}
+\boxed{|\widehat\phi(t)-\phi(t)|\leq\varepsilon_\phi+V\Delta t/2}
+\end{equation}
+for a sampled interval of length \(\Delta t\). This follows from the triangle inequality and the mean-value theorem. Hence a chosen residual budget \(\phi_{\max}>\varepsilon_\phi\) requires \(\Delta t\leq2(\phi_{\max}-\varepsilon_\phi)/V\) in this nearest-pilot design. The illustrative \((V,\phi_{\max},\varepsilon_\phi)=(10^3\,\mathrm{rad/s},0.03\,\mathrm{rad},0)\) permits \(\Delta t\leq60\,\mu\mathrm{s}\); no claim is made that the actual deployed fiber has that value of \(V\).
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.79\linewidth]{figures/r21_pilot_spacing.pdf}
+\caption{Required maximum pilot spacing versus an externally calibrated phase-drift speed bound for a 0.03-rad target. The curve is a direct consequence of Eq.~\eqref{eq:r21_spacing}; no stationary Gaussian-noise model is imposed.}
+\end{figure}
+
+\subsection{Existing-device photographic evidence and image authenticity}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{figures/proposed_node_visualization.jpg}
+\caption{Photorealistic \emph{concept rendering} of a possible non-superconducting ion--photon optical table, not an actual fabricated apparatus photograph. Module placement is illustrative; chip masks, physical connector assignments, ion trap material, cabling, electrical safety, and optical S-parameters must be specified and certified independently using Figs.~\ref{fig:r21_ports} and \ref{fig:r21_cd}. This image is not included as experimental evidence.}
+\label{fig:concept_visual}
+\end{figure}
+
+Three original NIST archival source records are included as links in \path{photo_sources/authentic_device_photographs.html}: (i) the beryllium-ion microwave experimental apparatus photographed by Y.~Colombe \cite{finalnisttrap}; (ii) the real ion-trap chip credited to D.~Slichter \cite{finalnistchip}; and (iii) a false-color SEM of a \emph{single} microring photonic converter, credited to K.~Srinivasan and colleagues \cite{finalnstring}. These demonstrate the existence of relevant hardware \emph{classes}, not a combined apparatus built according to the present optical or quantum-error-correction specification. NIST's image reproduction guidance requests appropriate credit and distinguishes third-party copyrighted material \cite{finalnistrights}.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.98\linewidth]{figures/r21_institutional_photo_atlas_links.pdf}
+\caption{Official NIST photo-source atlas, with QR links to the actual institutional camera images or published electron micrograph and their full metadata. The photographs are remote institutional originals, \emph{not} generated photographs and not reproduced as offline pixels in this release. The proposed integrated device has not been photographed because it has not been fabricated.}
+\end{figure}
+
+The engineering vector schematics in Figs.~\ref{fig:r21_ports} and \ref{fig:r21_cd} are reproduced offline and can be verified against the accompanying optical/electrical netlists. They do not certify optical waveguide cross-sections, actual FPGA pin assignments, a mask GDSII file, or a manufactured PCB. Concept renders are permitted only when explicitly labeled as visualizations, as in Fig.~\ref{fig:concept_visual}; they are excluded from the publication's experimental evidence.
+
+\subsection{Experimental acceptance and performance certification}
+The physical design can proceed to an experimental \emph{proposal}, not to a measured performance claim, when the following conditions are addressed. Every optical-stage survival conditional probability in Theorem~\ref{thm:chainledger} must be measured under a common timing and polarization configuration. The complete active \(A\)--\(C\) actuator must have a wavelength-resolved complex \(S\)-matrix and a calibrated temporal transfer function. A detector--FPGA pair must have a verified coincidence-window response, dark/afterpulse covariance and herald acceptance logic. The native ion operations must be characterized for coherent drift, leakage, and spatially correlated faults. A composable secret-key claim additionally requires a named protocol, finite-block parameter-estimation transcript, and a rigorous secrecy/correctness proof.
+
+The new CSV engineering register intentionally retains \texttt{UNMEASURED}, \texttt{UNFABRICATED}, \texttt{UNSELECTED} and \texttt{INCOMPLETE} status values. These values are not placeholders hidden from the paper; they prevent the functional design from being mislabeled as photomask-ready, circuit-board-ready, or already tested. The R18/R19 fault certificate still enumerates precisely \(190\) two-site \emph{analyzer} pairs out of \(36\,315\) possible two-location pairs in the full 270-location procedure; the remaining \(36\,125\) pairs have not received complete quantum circuit propagation, and their outcome must not be inferred from a location-index census. All existing mathematical proofs and code remain in the single cumulative source archive.

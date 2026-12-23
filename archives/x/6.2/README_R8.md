@@ -1,0 +1,7 @@
+# Universal Many-Body Integrated Quantum Electrodynamics — R8
+Cumulative English manuscript (A4, 77 pages) and functional optical architecture (2 pages), 2026-12-09 KST. Global status: NOT CLOSED. See STATUS.txt for scope and limitations. The R7 archive was verified before editing. R1–R7 code, source, data, figures and historical logs are retained; prior version PDFs are not duplicated in the slim ZIP.
+
+- `main.pdf`, `main.tex`, `r6.tex`, `r7.tex`, `r8.tex` and included figure/result sources: latest cumulative paper. Build from this directory using `pdflatex -interaction=nonstopmode -halt-on-error main.tex` three times.
+- `blueprint.pdf`, `blueprint_standalone.tex`, `blueprint_r8.tex`: logical optical netlist and design assumptions, not a fabrication-ready mask. Run `pdflatex -interaction=nonstopmode -halt-on-error blueprint_standalone.tex`.
+- `verify_r8.py`, `results_r8.json`, `verification_r8.log`, `requirements_r8.txt`: five executed test groups; exact rational residual and capacity certificates, numerical phase/optical-control checks. Run `OPENBLAS_NUM_THREADS=1 python verify_r8.py` after installing the listed dependencies in an isolated environment. No specialist external execution or installation was needed. Earlier scripts are retained unchanged; prior tests were not all rerun.
+- `STATUS.txt`, `SHA256SUMS.txt`: R8 status and exact archive payload checksums. `sha256sum -c SHA256SUMS.txt` verifies the payload.

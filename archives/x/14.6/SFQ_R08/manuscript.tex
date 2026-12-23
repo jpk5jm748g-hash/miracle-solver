@@ -1,0 +1,713 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=23mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,booktabs,tabularx,array,graphicx,enumitem,microtype}
+\usepackage[hidelinks,pdftitle={Classical Superconducting Digital Logic through Four-Geometry Physics},pdfauthor={Han Jae Jun}]{hyperref}
+\usepackage{fancyhdr}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\renewcommand{\topfraction}{.9}
+\renewcommand{\bottomfraction}{.85}
+\renewcommand{\textfraction}{.08}
+\renewcommand{\floatpagefraction}{.75}
+\setlength{\emergencystretch}{2em}
+\setlist{nosep,leftmargin=*}
+\pagestyle{fancy}\fancyhf{}\lhead{\small Four-geometry superconducting digital logic}\rhead{\small R08}\cfoot{\thepage}
+\setlength{\headheight}{14pt}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{definition}[theorem]{Definition}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\EJ}{E_{\rm J}}
+\newcommand{\ph}{\varphi}
+\newcommand{\R}{\mathbb R}
+\newcommand{\norm}[1]{\lVert#1\rVert}
+\newcommand{\citeurl}[1]{\href{https://doi.org/#1}{DOI: #1}}
+\title{\textbf{Rigorous Josephson-Junction-to-System Theory and Energy-Efficiency Bounds of Classical Superconducting Digital Logic through Four-Geometry Physics}}
+\author{Han Jae Jun\\Chungnam National University}
+\date{13 December 2026 (KST) \quad | \quad Cumulative research edition R08}
+\begin{document}
+\maketitle
+\begin{abstract}
+We develop a junction-to-system theory of classical superconducting digital logic, combining circuit identities, stochastic recurrence, quantum detector algebra and constrained design. R08 extends the earlier passive RC termination to an independently dynamic fourth Josephson junction with reciprocal inductive loading. For the declared 4.2-K classical model, interval Taylor integration and surviving-ensemble exponential moments certify first-failure mass below $1.003\times10^{-18}$ per cycle, and below $7.044\times10^{-18}$ under a specified force and covariance budget. An exact harmonic thermal detector echo and a separate classical two-impulse composition yield a model bound below $1.925\times10^{-17}$ at a 10.478-GHz clock. The circuit requires large current and capacitance and smaller link inductance than the earlier illustrative constraint. Fixed-shape capacitance, area and source-current bounds expose a manufacturing gap rather than conceal it. Historical proofs, code, SPICE/RTL results and data are retained. Actual quantum open-system calibration, detector switches, process-qualified layout, whole-processor optimality and matched CMOS measurements remain open. The bounds are not fabricated-chip BER or measured system efficiency.
+\end{abstract}
+\textbf{Keywords:} Josephson junction; single flux quantum; RSFQ; ERSFQ; eSFQ; RQL; AQFP; interval analysis; fluxoid; cryogenic computing; Pareto optimization.
+
+\textbf{Significance.} A flux-quantized voltage integral does not imply a lossless digital operation. This study supplies a chain of explicit mathematical interfaces from junction phase to useful operations per joule, including a validated deterministic transmission example and thermodynamic accounting. Its primary distinction is between certified finite-model results and unmeasured manufacturing or system quantities.
+\clearpage\setcounter{tocdepth}{1}\tableofcontents
+\clearpage
+\section{Scope, notation and closure criterion}
+The computational state is a classical logical bit, not a coherent quantum register. Quantum mechanics is required for the material and junction constitutive laws, but the target processor has classical inputs, outputs, and error specifications. The unit of useful work must be fixed before comparing energy. In the reference architecture it is one valid modulo-$2^{32}$ addition, with input and output costs included. An isolated junction event, a gate event, a clock cycle, and an architectural operation are different units.
+
+We use exact SI definitions $\Phi_0=h/(2e)$ and $a=\Phi_0/(2\pi)=\hbar/(2e)$, where $e>0$ is the elementary charge. Temperature $T_c$ denotes the cold operating bath, not the superconducting transition temperature $T_{\rm crit}$. Unless specified, energies are positive dissipation, voltages are oriented across a junction, and phases are lifted to $\R$ rather than reduced modulo $2\pi$. Device parameters are declared inputs, not inferred from a fabricated process. A result is closed only on its stated domain. A numerical identity residual is not a universal existence proof; an interval enclosure is a certificate for the explicitly modeled initial-value problem.
+
+\begin{table}[htbp]\centering\caption{Physical and mathematical interfaces.}\begin{tabularx}{\linewidth}{@{}lX X@{}}\toprule
+Scale & Input & Output to next scale\\\midrule
+Atomic/electronic & pairing interaction, band structure, barrier tunnelling & gap, $I_c$, current--phase relation\\
+Junction & $I_c,C,R$, environment, phase & switching waveform and energy\\
+Cell & topology, inductances, bias, loading & pulse, storage, and timing contract\\
+Logic & cell contract, clock and reset & valid operation, error budget\\
+Layout & foundry rules, yield, parasitics & area, delays, heat map\\
+System & workload, thermal loads, COP, control & wall joules per useful operation\\\bottomrule\end{tabularx}\end{table}
+
+\section{Microscopic superconductivity and tunnelling interface}
+For a conventional singlet superconductor, the reduced BCS Hamiltonian is \cite{bcs}
+\begin{equation}
+H=\sum_{k\sigma}\xi_k c^\dagger_{k\sigma}c_{k\sigma}
+-\sum_{kk'}g_{kk'}c^\dagger_{k\uparrow}c^\dagger_{-k\downarrow}c_{-k'\downarrow}c_{k'\uparrow}.
+\end{equation}
+Here $\xi_k$ is the band energy relative to the chemical potential and $g$ the attractive pairing kernel. In the mean-field model the quasiparticle excitation is $E_k=(\xi_k^2+|\Delta_k|^2)^{1/2}$ and the self-consistency relation reads
+\begin{equation}
+\Delta_k=\sum_{k'}g_{kk'}\frac{\Delta_{k'}}{2E_{k'}}\tanh\!\frac{E_{k'}}{2k_BT_c}.
+\end{equation}
+The complex order parameter carries a phase. Weak tunnelling between two conventional superconductors, to leading pair-transfer order, gives the Josephson energy $U_J=-\EJ\cos\ph$ with $\EJ=a I_c$. In the identical, weak-coupling, low-transparency tunnel-junction model, the Ambegaokar--Baratoff relation is \cite{josephson,ab}
+\begin{equation}
+I_cR_n=\frac{\pi\Delta(T_c)}{2e}\tanh\frac{\Delta(T_c)}{2k_BT_c}.
+\end{equation}
+$R_n$ is the normal tunnel resistance, not the external shunt $R$. The above is a microscopic constitutive interface; it does not specify a real Nb/AlO$_x$/Nb process without the gap, transmission distribution, junction geometry and measured admittance. A parallel-plate barrier estimate $C\simeq \epsilon A/d$ and $I_c\simeq J_cA$ may initialize a design; fringing, inhomogeneity, strong-coupling corrections, subgap leakage and frequency-dependent response must be extracted before physical certification. At high frequency or voltage, the simple local RCSJ model may need a nonlocal quasiparticle admittance and a nonsinusoidal current--phase relation. A gap scale is not itself a universal clock limit.
+
+Choose the phase convention so that the gauge-invariant phase across the link is $\ph=\theta_2-\theta_1-(2e/\hbar)\int_1^2\mathbf A\cdot\dd\mathbf l$ (pair-charge sign absorbed into phase convention). The gauge-invariant Josephson constitutive laws are
+\begin{equation}\label{eq:josephson}
+I_s=I_c\sin\ph,\qquad V=a\dot\ph.
+\end{equation}
+The voltage is the electrochemical voltage in the adopted junction convention. For an ideal lumped tunnel contact the conjugate charge $Q$ and phase have energy $Q^2/(2C)-\EJ\cos\ph$; the phase and voltage dynamics follow with $\dot\ph=Q/(aC)$ and current balance. The classical circuit approximation treats the macroscopic phase and charge as real-valued state variables, not as qubit observables. It is not an assumption of classical microscopic superconductivity.
+
+\section{Four-geometry physical realization}\label{sec:geometry}
+\subsection{Gaussian: fluctuation models and bounded events}
+Gaussian variables describe the linearized thermal bath, small process deviations and timing perturbations only where their distributions are validated. If $z\sim N(0,\Sigma)$ and an affine margin is $m-a_m^Tz>0$, the failure probability for that margin is
+\begin{equation}
+P(a_m^Tz\ge m)=\tfrac12\operatorname{erfc}\!\left(\frac{m}{\sqrt{2a_m^T\Sigma a_m}}\right),\quad m>0,
+\end{equation}
+with zero failure for zero variance. Nonlinear margins require a certified remainder or a different analysis. No Gaussian hypothesis is made for rare fabrication defects or switching tails without data.
+\subsection{\texorpdfstring{$T^3$}{T3}: periodic lattice and genuine phase coordinates}
+A periodic three-dimensional lattice of size $N_1\times N_2\times N_3$ has discrete toroidal boundary conditions. Its nearest-neighbour graph Laplacian eigenvalues are
+\begin{equation}
+\lambda(\mathbf k)=2\sum_{j=1}^3(1-\cos k_j),\quad k_j=2\pi m_j/N_j.
+\end{equation}
+For identical junctions biased at a static solution $\ph_b=\arcsin b$, linearized dimensionless modes obey
+\begin{equation}
+\beta_c s^2+s+\cos\ph_b+\kappa\lambda(\mathbf k)=0.
+\end{equation}
+Since $|b|<1$, $\beta_c>0$, and $\kappa\ge0$, both roots have negative real part. This is a finite periodic small-signal stability statement. A physical three-dimensional stack with boundaries is not silently identified with a torus. Three independent periodic clock phases can likewise be represented on $(S^1)^3$; phase-locked clocks occupy a lower-dimensional subset and cannot be treated as independent.
+\subsection{M\"obius: polarity involution, with topology kept explicit}
+For the sinusoidal RCSJ model, the simultaneous map $(\ph,\dot\ph,b,u,\eta)\mapsto(-\ph,-\dot\ph,-b,-u,-\eta)$ maps a solution to a solution, with all positive component values fixed. A complement-paired model with symmetric applied bias may therefore be reduced into even and odd sectors. For the half-flux memory of Section~\ref{sec:memory}, $\ph\mapsto2\pi-\ph$ exchanges the two wells. For an actual twisted bundle, an anti-periodic condition $f(x+L)=-f(x)$ gives the half-shifted Fourier spectrum $k=(2m+1)\pi/L$; it is not implied by polarity reversal alone. The reference circuits have a $\mathbb Z_2$ involution, not a fabricated nonorientable M\"obius substrate. Any topological twist in a chip requires an explicit boundary identification or a physical sign-changing interface.
+\subsection{Solid torus: fluxoid and loop storage}
+A superconducting ring with a finite tubular cross-section has topology $D^2\times S^1$. For a contour in a region with nonzero order parameter, single-valuedness gives an integer winding $\oint\nabla\theta\cdot\dd\mathbf l=2\pi n$. With a linear London response, in the same sign convention as Eq.~\eqref{eq:josephson},
+\begin{equation}
+\Phi+\mu_0\lambda_L^2\oint\mathbf j_s\cdot\dd\mathbf l=n\Phi_0.
+\end{equation}
+If the loop is interrupted by weak links, the oriented junction phase drops must be added:
+\begin{equation}\label{eq:fluxoid}
+\sum_j\ph_j+\frac{\Phi+\Phi_{\rm kin}}{a}=2\pi n.
+\end{equation}
+The geometric flux $\Phi$ need not equal an integer quantum when the junction or kinetic contribution is nonzero. A lumped inductance $L=L_g+L_k$ gives an equivalent circuit when field and kinetic energy can be represented by the corresponding quadratic term. The integer labels depend on the branch convention for lifted phase; Eq.~\eqref{eq:fluxoid} is invariant under consistent branch changes. This geometry supplies a genuine physical loop model, unlike an arbitrary geometric substitution.
+
+\section{RCSJ equations and the exact energy ledger}\label{sec:ledger}
+Kirchhoff current balance in a shunted junction yields \cite{mccumber}
+\begin{equation}\label{eq:rcsj}
+I(t)=I_c\sin\ph+\frac{a}{R}\dot\ph+Ca\ddot\ph.
+\end{equation}
+Multiplication by $V=a\dot\ph$ gives an identity rather than a phenomenological efficiency approximation:
+\begin{equation}\label{eq:singleledger}
+I V=\frac{\dd}{\dd t}\left[\frac12 CV^2+\EJ(1-\cos\ph)\right]+\frac{V^2}{R}.
+\end{equation}
+With $\tau_c=a/(I_cR)$, dimensionless time $s=t/\tau_c$, and $i=I/I_c$, Eq.~\eqref{eq:rcsj} becomes
+\begin{equation}
+\beta_c\ph''+\ph'+\sin\ph=i(s),\qquad \beta_c=I_cR^2C/a.
+\end{equation}
+The characteristic frequency $f_c=I_cR/\Phi_0$ and zero-bias small-signal plasma frequency $f_p=(2\pi\sqrt{\beta_c}\tau_c)^{-1}$ are local device scales, not a processor frequency.
+
+\begin{theorem}[Passive network power balance]\label{thm:network}
+For a finite lumped network in flux coordinates $x$, with constant symmetric positive definite capacitance $C_n$, positive semidefinite conductance $G$, differentiable inductive plus Josephson energy $U(x,t)$, and injected currents $u(t)$, suppose
+\[ C_n\ddot x+G\dot x+\nabla_xU=u. \]
+Then $\mathcal H=\dot x^TC_n\dot x/2+U$ satisfies
+\[ \dot{\mathcal H}=u^T\dot x-\dot x^TG\dot x+\partial_t U. \]
+\end{theorem}
+\begin{proof}
+Multiply the network equation by $\dot x^T$ and apply the chain rule to $U$. Positive semidefiniteness gives nonnegative dissipated power. Integrate on any finite time interval. The $\partial_t U$ term is the work of time-varying inductive/clock parameters and must be booked exactly once.
+\end{proof}
+For a general electromagnetic volume the same interface is Poynting's theorem, with energy flux through ports and $\int \mathbf J\cdot\mathbf E\,\dd^3x$ transferred to matter. In the superconducting case a reversible kinetic or condensate energy term must not be counted as resistive heat. A lumped circuit assumes dimensions and frequencies for which distributed modes are either negligible or explicitly reduced; longer routes require extracted transmission lines.
+
+\begin{theorem}[SFQ voltage integral and heat--duration bound]\label{thm:heat}
+If $\ph(t_1)-\ph(t_0)=2\pi n$, then $\int_{t_0}^{t_1}V\dd t=n\Phi_0$. For a constant positive shunt resistance $R$ and pulse window $\tau=t_1-t_0>0$,
+\begin{equation}\label{eq:heatbound}
+Q_R=\int_{t_0}^{t_1}\frac{V^2}{R}\dd t\ge \frac{n^2\Phi_0^2}{R\tau}.
+\end{equation}
+\end{theorem}
+\begin{proof}
+Integrate Eq.~\eqref{eq:josephson}; use $(\int V\dd t)^2\le\tau\int V^2\dd t$. Equality holds only for a constant voltage almost everywhere; smooth rest-to-rest switching generally does not saturate it.
+\end{proof}
+The exact quantization holds when endpoints have the indicated lifted difference, e.g. asymptotic equilibria. A finite truncated pulse generally has a nonzero endpoint error. If an event has allowed shunt heat $Q_{\max}$ and one nonoverlapping pulse per period, then $f\le RQ_{\max}/\Phi_0^2$. This is a necessary bound for that shunt, not a universal upper frequency for unshunted AQFP. For an isolated identical rest-to-rest phase slip at constant bias $I_b$ with no other energy ports, the net heat is $I_b\Phi_0$ by Eq.~\eqref{eq:singleledger}. Additional clock, trigger, load and recovery terms change this identity. The common order-of-magnitude $I_c\Phi_0$ must not be assigned to every operation without counting actual events.
+
+\section{Constructive generation of one SFQ event}
+\begin{theorem}[Exact overdamped rectangular-drive window]\label{thm:rsj}
+For $\beta_c=0$, initial phase $\ph(0)=0$, apply constant dimensionless current $i>1$ for duration $S$, then set it to zero. Define
+\[ A(i)=\int_0^\pi\frac{\dd q}{i-\sin q},\qquad P(i)=\frac{2\pi}{\sqrt{i^2-1}}. \]
+Exactly one net forward slip occurs if $A(i)<S<A(i)+P(i)$.
+\end{theorem}
+\begin{proof}
+During the drive $\ph'=i-\sin\ph>0$. Separation of variables gives the hitting time of $\pi$ as $A(i)$ and of $3\pi$ as $A(i)+P(i)$, where the period integral follows by the tangent half-angle substitution. After the drive, $\ph'=-\sin\ph$. The open interval $(\pi,3\pi)$ is the basin of the stable point $2\pi$ because the vector field points toward it on both sides; uniqueness prevents crossing the basin endpoints. The phase converges to $2\pi$. Conversely a terminal phase strictly in another basin converges to its distinct even multiple of $\pi$. The two equality cases end at unstable equilibria and are excluded.
+\end{proof}
+For $i=2$, $A=2.4183991523$ and $A+P=6.0459978808$ in units of $\tau_c$. This is a constructive open timing window. The zero-capacitance model is a specified limit; it is not applied silently to the finite-capacitance example below.
+
+\section{Finite-capacitance SFQ transmission: validated three-junction example}\label{sec:jtl}
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{figures/jtl_schematic.pdf}\caption{Reference circuit: three parallel RCSJ branches with nearest-neighbour inductances, three dc bias sources, and a trigger current at J1. Ground is common. The supplied SPICE deck implements these branch equations with a phase integrator.}\end{figure}
+Let $D$ be the path-graph Laplacian with three vertices, $D_{11}=D_{33}=1$, $D_{22}=2$, $D_{12}=D_{21}=D_{23}=D_{32}=-1$, all remaining entries zero. With zero initial inductor currents, $I_{jk}=a(\ph_j-\ph_k)/L$ follows from $L\dot I_{jk}=V_j-V_k$. For identical junctions,
+\begin{equation}\label{eq:jtl}
+\beta\ph''+\ph'+\sin\ph+\kappa D\ph=b\mathbf 1+u(s),\quad \kappa=a/(LI_c),
+\end{equation}
+where sine is componentwise and $u$ is dimensionless injected trigger current. The exact model inputs are $\beta=0.5$, $\kappa=0.4$, $b=0.55$, $u=(1.2,0,0)^T$ for $0\le s<5$ and zero thereafter, $\ph(0)=\arcsin(b)\mathbf 1$, $\ph'(0)=0$. The input is an electrical current trigger, not a claimed zero-cost ideal SFQ port. Output loading is absent in this reference line; external loads modify the equation and require revalidation.
+
+\begin{theorem}[Capture and convergence of an inductively coupled line]\label{thm:capture}
+For any connected path with nonnegative inductive energy, identical $0<b<1$, positive damping and capacitance, let $q=\arcsin b+2\pi$, $l=\pi-\arcsin b$, $r=3\pi-\arcsin b$. After the trigger is removed define the dimensionless tilted energy
+\begin{equation}\label{eq:captureH}
+H_q=\frac{\beta}{2}\norm{v}^2+\sum_j[\cos q-\cos\ph_j-b(\ph_j-q)]+\frac{\kappa}{2}\ph^TD\ph,
+\end{equation}
+where $v=\ph'$ and $D$ is a graph Laplacian. If all phases lie in $(l,r)$ and
+\begin{equation}\label{eq:barrier}
+H_q<B(b)=2[\sqrt{1-b^2}-b\arccos b],
+\end{equation}
+then the deterministic trajectory remains in that cube and converges to $(q\mathbf 1,0)$.
+\end{theorem}
+\begin{proof}
+In the interval $(l,r)$ each scalar tilted potential in Eq.~\eqref{eq:captureH} is nonnegative with unique minimum at $q$. Its boundary values at $r$ and $l$ are respectively $B(b)$ and $B(b)+2\pi b$. The remaining inductive and kinetic energies are nonnegative. The energy decreases at rate $-\norm{v}^2$ by Eq.~\eqref{eq:jtl}. A first boundary crossing would require $H_q\ge B(b)$, contradicting the strict inequality. The sublevel component is compact with bounded velocity, separated from the boundary. LaSalle's invariance principle reduces its limit set to $v=0$ and the stationary equation. Dot the latter with $\ph-q\mathbf 1$: every product $(\ph_j-q)(\sin\ph_j-b)$ is nonnegative and is strictly positive unless $\ph_j=q$ in this open interval. The Laplacian term is nonnegative since $D\mathbf 1=0$. Thus the only stationary point in the component is $q\mathbf 1$. The entire orbit converges to it.
+\end{proof}
+\subsection{Interval Taylor verification of the entry condition}
+The entry condition is verified without relying on a plotted trajectory. Define $y=(\ph,v)$ and $F(y)=(v,(b\mathbf 1+u-\sin\ph-\kappa D\ph-v)/\beta)$. The symmetric part of the Euclidean Jacobian has blocks
+\[ \tfrac12(J+J^T)=\begin{pmatrix}0&(I-2A)/2\\(I-2A)/2&-2I\end{pmatrix},\quad A=\operatorname{diag}(\cos\ph)+0.4D. \]
+Since the path graph has eigenvalues $0,1,3$, $A$ has spectrum in $[-1,2.2]$. Therefore $\norm{(I-2A)/2}\le1.7$ and the maximum eigenvalue of the symmetric Jacobian is at most $-1+\sqrt{1+1.7^2}<1$. The logarithmic norm inequality gives $\norm{y(s)-\widetilde y(s)}\le e^{s}\norm{y(0)-\widetilde y(0)}$ for equal inputs; it holds globally on each constant-input segment. At the drive discontinuity states remain continuous and the bounds concatenate.
+
+The delivered interval code implements the following enclosure. Start a local exact trajectory at a point center $c$. Choose a closed box $B_c$ with half-width $0.25$ for phases and $0.6$ for velocities; verify $c+[0,h]F(B_c)\subset\operatorname{int}B_c$ with $h=0.05$. By the first-exit argument the trajectory cannot leave the box over that step. Taylor coefficients are obtained by formal differentiation of the analytic vector field; sine and cosine satisfy
+\[ S' = P'C,\qquad C'=-P'S,\quad P'=V, \]
+where $P,V,S,C$ here denote formal phase, velocity, sine and cosine series. In particular $(n+1)S_{n+1}=\sum_{j=0}^n(j+1)P_{j+1}C_{n-j}$, and the cosine recurrence has a minus sign and $S$ in place of $C$. The coefficient of order 13 evaluated on the entire box encloses $y^{(13)}(s)/13!$ for every $s\in[0,h]$. Thus the twelfth-order Taylor sum at $c$ plus this coefficient interval times $h^{13}$ encloses the endpoint. With midpoint $c_{j+1}$ and local enclosure radius $d_j$ in Euclidean norm, the global error is propagated as
+\[ r_{j+1}\le e^h r_j+d_j. \]
+Initial $\arcsin(0.55)$ is enclosed by interval atan2. The code uses 42-decimal mpmath interval arithmetic and asserts every box inclusion and terminal inequality. This is a numerical interval certificate conditional on the arithmetic library's outward enclosure behavior, not a formally verified proof assistant execution.
+
+\begin{table}[htbp]\centering\caption{Terminal interval bounds at $s=17$; displayed decimals rounded outward for readability.}\begin{tabular}{@{}lc@{}}\toprule
+Quantity & Enclosure / bound\\\midrule
+$\ph_1$ & $[6.6999493456,6.6999493908]$\\
+$\ph_2$ & $[6.6161039608,6.6161040060]$\\
+$\ph_3$ & $[6.7351156270,6.7351156721]$\\
+$H_q$ & $[0.2139674738,0.2139676351]$\\
+$B(b)$ & $[0.5830540110,0.5830540111]$\\
+Final radius & $<2.255\times10^{-8}$\\\bottomrule\end{tabular}\end{table}
+All phases are strictly between $l\approx2.55923$ and $r\approx8.84241$. The capture margin exceeds $0.369086\EJ$. Theorem~\ref{thm:capture} proves that the lifted phase changes of all three junctions tend to exactly $2\pi$. Small transient overshoot is permitted; no claim of monotonic phase or finite-time exact settling is made. This is a single deterministic transmission from the specified initialization, not a proof of repeatability for arbitrary rates or inputs. A practical clock must include a specified settling tolerance and certify the next initial-state region; the following construction does so for a restricted deterministic periodic drive.
+
+\begin{figure}[htbp]\centering\includegraphics[width=.92\linewidth]{figures/jtl_phase.pdf}\caption{Numerical trajectory of the three lifted phase changes; the vertical line denotes the interval-certified capture time, not exact settling. Source: delivered simulation.}\end{figure}
+
+\subsection{Uniform deterministic repeated-cycle certificate}
+A second certificate closes a repeatability interface for this same ideal unloaded line. Let $\mathcal B_m$ be the Euclidean ball of radius $r_0=10^{-10}$ around $( (\arcsin b+2\pi m)\mathbf1,0)$. The trigger is repeated every 320 normalized time units, with the same five-unit on interval. Translating all phases by $2\pi$ leaves Eq.~\eqref{eq:jtl} invariant. It therefore suffices to prove that the period map sends $\mathcal B_0$ into $\mathcal B_1$.
+
+\begin{theorem}[Uniform repeated operation of the reference line]\label{thm:repeat}
+The exact deterministic period map of Eq.~\eqref{eq:jtl} with the specified pulse and period $320$ sends every initial state in $\mathcal B_m$ into $\mathcal B_{m+1}$, with terminal radius below $4.700\times10^{-12}$. This gives one lifted-basin increment per cycle for any number of cycles in the ideal model.
+\end{theorem}
+\begin{proof}
+Extend the interval integration to $s=18$ (360 steps). The global logarithmic norm bound inflates the center error by at most $e^{18}r_0$; interval arithmetic gives total radius below $0.006566059$. Set $x=\ph-q\mathbf1$. On the resulting enclosure, $|x_j|<0.4$ and $H_q<0.042144120$. The scalar potential at the two faces $x_j=\pm0.4$ is respectively above $0.060107155$ and $0.071746979$; all other potential and kinetic terms are nonnegative inside that cube. Thus the sublevel set cannot exit the cube during the unforced tail. The Hessian of its dimensionless potential $U_q$ satisfies $0.5I\preceq\nabla^2 U_q\preceq 2.2I$ there, as verified by the cosine bounds and the path graph spectrum.
+
+Define $W=H_q+0.25x^Tv+0.25\norm{x}^2$. Using $\beta=0.5$, strong convexity, and $|x^Tv|\le(\norm{x}^2+\norm{v}^2)/2$, one obtains
+\[0.125\norm{(x,v)}^2\le W\le1.475\norm{(x,v)}^2.\]
+Since $\beta v'=-v-\nabla U_q$, differentiation gives $W'=-0.75\norm v^2-0.5x^T\nabla U_q\le-0.25\norm{(x,v)}^2\le-(0.25/1.475)W$. The interval enclosure at $s=18$ yields $W<0.046877615$. Using the interval upper value of $W$ (full precision in the certificate), the bound $\norm{(x,v)}\le\sqrt{8W(18)e^{-(0.25/1.475)(320-18)}}$ at $s=320$ is below $4.700\times10^{-12}$. This is strictly below $r_0$; induction and translation invariance prove the repeated-cycle assertion.
+\end{proof}
+The period is 210.628 ps for the chosen dimensional parameters, so the certified deterministic repeated rate is about 4.748 GHz. This is a sufficient achievable rate for the declared model, not a maximum device or processor frequency. The interval result controls pulse count by the endpoint basin; the finite-time integrated voltage differs from $\Phi_0$ by at most $2ar_0$ per cycle, using the endpoint phase error. The 40 GHz architecture scenario later in the paper is not qualified by this certificate. No driven thermal or quantum robustness is claimed for the tiny initialization radius.
+
+\subsection{Dimensional reference and energy reconciliation}
+The chosen $I_c=100\,\mu$A, $R=5\,\Omega$, $T_c=4.2$ K give $\tau_c=0.658212$ ps, $C=65.8212$ fF and $L=8.22765$ pH. Thus $s=17$ corresponds to 11.1896 ps. These are illustrative values; no PDK was used. The two tolerances of the DOP853 solver agree to $7.87\times10^{-12}$ rad in the sampled phase. The exact deterministic certificate above does not rely on that agreement.
+\begin{table}[htbp]\centering\caption{Reference line energy ledger from integration to $s=60$. One aJ is $10^{-18}$ J.}\begin{tabular}{@{}lr@{}}\toprule
+Term & Energy (aJ)\\\midrule
+Three bias supplies & 0.3411925850\\
+Trigger supply & 0.1065487994\\
+Shunt heat & 0.4477413844\\
+Final stored-energy change & $\simeq0$\\
+Maximum sampled absolute ledger residual & $2.35\times10^{-13}$\\\bottomrule\end{tabular}\end{table}
+The stored energy in the ledger is the physical untilted Josephson, capacitor, and inductor energy; the tilted energy is a Lyapunov functional after removing the trigger and must not be inserted as a separate physical heat term. At asymptotic endpoints, the bias work is exactly $3bI_c\Phi_0$. The trigger work is obtained by integrating the trigger current times the actual input voltage. The reference output pulse integrals at $s=60$ agree with $\Phi_0$ to floating-point rounding. The overall heat is larger than three ideal bias-only events because of the trigger work.
+\begin{figure}[htbp]\centering\includegraphics[width=.92\linewidth]{figures/jtl_energy.pdf}\caption{Source work, shunt heat, and change of stored energy for the same reference line. Temporary negative or positive stored-energy changes are not losses.}\end{figure}
+
+\section{Half-flux memory and read/write interface}\label{sec:memory}
+Consider an rf-SQUID loop with one Josephson junction at imposed external flux $\Phi_{\rm ext}=\Phi_0/2$. After choosing a fluxoid branch, the energy is
+\[ U(\ph)=\EJ(1-\cos\ph)+\frac{a^2}{2L_m}(\ph-\pi)^2. \]
+Set $x=\ph-\pi$ and $\beta_L=L_mI_c/a$. Up to an additive constant $U/\EJ=x^2/(2\beta_L)+\cos x$.
+\begin{theorem}[Bistable memory at half flux]\label{thm:memory}
+For $1<\beta_L<\pi$, the potential has exactly two minima at $x=\pm x_*$, where $0<x_*<\pi$ solves $x_*=\beta_L\sin x_*$, and a single intervening maximum at $x=0$. The barrier is
+\[ \Delta U_m=\EJ[1-\cos x_*-x_*^2/(2\beta_L)]>0. \]
+\end{theorem}
+\begin{proof}
+Stationary points obey $x=\beta_L\sin x$, so $|x|\le\beta_L<\pi$. On $(0,\pi)$ the function $\sin x/x$ strictly decreases from 1 to 0: its derivative numerator $x\cos x-\sin x$ has derivative $-x\sin x<0$ and starts at zero. Hence there is one positive solution and one negative solution by odd symmetry. The second derivative at zero is $1/\beta_L-1<0$; at $x_*$ it is $\sin x_*/x_*-\cos x_*>0$. The potential is coercive and these are its only stationary points; the barrier is positive by strict decrease toward either minimum.
+\end{proof}
+\begin{figure}[htbp]\centering\includegraphics[width=.8\linewidth]{figures/memory.pdf}\caption{Dimensionless half-flux memory potential for $\beta_L=2$. The two minima are exchanged by $x\mapsto-x$.}\end{figure}
+With the reference $I_c$ and $\beta_L=2$, $L_m=6.58212$ pH, $x_*=1.89549427$ rad, $\Delta U_m=1.38487\times10^{-20}$ J ($238.82k_BT_c$ at 4.2 K). These two circulating-current states provide a classical bit. They are not asserted to differ by exactly $\Phi_0$ in magnetic flux. A constructive deterministic write can be specified by an external flux control which tilts the potential and brings the state into the desired well's sublevel component; the capture theorem for a scalar well follows from the same energy argument. A physical write pulse, nondestructive read transformer, sense threshold and backaction must be modeled together before a cell is qualified. The supplied memory result certifies the static wells and barrier, not a complete SRAM replacement.
+
+\section{Thermal, quantum and timing errors}\label{sec:noise}
+\subsection{Classical fluctuation--dissipation interface}
+For a linear conductance $1/R$ at equilibrium the classical two-sided current-noise convention is $\langle I_N(t)I_N(t')\rangle=(2k_BT_c/R)\delta(t-t')$. For the normalized network the Langevin equations are
+\begin{equation}\label{eq:sde}
+\dd\ph=v\dd s,\quad\beta\dd v=[-v-\sin\ph-\kappa D\ph+b\mathbf1+u]\dd s+\sqrt{2\vartheta}\dd W_s,
+\end{equation}
+where $\vartheta=k_BT_c/\EJ$ and $W_s$ is a vector of independent standard Brownian motions. This independence corresponds to separate equilibrium shunts; correlated baths require a covariance matrix and a revised proof. Equation~\eqref{eq:sde} is a classical white-noise approximation. At high frequencies the symmetrized two-sided quantum spectrum for a passive admittance $Y$ is \cite{callen}
+\[ S_I^{\rm sym}(\omega)=\hbar\omega\coth\!\left(\frac{\hbar\omega}{2k_BT_c}\right)\operatorname{Re}Y(\omega). \]
+Its low-frequency limit is the classical expression for $Y=1/R$. It is not a classical random-force law for arbitrary quantum switching: unsymmetrized emission and absorption, bath coupling, the junction action and the measurement protocol must be retained. For the example, $\hbar\omega_p/(k_BT_c)$ is of order unity, so a classical white bath cannot be extrapolated to certify all switching errors.
+
+\begin{theorem}[Finite-time classical idle escape bound]\label{thm:noise}
+For Eq.~\eqref{eq:sde} with $u=0$ and $N$ identical junctions, start inside the cube of Theorem~\ref{thm:capture} with deterministic $H_q(0)=H_0<B$. Let $\tau_B$ be the first time $H_q\ge B$. Then for $S>0$,
+\begin{equation}\label{eq:noisebound}
+P(\tau_B\le S)\le \min\{1,\exp[(H_0-B)/\vartheta+NS/\beta]\}.
+\end{equation}
+The probability of leaving the phase cube by $S$ is bounded by the same expression.
+\end{theorem}
+\begin{proof}
+It\^o's formula gives $\dd H_q=(-\norm v^2+N\vartheta/\beta)\dd s+\sqrt{2\vartheta}v^T\dd W_s$. Applying It\^o again to $Z_s=\exp[H_q(s)/\vartheta-Ns/\beta]$ cancels the quadratic-variation drift against the damping term. Thus $Z$ is a positive local martingale, hence a supermartingale. Stop at $\tau_B\wedge S$ (or first localize, then use Fatou). On the event $\tau_B\le S$, the stopped value is at least $\exp[B/\vartheta-NS/\beta]$. Its expectation is at most $\exp(H_0/\vartheta)$, proving the inequality. Leaving the phase cube requires crossing the energy threshold by continuity and nonnegative component energies at its boundary.
+\end{proof}
+At the deterministic certified capture state take $H_0\le0.213967636$, $B\ge0.5830540110$, $N=3$, $\beta=0.5$, $S=17$, and $\vartheta=0.0017619631$. The example classical idle upper bound is approximately $10^{-46.68}$. This is conditional on the initial energy and the classical ideal bath; it is \emph{not} the error rate of the driven input, the memory write, a fabricated device or a processor. In particular, deterministic capture from a noiseless initial state does not prove stochastic capture at the end of a noisy drive. For a stochastic initial energy, a separate bound on its tail is required and can be combined by the union bound. For long $S$ the simple inequality can become vacuous; it is not a lifetime model.
+
+\subsection{Driven error and timing contracts}
+For a general perturbation $d(s)$ in the deterministic vector field, a one-sided logarithmic norm bound $\mu\le\ell$ yields
+\[ \norm{y(s)-\widetilde y(s)}\le e^{\ell s}\norm{y(0)-\widetilde y(0)}+\int_0^s e^{\ell(s-r)}\norm{d(r)}\dd r. \]
+This follows by differentiating the norm and applying Gronwall; it yields a positive robustness domain for the strict capture margin. It does not estimate real process tails. For a clocked path, define the worst-case admissible timing inequality $t_{\rm clk}\ge t_{\rm launch}+t_{\rm wire}+t_{\rm logic}+t_{\rm setup}+t_{\rm skew}+t_{\rm margin}$. Hold constraints require a separate lower-delay bound. Measured or interval-certified parameters determine the margins. If the failure probabilities of events $F_j$ are bounded by $p_j$, then $P(\bigcup F_j)\le\sum_j p_j$, without requiring independence. A Gaussian approximation for timing margins is valid only when its distribution and nonlinear remainder have been controlled. With a measured zero-failure sample of $n$ independent Bernoulli trials, a one-sided confidence $1-\alpha$ bound is $p\le1-\alpha^{1/n}$; correlation invalidates the simple binomial inference. No zero-error guarantee is inferred from a finite number of nominal simulations.
+
+\section{Logic families and physical costs}\label{sec:families}
+\begin{table}[htbp]\centering\small\caption{Architecture comparison; these are qualitative family properties, not a common-workload experimental ranking.}\begin{tabularx}{\linewidth}{@{}l X X@{}}\toprule
+Family & Bias and data mechanism & Main accounting and scaling issue\\\midrule
+RSFQ & dc current, voltage-pulse logic, resistive bias distribution & static bias heat plus dynamic switching; clocked storage\\
+ERSFQ & superconducting current distribution, Josephson current limiting & ideal static bias loss removed; dynamic bias and synchronization\\
+eSFQ & phase-balanced dc feed to clocked logic & ideal static bias loss removed; phase balancing, clocks and reset\\
+RQL & ac power/clock, reciprocal flux pulses & clock distribution, phase and impedance, pair-event counting\\
+AQFP & adiabatic ac excitation, flux-parametron states & excitation/recovery, finite-time loss, clock phases and memory interface\\\bottomrule\end{tabularx}\end{table}
+RSFQ pulse logic was established by Likharev and Semenov \cite{rsfq}; ERSFQ/eSFQ approaches reduce conventional resistive static bias loss \cite{mukhanov,esfq}. The eSFQ experiments report approximately 0.8 aJ per bit in specific circuits after passive phase-shifter optimization \cite{esfq}; this is not a 32-bit-add energy. RQL uses a reciprocal pulse encoding and shared ac power/clock \cite{rql}. AQFP can lower dissipation through adiabatic excitation, and reversible gates have been analyzed at low frequencies \cite{aqfp}. The MANA demonstration used 4-bit words, demonstrated processor functionality at 100 kHz at 4.2 K, and tested an execution-unit breakout up to 2.5 GHz; its cited 1.4 zJ per junction refers to a four-phase 5 GHz excitation condition \cite{mana}. These three distinct quantities must not be conflated into a measured 5 GHz full processor at 1.4 zJ per operation.
+
+\subsection{A rate--loss scaling interface for adiabatic drives}
+For a differentiable prescribed phase trajectory $\ph(t)=g(t/\tau)$ with constant positive shunt $R$, its resistive heat is exactly $a^2(R\tau)^{-1}\int_0^1[g'(s)]^2\dd s$. This is a trajectory identity, not a proof that any arbitrary prescribed trajectory is feasible in a particular AQFP cell. It explains the possible $1/\tau$ scaling of resistive loss under slower drive if the path shape is preserved, with other losses and errors separately counted. In the unshunted limit other mechanisms, including dielectric, quasiparticle and control losses, must replace this shunt contribution. The speed--energy boundary cannot be transferred between logic families by simply substituting $R=\infty$.
+
+\section{Logical correctness and reference architecture}\label{sec:logic}
+The mathematical logical contract is one valid pulse-present bit per sampling window, with mutually agreed clock boundaries. A zero is absence of a pulse in that window, not a zero-voltage assertion at all times. For dual-polarity RQL the pulse-pair encoding must be decoded before using the same Boolean contract. For AQFP the state polarity and excitation phase must be decoded. The physical map is a technology-specific transducer with its own energy and error budget.
+\begin{theorem}[Modular addition recurrence]\label{thm:adder}
+For bits $a_j,b_j,c_j\in\{0,1\}$, let $c_0=0$, $s_j=a_j\oplus b_j\oplus c_j$, and $c_{j+1}=a_jb_j\lor a_jc_j\lor b_jc_j$. Then $\sum_{j=0}^{w-1}2^js_j=(A+B)\bmod2^w$ for all $w\ge1$.
+\end{theorem}
+\begin{proof}
+For three bits, $a_j+b_j+c_j=s_j+2c_{j+1}$ by the eight-row truth table. Multiply by $2^j$ and sum. The intermediate carries cancel, giving $A+B=\sum_j2^js_j+2^wc_w$. Reduction modulo $2^w$ proves the claim.
+\end{proof}
+The supplied HDL implements this recurrence with a resettable output register and valid bit. The Python recurrence was tested on all 65,536 pairs of 8-bit operands and 100,000 seeded pairs of 32-bit operands plus three boundary cases. The analytical proof covers the full input space. The HDL simulator was not available in the runtime; its testbench is supplied but not claimed executed. The reference adder is a ripple-carry logical specification, not a high-speed mapped implementation. A carry-lookahead or pipelined prefix implementation may be needed for a 40 GHz scenario; its gate depth, register count, pulse routing and bias balance must be explicitly evaluated.
+
+A candidate system is composed of classical 32-bit processing tiles, a superconducting register file or characterized cryogenic memory, eSFQ/ERSFQ pulse processing where high rate dominates, optional AQFP logic islands when static loss and throughput permit, and explicit electrical or optical room-temperature input/output. Each clock domain uses a locally distributed reference and bounded skew. Interfaces require a state/pulse transducer, buffering, reset discipline, and a complete ledger. The reference circuit and RTL are building blocks, not a placed and routed processor or a verified heterogeneous interface. A candidate architecture is eligible for manufacture only after process-specific extraction and design-rule qualification.
+
+\section{Integration, yield, and throughput constraints}
+Let $N_J$ be the junction count, $\rho_J$ an upper achievable junction density for the chosen process and design rules, $A$ die area, and $M$ useful operation rate. Then $A\ge N_J/\rho_J$ when $\rho_J$ is a valid area-wide upper density. Routing, inductors, ground planes, pin escape and clock/bias networks can impose stronger constraints. The Lincoln Laboratory foundry reports a memory-circuit density of approximately four million junctions per cm$^2$ and a demonstrated 809,120-junction circuit \cite{mitll,mitll2}; the latter is not a demonstrated processor with that number of usable arithmetic gates. The scenario below uses $40,000$ JJ/mm$^2$ as an illustrative density proxy, not a proof of realizable layout or an upper limit on future processes. NIST describes Nb SFQ fabrication with multilayer wiring and yield development \cite{nist}. A 2026 junction-material paper also identifies high-kinetic-inductance and self-shunted junctions as integration directions \cite{nbn}.
+
+For a cut with directed physical links $e$, each capable of useful bit rate $B_e$, demand $D_{\rm cut}$ bits per operation implies $M D_{\rm cut}\le\sum_e B_e$ if all demanded bits cross the cut in that direction. This follows from counting bits over time, regardless of local switching speed. If the cell failure events are $F_j$, the probability of no failure is at least $1-\sum_jP(F_j)$; only under independence does yield equal the product of individual yields. Redundancy and repair change the event definition. A calibrated spatial covariance and actual defect model are necessary for array yield. Likewise, an available cold dynamic heat budget $P_{c,\rm dyn}^{\max}$ and minimum positive cold heat $E_{c,\min}$ per useful operation imply $M\le P_{c,\rm dyn}^{\max}/E_{c,\min}$. This bound is vacuous if no positive per-operation lower bound is specified. The clock period, memory service rate, cut capacity and cooling budget all constrain throughput simultaneously. None can be dropped merely because the junction plasma frequency is high.
+
+\section{System thermodynamics and wall-plug energy}\label{sec:wall}
+Define useful throughput $M>0$, dissipated active cold power $P_{c,\rm act}$, other electrical cold heat $P_{c,\rm other}$, passive parasitic cold heat $P_{c,\rm par}$, and separate warm drive and control power. The cold total is
+\[ Q_c=P_{c,\rm act}+P_{c,\rm other}+P_{c,\rm par}. \]
+Here $Q_c$ denotes a heat \emph{rate}. For a refrigerator operating between $T_c$ and $T_h>T_c$, let ${\rm COP}=Q_c/P_{\rm ref}$; the entropy inequality yields
+\begin{equation}
+\mathrm{COP}\le\frac{T_c}{T_h-T_c},\qquad P_{\rm ref}\ge Q_c\frac{T_h-T_c}{T_c}.
+\end{equation}
+Indeed, with hot heat rate $Q_h=Q_c+P_{\rm ref}$, the second law requires $Q_h/T_h-Q_c/T_c\ge0$. At $T_c=4.2$ K, $T_h=300$ K, the minimum refrigerator work is 70.4286 J per joule of extracted cold heat. If the cold dissipated electrical energy was itself supplied from the wall, its delivery cost must be booked in addition; for an ideal drive and reversible refrigerator the total multiplier is $T_h/T_c=71.4286$. A heat leak is not an electrically generated cold dissipation and is not charged an extra electrical input term unless independently supplied. A multistage refrigerator requires the stage heat loads, work and heat rejection to be reconciled without double counting intermediate rejection.
+
+The exact whole-system accounting definition is
+\begin{equation}\label{eq:wall}
+E_{\rm wall/op}=\frac{P_{\rm drive,wall}+P_{\rm ref,wall}+P_{\rm control,wall}+P_{\rm other,wall}}{M}.
+\end{equation}
+If the input drive cost for the active and other electrical cold dissipations is ideal, the refrigerator ratio $\chi=P_{\rm ref}/Q_c$ is constant, and residual warm power $P_0$ excludes all booked cold terms, the special form is
+\begin{equation}
+E_{\rm wall/op}=(1+\chi)E_{c,\rm elec}+\chi P_{c,\rm par}/M+P_0/M+E_{\rm IO,warm}.
+\end{equation}
+In a real refrigerator $\chi$ depends on cold load and temperature; fixed compressor losses must be either in $P_{\rm ref,wall}$ or in a separately defined residual baseline, never both. Driver inefficiency and clock recovery add terms. Electrical I/O that dissipates at the cold stage belongs in $E_{c,\rm elec}$; warm I/O must be separate. The denominator is \emph{useful} accepted operations per second, not all clock transitions. Define efficiency as $M/P_{\rm wall}$ in op/J, not as a dimensionless percentage. The ordinary energy-conversion efficiency of a heat engine is not the same metric as the energy efficiency of a computer.
+
+\begin{theorem}[Conditional erasure cost at the wall]\label{thm:landauer}
+For a symmetric unbiased bit reset at bath temperature $T_c$ to error probability $p\le1/2$, with equal endpoint logical energies, an isothermal process without unbooked information resources has minimum heat $k_BT_c[\ln2-h_2(p)]$, where $h_2(p)=-p\ln p-(1-p)\ln(1-p)$. Under ideal work delivery and reversible refrigeration to $T_h$, the corresponding input-plus-refrigerator-work lower bound is $k_BT_h[\ln2-h_2(p)]$.
+\end{theorem}
+\begin{proof}
+The reset reduces the Shannon entropy of the unbiased bit by $k_B[\ln2-h_2(p)]$. With equal endpoint energies and thermal equilibrium within logical states, the entropy balance requires at least the stated heat; work equals heat in this ideal cycle. The refrigerator requires at least $(T_h/T_c-1)$ times that heat as work. Add the two. The assumptions exclude the use of correlations, nonequilibrium ancillas or other free-energy resources without accounting for their restoration.
+\end{proof}
+For perfect reset at 4.2 K the cold lower bound is $4.01937\times10^{-23}$ J, and at the ideal 300 K wall it is $2.87098\times10^{-21}$ J. Landauer's principle \cite{landauer} is a bound on entropy reduction, not every logically reversible gate or every junction pulse. Reversible computing still needs physically reliable clocks, signal routing, input and output, and eventual resource reset; no universal 100\% energy efficiency follows from adiabaticity.
+
+\section{Finite Pareto optimization and matched-workload protocol}\label{sec:pareto}
+Define the physical optimization domain $\mathcal F$ by a specific technology library, cell correctness and timing bounds, routing rules, power-stage capacities, error target, workload and environmental conditions. For each design $d$, the objective vector is $(-M(d),E_{\rm wall/op}(d),A(d),p_{\rm err}(d))$. A design is Pareto efficient when no feasible design is no worse in every objective and strictly better in at least one. The universal physical domain is not known from standard equations alone; its coefficients and feasible set must be supplied.
+
+\begin{theorem}[Exact finite-grid frontier]\label{thm:pareto}
+Given a finite declared feasible candidate set and exact comparable objective values, the set obtained by retaining every candidate not dominated by any other is exactly its Pareto frontier. Every excluded candidate is dominated by a retained candidate.
+\end{theorem}
+\begin{proof}
+The first assertion is the definition. For any excluded candidate, iteratively choose a strict dominator. Strict Pareto domination is transitive and irreflexive, so a finite set cannot contain an infinite chain. The chain terminates at a nondominated candidate which dominates the original one.
+\end{proof}
+We instantiate a hypothetical grid to show reproducible exact rational optimization rather than claiming a physical global optimum. All costs below are scenario inputs; the AQFP per-event energy is motivated by the cited experimental junction condition, not a measured energy of this architecture. Each lane is provisionally assumed to deliver one useful 32-bit modular sum per cycle at full utilization, and all grid candidates are treated as feasible only within the toy scenario. Physical carry, interconnect, error and heat-extraction feasibility are not certified. Let the number of lanes $n\in\{1,4,16,64,256\}$ and rates be as in Table~\ref{tab:inputs}.
+\begin{table}[htbp]\centering\caption{Explicit hypothetical inputs to the exact finite-grid calculation. No candidate is a verified physical chip.}\label{tab:inputs}\small\begin{tabularx}{\linewidth}{@{}lXX@{}}\toprule
+Input & SFQ & AQFP\\\midrule
+Per-lane clock (GHz) & 5, 10, 20, 40 & 0.5, 1, 2, 5\\
+Events per useful add & 256 & 1024\\
+Cold energy per event (aJ) & 0.114 & 0.0014\\
+Junctions per lane & 4096 & 8192\\
+Cold overhead & 10\% of event heat & 10\% of event heat\\
+Density proxy & 40,000 JJ/mm$^2$ & 40,000 JJ/mm$^2$\\
+Error envelope per event & $10^{-19}$ at $f\le5$; $10^{-18}$ at $5<f\le20$; else $10^{-17}$ & same numerical envelope (assumed)\\\bottomrule\end{tabularx}\end{table}
+Common scenario constants: $\chi=1000$, residual $P_0=1$ W (assumed to include all fixed overhead), warm I/O 10 fJ/add, no additional explicitly modeled passive leak. Cold costs include aggregate 10\% overhead, not a measured clock or memory ledger. $M=n f\times10^9$ op/s, area $nN_{J,\rm lane}/\rho_J$, and error upper envelope equals number of events times the assumed event envelope by the union bound. These assigned event counts and error envelopes are not derived from the HDL or certified three-node line. The grid calculation uses exact fractions and pairwise four-objective dominance; 20 of 40 candidates are nondominated. The data includes all candidates and rational frontier entries. The exact grid result is not an approximate solution to the unprovided global physical feasible set.
+
+\begin{table}[htbp]\centering\caption{Lowest wall energy within each family in the declared grid, not measured performance.}\small\begin{tabularx}{\linewidth}{@{}lXX@{}}\toprule
+Quantity & SFQ scenario & AQFP scenario\\\midrule
+Lanes, clock & 256, 40 GHz & 256, 5 GHz\\
+Useful rate (add/s) & $1.024\times10^{13}$ & $1.28\times10^{12}$\\
+Cold energy (aJ/add) & 32.1024 & 1.57696\\
+Area proxy (mm$^2$) & 26.2144 & 52.4288\\
+Assumed error upper envelope & $2.56\times10^{-15}$ & $1.024\times10^{-16}$\\
+Wall energy (fJ/add) & 139.7907524 & 792.82853696\\\bottomrule\end{tabularx}\end{table}
+\begin{figure}[htbp]\centering\includegraphics[width=.9\linewidth]{figures/scenario.pdf}\caption{Energy and rate projection of the 40 hypothetical configurations. Four-dimensional nondominance also considers area and the assumed error envelope; a projected lower envelope is not the full Pareto frontier.}\end{figure}
+The cold AQFP event heat is smaller in this scenario, yet its lower assigned rate amortizes the fixed 1 W more slowly. This demonstrates why cold-event ranking need not equal wall-plug ranking. It does not establish that SFQ is generally better than AQFP. The workload comparison must require identical precision, useful-operation definition, input/output placement, concurrency, availability and error target, and equal useful throughput or an explicitly specified throughput normalization. For an observed CMOS wall energy $E_{\rm CMOS}$ at the same throughput, a candidate with $E_{\rm fix/op}+E_{\rm IO}+ (1+\chi)E_c$ is competitive precisely when that sum is less than $E_{\rm CMOS}$. If comparing at fixed $E_c>0$, the break-even refrigerator ratio is
+\begin{equation}
+\chi<\frac{E_{\rm CMOS}-E_{\rm fix/op}-E_{\rm IO}}{E_c}-1,
+\end{equation}
+provided parasitic heat and other costs have already been booked consistently. For example, at the SFQ grid's lowest-energy point the matched CMOS threshold would be 139.79 fJ/add. The comparison is conditional: no matched CMOS measurement is supplied. Published transistor switching energy and published SFQ junction energy cannot be divided directly to infer an architectural performance ratio.
+
+\section{Driven stochastic switching and constructive return certificates (R02)}
+\label{sec:r02drive}
+The finite-capacitance Langevin model of Eq.~\eqref{eq:sde} is retained. We use the dimensionless temperature $\vartheta=k_BT_c/\EJ$ and explicit, independent classical white shunts. The mathematical closure below is not a quantum or measured device error rate. A phase-winding endpoint is distinct from an interface-qualified pulse arrival.
+\subsection{Uniform tracking under driven additive noise}
+\begin{theorem}[Finite-capacitance driven tracking]\label{thm:tracking}
+Let $z_*(s)=(\ph_*(s),v_*(s))$ solve the deterministic network with the same prescribed current as the noisy trajectory. For $\beta=1/2$, suppose every symmetric secant stiffness $A$ has spectrum in $[-1,2.2]$ (as for the reference three-node path). Define the weighted squared error
+\[Q=\norm{\ph-\ph_*}^2+\beta\norm{v-v_*}^2,\qquad \sigma^2=2\vartheta/\beta.\]
+For $N$ independently shunted junctions, let $\mu=0.733$ and
+\[V_s=\sigma^2\frac{e^{2\mu s}-1}{2\mu}.\]
+For every $Q(0)\le r^2$, $s>0$ and $0<\lambda<1/(2V_s)$,
+\begin{equation}\label{eq:tracktail}
+ P(Q(s)\ge R^2)\le \min\!\left\{1,(1-2\lambda V_s)^{-N/2}
+ \exp\!\left[-\lambda R^2+\frac{\lambda e^{2\mu s}r^2}{1-2\lambda V_s}\right]\right\}.
+\end{equation}
+\end{theorem}
+\begin{proof}
+In the coordinates $(\delta\ph,\sqrt\beta\,\delta v)$ the secant dynamics has symmetric part with upper-left zero, lower-right $-I/\beta$ and off-diagonal $(I-A)/(2\sqrt\beta)$. Since $\norm{I-A}\le2$, the largest eigenvalue is at most $-1+\sqrt3<0.733$. The mean-value formula applies to the diagonal sine term even far from a fixed point. The noise enters the velocity block with covariance $\sigma^2 I_N$. Thus It\^o's formula gives drift of $Q$ at most $2\mu Q+N\sigma^2$, and its quadratic variation density at most $4\sigma^2Q$. For a terminal time $s$ use the positive exponential test function $\exp(a(t)Q+b(t))$ with $a(s)=\lambda$, $b(s)=0$, $a'=-2\mu a-2\sigma^2a^2$, $b'=-N\sigma^2a$. On $0\le t\le s$ the backward solutions exist because $2\lambda V_s<1$. The generator drift is nonpositive. Localization and Fatou give the supermartingale expectation bound; integrating the scalar equations gives $a(0)=\lambda e^{2\mu s}/(1-2\lambda V_s)$ and $b(0)=-(N/2)\log(1-2\lambda V_s)$. Exponential Markov's inequality proves Eq.~\eqref{eq:tracktail}. The proof is uniform in deterministic initial states in the ball, hence also holds conditionally on a random initial state supported there with fresh Wiener increments.
+\end{proof}
+For R01's reference line, the replayed interval enclosure at $s=17$, enlarged by weighted radius $0.05$, remains strictly inside its target phase cube and has $H_q\le0.416173<B=0.583054\ldots$. The terminal tracking theorem therefore gives a driven capture bound, which can be followed by Theorem~\ref{thm:noise}. With exact initialization, choosing $\lambda=1/(4V_{17})$ makes the drive-tail bound at most $10^{-12}$ if $\vartheta\le1.1995\times10^{-16}$. At the original 4.2 K example $\vartheta\simeq0.001762$ this global estimate is vacuous. This is a limitation of this bound, not a prediction of failure. It is not legitimate to attach the new single-junction reliability number to the original three-junction line.
+
+\subsection{Constructive finite-capacitance generator at a specified temperature}
+For one junction at zero idle bias, choose $S=0.5$, $\beta=0.5$ and the nominal lifted path
+\[p(s)=2\pi(3(s/S)^2-2(s/S)^3),\quad 0\le s\le S.\]
+The open-loop current $i_*(s)=\beta p''+p'+\sin p$ makes $(p,p')$ an exact solution from $(0,0)$, and it is switched off at $S$. This follows by substitution and uniqueness, not by feedback or an assumed favorable fluctuation. Both nominal endpoint velocities vanish. Translating the phase by $2\pi m$ yields the same drive. Use $Q=x^2+v^2/2$ for deviations from a well and the reset ball $Q\le r^2$, $r=0.68$. At drive end we demand a ball of radius $R=1.55$ about $(2\pi,0)$, then idle for $H=63$ and demand return to the reset ball. We additionally demand no idle phase excursion past $|x|=D=2.08<\pi$.
+
+\begin{theorem}[Uniform stochastic return for the shaped generator]\label{thm:stochreturn}
+For the specified classical white-noise model at $I_c=100\,\mu$A and $T_c=4.2$ K, the conditional failure probability of the above three-part contract is below $1.555\times10^{-13}$ per cycle, uniformly over the initial reset ball. Successful cycles increment the target well index by one. For $M$ cycles the probability of at least one contract failure is bounded by $\min(1,M\,1.555\times10^{-13})$.
+\end{theorem}
+\begin{proof}
+For the driven part apply Eq.~\eqref{eq:tracktail} with $N=1$, $s=S$, and $1-2\lambda V_S=0.64$. The drive failure is less than $3.818\times10^{-14}$. On its complement, the idle energy $E=v^2/4+1-\cos x$ is at most $R^2/2$, since $1-\cos x\le x^2/2$. At the first crossing of $|x|=D$, $E\ge1-\cos D$. The exponential energy martingale argument of Theorem~\ref{thm:noise}, now with zero bias, gives the exit tail
+\[p_{\rm exit}\le\exp\big[(R^2/2-1+\cos D)/\vartheta+H/\beta\big].\]
+To control the reset error before exit set $W=E+g xv+g x^2$, $g=0.093$. Within $|x|\le D$, use $x\sin x\ge m x^2$, $m=\sin D/D$ and $u x^2\le1-\cos x\le x^2/2$, $u=(1-\cos D)/D^2$. These bounds follow from the monotonicity of $\sin z/z$ on $(0,\pi)$ and $1-\cos x=2\sin^2(x/2)$. Direct differentiation gives deterministic $\dot W=-(1-g)v^2-2g x\sin x$. The diffusion correction is $2\vartheta$ and half the quadratic-variation density is $\vartheta(v+2gx)^2$. In coordinates $(x,v/\sqrt2)$ the supplied interval code proves, by strict positive diagonal entries and determinant tests of two-by-two symmetric matrices,
+\begin{gather*}
+0.395 Q\le W\le0.628 Q,\\
+(1-2g)v^2+2gm x^2-\ell(v+2gx)^2\ge c W,\\
+\ell=0.414,\qquad c=0.078.
+\end{gather*}
+The conservative coefficient $1-2g$ is no greater than $1-g$. Consequently for $0\le\lambda\le\ell/\vartheta$ the generator applied to $e^{\lambda W}$ is at most $\lambda(2\vartheta-cW)e^{\lambda W}$. Use $\lambda(t)=(\ell/\vartheta)e^{-c(H-t)}$ and a compensator $b(t)=2\vartheta\int_t^H\lambda(s)\dd s$. The drift of $e^{\lambda(t)W+b(t)}$ is nonpositive until exit. Stop at exit or $H$ and discard the nonnegative exit contribution. Since $W(0)\le0.628 R^2$, the probability of no exit but $Q(H)>r^2$ is bounded by
+\begin{multline*}
+p_{\rm reset}\le\exp\left[-\frac{\ell\,0.395 r^2}{\vartheta}
++\frac{\ell\,0.628 R^2e^{-cH}}{\vartheta}\right.\\
+\left.+\frac{2\ell}{c}(1-e^{-cH})\right].
+\end{multline*}
+All probability bounds are conditional on the previous successful step and uniform over its allowed state. Exact SI constants and 45-decimal outward interval arithmetic give the upper bounds in Table~\ref{tab:drivenbounds}. Summing the three unrounded bounds yields less than $1.555\times10^{-13}$. Translation invariance and the conditional union bound over first failures establish the multi-cycle claim; independence of success events is not needed.
+\end{proof}
+\begin{table}[htbp]\centering\caption{Certified probability bounds for the specified shaped classical junction; displayed values rounded upward.}\label{tab:drivenbounds}
+\begin{tabular}{@{}lr@{}}\toprule
+Event & Upper bound\\\midrule
+Driven endpoint outside capture ball & $3.818\times10^{-14}$\\
+Idle excursion across $D$ & $1.478\times10^{-16}$\\
+No-exit idle endpoint outside reset ball & $1.172\times10^{-13}$\\
+Total using unrounded values & $1.555\times10^{-13}$\\\bottomrule\end{tabular}\end{table}
+This is a net well-index contract at sampling boundaries; it does not exclude transient additional crossings during drive or ensure a receiving junction interprets the voltage waveform as one pulse. Finite endpoint phase differences need not be exactly $2\pi$ (the endpoint error is at most $2r$). In particular it is not an arbitrary loaded-gate BER. Thermal, quantum, and manufacturing interpretations must not be conflated.
+
+An illustrative dimensional choice is $R_{\rm sh}=0.5\,\Omega$, $C=6.58212$ pF, $\tau_c=6.58212$ ps, giving $(S+H)\tau_c=417.965$ ps or $2.39255$ GHz. The nominal peak voltage $3\pi I_cR_{\rm sh}/S$ is 0.942478 mV; $|i_*|I_c$ is bounded by $I_c[12\pi\beta/S^2+3\pi/S+1]=9.52478$ mA. The ideal nominal shunt heat is exactly
+\[Q_{\rm nom}=\EJ\int_0^S (p')^2\dd s=\EJ\frac{24\pi^2}{5S}=3.11822\ \mathrm{aJ}.\]
+It is 20\% above the constant-voltage Cauchy--Schwarz infimum at the same duration. The current source, large capacitance, energy recovery, load, and high-frequency admittance require actual realization; the 3.11822 aJ is not a minimum total operating energy. The provided PWL SPICE deck approximates the analytic drive and is not separately certified.
+
+\subsection{Half-flux memory: constructive write and ideal sign read}
+For the R01 half-flux memory with $\beta_L=2$ write $U(\ph)=1-\cos\ph+(\ph-\pi)^2/4$ and denote $x_*>0$ the root $x_*=2\sin x_*$ in $(0,\pi)$. The minima are $\pi\pm x_*$. Interpolate between them by the same cubic path, replacing total phase displacement $2\pi$ by $2x_*$. The exact write current is $i_*=\beta p''+p'+U'(p)$. At the end switch to zero. A mirror write follows by the involution $\ph\mapsto2\pi-\ph$, $i\mapsto-i$. This is an explicit constructive use of the polarity symmetry, not a topological substrate claim.
+
+\begin{theorem}[Prepared-state write and retention]\label{thm:memwrite}
+For $\beta=0.5$, $T_c=4.2$ K, $I_c=100\,\mu$A, and the specified classical white noise, start in a weighted radius $0.1$ about the left minimum. Drive for $S=0.5$ and then idle for 10 units. The probability that the endpoint write misses a weighted radius $0.6$ about the right minimum, or that the phase thereafter crosses the central barrier during the idle window, is less than $2.570\times10^{-11}$.
+\end{theorem}
+\begin{proof}
+Here $A=\cos\ph+1/2\in[-1/2,3/2]$, giving the sharper log-norm bound $\mu=0.458>\sqrt{2.125}-1$. Apply Theorem~\ref{thm:tracking} with $1-2\lambda V_S=0.22$. The resulting endpoint probability is below $2.570\times10^{-11}$ (before adding the smaller escape contribution, use full precision). The interval root bracket $[1.89549426703,1.89549426704]$ gives barrier $B_m=1-\cos x_*-x_*^2/4>0.42079789504$. At the successful write endpoint the phase is strictly on the right and the energy relative to its minimum is at most $(3/4)(0.6)^2$, using $U''\le1.5$ globally and zero first derivative at the minimum. Crossing $\pi$ requires energy $B_m$. The idle exponential bound is less than $3.287\times10^{-29}$. The interval evaluation of their sum is below the stated value. The same argument works for the mirrored write.
+\end{proof}
+The sampled sign of $\ph-\pi$ is an ideal logical observable. Its measured value needs a readout coupling, measurement error, backaction and preparation certificate. No arbitrary overwrite or repeated memory return is claimed; those require a reset contract for the wider input distribution.
+
+\section{Quantum and stochastic energy interfaces (R02)}
+\subsection{Noncommuting bath: rigorous channel comparison}
+Quantum noise is described by a dynamical system and environment, not by assigning the symmetrized Nyquist spectrum to a classical trajectory at all frequencies \cite{clerk}. The following comparison uses unitary dynamics of a finite calibrated system plus environment (or a rigorously controlled domain/truncation), not a qubit computing architecture.
+\begin{theorem}[Driven quantum event perturbation bound]\label{thm:quantum}
+Let $U_0(t)$ and $U(t)$ be propagators of self-adjoint time-dependent finite-dimensional Hamiltonians $H_0(t)$ and $H_0(t)+\Delta H(t)$ on a common system--bath space. Assume integrable operator norms and the same initial density operator $\rho$. For a fixed failure effect $0\preceq F\preceq I$, let $p_0=\operatorname{Tr}(FU_0\rho U_0^\dagger)$ and $p=\operatorname{Tr}(FU\rho U^\dagger)$ at time $t$. Then
+\begin{equation}\label{eq:qerr}
+p\le\min\{1,(\sqrt{p_0}+\delta)^2\},\quad
+\delta=\hbar^{-1}\int_0^t\sqrt{\operatorname{Tr}[\rho_0(s)\Delta H(s)^2]}\dd s,
+\end{equation}
+where $\rho_0(s)=U_0(s)\rho U_0^\dagger(s)$.
+\end{theorem}
+\begin{proof}
+Purify $\rho$ with an untouched reference. Duhamel's identity on the purified vector bounds the norm difference of the two evolved vectors by $\delta$ using unitarity and the triangle inequality for the time integral. The norm of $\sqrt F$ is at most one. Apply the triangle inequality to the failure-effect amplitudes and square. For bounded $\Delta H$, $\delta\le\hbar^{-1}\int\norm{\Delta H}\dd s$. Initial-state trace distance and measurement-effect operator-norm errors add separately by the variational characterization of trace distance; a truncation error needs its own rigorous comparison.
+\end{proof}
+This is a sufficient quantum robustness interface including coherent bath effects. For $\Delta H=\sum_j A_j\otimes B_j$ the integrand is the norm of the perturbation on the reference state and can be bounded by the sum of individual root-second-moment norms. Cross correlations cannot be dropped from the exact squared operator. The theorem does not identify a classical stochastic BER with $p_0$ or extract a bath from an unspecified junction. The required inputs are an implemented Hamiltonian or validated reduced channel, admittance over the occupied bandwidth, initial state and operational failure effect, plus a controlled truncation. Equilibrium symmetrized FDT alone cannot supply these quantities. No driven quantum BER value is claimed for the examples above.
+\subsection{Net heat rather than gross thermal shunt power}
+Apply It\^o to the untilted normalized physical stored energy $E$ of Eq.~\eqref{eq:sde}, including the inductor terms. For prescribed current vector $j=b\mathbf 1+u$,
+\begin{equation}
+\dd E=j^Tv\dd s-\norm v^2\dd s+N\vartheta/\beta\,\dd s+\sqrt{2\vartheta}v^T\dd W_s.
+\end{equation}
+Multiplying by $\EJ$ converts to joules. When the moments are finite the martingale has zero expectation, so expected net heat delivered to the bath is
+\[\EJ\int(\mathbb E\norm v^2-N\vartheta/\beta)\dd s.\]
+The equilibrium noise replenishment must not be double-counted as a supplied computational energy or an independent parasitic cooling load. This ledger is exact in the classical lumped model; the physical quantum bath heat needs a reservoir energy-change accounting with the same control protocol. For the shaped ideal noiseless trajectory the nominal dissipation formula in Section~\ref{sec:r02drive} follows directly.
+
+\section{Continuous global optimization in a declared replicated-lane class (R02)}
+\label{sec:contopt}
+The following result extends the R01 finite clock grid to continuous clock frequency and arbitrary admissible integer lane counts. It is a theorem about a precisely specified cost law, not about every realizable chip. Let each family have lane area $A_l>0$, per-lane static cold power $p\ge0$, event energy $e_0+d f$ with $e_0,d\ge0$, and a closed qualified clock interval $[f_l,f_u]$. The interval must be externally established by timing, noise and cell contracts. A monotone error upper envelope $\epsilon(f)$ may further intersect it with the closed sublevel $\epsilon\le\epsilon_{\max}$. For $n$ lanes, offered throughput is $nf$; expected correct throughput is at least $(1-\epsilon_{\max})nf$ if the per-operation bound applies uniformly. No independence is required. With warm energy per attempted operation $e_{\rm IO}$, wall fixed overhead $P_0$, refrigeration multiplier $\gamma=1+\chi$, and remaining cold budget $Q_{\max}$, the cost and constraints in consistent SI units are
+\begin{align*}
+E(n,f)&=e_{\rm IO}+\gamma(e_0+d f+p/f)+P_0/(nf),\\
+A_0+nA_l&\le A_{\max},\quad M_{\min}\le nf\le M_{\rm IO},\\
+n(p+e_0 f+d f^2)&\le Q_{\max}.
+\end{align*}
+$P_0$ includes fixed-load cooling and all fixed wall costs once; $Q_{\max}$ is capacity remaining after fixed cold loads. To target a certified expected correct throughput, use $M_{\min}/(1-\epsilon_{\max})$ in the offered-rate constraint and divide the wall-energy bound by $1-\epsilon_{\max}$. This describes a guarantee, not a claim of exact measured goodput.
+\begin{theorem}[Global clipped-clock optimum]\label{thm:continuous}
+Under the preceding cost law, a finite family catalogue and a finite area bound, the globally least wall energy subject to the declared constraints is obtained by considering every admissible integer $n$. Its feasible clock interval $[L_n,U_n]$ is the intersection of the qualified clock interval, throughput interval, and the cooling upper sublevel. For $d>0$ and $B_n=\gamma p+P_0/n>0$, the minimum for that $n$ occurs at
+\[f_n^*=\max\{L_n,\min\{U_n,\sqrt{B_n/(\gamma d)}\}\}.\]
+If $d=0$ and $B_n>0$, choose $U_n$; if $B_n=0$ and $d>0$, choose $L_n$; if both vanish all feasible clocks tie. Taking the smallest cost over the nonempty intervals gives an attained global optimum in this class.
+\end{theorem}
+\begin{proof}
+All feasible $n$ satisfy $1\le n\le\lfloor(A_{\max}-A_0)/A_l\rfloor$. For $f>0$ the cooling function is nondecreasing, so each intersection is a closed interval (or empty). For fixed $n$, the variable part of $E$ is $\gamma d f+B_n/f$, with derivative $\gamma d-B_n/f^2$ and nonnegative second derivative $2B_n/f^3$. The critical point and endpoint cases follow. Compactness of the bounded positive interval and the finite family/lane enumeration prove attainment and exact globality. If $d=e_0=0$, the cooling test is a constant instead of a root.
+\end{proof}
+For Pareto queries, impose upper bounds on area and error and a lower bound on throughput, and solve this theorem for energy; for any Pareto point the resulting constrained minimum equals its energy. Indeed, a strictly lower energy with the other three metrics no worse would dominate it. Ties must be retained or filtered by the other objectives to obtain the exact nondominated set. Thus epsilon-constraint optimization describes the entire frontier for this declared class, including nonconvex trade-offs, without using a weighted-sum assumption. It does not enumerate arbitrary physical topologies.
+
+\begin{table}[htbp]\centering\caption{Hypothetical continuous-clock inputs, independent of the stochastic cell examples. The clock intervals are assigned eligibility inputs, not certified physical speeds.}\label{tab:continuousinputs}\small
+\begin{tabular}{@{}lrr@{}}\toprule
+Input & SFQ & AQFP\\\midrule
+Area per lane (mm$^2$) & 0.1024 & 0.2048\\
+$e_0$ (aJ/op) & 30 & 0.2\\
+$d$ (aJ/op/GHz) & 0.1 & 0.275\\
+$p$ (nW/lane) & 30 & 10\\
+Assigned clock range (GHz) & 5--20 & 0.5--5\\\bottomrule\end{tabular}\end{table}
+Take $A_{\max}=30$ mm$^2$, $A_0=0$ within the scenario, offered rate 500--2000 Gop/s, remaining cold budget 300000 nW, $P_0=1$ W, $\gamma=1001$, and $e_{\rm IO}=10$ fJ/op. Units in the verification code are GHz, aJ, nW and fJ, with exact rational conversion factors. All inputs are explicit illustrative engineering values rather than extracted process parameters. In particular the 17.39 GHz optimum below is not certified by the 2.39 GHz shaped generator or the R01 transmission line.
+\begin{table}[htbp]\centering\caption{Exact-class global optimization; values rounded for display.}\small
+\begin{tabular}{@{}lrr@{}}\toprule
+Result & SFQ & AQFP\\\midrule
+Feasible integer lane counts & 268 & 47\\
+Optimal lanes & 115 & 146\\
+Optimal clock (GHz) & 17.3913 & 5\\
+Offered rate (Gop/s) & 2000 & 730\\
+Cold energy (aJ/op) & 33.4641 & 3.575\\
+Area proxy (mm$^2$) & 11.776 & 29.9008\\
+Wall energy (fJ/op) & 543.497595 & 1383.441589\\\bottomrule\end{tabular}\end{table}
+The verifier checks all 438 possible integer lane counts (315 feasible, 123 excluded by exact rational tests). Each continuous minimum is enclosed by 45-decimal interval arithmetic. The SFQ 115-lane optimum is strictly separated from every competing lane/family minimum by more than $7.5037\times10^{-6}$ fJ/op. No physical error envelope was invented for the new scenario. Its energy optimum is exact conditional on the specified eligibility ranges and cost law. A real benchmark needs useful-work equality, actual operation success, latency, utilization, fixed loads and cooling, not a ratio of device switching energies. Recent review and integration reports document important progress but not these hypothetical coefficients \cite{yoshikawa2026,tolpygo2020}.
+
+\section{Constructive clock-balanced logic graph (R02)}
+\label{sec:pipeline}
+A reference modulo-$2^{32}$ adder is mapped to an explicit abstract registered-cell graph. Let $p_i=a_i\oplus b_i$, $g_i=a_i b_i$. A carry group maps an input carry $c$ to $G\vee Pc$. Composition of adjacent groups is $(G_2,P_2)\circ(G_1,P_1)=(G_2\vee P_2G_1,P_2P_1)$, associative because it is composition of Boolean carry maps (or by direct expansion). A doubling network therefore computes every prefix group by induction on the covered interval length; for $c_0=0$, the carry out is the prefix $G$. Thus $s_i=p_i\oplus c_i$ is the correct sum modulo $2^{32}$ for every input pair. The serial ripple recurrence is an independent reference.
+
+\begin{theorem}[Clock-balanced distribution preserves the logical function]
+Given a finite acyclic logic graph with fanout, insert an identity binary splitter tree for each value with multiple consumers. Give every logic gate, splitter and delay cell a unit registered-stage latency. Topologically assign each cell the depth one plus its maximum predecessor depth, insert identity delays on shorter incoming paths, and equalize output depth. Then each output at the common output stage equals the original combinational function of the same sampled input vector. Each ordinary output has at most one consumer and each splitter output has at most two.
+\end{theorem}
+\begin{proof}
+Each splitter tree has leaves in one-to-one correspondence with the original edge consumers, so it preserves the value and enforces the stated fanout by construction. Topological depth assignment terminates since the graph is finite and acyclic; delay insertion only subdivides forward edges. At depth zero all values correspond to one input sample. If all predecessors at depth $k$ carry the intended values of that sample, their cell at depth $k+1$ produces the intended gate function or identity copy at the next registered stage. Induction proves the claim; output delay insertion and the common valid shift preserve alignment. Reset clears the abstract pipeline state and invalidates its outputs. This is a synchronous discrete contract; it does not prove that a real splitter or DFF satisfies it.
+\end{proof}
+\begin{table}[htbp]\centering\caption{Generated abstract 32-bit graphs after dead-logic removal, data fanout splitting and stage balancing. Not Josephson-junction counts.}\small
+\begin{tabular}{@{}lrr@{}}\toprule
+Cell or metric & Ripple & Prefix\\\midrule
+XOR & 63 & 63\\ AND & 61 & 249\\ OR & 30 & 124\\ Splitter & 122 & 404\\ Delay & 5522 & 797\\\midrule
+Total abstract cells & 5798 & 1637\\
+Unit-latency stages & 93 & 19\\\bottomrule\end{tabular}\end{table}
+Both graph variants pass exhaustive bit-sliced simulation of all 65,536 eight-bit input pairs and 10,003 seeded/boundary 32-bit pairs, in addition to the general algebraic proof. The prefix graph is smaller and shorter than the ripple graph in this particular fully registered unit-latency library. The generated Verilog models all abstract registered cells and a valid shift; an RTL synthesis tool might optimize identity buffers unless explicitly preserved by physical mapping. The graph omits physical clock/reset/valid distribution, bias, pulse conversion, readout and memory traffic. A conditional full-chip design can instantiate these blocks only after each technology cell's loading, delay, current/energy and conditional failure contracts are supplied. The data fanout and delay counts are not to be multiplied by arbitrary single-junction BER or used as PDK cell counts.
+
+\clearpage
+\section{Physical-temperature audit and redesigned trigger (R03)}
+The reference line of Section~\ref{sec:jtl} is retained unchanged, including $b=0.55$, $\kappa=0.4$, $\beta=0.5$, the exact equilibrium initial state, and independent classical shunt Brownian motions at $\vartheta=0.0017619630694\ldots$. Define $E$ to be the event that the terminal state at $s=17$ lies in the target lifted phase cube and below its strict capture barrier $B=0.5830540110\ldots$. This is a precisely defined terminal test. It neither counts all voltage peaks nor guarantees subsequent stochastic retention. The complement is not a measured digital BER.
+
+\subsection{Two-sided bounds for the original continuous-time diffusion}
+\begin{theorem}[Finite-temperature capture and failure both have positive probability]\label{thm:r03entropy}
+For the original R01 drive ($u_1=1.2$ for five time units, zero thereafter), the exact classical diffusion started at its specified equilibrium satisfies
+\[
+ 10^{-22.453}<P(E),\qquad 10^{-443.972}<P(E^c).
+\]
+These weak bounds do not imply either high reliability or a large failure rate.
+\end{theorem}
+\begin{proof}
+Write $z_*$ for the exact nominal trajectory and $x=\ph-\ph_*$, $w=v-v_*$. In the weighted norm $Q=\|x\|^2+\beta\|w\|^2$, every state within radius $\rho=0.22$ of its terminal value is in $E$. Indeed $\nabla^2_{\ph} U\preceq2.2I$ and the velocity contribution in weighted coordinates has Hessian $I$. Taylor's inequality, with the replayed R01 interval endpoint, bounds its energy above by
+\[
+ H_*+\rho\sqrt{\|\nabla U(\ph_*)\|^2+\beta\|v_*\|^2}+1.1\rho^2<0.412483<B.
+\]
+The enlarged phase cube is strictly contained in the target basin by direct interval comparison.
+
+Let $\mathbb Q$ be the law of the linear Gaussian error process
+\[
+ dx=w\,ds,\qquad \beta\,dw=(-w-Kx)\,ds+\sqrt{2\vartheta}\,dW_s,
+ \quad K=I+\kappa D.
+\]
+In the original nonlinear process this is obtained by adding the current $h_s=\sin(\ph_*+x)-\sin\ph_*-x$. Since $\|h_s\|\le2\|x\|$, the relative path entropy on $[0,17]$ obeys
+\[
+ D_{\rm KL}(\mathbb Q\Vert P)\le\frac{1}{4\vartheta}\int_0^{17}\mathbb E_{\mathbb Q}\|h_s\|^2\,ds\le 51.
+\]
+For the first inequality stop the additional current at a finite norm threshold. Girsanov's formula applies to the bounded stopped current; its entropy equals the corresponding quadratic action. Up to that stop the stopped law and the Gaussian process agree, and the action is bounded by the unrestricted nonnegative integral. As the threshold tends to infinity the probability of a stop tends to zero by continuity and nonexplosion of the Gaussian process. Total variation convergence and lower semicontinuity of entropy prove the inequality. The Gaussian process starts from zero, and its covariance is bounded in Loewner order by its invariant covariance $\vartheta\operatorname{diag}(K^{-1},\beta^{-1}I)$. This follows by differentiating the covariance integral and using the Lyapunov identity for the invariant covariance. Since $K\succeq I$, $\mathbb E\|x\|^2\le3\vartheta$, giving the entropy bound. In weighted coordinates the covariance is bounded by $\vartheta I_6$. Diagonalizing the covariance and coupling to six independent standard normal variables gives
+\[
+ \mathbb Q(E)\ge 1-e^{-z}(1+z+z^2/2),\qquad z=\rho^2/(2\vartheta).
+\]
+For any event $A$ with $\mathbb Q(A)=q>0$, entropy data processing to a binary variable implies
+\[
+ D_{\rm KL}(\mathbb Q\Vert P)\ge q\log(1/P(A))-\log 2.
+\]
+Thus $P(A)\ge\exp[-(D_{\rm KL}+\log2)/q]$. Outward interval evaluation with the above $q>0.99988$ proves the first bound.
+
+For the failure bound use instead the law of the same line with the input current canceled during the original five-unit trigger. Its path entropy is exactly $1.2^2\,5/(4\vartheta)$ by the deterministic Girsanov shift. The old well has the same tilted barrier and zero initial energy. Theorem~\ref{thm:noise} gives probability at least $1-\exp(-B/\vartheta+102)$ of remaining in the old phase cube up to $s=17$. This cube is disjoint from the target cube. The same binary entropy inequality and interval arithmetic give the second bound. No Gaussian surrogate error rate is substituted for the actual SDE probability.
+\end{proof}
+The upper bound on $P(E^c)$ supplied by the first inequality is only $1-10^{-22.453}$. It is mathematically nonvacuous but practically inadequate. The lower bound on failure excludes exact zero failure for the original fixed-drive thermal model, not the possibility of arbitrarily small failure under a changed design.
+
+\subsection{Numerical diagnosis and trigger search}
+A paired Euler--Maruyama experiment uses shared Brownian increments for time steps $0.005$ and $0.01$. At $s=17$ the two discretizations give 8432 and 8408 terminal failures out of 20000 independent paths, with 26 paired disagreements. The respective marginal 95\% Clopper--Pearson intervals are $[0.4147430,0.4284798]$ and $[0.4135458,0.4272774]$. These intervals are for the discretized distributions only; no exact continuous-time coverage is inferred. The fixed seed, path count and estimator are supplied. The substantial observed failure fraction motivates a changed drive, rather than treating the R01 deterministic certificate as a noise certificate.
+
+A separate three-stage search evaluates 247 rectangular pulses ($u_1=0.8,0.9,\ldots,2.6$ and durations $2,2.5,\ldots,8$), with 128 trajectories per candidate at step 0.02; the 12 best candidates are then retested with 2000 new paths per candidate at step 0.01. Ties are broken by smaller current-duration product; the selected trigger is amplitude 2.3 and duration 2. A third independent validation with 20000 paths at step 0.005 has one failure, with marginal 95\% Clopper--Pearson interval $[1.2659\times10^{-6},2.7856\times10^{-4}]$ (rounded outward). Selection and validation samples are separate. This is a finite-grid, statistical design selection, not a continuous design global optimum, an exact SDE error interval or a silicon measurement.
+
+\begin{theorem}[Deterministic capture for the selected trigger]\label{thm:r03optimized}
+The R01 network with the selected trigger and exact equilibrium initial condition enters $E$ at $s=17$; the interval Taylor Euclidean radius is below $1.302\times10^{-11}$ and $H<8.5800\times10^{-5}$. Conditional on an exact state in this energy enclosure, its classical idle barrier-exit probability over a further 17 time units is below $10^{-99.39}$.
+\end{theorem}
+\begin{proof}
+Use the same validated Taylor recurrences and log-norm bound as R01 with $h=0.025$, 680 steps, amplitude 2.3 for the first 80 steps. The independent program checks each first-exit box, the twelfth-order remainder and radius recurrence, and the strict terminal energy/cube inequalities. The last conclusion follows from Theorem~\ref{thm:noise} with the upper endpoint energy and lower endpoint barrier. It is conditional on this energy, not on the preceding stochastic drive.
+\end{proof}
+The new dimensional trigger is 230 $\mu$A for 1.31642 ps, retaining the same $I_c,R,C,L$. The no-load deterministic result and improved numerical capture are distinct from a verified receiver's pulse timing and loading behavior. The exact driven SDE high-reliability upper bound for this changed one-port line is still open.
+
+\section{Constructive stochastic cycle for a staggered three-junction network (R03)}
+A separate design demonstrates a uniform repeated-cycle theorem for a coupled network, not a passive one-input JTL. Fix $\beta=0.5$, $\kappa=0.4$ and zero idle bias. Independently clock all three current sources using
+\[
+ p_j(s)=2\pi g_0((s-\delta_j)/d),\qquad
+ i_j(s)=\beta p_j''+p_j'+\sin p_j+\kappa(Dp)_j,
+\]
+where $g_0(z)=0$ for $z\le0$, $3z^2-2z^3$ for $0<z<1$, and 1 for $z\ge1$. The offsets are $(0,0.05,0.1)$, $d=0.4$, and total drive duration $S=0.5$. All phases start and finish at rest, and the coupling vanishes at the final common phase. The bounded piecewise-defined current is an exact inverse-designed nominal trajectory. It is translation invariant under a common $2\pi$ shift. It is not a circuit that receives a single independent pulse and autonomously propagates it.
+
+\begin{theorem}[Uniform stochastic network cycle]\label{thm:r03network}
+At $I_c=2$ mA and $T_c=4.2$ K with the specified classical white-noise model, let the initial weighted radius around a common lifted well be at most $r=0.4$. Drive for $S=0.5$, then idle for $H=220$. The probability of any of the following failures is below $10^{-35}$: terminal drive error radius exceeding $R_*=1.15$; an idle coordinate excursion across $|x_j|=D_*=2.4$; or return outside radius $r$ at the final sampling boundary. The bound holds uniformly over every state in the initial reset ball.
+\end{theorem}
+\begin{proof}
+The symmetric secant stiffness is between $-I$ and $2.2I$, so Theorem~\ref{thm:tracking} applies for $N=3$. The drive bound uses $1-2\lambda V_S=0.5$. At the drive endpoint on success, the normalized idle energy $E_i$ is at most $1.1R_*^2$, since $\nabla^2 U\preceq2.2I$ and the kinetic coefficient in $Q$ is $1/2$. Crossing an idle face requires energy at least $1-\cos D_*$, all other Josephson and coupling energies being nonnegative. The exponential energy supermartingale gives
+\[
+ p_{\rm exit}\le \exp[(1.1R_*^2-1+\cos D_*)/\vartheta+6H].
+\]
+To control return, set $W=E_i+g x^Tv+g\|x\|^2$ with $g=0.1$. Within the idle cube, $x^T\nabla U\ge m\|x\|^2$ for $m=\sin D_*/D_*$, because $D$ is positive semidefinite. The lower potential bound uses $u=(1-\cos D_*)/D_*^2$; the upper bound uses $1.1\|x\|^2$. In $(x,v/\sqrt{2})$ coordinates the interval code proves the positive definiteness of the two-by-two bounding matrices, using $|x^Tv|\le\|x\|\|v\|$ when bounding the scalar forms. This yields
+\[
+ .35Q\le W\le1.21Q,\quad
+ (1-2g)\|v\|^2+2gm\|x\|^2-\ell\|v+2gx\|^2\ge cW,
+\]
+where $\ell=0.25$, $c=0.025$. Explicitly the final matrix has diagonal entries $2gm-4\ell g^2-c(1.1+g)$ and $2(1-2g)-2\ell-c/2$, with off-diagonal $-2\ell g\sqrt{2}-cg/\sqrt2$. Its determinant and both diagonals are strictly positive. The deterministic derivative of $W$ is $-(1-g)\|v\|^2-2g x^T\nabla U$. The diffusion correction is $6\vartheta$ and half the quadratic variation rate is $\vartheta\|v+2gx\|^2$. As in Theorem~\ref{thm:stochreturn}, stop at the first exit and use the time-dependent exponential with terminal coefficient $\ell/\vartheta$. This gives
+\[
+ p_{\rm return}\le\exp\left[-\frac{.35\ell r^2}{\vartheta}+\frac{1.21\ell R_*^2e^{-cH}}{\vartheta}+\frac{6\ell}{c}(1-e^{-cH})\right].
+\]
+The exact SI constant interval computation gives the following outward bounds: $p_{\rm drive}<1.702\times10^{-274}$, $p_{\rm exit}<8.503\times10^{-821}$, and $p_{\rm return}<9.899\times10^{-36}$. Their unrounded sum is strictly below $10^{-35}$. The Markov conditional first-failure bound gives $\min(1,M10^{-35})$ over $M$ cycles. No independence of cycle successes is assumed.
+\end{proof}
+A dimensional illustrative choice $R_{\rm sh}=0.025\,\Omega$ gives $C=131.642$ pF, $L=0.41138$ pH, a nominal peak voltage of 1.1781 mV and a conservative peak absolute current bound of 0.29480 A per source. The latter follows from $|p_j''|\le12\pi/d^2$, $|p_j'|\le3\pi/d$, and $|(Dp)_j|\le4\pi$. The period is $1.45136$ ns (about 689.01 MHz). Nominal total shunt heat is $3\EJ 24\pi^2/(5d)=233.8665$ aJ. Numerical integration independently reproduces the ideal endpoint and heat. These deliberately stringent design choices demonstrate a mathematical probability contract, not a process-qualified high-efficiency architecture. The large capacitance and strong local current drive preclude interpreting this as a competitive minimum-energy design without physical controller realization. No drive-time multiple-slip exclusion or loaded output contract is supplied.
+
+\section{A sharp voltage-slew constrained energy frontier (R03)}
+Let $A>0$ be an allowed physical voltage slew (V/s), $M>0$ a voltage magnitude bound, and $\tau>0$ a fixed pulse duration. Consider absolutely continuous $V$ with $V(0)=V(\tau)=0$, $|V'|\le A$, $|V|\le M$, and $\int_0^\tau V\,dt=\Phi_0>0$. For a constant shunt $R>0$, the objective is $Q_R=R^{-1}\int V^2\,dt$.
+\begin{theorem}[Attained sharp rest-to-rest heat minimum]\label{thm:slew}
+Define $m(t)=\min(M,At,A(\tau-t))$. Feasibility is equivalent to $\int m\,dt\ge\Phi_0$. If feasible, choose $c\in(0,\min(M,A\tau/2)]$ satisfying $c\tau-c^2/A=\Phi_0$. The unique optimal waveform, up to equality almost everywhere, and its exact heat are
+\[
+ V_*(t)=\min(c,At,A(\tau-t)),\quad
+ Q_{\min}=\frac{c^2\tau-4c^3/(3A)}{R}.
+\]
+The minimal feasible duration is $2\sqrt{\Phi_0/A}$ if $M\ge\sqrt{A\Phi_0}$, and $\Phi_0/M+M/A$ otherwise.
+\end{theorem}
+\begin{proof}
+Every feasible voltage obeys $-m(t)\le V(t)\le m(t)$ by the endpoint and slew inequalities. The positive-area requirement implies feasibility only if the envelope integral is large enough. The integral of the clipped tent is $c\tau-c^2/A$ for the declared range of $c$, continuous and strictly increasing up to the maximum (the derivative may vanish at the endpoint). Thus the required $c$ exists and is unique and $V_*$ satisfies all constraints. At every time $V_*$ minimizes $(V-c)^2$ on $[-m(t),m(t)]$. Integrating, then canceling the linear term $-2c\int V$ since both waveforms have equal area, proves the minimum. Strict convexity proves uniqueness. Integrating the two ramps and plateau gives the heat. The triangular and capped trapezoidal area formulas give the stated minimum duration.
+\end{proof}
+For the finite-C junction let $\ph(t)=\ph(0)+a^{-1}\int_0^t V_*\,dt$ with $a=\Phi_0/(2\pi)$. A piecewise bounded ideal source $I=C V_*'+V_*/R+I_c\sin\ph$ realizes the path by the RCSJ law and uniqueness. If $\ph(0)$ is a zero-bias well and the current is switched off after the pulse, the exact rest-to-rest endpoint is the next well. A sufficient peak absolute source rating is $CA+c/R+I_c$. Thus the minimum is attained in this specified kinematic class with an adequate bidirectional source. It does not minimize its energy cost, electrical control power, thermal noise or load dissipation.
+
+In the R01 dimensional junction, choose normalized $|v'|\le2$, $|v|\le2.5$ and duration $5$. The exact plateau is $1.4738648089\ldots$ in normalized voltage, duration 3.29106 ps, voltage 0.736932 mV and peak-current sufficient rating 347.387 $\mu$A. The exact heat is $0.2872094213$ aJ, compared with $0.3118219981$ aJ for the cubic phase waveform satisfying the same limits. The improvement is 7.89315\%. The minimum feasible duration is 2.47703 ps; its reciprocal is only a kinematic upper rate, not a clock or reliable computation rate.
+\begin{figure}[htbp]\centering\includegraphics[width=.83\linewidth]{figures/slew_optimal.pdf}\caption{Unique minimal shunt-heat voltage waveform for the specified endpoint, area, and slew constraints, compared with the cubic phase path. Plot generated from the exact formulas.}\end{figure}
+
+\subsection{System energy lower envelope and scope of the optimum}
+\begin{proposition}[Conditional correct-operation speed--energy boundary]\label{prop:wallr03}
+Suppose an implementation performs at most $n$ attempted useful operations per clock cycle, requires at least $m$ nonoverlapping-per-shunt unit phase slips per attempted operation, and each such shunt has $R\le R_{\max}$ and pulse duration at most $1/f$. Suppose the total steady wall power includes fixed nonnegative $P_0$, and all shunt heat is removed from a cold bath $T_c$ to $T_h>T_c$ with cold electrical supply included and no external heat credit. Then for nonzero correct throughput,
+\[
+ E_{\rm correct}\ge A_0 f+\frac{P_0}{nf},\qquad A_0=\frac{T_h}{T_c}\frac{m\Phi_0^2}{R_{\max}}.
+\]
+The minimum of this lower envelope over $f\in[L,U]$, for $m,P_0>0$, is at $\operatorname{clip}_{[L,U]}\sqrt{P_0/(nA_0)}$. The exact slew bound can replace the Cauchy--Schwarz contribution when applicable.
+\end{proposition}
+\begin{proof}
+The heat bound of Theorem~\ref{thm:heat} gives at least $m\Phi_0^2 f/R_{\max}$ per attempt by summation of disjoint heat integrals. The steady Carnot accounting multiplies cold dissipation by at least $T_h/T_c$ when the cold electrical supply and refrigerator work are both counted. If attempt rate is $r_a\le nf$ and correct rate $r_c\le r_a$, division by $r_c>0$ gives the inequality, since $r_a/r_c\ge1$ and $P_0/r_c\ge P_0/(nf)$. Differentiate the strictly convex envelope for the optimum. If $P_0$ or $m$ vanishes use the corresponding monotone or constant boundary. The inequality does not impose a positive slip count on unshunted or reversible logic families without a separately proved count.
+\end{proof}
+This lower envelope supplies a necessary architecture condition independent of claimed switching-frequency records. Its optimizer is not necessarily attainable. In particular the R03 high-reliability staggered contract, R02 abstract prefix graph and R02 scenario clock constraints cannot be substituted for one another. A process-qualified optimizer requires a compact specified feasible domain (PDK cells, clock, data and power routes, readout, I/O, temperature, yield and error models), certified constraint enclosures and upper costs from actual feasible implementations. Interval branch-and-bound can then exclude cells with infeasible constraints or lower objective above the incumbent. Under convergent interval enclosures on a compact domain, finite tolerance closure follows if feasible upper candidates approximate the minimum; without this density/regularity assumption equality-constrained optima need not be found by sampling. We do not assert that a technology-wide domain or a global physical Pareto optimum is already available.
+
+\section{Quantum environment and compositional error interfaces (R03)}
+\subsection{Rigorous charge truncation for a bounded hopping class}
+Consider a superconducting island model on $\ell^2(\mathbb Z)\otimes\mathcal H_B$ with charge-diagonal block evolution and a bounded time-dependent nearest-neighbor hopping term $J(t)$. This includes a compact rotor with charging energy and Josephson term $-\EJ\cos\ph$ when bath and other controls preserve charge sectors except through the specified hopping. It does not describe an arbitrary noncompact current-biased RCSJ junction. Assume a unitary block-diagonal reference propagator exists, $J$ is integrable in operator norm, and the initial state has support $|n|\le M_0$.
+\begin{theorem}[Charge-cutoff certificate without a Markov assumption]\label{thm:chargecut}
+Let $P_M$ project onto $|n|\le M$, $M\ge M_0$. Delete hopping edges crossing $P_M$ while retaining the diagonal dynamics and all other edges. On the specified initial support, the full and cut propagators differ in vector norm by at most
+\[
+ \varepsilon_M\le 2\sum_{k=d}^{\infty}\frac{L^k}{k!},\quad
+ L=\hbar^{-1}\int_0^t\|J(s)\|\,ds,\quad d=M-M_0+1.
+\]
+For $L<d+1$, this is at most $2L^d/[d!(1-L/(d+1))]$. The bound also controls the trace distance of the evolved reduced states for initial mixed states supported in the same charge interval, and hence any fixed failure-effect probability difference.
+\end{theorem}
+\begin{proof}
+Move into the interaction picture of the charge-preserving block evolution; it preserves sector support, and the transformed hopping has unchanged operator norm. The cut hopping is the block-diagonal compression $P_MJP_M+(I-P_M)J(I-P_M)$, whose norm is no larger. The bounded interaction Dyson series converge in operator norm, each order bounded by $L^k/k!$ by time ordering. Starting in $|n|\le M_0$, a word of fewer than $d$ nearest-neighbor hops cannot cross the deleted edges, so both series agree at those orders on the initial support. Triangle inequality gives the tail, and successive scalar term ratios are at most $L/(d+1)$. Purify a mixed initial state, apply the same vector bound with an inert ancilla, use pure-state trace distance at most vector norm, and contract under the partial trace. This also proves the measurement assertion. A real preparation tail needs its own bound: replacing an initial state by its normalized projection with probability at least $1-\delta$ costs at most $\sqrt\delta$ in trace distance by projection of a purification.
+\end{proof}
+The explicit numerical interval example $L=5$, $d=35$ gives $\varepsilon_M<6.542\times10^{-16}$. This is a truncation-error bound, not a computed logical error rate. Applying it to a real device requires its actual hopping norm integral, initial charge-tail, bath truncation or exact block evolution, Hamiltonian and measurement specification. A large physical $L$ can require a correspondingly large cutoff. No substitution of the sample $L$ for an extracted circuit parameter is permitted.
+
+\subsection{Why a noise spectrum alone cannot determine a general event probability}
+Two finite stationary environment examples make the missing interface explicit. Let the computational bit be represented by two orthogonal states initialized at $|0\rangle$. Use a time-independent interaction $\sigma_x\otimes B$, a stationary environment state diagonal in $B$, and zero free environment Hamiltonian. In example A the eigenvalue distribution of $B$ is $\pm g$ with equal weights; in example B it is $0$ with probability $1/2$ and $\pm\sqrt2 g$ each with probability $1/4$. Both have zero mean and identical two-point correlation $g^2$ at every pair of times. Yet at $t=\pi\hbar/g$ the probability of the wrong bit $|1\rangle$ is respectively 0 and $\frac12\sin^2(\sqrt2\pi)=0.4645540464\ldots$. The formula follows from $e^{-itb\sigma_x/\hbar}$ for each environment eigenstate. These are quantum environment counterexamples to determination by second moments alone, not calibrated passive thermal baths, and no equilibrium FDT equivalence is claimed. The result prevents inferring a full non-Gaussian switching probability from an arbitrary measured second-moment spectrum. A Gaussian bath with a completely specified coupling and dynamical law is a different, narrower model.
+
+\begin{proposition}[Correlated-environment compositional error budget]
+For a finite circuit of $K$ channels acting on a common system and memory/environment space, let ideal and actual channels be completely positive trace preserving, with half diamond norm differences at most $\delta_j$. Include the environment in the common space so that the ideal reference and actual maps are defined on the same joint state. If initial trace distance is $\delta_0$ and the final failure effect has operator norm error at most $\delta_F$, the actual failure probability is at most
+\[
+ \min(1,p_{\rm ideal}+\delta_0+\delta_F+\textstyle\sum_{j=1}^K\delta_j).
+\]
+\end{proposition}
+\begin{proof}
+Use a telescoping hybrid in which one channel at a time is replaced, trace-norm contraction for channels, and the diamond norm inequality for every intermediate joint state including an ancilla. Then apply the measurement variational bound and add the effect error. This is a joint-state channel theorem, so no factorization or fresh-bath hypothesis is used. Conversely if channel bounds were established only for fresh marginal baths, their use on a memoryful joint environment would be unjustified.
+\end{proof}
+A complete processor requires joint error contracts for driver, gate, memory, wire, clock, readout and reset; the present work supplies a route for finite-dimensional or rigorously truncated channels. Neither an extracted noncompact-junction bath nor a full quantum processor BER has been computed. The target is a classical digital processor throughout; the quantum analysis concerns constitutive physics and noise.
+
+\section{Independent solver handoff and four-geometry scope (R03)}
+The R03 package contains the original and selected JTL decks, a single-junction slew deck, a staggered 3JJ deck, the R02 shaped source deck, a 32-bit bubble-and-drain HDL testbench, and an external runner that records command paths, return codes, logs, flux-integral regressions and HDL testbench output. The runner explicitly marks missing executables and does not label a successful process exit as a successful waveform test. Its waveform regression tolerance is numerical, not an interval proof. Google Colab requires a live runtime and Drive authorization; Drive storage alone cannot execute solver code \cite{colab}. The supplied notebook mounts the chosen Drive folder, verifies the source manifest, installs ngspice and Icarus Verilog, invokes the runner in a local runtime directory and copies its outputs into a new results directory. JoSIM is another independent Josephson-aware transient solver \cite{josim}; the provided behavioral decks are ngspice decks, not claimed to be JoSIM-qualified. No external run was available during R03 preparation.
+
+The four geometric structures are used without conflation: Gaussian processes arise in the linear change-of-measure surrogate and thermal fluctuation model, not as a universal approximation to the nonlinear event; genuine $T^3$ periodic cells are appropriate for crystal-scale homogenization, not for the unwrapped biased phase of the finite path; the polarity involution maps a positive flux slip to its negative counterpart after source and phase reversal (a genuine M\"obius geometry requires an actual nonorientable bundle); solid-torus loop geometry supports fluxoid quantization when a superconducting loop exists, not on every open data path. The new proofs rely on the actual graph, energy and probability structure rather than postulating a geometrical advantage.
+\input{r04_extensions.tex}
+\input{r05_extensions.tex}
+\input{r06_extensions.tex}
+\input{r07_extensions.tex}
+\input{r08_extensions.tex}
+\section{Reproducibility and exact local closure audit}
+The cumulative package retains the R01 derivations, reference line simulation, interval verifier, Boolean tests, figures, circuit schematic, SPICE and HDL. R02 adds the driven interval verifier, continuous analytic optimizer, two graph netlists, generated prefix HDL, sampled shaped-current SPICE deck and numerical ODE check. The R01 interval certificate was replayed. R03 replays the R01 interval and R02 driven, optimization and graph certificates. R03 executes the new interval certificates, two-step numerical diagnosis, independent trigger search and numerical inverse-designed ODE checks. Python tests are not SPICE or HDL simulator runs; the external probe records their missing executables. The R03 Drive/Colab runner was delivered but no Colab outputs were returned. R04 executes independent Deepnote Python, ngspice and Icarus regressions; see the R04 external section. No hardware measurements were performed. The interval proofs depend on correct outward rounding of the mpmath interval library, not an independently verified proof assistant.
+\begin{table}[htbp]\centering\small\caption{Cumulative local status. Closed results refer only to their stated mathematical domains.}\begin{tabularx}{\linewidth}{@{}r l X@{}}\toprule
+Task & Status & Exact remaining physical interface\\\midrule
+1 & Derived & process-specific microscopic material and admittance extraction\\
+2 & Closed model & constitutive law qualification\\
+3 & Extended & four-junction net-flux recurrence closed; physical gate and memory interfaces\\
+4 & Compared & common-workload measurements of five families\\
+5 & Closed bounds & process-qualified bandwidth, rate and source realization; sharp slew heat bound proved\\
+6 & Extended & classical loaded recurrence and ideal meter; calibrated quantum channel and process covariance\\
+7 & Closed identities & measured stochastic, control, clock, memory and I/O ledger\\
+8 & Extended & actual placement, routing, clock/bias distribution and yield\\
+9 & Closed conditional & stage-resolved refrigerator curves and thermal capacities\\
+10 & Closed class & technology-wide feasible domain and cost law not established\\
+11 & Partial & matched CMOS and superconducting benchmark\\
+12 & Candidate graph & technology mapping, extraction, DRC/LVS, timing, reliability and fabrication\\\bottomrule\end{tabularx}\end{table}
+The 315 continuous design minima are conditional on assigned clocks, not on a physical BER. The R01 line, R02 single junction, memory, and abstract graph are distinct verified objects. Their contracts are not interchangeable. The final physical-system theorem cannot be inferred by multiplying them together without validated port, clock and loading interfaces.
+\section{Conclusion}
+We derived explicit junction-to-system identities and constructive classical circuit results using standard superconductivity, nonlinear dynamics, stochastic calculus, logic and thermodynamics. R02 establishes a uniform stochastic reset theorem for a shaped finite-capacitance junction and a prepared-state memory write theorem, both under the classical white-noise model, and an exact quantum perturbation inequality that does not replace noncommuting noise by a classical process. The continuous optimizer is global within the declared replicated-lane class; the clock-balanced graph proves logical function and data-stage alignment in the declared abstract library. R03 distinguishes the poor numerical original-line capture from improved independent numerical trigger validation, proves weak exact two-sided probability bounds and a distinct staggered network reset theorem, solves a constrained pulse energy variational problem, and supplies quantum truncation and joint-channel error budgets. R04 closes the declared series, memory, oscillator and restricted-optimum contracts and independently tests the selected numerical circuits and RTL. R05 transfers the exact reference-grid event to the continuous SDE with an explicit likelihood budget, constructs a conservative arithmetic classifier and conditional statistical inference, and adds a quantum meter identity, reset-slack and rated-plant scenario results. R06 sharpens the path-law transfer, certifies a strict-energy idle return and a different passive one-trigger line at 1.7 mA with a direct terminal capture probability bound, and adds a saturated-pointer identity and a reliability-area scenario obstruction. R07 closes the recurrent first-failure contract for the specified classical matched RC termination and ideal net-flux meter, and derives exact equal-temperature quantum bath partition and certificate-class scaling. R08 adds a reciprocal nonlinear fourth-junction model, bounded-force/covariance recurrence, an exact ideal quantum LC detector echo and a separate classical two-impulse certificate. The actual physical receiver, process and detector calibration remain open; the fixed-shape capacitance and source demand identify adverse integration constraints. The original target of a universally optimal, physically realized classical superconducting processor remains open at the exact interfaces in the audit table. The positive model-level theorems and reproducible certificates are retained without extending their claims beyond their domains.
+
+\textbf{Data and code availability.} The accompanying R08 cumulative Slim ZIP contains the integrated LaTeX and PDF, original and new netlists, circuit schematic, Python and HDL sources, generated data, verification logs, status and SHA-256 manifest. No proprietary or experimental data were used. Published demonstrations are cited separately.
+
+\begin{thebibliography}{99}\footnotesize\raggedright\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\parskip}{0pt}
+\bibitem{bcs} J. Bardeen, L. N. Cooper and J. R. Schrieffer, Theory of superconductivity, \emph{Phys. Rev.} 108, 1175--1204 (1957). \citeurl{10.1103/PhysRev.108.1175}.
+\bibitem{josephson} B. D. Josephson, Possible new effects in superconductive tunnelling, \emph{Phys. Lett.} 1, 251--253 (1962). \citeurl{10.1016/0031-9163(62)91369-0}.
+\bibitem{ab} V. Ambegaokar and A. Baratoff, Tunneling between superconductors, \emph{Phys. Rev. Lett.} 10, 486 (1963), erratum 11, 104. \citeurl{10.1103/PhysRevLett.10.486}.
+\bibitem{mccumber} D. E. McCumber, Effect of ac impedance on dc voltage--current characteristics of superconductor weak-link junctions, \emph{J. Appl. Phys.} 39, 3113--3118 (1968). \citeurl{10.1063/1.1656743}.
+\bibitem{callen} H. B. Callen and T. A. Welton, Irreversibility and generalized noise, \emph{Phys. Rev.} 83, 34--40 (1951). \citeurl{10.1103/PhysRev.83.34}.
+\bibitem{landauer} R. Landauer, Irreversibility and heat generation in the computing process, \emph{IBM J. Res. Dev.} 5, 183--191 (1961). \citeurl{10.1147/rd.53.0183}.
+\bibitem{rsfq} K. K. Likharev and V. K. Semenov, RSFQ logic/memory family: a new Josephson-junction technology for sub-terahertz-clock-frequency digital systems, \emph{IEEE Trans. Appl. Supercond.} 1, 3--28 (1991). \citeurl{10.1109/77.80745}.
+\bibitem{mukhanov} O. A. Mukhanov, Energy-efficient single flux quantum technology, \emph{IEEE Trans. Appl. Supercond.} 21, 760--769 (2011). \citeurl{10.1109/TASC.2010.2096792}.
+\bibitem{esfq} M. H. Volkmann, A. Sahu, C. J. Fourie and O. A. Mukhanov, Implementation of energy efficient single flux quantum digital circuits with sub-aJ/bit operation, \emph{Supercond. Sci. Technol.} 26, 015002 (2013). \citeurl{10.1088/0953-2048/26/1/015002}.
+\bibitem{rql} Q. P. Herr, A. Y. Herr, O. T. Oberg and A. G. Ioannidis, Ultra-low-power superconductor logic, \emph{J. Appl. Phys.} 109, 103903 (2011). \citeurl{10.1063/1.3585849}.
+\bibitem{aqfp} N. Takeuchi, Y. Yamanashi and N. Yoshikawa, Reversibility and energy dissipation in adiabatic superconductor logic, \emph{Sci. Rep.} 7, 75 (2017). \citeurl{10.1038/s41598-017-00089-9}.
+\bibitem{mana} C. L. Ayala et al., MANA: A monolithic adiabatic integration architecture microprocessor using 1.4-zJ/op unshunted superconductor Josephson junction devices, \emph{IEEE J. Solid-State Circuits} 56, 1152--1165 (2021). \citeurl{10.1109/JSSC.2020.3041338}.
+\bibitem{mitll} MIT Lincoln Laboratory, Superconducting integrated circuits, foundry capabilities. \href{https://www.ll.mit.edu/research-and-development/advanced-technology/microsystems-prototyping-foundry/superconducting}{Foundry page}. Accessed 26 November 2026.
+\bibitem{mitll2} MIT Lincoln Laboratory, Superconducting electronics. \href{https://www.ll.mit.edu/r-d/projects/superconducting-electronics}{Project page}. Accessed 26 November 2026.
+\bibitem{nist} NIST, Flux quantum electronics. \href{https://www.nist.gov/programs-projects/flux-quantum-electronics}{Program page}. Accessed 26 November 2026.
+\bibitem{nbn} Fabrication and properties of NbN/NbN$_x$/NbN and Nb/NbN$_x$/Nb Josephson junctions, \emph{IEEE Trans. Appl. Supercond.} 36, 1100306 (2026). \citeurl{10.1109/TASC.2025.3641864}.
+\bibitem{clerk} A. A. Clerk, M. H. Devoret, S. M. Girvin, F. Marquardt and R. J. Schoelkopf, Introduction to quantum noise, measurement, and amplification, \emph{Rev. Mod. Phys.} 82, 1155--1208 (2010). \citeurl{10.1103/RevModPhys.82.1155}.
+\bibitem{yoshikawa2026} N. Yoshikawa, Recent advances and future prospects of superconducting digital electronics: Towards ultra high-speed and low-power integrated circuits, \emph{JSAP Review}, 260214 (2026). \citeurl{10.11470/jsaprev.260214}.
+\bibitem{tolpygo2020} S. K. Tolpygo and V. K. Semenov, Increasing integration scale of superconductor electronics beyond one million Josephson junctions, \emph{J. Phys. Conf. Ser.} 1559, 012002 (2020). \citeurl{10.1088/1742-6596/1559/1/012002}.
+\bibitem{colab} Google, Colaboratory FAQ and external data documentation. \href{https://research.google.com/colaboratory/faq.html}{FAQ}; \href{https://colab.research.google.com/notebooks/io.ipynb}{Drive mount}. Accessed 27 November 2026.
+\bibitem{josim} JoSIM documentation and source, \href{https://joeydelp.github.io/JoSIM/}{project documentation}, accessed 27 November 2026.
+\bibitem{llprocess} MIT Lincoln Laboratory, Superconducting integrated circuits, SFQ5ee process descriptors. \href{https://www.ll.mit.edu/research-and-development/advanced-technology/microsystems-prototyping-foundry/superconducting}{Official foundry page}; Tolpygo et al., \href{https://arxiv.org/abs/1509.05081}{arXiv:1509.05081}. Accessed 29 November 2026.
+\bibitem{pt420} Bluefors, PT420 pulse tube cryocooler, \href{https://bluefors.com/products/pulse-tube-cryocoolers/pt420-pulse-tube-cryocooler/}{official technical specifications}. Accessed 29 November 2026.
+\bibitem{dong2022} J. Dong, A. Roth and W. J. Su, Gaussian differential privacy, \emph{J. R. Stat. Soc. B} 84, 3--37 (2022). \citeurl{10.1111/rssb.12454}.
+\bibitem{wrspice} Whiteley Research Inc., WRspice Josephson Tunnel Junction Model, \href{https://ns1.wrcad.com/manual/wrsmanual/node149.html}{model documentation}, accessed 13 December 2026. The listed SFQ5ee capacitance-per-current default is used only as an example.
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,467 @@
+\clearpage
+\section{Frame-dependent, imperfectly randomized and history-aware process certification}
+\label{sec:r14}
+
+This section is an integrated continuation of R01--R13. We remove the
+\emph{exact frame-independent channel} condition from the R13 Pauli-twirl
+identity by retaining a measurable frame-dispersion term. We also account
+for non-uniform random-frame selection and for declared photon-erasure
+outcomes. This is a certification statement for quantum channels, not a
+new fault-tolerance threshold for a fabricated trapped-ion repeater.
+All diamond norms use the full (unhalved) convention, with channel distance
+at most $2$. Randomized compiling and its robustness under imperfect
+randomizing gates have established precedents \cite{wallman2016,r14agp};
+our contribution here is an explicit finite-frame process budget for the
+\emph{same} Gaussian--$T^3$--ring--M\"obius chain, including marked erasure,
+control-generator witnesses and the R13 network targets.
+
+\subsection{Exact robust average for a frame-dependent family}
+Let $G=\mathcal P_n$ denote the $4^n$ Hermitian, phase-quotiented Pauli
+representatives, with $d=2^n$. Every $P$ in $G$ is applied and classically
+tracked so the \emph{ideal} logical action remains unchanged. Write
+$\mathcal P(\rho)=P\rho P^\dagger$ and suppose the physical noise channel
+in a common toggling frame may depend on the commanded $P$:
+$\mathcal E_P:\mathsf L(\C^d)\to\mathsf L(\C^d)$.
+Define
+\begin{equation}\label{eq:r14definitions}
+\bar{\mathcal E}=\frac1{|G|}\sum_{P\in G}\mathcal E_P,\quad
+\eta=\frac1{|G|}\sum_{P\in G}
+\|\mathcal E_P-\bar{\mathcal E}\|_\diamond,\quad
+\bar f=\langle\Omega_d|J(\bar{\mathcal E})|\Omega_d\rangle.
+\end{equation}
+The operational uniform-frame mixture is
+$\mathcal F_u=|G|^{-1}\sum_P\mathcal P^{-1}\circ\mathcal E_P\circ\mathcal P$.
+
+\begin{theorem}[Frame-dependent Pauli process certificate]
+\label{thm:r14robust}
+For any CPTP family $\{\mathcal E_P\}_{P\in G}$,
+without supposing that these channels agree,
+\begin{equation}\label{eq:r14main}
+\boxed{\|\mathcal F_u-\mathrm{id}\|_\diamond
+\le\min\{2,\,2(1-\bar f)+\eta\}.}
+\end{equation}
+If the actual frame probabilities are $q_P$ instead of $1/|G|$, set
+$\delta_q=\sum_P|q_P-|G|^{-1}|$. Then the implemented averaged channel
+$\mathcal F_q=\sum_Pq_P\mathcal P^{-1}\circ\mathcal E_P\circ\mathcal P$
+satisfies
+\begin{equation}\label{eq:r14bias}
+\boxed{\|\mathcal F_q-\mathrm{id}\|_\diamond
+\le \min\{2,\,2(1-\bar f)+\eta+\delta_q\}.}
+\end{equation}
+No independence \emph{among the channels inside the one frame ensemble}
+is required. This theorem makes no claim that arbitrary time-correlated
+quantum environments can be represented by independently calibrated
+single-gate CPTP maps.
+\end{theorem}
+\begin{proof}
+Subtract the ordinary Pauli twirl of $\bar{\mathcal E}$:
+\begin{align*}
+\mathcal F_u-\mathcal T(\bar{\mathcal E})
+&=\frac1{|G|}\sum_P\mathcal P^{-1}\circ
+(\mathcal E_P-\bar{\mathcal E})\circ\mathcal P,\\
+\|\mathcal F_u-\mathcal T(\bar{\mathcal E})\|_\diamond
+&\le\frac1{|G|}\sum_P\|\mathcal E_P-\bar{\mathcal E}\|_\diamond=\eta.
+\end{align*}
+The R13 Pauli-channel identity gives
+$\|\mathcal T(\bar{\mathcal E})-\mathrm{id}\|_\diamond
+=2(1-\bar f)$, so the first bound follows by the triangle inequality.
+Each CPTP channel has diamond norm one. Hence
+$\|\mathcal F_q-\mathcal F_u\|_\diamond
+\le\sum_P|q_P-|G|^{-1}|=\delta_q$.
+The universal channel-distance ceiling $2$ yields the displayed minima.
+\end{proof}
+
+\begin{corollary}[Process-tomography and pairwise witnesses]
+\label{cor:r14witness}
+The unknown frame dispersion can be bounded using only complete Choi
+matrices or pairwise calibration certificates:
+\begin{equation}\label{eq:r14choiwitness}
+\boxed{\eta\le\frac d{|G|}\sum_P
+\|J(\mathcal E_P)-J(\bar{\mathcal E})\|_1,\qquad
+\eta\le\frac1{|G|^2}\sum_{P,Q}
+\|\mathcal E_P-\mathcal E_Q\|_\diamond.}
+\end{equation}
+These inequalities concern full physical input/output spaces, including
+any retained leakage register. A Choi experiment on the computational
+subspace alone does not certify unobserved quantum memory.
+\end{corollary}
+\begin{proof}
+Apply the normalized Choi-to-diamond inequality of
+Theorem~\ref{thm:r13choi} to each difference for the first bound.
+For the second, use
+$\mathcal E_P-\bar{\mathcal E}
+=|G|^{-1}\sum_Q(\mathcal E_P-\mathcal E_Q)$ and the triangle inequality
+before averaging over $P$. The \emph{pairwise} second bound does not
+assume statistical independence.
+\end{proof}
+
+\subsection{Detected photon loss: exact Pauli plus erasure}
+For an optical experiment with a truly detectable lost-photon outcome,
+write the \emph{full} output space as
+$\C^d\oplus\operatorname{span}\{\ket e\}$. We include a complete
+flagging-and-reset instrument so that the output is block diagonal and
+all discarded light is represented by the orthogonal marker $\ket e$.
+The frame unitary on the full output is $P\oplus 1$.
+
+\begin{theorem}[Marked-erasure extension of the robust frame certificate]
+\label{thm:r14erasure}
+Let $\mathcal E_P$ be arbitrary CPTP maps into the above \emph{flagged}
+output. For the uniform-frame twirl of their average there exist
+$p_Q\ge0$ and $\lambda\ge0$, with
+$\sum_Qp_Q+\lambda=1$, such that
+\begin{equation}\label{eq:r14erasure}
+\mathcal T(\bar{\mathcal E})(\rho)
+=\sum_{Q\in G}p_Q Q\rho Q^\dagger
+\oplus \lambda\operatorname{tr}(\rho)\ket e\!\bra e.
+\end{equation}
+The overlap with the ideal identity isometry equals $p_I=\bar f$ and
+\begin{equation}\label{eq:r14erasureexact}
+\boxed{\|\mathcal T(\bar{\mathcal E})-\mathcal I\|_\diamond
+=2(1-\bar f).}
+\end{equation}
+Consequently Eqs.~\eqref{eq:r14main}--\eqref{eq:r14bias} apply with
+$\mathcal I$ interpreted as the ideal isometric no-erasure channel.
+The theorem does \emph{not} turn a lost photon into a surviving photon.
+\end{theorem}
+\begin{proof}
+The computational-output part of $\bar{\mathcal E}$ is a completely
+positive trace-nonincreasing map. Its Pauli twirl has a diagonal positive
+Choi matrix in the Pauli-translated Bell basis, giving
+$\sum_Qp_QQ(\cdot)Q^\dagger$.
+For the flagged branch, write the loss probability as
+$\operatorname{tr}(R\rho)$ for some $0\preceq R\preceq I$.
+Pauli irreducibility implies
+$|G|^{-1}\sum_P P^\dagger RP=(\operatorname{tr}R/d)I$.
+Thus the twirled branch is exactly an input-independent erasure flag
+of probability $\lambda=\operatorname{tr}R/d$.
+Taking a maximally entangled input, the ideal Bell vector is orthogonal
+both to every $Q\ne I$ Bell vector and to the erasure flag.
+Therefore its output trace norm distance is $2(1-p_I)$.
+Conversely the channel is $p_I\mathcal I+(1-p_I)\mathcal R$, with
+$\mathcal R$ CPTP, so its diamond norm distance from $\mathcal I$
+is at most $2(1-p_I)$. Upper and lower bounds coincide.
+\end{proof}
+
+\subsection{Generator-level witness in the Gaussian--three-ring control system}
+The previous process bounds can be converted into verifiable control
+requirements if the dynamics of each frame-conditioned gate is known.
+This is a separate physical input, not a consequence of the four
+geometric names alone.
+
+\begin{lemma}[Duhamel bound for driven Markovian optical controls]
+\label{lem:r14generator}
+Suppose two frame settings $P,Q$ admit trace-preserving, time-local
+GKLS generators on the \emph{same complete Hilbert space},
+\begin{equation}
+\mathcal L_P(t)(\rho)=-\frac{i}{\hbar}[H_P(t),\rho]
++\sum_\mu\gamma_{P\mu}(t)\mathcal D[L_\mu](\rho),\quad
+\mathcal D[L](\rho)=L\rho L^\dagger-\tfrac12\{L^\dagger L,\rho\},
+\end{equation}
+with fixed bounded $L_\mu$. Let $\mathcal E_P$ denote the complete
+fixed-duration CPTP propagator. Then
+\begin{align}\label{eq:r14generator}
+\|\mathcal E_P-\mathcal E_Q\|_\diamond
+\le \int_0^T\!\bigg[\frac2\hbar\|H_P(t)-H_Q(t)\|_{\rm op}
++2\sum_\mu|\gamma_{P\mu}(t)-\gamma_{Q\mu}(t)|
+\|L_\mu\|_{\rm op}^2\bigg]dt.
+\end{align}
+In particular, for three exchange terms
+$H_P(t)=\hbar\sum_{j=1}^3 g_j(t)
+(e^{i\phi_{j,P}(t)}\ket{u_j}\!\bra{v_j}+\mathrm{h.c.})$
+with normalized orthogonal mode pairs and \emph{frame-independent}
+dissipative coefficients,
+\begin{equation}\label{eq:r14phasediff}
+\boxed{\eta\le\frac4{|G|^2}\sum_{P,Q}\int_0^T
+\sum_{j=1}^3 |g_j(t)|
+\left|\sin\frac{\phi_{j,P}(t)-\phi_{j,Q}(t)}2\right|dt.}
+\end{equation}
+This assumes $g_j$ is an angular frequency, not a cyclic-frequency
+value entered without its $2\pi$ factor.
+\end{lemma}
+\begin{proof}
+The propagator difference has the Duhamel expansion
+$\mathcal E_P(T,0)-\mathcal E_Q(T,0)
+=\int_0^T\mathcal E_P(T,t)
+[\mathcal L_P(t)-\mathcal L_Q(t)]\mathcal E_Q(t,0)dt$.
+CPTP propagators have diamond norm one. The superoperator norm of
+$\rho\mapsto-[i\Delta H,\rho]/\hbar$ is at most
+$2\|\Delta H\|_{\rm op}/\hbar$; the dissipator norm is at most
+$2\|L\|_{\rm op}^2$. This proves Eq.~\eqref{eq:r14generator}.
+For each normalized exchange pair, the difference between the two
+phase-weighted Hermitian terms has operator norm at most
+$2\hbar|g_j||\sin((\phi_{j,P}-\phi_{j,Q})/2)|$.
+Combine the triangle inequality with the second bound in
+Eq.~\eqref{eq:r14choiwitness} to obtain Eq.~\eqref{eq:r14phasediff}.
+\end{proof}
+
+\paragraph{Quantitative stress test.}
+For three angular-frequency couplings $g_j=2\pi(10\,\mathrm{MHz})$
+over $T=40$ ns and a maximum pairwise residual phase difference
+$\delta\phi$ on every ring, Eq.~\eqref{eq:r14phasediff} gives
+$\eta\le 12gT|\sin(\delta\phi/2)|$ (clipped at the universal maximum $2$).
+At $\delta\phi=10^{-3}$ rad this loose but rigorous generator bound is
+$\eta\le1.5080\times10^{-2}$. Such a witness alone is far too weak to
+certify an unencoded ultra-long network. This is an \emph{illustrative}
+control-Hamiltonian specification, not a fitted material parameter.
+The Gaussian envelope shapes $g_j(t)$, the independent ring phases live
+on $T^3$, the optical modes are solid-torus ring modes, and the
+M\"obius-type rail permutation supplies the $X$ frame. The above equations
+show exactly where each of these four ingredients enters the test.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=.98\linewidth]{figures/r14_four_tool_architecture.pdf}
+\caption{R14 conceptual process-audit path. Optical and electronics blocks
+are not photographs or certified manufactured devices. The calibrated
+objects are complete frame-conditioned channels and control errors.}
+\label{fig:r14stack}
+\end{figure}
+
+\subsection{Partially adaptive noise and loss of linear error improvement}
+\begin{proposition}[A continuous counterexample]
+\label{prop:r14adapt}
+Let $\mathcal U_{\theta}$ denote the unitary $Z$-rotation channel
+$e^{-i\theta Z/2}$, and for every Pauli $P$ set
+\begin{equation}\label{eq:r14partial}
+\mathcal E_P^{(\zeta)}=(1-\zeta)\mathcal U_{\theta}
++\zeta\,\mathcal P\circ\mathcal U_{\theta}\circ\mathcal P^{-1},
+\qquad 0\le\zeta\le1.
+\end{equation}
+For $f=\cos^2(\theta/2)$,
+\begin{align}\label{eq:r14exact}
+\eta&=\zeta|\sin\theta|,\\
+\|\mathcal F_u^{(\zeta)}-\mathrm{id}\|_\diamond
+&=\boxed{\sqrt{(1-\cos\theta)^2+\zeta^2\sin^2\theta}},\\
+\|\mathcal F_u^{(\zeta)}-\mathrm{id}\|_\diamond
+&\le 2(1-f)+\zeta|\sin\theta|.
+\end{align}
+Thus at fixed nonzero $\zeta$, the error for small coherent $\theta$
+returns to order $\zeta\sqrt{1-f}$ rather than purely $1-f$.
+\end{proposition}
+\begin{proof}
+Half the Pauli representatives commute and half anticommute with $Z$.
+Pauli-frame conjugation flips the sign of a $Z$ rotation for the latter.
+The corrected average is therefore
+$(1-\zeta)\mathcal T(\mathcal U_\theta)
++\zeta\mathcal U_\theta$.
+Its action on off-diagonal density-matrix entries multiplies them by
+$w=\cos\theta-i\zeta\sin\theta$.
+For a qubit $Z$-phase-covariant channel with coherence multiplier $w$,
+the diamond distance to identity is exactly $|1-w|$:
+it is obtained by a Bloch-equator pure state and is an upper bound by
+unitary dephasing decomposition. This proves the middle equality.
+The two frame classes are equally common; taking their differences
+from the arithmetic average yields
+$\eta=\zeta|\sin\theta|$. The final inequality follows also from
+Theorem~\ref{thm:r14robust}.
+\end{proof}
+
+At $f=0.9999$, the exact numerical values (not measured errors) are
+\begin{center}\small
+\begin{tabular}{r r r r}\toprule
+Adaptive fraction $\zeta$ & $\eta$ & Exact diamond & Robust upper\\\midrule
+$0$ & $0$ & $2.00000\times10^{-4}$ & $2.00000\times10^{-4}$\\
+$0.01$ & $1.99990\times10^{-4}$ & $2.82836\times10^{-4}$ & $3.99990\times10^{-4}$\\
+$0.1$ & $1.99990\times10^{-3}$ & $2.00988\times10^{-3}$ & $2.19990\times10^{-3}$\\
+$1$ & $1.99990\times10^{-2}$ & $2.00000\times10^{-2}$ & $2.01990\times10^{-2}$\\\bottomrule
+\end{tabular}
+\end{center}
+\begin{figure}[ht]\centering
+\includegraphics[width=.85\linewidth]{figures/r14_frame_robustness.pdf}
+\caption{Analytically exact residual coherent diamond norm against
+partial frame adaptation $\zeta$, at fixed synthetic $f=0.9999$.}
+\label{fig:r14adapt}
+\end{figure}
+
+\subsection{History-correlated faults and the exact condition for concatenated suppression}
+A small average diamond error on each \emph{separately calibrated}
+physical gate does not imply the joint fault-set bounds required for
+a quantum accuracy threshold. To make the missing connection explicit,
+we recall a simple version of the local-stochastic argument, with the
+actual logical-gadget validation retained as an independent obligation
+\cite{r14agp,r14tb,r14akp}.
+
+\begin{theorem}[Disjoint-rectangle local-stochastic recursion]
+\label{thm:r14threshold}
+Suppose elementary fault indicators on $m$ circuit locations obey
+\emph{for every finite set $S$}
+\begin{equation}\label{eq:r14local}
+\Pr[\text{every location in }S\text{ is faulty}]\le p_0^{|S|}.
+\end{equation}
+Partition each encoding level into disjoint rectangles of at most
+$G$ immediate subrectangles. Suppose a rectangle is called bad only if
+at least two of its immediate subrectangles are bad, and that the
+correctness of the selected fault-tolerant gadget is guaranteed
+whenever at most one constituent subrectangle is bad.
+With $A=\binom G2$ and $p_{h+1}=Ap_h^2$,
+\begin{equation}\label{eq:r14recurrence}
+\boxed{\Pr[\text{every rectangle in any given set of level-$h$
+rectangles is bad}]\le p_h^{\,|S_h|},\qquad
+p_h=\frac{(Ap_0)^{2^h}}{A}.}
+\end{equation}
+Hence if $Ap_0<1$, any specified collection of $M$ level-$h$ logical
+gadgets has total bad-event probability at most $Mp_h$, and
+\begin{equation}\label{eq:r14depth}
+\boxed{2^h\ge\frac{\log(M/(A\beta))}{\log(1/(Ap_0))}}
+\end{equation}
+is sufficient to obtain $Mp_h\le\beta$ whenever
+$M/(A\beta)>1$.
+The event recursion does \emph{not} by itself verify the physical
+logical Bell gadget or a secure-key protocol.
+\end{theorem}
+\begin{proof}
+A level-1 rectangle can be bad only if it contains a specified pair
+of faulty elementary locations. There are at most $A$ such pairs.
+For $r$ mutually disjoint level-1 rectangles, choosing a witness pair
+in each produces $2r$ distinct faulty elementary locations.
+Equation~\eqref{eq:r14local} bounds the probability of each selected
+witness-set event by $p_0^{2r}$; the union bound over at most $A^r$
+choices yields $(Ap_0^2)^r$.
+Now repeat this argument inductively with \emph{disjoint} immediate
+subrectangles and the level-$(h-1)$ joint-event bound, giving
+$p_h=Ap_{h-1}^2$ for every specified set at level $h$.
+The recurrence solves exactly to
+$p_h=A^{-1}(Ap_0)^{2^h}$. A union bound over $M$ gadgets gives the
+failure certificate, and taking logarithms gives the depth inequality.
+\end{proof}
+
+\begin{proposition}[Independent marginal errors are not enough]
+\label{prop:r14catastrophe}
+Let a single hidden Bernoulli variable $B$ have
+$\Pr(B=1)=p\in(0,1)$. If $B=1$ \emph{all} gate locations are faulty,
+and otherwise all are ideal, each gate's marginal fault rate equals
+$p$, but for a set of $r\ge2$ locations
+\begin{equation}\label{eq:r14global}
+\Pr[\text{all }r\text{ locations faulty}]=p>p^r.
+\end{equation}
+Therefore neither small individual process infidelity nor a good
+isolated-gate diamond certificate implies the joint local-stochastic
+hypothesis~\eqref{eq:r14local}. This is an actual counterexample to a
+commonly attempted R13-to-R14 threshold inference, not a criticism of
+the separate R13 process theorem.
+\end{proposition}
+\begin{proof}Immediate from the shared-variable construction.\end{proof}
+
+\paragraph{Quantitative conditional threshold stress test.}
+Take $G=284$ locations as a \emph{hypothetical} gadget size, reusing
+only the R06 native stabilizer-extraction location count. This is
+\emph{not a certified fully fault-tolerant logical Bell gadget}, and
+its verified single-fault properties still used a perfect final
+syndrome. The generous pair-count bound is
+$A=\binom{284}{2}=40186$ and the \emph{conditional} threshold is
+\begin{equation}\label{eq:r14thresnum}
+\boxed{p_0<1/40186=2.48843\times10^{-5}.}
+\end{equation}
+For example, $p_0=10^{-6}$ gives
+$p_1=4.0186\times10^{-8}$,
+$p_2\approx6.4897\times10^{-11}$,
+$p_3\approx1.6924\times10^{-16}$, conditional on the full joint-event
+hypothesis and single-fault-correct gadget construction.
+
+\begin{table}[ht]\centering\small
+\caption{R14 hypothetical 284-location audit: levels necessary to keep
+$Mp_h\le s\beta=0.99\times10^{-3}$, $M=284(N-1)$,
+$N=L/(25\text{ km})$. These are mathematical \emph{requirements},
+not achieved experimental logical Bell performance.}
+\label{tab:r14thresholdtable}
+\begin{tabular}{r r r r r r}\toprule
+$L$ (km) & $N$ & $M$ & $p_0=10^{-6}$ & $p_0=10^{-5}$ & $p_0=2\times10^{-5}$\\\midrule
+$200$ &8&1,988&1&3&5\\
+$1,000$ &40&11,076&1&3&5\\
+$10,000$ &400&113,316&2&4&6\\
+$1,000,000$ &40,000&11,359,716&2&4&6\\\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[ht]\centering
+\includegraphics[width=.85\linewidth]{figures/r14_conditional_threshold.pdf}
+\caption{Mathematical level recursion for a \emph{hypothetical}
+disjoint gadget: joint fault-set assumptions and verified fault-tolerant
+rectangle structure are indispensable for interpreting this graph.}
+\label{fig:r14conditional}
+\end{figure}
+
+\subsection{Forward network certificate and exact remaining obligations}
+The R12--R13 accepted-Bell bound is a bound on the complete
+trace-preserving quantum/classical \emph{instrument}, not merely
+on isolated average gate fidelities. For a collection of $m$
+complete frame-conditioned CPTP channels that are \emph{uniformly}
+characterized after every relevant classical history, with fresh frame
+randomness independent of the past, Theorem~\ref{thm:r14robust} supplies
+\begin{equation}\label{eq:r14budget}
+\epsilon_j\le 2(1-\bar f_{j,h})+\eta_{j,h}+\delta_{q,j,h}
++\epsilon_{\mathrm{ctrl},j,h},\qquad
+D=\sum_j\sup_h\epsilon_j.
+\end{equation}
+Here $\epsilon_{\mathrm{ctrl}}$ bounds additional actual implementation
+error not already included in $\mathcal E_{P,h}$; it is set to zero
+if the complete physical channel calibration already includes it,
+so it must not be charged twice. A channel-error telescoping proof then
+yields $s_{\rm real}\ge s-D$ and
+$F_{\rm acc}^{\rm real}\ge F_{\rm ideal}-D/s$, as in R11--R13.
+For $s=0.99$, additional conditional-fidelity tolerance
+$\beta=10^{-3}$, and the \emph{unencoded hypothetical} number of
+process locations $M=284(N-1)$, the average budget per location is
+\begin{equation}\label{eq:r14budgetenvelope}
+\boxed{2(1-\bar f)+\eta+\delta_q+\epsilon_{\rm ctrl}
+\le\frac{0.99\times10^{-3}}{284(N-1)}.}
+\end{equation}
+For 10,000 km and 1,000,000 km this right-hand side is respectively
+$8.73663\times10^{-9}$ and $8.71501\times10^{-11}$.
+In the special stress test where the \emph{entire} per-gate error is
+attributed to three equal ring phase differences, with zero infidelity,
+zero random-frame bias and zero other control error, the generator-bound
+sufficient tolerances are
+\begin{center}\small
+\begin{tabular}{r r}\toprule
+$L$ (km) & maximum pairwise residual phase $\delta\phi$ (rad)\\\midrule
+$200$ & $3.30239\times10^{-8}$\\
+$1,000$ & $5.92736\times10^{-9}$\\
+$10,000$ & $5.79366\times10^{-10}$\\
+$1,000,000$ & $5.77932\times10^{-12}$\\\bottomrule
+\end{tabular}
+\end{center}
+These are \emph{mathematical design targets} obtained by solving
+$12gT\sin(\delta\phi/2)\le s\beta/M$; no claim is made that an
+ordinary laboratory phase controller attains them. The overly stringent
+unencoded bound is precisely why a real encoded logical fault-tolerance
+construction is necessary.
+
+These are deliberately conservative \emph{targets}; exact gate
+error accumulation is typically more pessimistic than full fault-tolerant
+logical fault-path analysis. The R14 recursion avoids the linear
+unencoded penalty only if the local-stochastic assumption
+\eqref{eq:r14local} is verified on the actual encoded memory and the
+logical Bell gadgets satisfy the requisite fault-tolerance conditions.
+
+\paragraph{Three logically distinct open physical bridges.}
+First, the measured full-system physical optical controls must give
+credible upper bounds on the \emph{complete} frame-conditioned channels
+and pulse generator differences including finite-bandwidth drivers,
+mode coupling, losses and detection flags; the artificial parameter
+values in this section do not establish that.
+Second, there must be either a history-uniform \emph{full-system} diamond
+bound on quantum-memory--including channels, or a rigorously
+validated local-stochastic joint-fault theorem for the actual device:
+\begin{equation}\label{eq:r14physicalbridge}
+\forall S,\quad
+\Pr[\text{all locations in }S\text{ faulty}]
+\le p_0^{|S|},\quad p_0<1/A.
+\end{equation}
+Even when the Pauli $X,Z$ controls are available on optical rail modes,
+this does not automatically synthesize fault-tolerant logical Pauli
+operations on a five-ion memory block; an explicit transduction and
+code-preserving operation remains necessary.
+Third, the actual encoded optical-interface and Bell-swap circuit must
+be verified as an exRec-compatible fault-tolerant gadget, accounting for
+non-ideal ancilla preparation, verified syndrome measurements,
+feedback timing, photon erasure and memory decoherence. A local
+generator bound without this circuit verification does not prove the
+error recursion. A finite-key composable security proof would be a
+fourth, protocol-dependent output obligation.
+
+The mathematical statements \emph{are closed within their specified
+channel and combinatorial domains}. Physically exact 100\% end-to-end
+transmission under arbitrary noise, including an entanglement-breaking
+cut, is contradicted by the R10--R12 converses; a literal infinite
+light-travel distance cannot be crossed in finite time. R14 does not
+relabel a synthetic threshold or a rendered photograph as an
+experimental demonstration.

@@ -1,0 +1,72 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=17mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tikz,xcolor}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing}
+\definecolor{navy}{HTML}{183C66}
+\definecolor{teal}{HTML}{087E8B}
+\definecolor{rust}{HTML}{B96C39}
+\pagestyle{empty}
+\begin{document}
+\noindent {\Large\bfseries R09 / Coupled BdG--Poisson Device Model}\par
+\vspace{1mm}\noindent {\small Phase-constrained BCS parent, 3-channel nanowire, $\mathbb Z_2$ seam, orbital flux and two-lead scattering}\par\vspace{5mm}
+\noindent\textbf{A. Unwrapped solid-torus angular ring: $N=8$ cells, $M=3$ channels}\par
+\begin{center}
+\begin{tikzpicture}[x=1.45cm,y=.73cm,>=Stealth]
+\foreach \j in {0,...,7}{
+  \pgfmathtruncatemacro{\island}{floor(\j/2)}
+  \ifnum\island=0 \def\band{teal!20}\else\ifnum\island=1\def\band{rust!19}\else\ifnum\island=2\def\band{navy!17}\else\def\band{teal!11}\fi\fi\fi
+  \fill[\band] (\j-.38,1.14) rectangle (\j+.38,1.55);
+  \node[font=\scriptsize] at (\j,1.35) {SC};
+  \foreach \m in {0,...,2}{\fill[navy] (\j,\m) circle (2pt);\draw[teal!50,line width=.5pt] (\j,\m) -- (\j,1.12);}
+}
+\foreach \m in {0,...,2}{\foreach \j in {0,...,6}{\draw[navy!70,thick] (\j+.1,\m)--(\j+.9,\m);}}
+\foreach \j in {0,...,7}{\foreach \m in {0,1}{\draw[navy!30] (\j,\m+.08)--(\j,\m+.92);}}
+\node[font=\scriptsize,teal] at (.5,1.85) {$\varphi_0=0$};
+\node[font=\scriptsize,rust] at (2.5,1.85) {$\varphi_1=\theta_1$};
+\node[font=\scriptsize,navy] at (4.5,1.85) {$\varphi_2=\theta_1+\theta_2$};
+\node[font=\scriptsize,teal] at (6.5,1.85) {$\varphi_3=\theta_1+\theta_2+\theta_3$};
+\draw[very thick,rust,<->] (7.05,.65) to[out=15,in=165] (8.14,.65);
+\node[font=\scriptsize,align=center,anchor=west] at (8.16,.65) {$e^{i\phi}$ seam\\ $P=I$ or $P_{m,m'}=\delta_{m,2-m'}$};
+\draw[->,thick,teal] (-.63,0)--(-.12,0);
+\node[font=\scriptsize,anchor=east,align=right] at (-.68,0) {Left\\lead};
+\draw[->,thick,teal] (7.12,0)--(7.65,0);
+\node[font=\scriptsize,anchor=west] at (7.7,0) {Right lead};
+\node[font=\scriptsize,anchor=east] at (-.20,2) {$m=2$};
+\node[font=\scriptsize,anchor=east] at (-.20,1) {$m=1$};
+\node[font=\scriptsize,anchor=east] at (-.20,0) {$m=0$};
+\draw[teal,densely dashed] (-.3,-.49)--(7.3,-.49);
+\foreach \j in {0,...,7}{\draw[rust,->] (\j,-1.0)--(\j,-.56);}
+\node[font=\scriptsize,rust] at (3.5,-1.27) {24 Hartree cell potentials $v_{jm}$ from the Dirichlet graph Poisson kernel $K$};
+\end{tikzpicture}
+\end{center}
+\noindent {\footnotesize \textbf{Geometry:} The diagram unwraps a periodic ring for legibility. The two angular ends are physically adjacent when the seam is closed; a two-contact signal is therefore \emph{not} a long-distance nonlocality measurement. $P$ denotes a channel permutation, not an actual nonorientable 3D conductor. The three $\theta_a$ controls require independent phase-bias circuitry.}\par\vspace{5mm}
+\noindent\textbf{B. Microscopic equations and signal flow}\par\vspace{2mm}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm,>=Stealth,
+ pbox/.style={draw=navy,rounded corners=3pt,minimum height=12mm,text width=37mm,align=center,fill=navy!5,font=\small},
+ qbox/.style={draw=teal,rounded corners=3pt,minimum height=12mm,text width=37mm,align=center,fill=teal!5,font=\small}]
+ \node[pbox] (gate) {Gate $g$ and $K$\\$v=g+K(n-n_{\rm ref})$};
+ \node[pbox,right=7mm of gate] (bdg) {Full parent + wire\\$192\!\times\!192$ BdG matrix};
+ \node[qbox,right=7mm of bdg] (density) {Fermi--Dirac map\\$n=\mathrm{diag}\,f_\beta(\mathcal H)$};
+ \draw[->,thick] (gate)--(bdg);
+ \draw[->,thick] (bdg)--(density);
+ \draw[->,thick,teal] (density.south) -- ++(0,-.62) -| (gate.south);
+ \node[qbox,below=16mm of bdg] (bcs) {Phase-biased BCS\\$x=-U\operatorname{Re}(e^{-i\varphi}F)$};
+ \node[pbox,right=7mm of bcs] (scat) {Two normal leads\\$S(E)$ and $G_{LL},G_{RL}$};
+ \draw[->,thick] (bcs)--(bdg);
+ \draw[->,thick] (bdg.east) to[out=-30,in=130] (scat.north);
+\end{tikzpicture}
+\end{center}
+\vspace{1mm}
+\noindent\textbf{C. Mathematical vs. experimental interfaces}\par\vspace{1mm}
+\begin{tabular}{p{.43\textwidth}p{.49\textwidth}}
+\toprule
+\textcolor{teal}{\textbf{Proved / reproduced in R09}} & \textcolor{rust}{\textbf{Not implied by the model}}\\
+\midrule
+Unique finite Hartree fixed point at frozen pairing; nonexpansive gate response; existence of constrained coupled BCS--Hartree fixed point; converged numerical residuals; Nambu $U(1)$ covariance and two-lead scattering. & Actual InAs/Al band parameters; 3D geometry and dielectric Green tensor; parent orbital field suppression; Maxwell self-fields; parity lifetimes; spatially separated non-Abelian Majorana modes; measured discriminating observables.\\
+\bottomrule
+\end{tabular}
+\vfill
+\noindent\rule{\linewidth}{.4pt}\\
+{\footnotesize Han Jae Jun --- Chungnam National University \hfill Four-Geometry Majorana R09 / 19 November 2026 (KST)}
+\end{document}

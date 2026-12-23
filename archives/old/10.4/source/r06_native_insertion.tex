@@ -1,0 +1,40 @@
+\subsection{Fully expanded M\o lmer--S\o rensen native-pulse verification}
+
+The preceding 92-location certificate treats each \emph{compiled} CX as one two-qubit Pauli-fault location. We can remove that last compilation-level black box within a strictly Clifford ion-pulse model. Use the exact identity in Eq.~\eqref{eq:r06native} and choose the following \emph{chronological} native sequence for each CX from control $c$ to target $t$:
+\begin{equation}\label{eq:r06nativepulse}
+\boxed{H_c,\ U_{XX}^{(+)}(c,t),\ H_c,\ H_t,\ R_z^{(c)}(\pi/2),\ R_z^{(t)}(\pi/2),\ H_t.}
+\end{equation}
+\begin{figure}[htbp]
+\centering\includegraphics[width=.96\linewidth]{figures/r06_native_cnot.pdf}
+\caption{Native trapped-ion Clifford compilation used in the exhaustive 284-location fault audit. One maximally entangling $XX$ operation and six local rotations implement a CX up to a global phase. The physical error reduction to independent Pauli locations is a separate declared assumption.}\label{fig:r06nativecnot}
+\end{figure}
+
+Every gate in this seven-operation sequence is Clifford. Its two-qubit interaction is the $XX$ M\o lmer--S\o rensen entangler, with all other operations local. Converting $32$ compiled CX gates and retaining the $16$ original data Hadamards gives $32$ $XX$ interactions, $144$ Hadamards and $64$ $R_z(\pi/2)$ rotations. There are also $12$ preparations, $12$ readouts and $20$ data idle locations. Thus
+\begin{equation}\label{eq:r06nativeQ}
+\boxed{Q_{\rm native}=32+144+64+12+12+20=284.}
+\end{equation}
+
+\begin{theorem}[Native Clifford-pulse lift of the two-flag certificate]\label{thm:r06native}
+Assume Eq.~\eqref{eq:r06nativepulse} is applied exactly in the absence of faults, and each of the $284$ native fault locations can experience an arbitrary one- or two-ion nonidentity Pauli error on its own support, with the same terminal syndrome condition as Theorem~\ref{thm:r06flag}. Then \emph{every} single native-pulse fault is still corrected by the 68-record decoder already constructed for the compiled circuit. Exactly 1,236 microscopic Pauli fault labels are possible; none gives an ambiguous decoder record. With independent native-location failure probability at most $r_{\rm native}$,
+\begin{equation}\label{eq:r06nativebound}
+\boxed{\Pr(\mathrm{one\!\!\;round\ recovery\ failure})\le
+ {284\choose2}\,r_{\rm native}^2=40186\,r_{\rm native}^2.}
+\end{equation}
+For the repeated-syndrome plus flag event-bit definition in Eq.~\eqref{eq:r06detectors}, the largest microscopic single-fault fanout is still $w=7$, while the complete two-round backward witness-cone sizes are
+\begin{equation}\label{eq:r06nativecones}
+\boxed{(g_1,g_2,g_3,g_4)=(184,193,194,185),\qquad g_{\max}=194.}
+\end{equation}
+\end{theorem}
+\begin{proof}
+After any native gate inside a given CX compilation, propagate the faulty Pauli through the \emph{remainder of that compilation}. All remaining operations in Eq.~\eqref{eq:r06nativepulse} are Clifford and act only on the two ions $c,t$. Thus the propagated Pauli is one of the 15 two-qubit Paulis (or the identity) immediately \emph{after} the ideal compiled CX. Theorem~\ref{thm:r06flag} has already certified all 15 possibilities at that location. Original Hadamards, preparations, readouts, and idles are included unchanged. Hence the same lookup is one-fault correct for every native Pauli location.
+
+There are $32\cdot15=480$ nonidentity Pauli labels on $XX$ gates and $252\cdot3=756$ on single-ion, preparation, readout or idle locations, giving 1,236 labels. Repeating the exact symplectic propagation directly through native gates gives the same 68 lookup keys and zero incompatible cosets. In addition to the $H$ and CX rules in Eq.~\eqref{eq:r06symplectic}, the native phase gate updates $z_i\mapsto z_i\oplus x_i$, and conjugation by $U_{XX}^{(+)}$ toggles $x_c,x_t$ when $z_c\oplus z_t=1$ (global phases are irrelevant). The native pulse backward cones contain respectively $(42+142,76+117,101+93,127+58)$ distinct fault locations from the current and previous rounds. Exhaustively maximizing the response Hamming weight gives $w=7$. Finally, any recovery failure requires two distinct native faulty locations, proving Eq.~\eqref{eq:r06nativebound} by the union bound.
+\end{proof}
+
+For the illustrative \emph{independent stochastic} location target $r_{\rm native}=10^{-4}$, the exact certificate is $\Pr(\mathrm{failure})\le4.0186\cdot10^{-4}$. This is a rigorous model-specific bound, \emph{not} a measured ion-qubit logical error rate. Its larger prefactor relative to $4186r^2$ is not a degradation caused by the mathematical flags: it reflects counting 284 native fault opportunities instead of treating each composite CX as one event. Using the coarse R05 event-witness inequality at native resolution would require $p_{\rm bit}\le194r_{\rm native}^{1/7}$, which is even more uninformative. The exhaustive fault-coset theorem is the correct certificate for this finite code.
+
+For the strictly sequential native pulse implementation, the timing inequality becomes
+\begin{equation}\label{eq:r06nativetime}
+T_{\rm round}\ge32\tau_{XX}+144\tau_H+64\tau_S+4\tau_{\rm init}+4\tau_{\rm read},
+\end{equation}
+where each symbol now refers to a physically required lower bound on the native-pulse or control duration. The native unitary identity and finite Pauli certificate do not establish independent stochastic error under actual M\o lmer--S\o rensen laser and motional dynamics; calibrated coherent errors, mode heating, frequency-conversion noise and reset timing remain to be incorporated.

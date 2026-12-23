@@ -1,0 +1,105 @@
+% R13 cumulative continuation, 2026-11-22 KST
+\clearpage
+\section{R13: Globally optimal asymmetric memory cutoffs in a two-link repeater}\label{sec:r13}
+\subsection{Policy model and exact asymmetric renewal law}
+R12 imposed a common number of extra waiting slots after either elementary link succeeded. In the physically asymmetric setting, the two links have distinct heralding probabilities and memory decoherence rates; we now allow distinct stopping decisions conditional on which link succeeded first. Dynamic cutoff optimization in quantum-repeaters has extensive prior art \cite{LiCoopmansElkouss2021,Inesta2023,Haldar2024}; our result is a self-contained optimality certificate for the restricted two-link phase-Bell model, not a universal claim for arbitrary repeater architectures.
+
+Two elementary links, labelled $A$ and $B$, attempt heralded perfect Bell-pair generation independently whenever both are empty, with probabilities $0<q_A,q_B<1$ per slot. Both are attempted in parallel until the first nonempty herald. If $A$ succeeds alone, its memory is stored, only $B$ is attempted, and the controller may retain $A$ or discard both pairs at the end of any failure slot. The converse holds for $B$ first. A successful second link is immediately swapped deterministically; all outcomes are heralded. Each slot lasts $\Delta>0$, completed swaps incur $t_c\ge0$, aborted trials reset without additional time, and accepted output pairs are labeled by stored-link identity and age and enter a noiseless asymptotic LOCC archive. The stored $A$ and $B$ memories have independent Markovian phase damping rates $\Gamma_A,\Gamma_B\ge0$; after swapping the end-to-end pair has phase damping rate $\Gamma_o\ge0$ over $t_c$. These statements constitute the full resource and noise specification; no arbitrary physical-network optimality is inferred.
+
+Let $a=1-q_A$, $b=1-q_B$, and $s=1-ab$. Define the phase-Bell yield $c(v)=1-h_2((1+v)/2)$ from \eqref{eq:r11c}, and the flagged yields
+\begin{equation}\label{eq:r13w}
+w_0=c(e^{-\Gamma_ot_c}),\quad
+w_A(d)=c(e^{-\Gamma_A\Delta d-\Gamma_ot_c}),\quad
+w_B(d)=c(e^{-\Gamma_B\Delta d-\Gamma_ot_c})\quad (d\ge1).
+\end{equation}
+A deterministic two-cutoff rule is $\mathbf K=(K_A,K_B)\in(\mathbb N_0\cup\{\infty\})^2$, with $K_A$ extra attempts on $B$ after $A$ first and $K_B$ extra attempts on $A$ after $B$ first.
+
+\begin{theorem}[Exact asymmetric episode ledger and throughput]\label{thm:r13ledger}
+For finite $K_A,K_B$, the probability of successful completion, the expected number of slots per episode, and the expected distillable yield per episode are
+\begin{align}
+P_{A,B}&=1-\frac{q_A b^{K_A+1}+q_Ba^{K_B+1}}s,\label{eq:r13P}\\
+L_{A,B}&=\frac1s\left[1+\frac{q_Ab}{q_B}(1-b^{K_A})+\frac{q_Ba}{q_A}(1-a^{K_B})\right],\label{eq:r13L}\\
+A_{A,B}&=\frac{q_Aq_B}s\left[w_0+\sum_{d=1}^{K_A}b^dw_A(d)+\sum_{d=1}^{K_B}a^dw_B(d)\right].\label{eq:r13A}
+\end{align}
+Its asymptotically achievable distillable entanglement throughput in ebits per physical second is exactly
+\begin{equation}\boxed{R_{A,B}=\frac{A_{A,B}}{B_{A,B}},\qquad B_{A,B}=\Delta L_{A,B}+t_cP_{A,B}.}\label{eq:r13rate}\end{equation}
+These formulas extend continuously to $K_j=\infty$ by the convergent geometric series. They reduce to R12 for equal memory-dephasing rates and $K_A=K_B$.
+\end{theorem}
+\begin{proof}
+Let $U$ be the first slot in which at least one link succeeds. Then $\Pr(U=n,\mathrm{both})=(ab)^{n-1}q_Aq_B$, $\Pr(U=n,A\text{-only})=(ab)^{n-1}q_Ab$, and $\Pr(U=n,B\text{-only})=(ab)^{n-1}a q_B$. Summation over $n$ produces $1/s$, followed by a geometric residual waiting law on the missing link. In particular the per-episode accepted probabilities are $q_Aq_B/s$ for simultaneous success, $(q_Aq_B/s)b^d$ if $A$ succeeded $d$ slots before $B$, and $(q_Aq_B/s)a^d$ for the converse. Their sums yield \eqref{eq:r13P} and \eqref{eq:r13A}. The first herald costs $1/s$ slots on average. The additional costs for $A$-only and $B$-only first events are respectively $\sum_{j=0}^{K_A-1}b^j$ and $\sum_{j=0}^{K_B-1}a^j$, weighted by the first-event probabilities $q_Ab/s$ and $a q_B/s$. This gives \eqref{eq:r13L}. Independent episode restarts and renewal reward theory give \eqref{eq:r13rate}. The exact distillable yield $c(v)$ of the flagged phase-Bell output follows the R11 proof using hashing for achievability and the relative entropy of entanglement of maximally correlated states as the upper bound on the defined output archive. The formulas extend by monotone and dominated convergence.\qedhere
+\end{proof}
+
+\subsection{Sharp global certificate beyond a common deadline}
+Define the two marginal throughput thresholds, for each integer $d\ge1$,
+\begin{equation}\label{eq:r13marg}
+m_A(d)=\frac{q_Bw_A(d)}{\Delta+q_Bt_c},\qquad
+m_B(d)=\frac{q_Aw_B(d)}{\Delta+q_At_c}.
+\end{equation}
+The additional contribution from admitting the $d$-th attempt in the $A$-first branch, compared to the $d-1$ cutoff, has exact numerator and physical-time denominator increments
+\begin{equation}\label{eq:r13deltas}
+\delta A_A(d)=\frac{q_Aq_B}{s}b^dw_A(d),\quad
+\delta B_A(d)=\frac{q_Ab^d}s(\Delta+q_Bt_c),\quad
+\frac{\delta A_A(d)}{\delta B_A(d)}=m_A(d),
+\end{equation}
+with the symmetric formulas $\delta A_B(d)=q_Aq_Ba^dw_B(d)/s$ and $\delta B_B(d)=q_Ba^d(\Delta+q_At_c)/s$. Note that all exact increments are positive in physical time.
+
+\begin{theorem}[Finite necessary-and-sufficient global switching certificate]\label{thm:r13global}
+Suppose the two flagged yield sequences $w_A(d),w_B(d)$ are nonincreasing and nonnegative, as is guaranteed by the Lindblad model \eqref{eq:r13w}. A finite policy $(K_A,K_B)$ is globally throughput-maximizing among \emph{all} deterministic two-cutoff policies, including unbounded cutoffs, if and only if, with $r=R_{A,B}$,
+\begin{equation}\boxed{
+\begin{aligned}
+K_A\ge1&\ \Longrightarrow\ m_A(K_A)\ge r, &m_A(K_A+1)&\le r,\\
+K_B\ge1&\ \Longrightarrow\ m_B(K_B)\ge r, &m_B(K_B+1)&\le r.
+\end{aligned}}\label{eq:r13certificate}
+\end{equation}
+For a zero cutoff only the corresponding right inequality is required. Ties yield possibly several optimal cutoffs. If $\Gamma_A,\Gamma_B>0$, a maximizing finite pair exists. Moreover the same maximum is optimal among all \emph{causal randomized or history-dependent retain/discard policies} in which (i) both empty links are always attempted in parallel; (ii) after the first solo herald, only the missing link is attempted, the held link may be retained or both reset, and an immediate deterministic swap occurs upon success; and (iii) the exact resource, timing and noise rules above remain unchanged. No optimization is claimed if different quantum operations, multiplexing, relabeling, or an extra physical buffer are allowed.
+\end{theorem}
+\begin{proof}
+Fix any candidate pair and put $r=R_{A,B}$. Define the fractional-programming functional $F_r(K_A,K_B)=A_{A,B}-rB_{A,B}$. At the candidate $F_r=0$. By \eqref{eq:r13deltas}, increasing the $A$-first cutoff from $d-1$ to $d$ changes $F_r$ by the positive factor $\delta B_A(d)$ times $m_A(d)-r$. Since $w_A(d)$ is nonincreasing, this increment can change sign from positive to negative at most once. The same is true independently for the $B$-first cutoff. Consequently \eqref{eq:r13certificate} holds if and only if the candidate maximizes each of the two separable sums in $F_r$, hence $F_r(K'_A,K'_B)\le0$ for every other pair, including unbounded cutoffs. Since every $B_{A,B}>0$, this is equivalent to $R_{K'_A,K'_B}\le r$. Necessity follows by changing either cutoff by one step, including a downward change when $K_j\ge1$. With strictly positive rates $\Gamma_A,\Gamma_B$, both $m_j(d)\to0$, whereas the attainable simultaneous-herald throughput $R_{0,0}>0$, so the optimal cutoffs are finite.
+
+For a history-dependent or randomized controller, consider the objective $\mathbb E[\mathrm{yield}-r\,\mathrm{time}]$ in one episode. Conditional on which link first heralds and the elapsed pre-herald history, the remaining attempts are fresh Bernoulli trials; a continue action at the $d$-th waiting opportunity contributes the survival-weighted expected increment $q_{\rm miss}w_j(d)-r(\Delta+q_{\rm miss}t_c)$. This expression changes sign at most once with $d$. Allowing a randomized decision merely multiplies each available increment by a survival/continuation probability in $[0,1]$: retaining exactly the nonnegative increments and rejecting the negative ones dominates every randomized policy, even if its decisions depend on earlier episode histories. The fixed pre-herald time and simultaneous-success branch do not depend on the retain/discard decision. The deterministic optimal pair makes the expected yield-minus-$r$-time exactly zero, and every alternative admissible decision rule makes it nonpositive, conditionally on each episode's start. Summing these conditional inequalities and using renewal-reward/average-reward bounds proves the claimed attainable supremum $r$. This argument does not import a sharp optimality claim into a larger action space.\qedhere
+\end{proof}
+
+\begin{corollary}[One-dimensional fractional-programming construction]\label{cor:r13root}
+Let $F(r)=\sup_{K_A,K_B}(A_{A,B}-rB_{A,B})$. Then $F$ is continuous and strictly decreasing on $r\ge0$, and it has the unique zero $r_*$ equal to the optimal throughput. For each proposed $r>0$, an exact maximizer of $F(r)$ accepts precisely those waiting attempts $d$ with $m_A(d)>r$ in branch $A$ and $m_B(d)>r$ in branch $B$. The zero is found by bisection, and \eqref{eq:r13certificate} is a finite certificate of the final optimum.
+\end{corollary}
+\begin{proof}
+The ratio denominators have the uniform positive lower bound $B_{A,B}\ge\Delta/s$ and a finite upper bound $\Delta(1/q_A+1/q_B-1/s)+t_c$. As each $A_{A,B}\in[0,1]$, $F$ is finite, Lipschitz, and decreases by at least $(r'-r)\Delta/s$ when $r$ is raised to $r'>r$. Also $F(0)>0$ and $F(r)<0$ for $r>s/\Delta$. The unique zero and bisection follow. Separable marginal signs select the maximizing cutoffs.\qedhere
+\end{proof}
+
+\subsection{Full first-passage probability generating function}
+\begin{theorem}[Asymmetric completion-time transform]\label{thm:r13pgf}
+Let $W$ count all physical generation slots until the first accepted Bell pair, including discarded episodes. For $z$ near $1$ put
+\begin{align}
+S_{A,B}(z)&=\frac{zq_Aq_B}{1-abz}\left[1+\sum_{d=1}^{K_A}(bz)^d+\sum_{d=1}^{K_B}(az)^d\right],\\
+F_{A,B}(z)&=\frac{q_Ab^{K_A+1}z^{K_A+1}+q_Ba^{K_B+1}z^{K_B+1}}{1-abz}.
+\end{align}
+Then $\mathbb E[z^W]=S_{A,B}(z)/(1-F_{A,B}(z))$ and $\mathbb E W=L_{A,B}/P_{A,B}$. For every $z>1$ with $abz<1$ and $F_{A,B}(z)<1$, $\Pr(W\ge n)\le z^{-n}S_{A,B}(z)/(1-F_{A,B}(z))$.
+\end{theorem}
+\begin{proof}
+Condition on the first nonempty event and sum its geometric $z$-transform $z/(1-abz)$. A simultaneous success, success after $d$ waiting slots, and failure at each branch-specific deadline give respectively the bracketed terms in $S_{A,B}$ and $F_{A,B}$. Independent aborted episodes produce a geometric convolution; differentiating at $1$ gives the renewal mean, and Markov's inequality applied to $z^W$ yields the tail bound.\qedhere
+\end{proof}
+
+\subsection{Constructive sharp example, exact numerical certification, and geometric interfaces}
+Choose synthetic parameters $q_A=3/10$, $q_B=1/5$, $\Delta=1\,\mathrm{ms}$, $t_c=0.4\,\mathrm{ms}$, $\Gamma_A=150\,\mathrm s^{-1}$, $\Gamma_B=30\,\mathrm s^{-1}$ and $\Gamma_o=80\,\mathrm s^{-1}$. The strictly certified optimal two-cutoff policy is $(K_A,K_B)=(1,11)$, yielding
+\begin{equation}\label{eq:r13example}
+R_{1,11}=98.0337665395\ldots\,\mathrm{ebit/s},\qquad
+\max_{K}R_{K,K}=R_{3,3}=87.8616760326\ldots\,\mathrm{ebit/s}.
+\end{equation}
+The improvement is $11.57739\ldots\%$ compared with the optimal common deadline; the never-reset reference is $75.4873946616\ldots\,\mathrm{ebit/s}$. These decimals are display approximations; the actual rigorous optimality certificate is supplied by outgoing-rounded interval arithmetic (\texttt{source/verify\_r13\_asymmetric.py}) with positive lower bounds
+\begin{align}
+m_A(1)-R_{1,11}&>10.6045, &R_{1,11}-m_A(2)&>21.6485,\\
+m_B(11)-R_{1,11}&>5.2325, &R_{1,11}-m_B(12)&>1.4507.
+\end{align}
+The shared-cutoff comparison is independently checked for all $K\le50$ by interval arithmetic and for all $K>50$ by bounding every remaining reward with $w_j(d)\le1$, summing the geometric tail and using the nondecreasing time denominator. Exact \texttt{Fraction} rational tests also verify the episode ledger and probability-generating function normalization and derivative. These constitute independent numerical and symbolic checks, not experimental hardware observations.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.78\linewidth]{figures/r13_asymmetric_cutoffs.pdf}
+\caption{Exact two-link resource rates versus each branch-specific stopping deadline, with the other deadline held at its certified optimum. The optimum $(1,11)$ satisfies strict one-step marginal inequalities.}\label{fig:r13asym}\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.78\linewidth]{figures/r13_common_vs_asymmetric.pdf}
+\caption{Comparison with the best common deadline and with no early reset for the same asymmetric microscopic parameters. Rate optimization is over the specified heralded phase-Bell generation protocol, not arbitrary repeater hardware.}\label{fig:r13compare}\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.72\linewidth]{figures/r13_rate_surface.pdf}
+\caption{Exact renewal-reward surface over $K_A$ and $K_B$ (synthetic parameters). The white marker indicates the globally certified optimum.}\label{fig:r13surface}\end{figure}
+
+The Gaussian component is the phase-damping semigroup with explicit decoherence covariance; $T^3$, a $\mathbb Z_2$ seam holonomy, and a solid-torus communication graph can change the elementary-link lengths, success probabilities, and local memory parameters. Once the effective two-link parameters are independently established, the renewal and stopping theorems are insensitive to that embedding. Neither boundary twisting nor topology is used to assert superluminal propagation, perfect memory, or a novel microscopic generator. All R01--R12 proof modules are retained verbatim in the cumulative archive, subject only to unchanged modular compilation.

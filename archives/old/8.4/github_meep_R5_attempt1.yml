@@ -1,0 +1,56 @@
+name: Meep gyrotropic slab reference
+on:
+  push:
+    branches: [meep-gyrotropic-reference-20261202]
+    paths: ['.github/workflows/meep-gyrotropic-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install standard CPU FDTD solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-meep
+          dpkg-query -W python3-meep
+          echo "$GITHUB_SHA"
+      - name: Compare circularly polarized slab transmittance to standard transfer formula
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import meep as mp, math
+          mp.verbosity(0)
+          f=0.8; f0=1.; sigma=.1; bias=.15; epsinf=1.5; thickness=2.
+          mat=mp.Medium(epsilon=epsinf,E_susceptibilities=[
+              mp.GyrotropicLorentzianSusceptibility(frequency=f0,sigma=sigma,gamma=0,bias=mp.Vector3(0,0,bias))])
+          def power(res,helicity,slab):
+              pulse=mp.GaussianSource(frequency=f,fwidth=.16)
+              src=[mp.Source(pulse,component=mp.Ex,center=mp.Vector3(z=-3),amplitude=1),
+                   mp.Source(pulse,component=mp.Ey,center=mp.Vector3(z=-3),amplitude=1j*helicity)]
+              geom=[mp.Block(center=mp.Vector3(),size=mp.Vector3(mp.inf,mp.inf,thickness),material=mat)] if slab else []
+              sim=mp.Simulation(cell_size=mp.Vector3(z=10),dimensions=1,geometry=geom,
+                  boundary_layers=[mp.PML(1.5)],sources=src,resolution=res,force_complex_fields=True)
+              mon=sim.add_flux(f,0,1,mp.FluxRegion(center=mp.Vector3(z=3)))
+              sim.run(until_after_sources=160)
+              val=mp.get_fluxes(mon)[0]
+              sim.reset_meep()
+              return val
+          expected=[]
+          for h in [-1,1]:
+              ep=epsinf+sigma*f0*f0/(f0*f0-f*f+h*f*bias)
+              n=math.sqrt(ep)
+              expected.append(1/(1+((n-1/n)/2)**2*math.sin(2*math.pi*f*n*thickness)**2))
+          expected.sort()
+          print("REFERENCE_CIRCULAR_TRANSMISSIONS",expected)
+          for res in [40,80]:
+              actual=sorted(power(res,h,True)/power(res,h,False) for h in [-1,1])
+              err=max(abs(a-b) for a,b in zip(actual,expected))
+              print("FDTD",res,actual,"MAX_ABS_ERROR",err)
+              assert err < (.03 if res==40 else .018), (res,actual,expected)
+          print("PASS: standard gyrotropic slab FDTD cross-check; numerical only")
+          PY

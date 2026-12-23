@@ -1,0 +1,51 @@
+name: Generic 3D PEC cavity Maxwell benchmark Debian
+on:
+  push:
+    branches: [generic-pec-cavity-20261214]
+    paths: ['.github/workflows/generic-pec-cavity-debian.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fdtd:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 10
+    steps:
+      - name: Three-dimensional finite-difference time-domain benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          apt-get update -qq 2>&1 | tee evidence/apt_update.log
+          DEBIAN_FRONTEND=noninteractive apt-get install -y python3-meep python3-matplotlib python3-scipy python3-h5py 2>&1 | tee evidence/apt_install.log
+          dpkg-query -W python3-meep > evidence/version.txt
+          cat > evidence/cavity.py <<'PY'
+          import meep as mp
+          import math,json
+          expected=math.hypot(1,1/.8)/2
+          rows=[]
+          for res in (15,20,30):
+              cell=mp.Vector3(1.4,1.2,.9)
+              geometry=[mp.Block(size=cell,material=mp.metal),
+                        mp.Block(size=mp.Vector3(1,.8,.5),material=mp.air)]
+              src=mp.Source(mp.GaussianSource(expected,fwidth=.3),component=mp.Ez,center=mp.Vector3())
+              sim=mp.Simulation(cell_size=cell,geometry=geometry,sources=[src],resolution=res)
+              h=mp.Harminv(mp.Ez,mp.Vector3(),expected,.3)
+              sim.run(mp.after_sources(h),until_after_sources=60)
+              mode=min(h.modes,key=lambda m:abs(m.freq-expected))
+              rows.append(dict(resolution=res,frequency=mode.freq,expected=expected,relative_error=abs(mode.freq/expected-1),decay=mode.decay,amplitude=abs(mode.amp),harminv_error=mode.err))
+              sim.reset_meep()
+          print(json.dumps(rows,indent=2))
+          with open('evidence/results.json','w') as f: json.dump(rows,f,indent=2)
+          assert rows[-1]['relative_error']<.05
+          PY
+          MPLBACKEND=Agg /usr/bin/python3 evidence/cavity.py 2>&1 | tee evidence/solver.log
+          printf '%s\n' "$GITHUB_SHA" > evidence/commit.txt
+          sha256sum evidence/* > evidence/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generic-pec-cavity-evidence
+          path: evidence/
+          retention-days: 90

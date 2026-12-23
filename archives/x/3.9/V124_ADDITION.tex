@@ -1,0 +1,87 @@
+\clearpage
+\section*{V124: Certified longitudinal modulational instability of the original quartic winding wave}
+\noindent\textbf{Jaejun Han, Chungnam National University}\hfill 2026-10-23 (KST)
+\medskip
+
+\noindent\textbf{Scope and novelty.} V123 computed the full transverse Floquet spectrum of the exact period-three anharmonic circulating wave, proving spectral neutrality of every perturbation for a periodic $N=3$ cube. We now test the longitudinal Bloch sectors omitted there. We exhibit and \emph{certify} an exponentially unstable sector for the unchanged physical Hamiltonian on the periodic $N=6$ cube. The same sector exists for the original reflection-identified M\"obius cube, because it is constant in both transverse directions and hence unaffected by the reflected seam. The proof includes interval arithmetic and an analytic Taylor-remainder bound, rather than relying solely on pointwise numerical Floquet eigenvalues.
+
+\paragraph{Physical Hamiltonian and invariant Bloch sector.}
+Fix the original pinned anharmonic Hamiltonian
+\[
+ H_g=\frac12\sum_x p_x^2+\frac{\nu^2}{2}\sum_xq_x^2+\sum_{\langle x,y\rangle}\left[\frac{\Omega^2}{2}(q_y-q_x)^2+\frac g4(q_y-q_x)^4\right]
+\]
+on $N=6$ sites per direction. Choose the explicit parameters $g=\nu=\Omega=r=1$. The V09 positive-winding-current solution is the exact longitudinal period-three travelling wave
+\[
+ q_{i,j,k}^*(t)=e_{a,i\bmod3}\cos(\omega t)+e_{b,i\bmod3}\sin(\omega t),\quad
+ e_a=\frac{(2,-1,-1)}{\sqrt6},\quad e_b=\frac{(0,1,-1)}{\sqrt2},\quad \omega^2=\frac{17}{2},
+\]
+with $p^*(t)=\dot q^*(t)$. It is constant in the transverse coordinates. Let the perturbation be transverse-uniform and longitudinal \emph{anti-periodic over one three-site cell}:
+\begin{equation}\label{eq:v124sector}
+ z_{3\ell+s,j,k}(t)=(-1)^\ell v_s(t),\quad s=0,1,2,\ \ell=0,1,\quad \delta p=\dot z.
+\end{equation}
+This is the real Bloch phase $\kappa=\pi$ sector of the full $6^3$-site variational equation. It exists identically on both original graph topologies since the reflected seam acts trivially on a transverse-uniform field. Note that \eqref{eq:v124sector} was \emph{not} contained in the 3-periodic variational sector of V123.
+
+\begin{theorem}[Rigorous original-Hamiltonian longitudinal Floquet instability]\label{thm:v124unstable}
+At the parameters above, the real six-dimensional first-order Floquet monodromy $M$ of \eqref{eq:v124sector} over one wave period $T_*=2\pi/\sqrt{17/2}$ obeys
+\begin{equation}\label{eq:v124trace}
+\boxed{\qquad -10.161<\operatorname{tr}(M^2)<-10.086<-6.\qquad}
+\end{equation}
+Consequently the physical Hamiltonian linearization has an exponentially unstable mode on \emph{both} the original periodic $T^3$ and reflected M\"obius $N=6$ cubic lattices. More quantitatively,
+\[
+\boxed{\quad \rho(M)>\sqrt{10.08/6}>1.296,\qquad
+\frac{\log\rho(M)}{T_*}>0.120\quad}
+\]
+where $\rho(M)$ denotes the spectral radius. Independent direct integration gives the non-certified descriptive value $\rho(M)\simeq2.54783044$; the strict bounds above do not depend on this floating-point value.
+\end{theorem}
+\begin{proof}
+Write $u=\omega t$. Along the base wave the three longitudinal nearest-neighbour bond differences satisfy
+\[
+ (q_1^*-q_0^*)^2=1+\tfrac12\cos(2u)-\tfrac{\sqrt3}{2}\sin(2u),\quad
+ (q_2^*-q_1^*)^2=1-\cos(2u),\quad
+ (q_0^*-q_2^*)^2=1+\tfrac12\cos(2u)+\tfrac{\sqrt3}{2}\sin(2u).
+\]
+The \emph{genuine quartic} longitudinal tangent weights are therefore $w_s(u)=1+3(q_{s+1}^*-q_s^*)^2$. Because the Bloch phase across the last bond is $-1$, the Hessian of the physical equations restricted to \eqref{eq:v124sector} is $K(u)=K_0+K_c\cos(2u)+K_s\sin(2u)$ with the \emph{exact} coefficient matrices
+\[
+ K_0=\begin{pmatrix}9&-4&4\\-4&9&-4\\4&-4&9\end{pmatrix},\quad
+ K_c=\begin{pmatrix}3&-3/2&3/2\\-3/2&-3/2&3\\3/2&3&-3/2\end{pmatrix},\quad
+ K_s=\frac{3\sqrt3}{2}\begin{pmatrix}0&1&1\\1&-1&0\\1&0&1\end{pmatrix}.
+\]
+The first-order equation in rescaled time is $Y'(u)=A(u)Y(u)$, $Y(0)=I_6$, with
+\[
+ A(u)=\begin{pmatrix}0&I_3\\-\frac{2}{17}K(u)&0\end{pmatrix},\quad M=Y(2\pi).
+\]
+For reproducibility, we now give a finite Taylor/interval certificate for \eqref{eq:v124trace}. Divide $[0,2\pi]$ into 128 equal steps $h=2\pi/128$; about each left endpoint $u_j$, expand the local fundamental matrix in the exact Taylor series $P^{(j)}(s)=\sum_{n\ge0}P_n^{(j)}s^n$. Denoting $A(u_j+s)=\sum_{k\ge0}A_k^{(j)}s^k$, the coefficients are determined by the finite recurrence
+\[
+ P_0^{(j)}=I_6,\qquad
+ P_{n+1}^{(j)}=\frac1{n+1}\sum_{k=0}^n A_k^{(j)}P_{n-k}^{(j)}.
+\]
+The coefficients $A_k^{(j)}$ are calculated from $\cos(2u)$ and $\sin(2u)$, each of whose Taylor coefficients satisfies $c_{k+2}=-4c_k/[(k+2)(k+1)]$ (and likewise for $s_k$). Keep orders $n\le23$, evaluating $\sin$, $\cos$, $\pi$, and $\sqrt3$ by outward-rounded interval arithmetic. Let $\widetilde M$ be the 128-fold product of these degree-23 Taylor steps.
+
+For an \emph{analytic} remainder bound independent of the numerical integrator, take the complex Taylor radius $R=1/2$. For $|\operatorname{Im}u|\le R$, each longitudinal bond difference has absolute value at most $\sqrt2\cosh R$; hence the induced matrix infinity norm satisfies
+\[
+ \sup_{|\operatorname{Im}u|\le R}\|A(u)\|_\infty\le
+ B_R:=\frac{1+4(1+6\cosh^2 R)}{17/2}<4.179.
+\]
+On the real axis the sharper bound is $\|A(u)\|_\infty\le58/17$. By the Cauchy coefficient estimate applied to the analytic fundamental matrix within $|s|\le R$, the \emph{per-step} Taylor remainder is at most
+\begin{equation}\label{eq:v124localerror}
+ \varepsilon_{\mathrm{loc}}\le
+ \frac{e^{RB_R}(h/R)^{24}}{1-h/R}<5.76\times10^{-24}.
+\end{equation}
+A telescoping product estimate and real-axis Gr\"onwall inequality then give the \emph{global} matrix error
+\[
+ \|M-\widetilde M\|_\infty
+ \le128\varepsilon_{\mathrm{loc}}
+ \exp\!\left(\frac{58}{17}(2\pi)+128\varepsilon_{\mathrm{loc}}\right)<1.51\times10^{-12}.
+\]
+The independent executable interval calculation in \texttt{verified\_bloch.py} encloses $\operatorname{tr}(\widetilde M^2)$ in an interval with both endpoints between $-10.123583367511$ and $-10.123583367509$. Since $|\operatorname{tr}(X)|\le6\|X\|_\infty$ and $\|M\|_\infty\le\exp[(58/17)2\pi]$, the global matrix error implies
+\[
+ \big|\operatorname{tr}(M^2)-\operatorname{tr}(\widetilde M^2)\big|
+ \le6\varepsilon\left(2e^{(58/17)2\pi}+\varepsilon\right)<0.037.
+\]
+This proves \eqref{eq:v124trace}, including the conservative reported endpoints.
+
+Finally, if all six Floquet multipliers had modulus at most one, $|\operatorname{tr}(M^2)|=|\sum_{i=1}^6\mu_i^2|\le6$. The certified trace violates this bound. Hence at least one multiplier has modulus $>1$ and $\rho(M)^2\ge|\operatorname{tr}(M^2)|/6>10.08/6$. The corresponding Floquet vector grows exponentially at integer multiples of the period. The original periodic and reflected Hamiltonians have identical restricted coefficient $K(u)$, completing the proof.
+\end{proof}
+
+\paragraph{Independent checks and limits of interpretation.}
+The second verifier \texttt{verify\_v124\_original.py} applies the original physical Hessian, including all $216$ lattice sites and the $j\mapsto-j$ reflected longitudinal seam, to transverse-uniform anti-periodic perturbations. It verifies the reduced matrix $K(u)$ at 96 space/time checks with maximum double-precision error $7.2\times10^{-15}$, and independently integrates the six-dimensional Floquet system. These tests support the reduction; the theorem's strict instability conclusion uses the analytic/interval certificate above. The unstable travelling-wave orbit remains a set of Gibbs probability zero and is not evidence for positive bulk Drude weight, nor does it prove typical-orbit mixing. Fixed-$g>0$ Drude disappearance, strictly positive finite bulk DC conductivity, and the nonlinear order-$N^2$ Fourier hydrodynamic limit remain \textbf{OPEN}. This theorem addresses a previously unanalysed sector of V123, not the thermal transport endpoint.

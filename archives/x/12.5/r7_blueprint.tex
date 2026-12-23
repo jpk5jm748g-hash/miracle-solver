@@ -1,0 +1,75 @@
+\section{R7: architecture and pre-calculation design specification}\label{sec:blue7}
+The reference design is a suspended local mechanical defect evanescently coupled to a dielectric ring and a single collected optical output port. The mechanical effective mass is not the total ring mass. It is an engineering target, not a mode extracted from the geometry. A separate levitated dielectric sphere is used only as the analytic scattering benchmark; it is not silently identified with this defect. The pre-calculation parameter file is \texttt{r7\_design.json}.
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth, every node/.style={font=\small},
+ block/.style={draw=blue!60!black,rounded corners=2pt,fill=blue!4,align=center,minimum height=.8cm},
+ sig/.style={->,thick,blue!65!black}, control/.style={->,dashed,thick,teal!70!black}]
+\node[block] (laser) at (0,0) {1550 nm source\\EOM / switch};
+\node[block] (in) at (3,0) {Bus input\\$\kappa_e$};
+\node[block] (ring) at (6,0) {Ring mode $a$\\$R=50\,\mu$m};
+\node[block] (filter) at (9,0) {Pump rejection\\filter};
+\node[block] (det) at (12,0) {Photon counter\\time tags};
+\node[block] (b) at (6,-2) {Mechanical defect $b$\\$m_{\rm eff},\Omega,\chi$};
+\node[block] (loss) at (9,-2) {Intrinsic bath\\$\gamma,n_{\rm th}$};
+\node[block] (fpga) at (12,-4) {Record processor\\feedback};
+\node[block] (drive) at (6,-4) {I/Q force drive\\Kerr tuning target};
+\node[block] (ref) at (0,-4) {Phase reference\\clock / LO};
+\draw[sig] (laser)--(in);\draw[sig] (in)--(ring);\draw[sig] (ring)--(filter);\draw[sig] (filter)--(det);
+\draw[<->,thick] (ring)--node[right] {$G$} (b);
+\draw[->,thick,red!70!black] (ring.north)--++(0,.8) node[above] {$\kappa_i$ uncollected};
+\draw[->,thick,red!70!black] (b)--(loss);
+\draw[control] (det)--(fpga);\draw[control] (fpga)--(drive);\draw[control] (drive)--(b);\draw[control] (ref)--(drive);\draw[control] (ref.north)--(laser.south);
+\draw[dashed,gray] (4.45,.95) rectangle (10.4,-2.75);
+\node[gray,anchor=west,font=\scriptsize] at (4.5,-2.95) {Cold device boundary (optical ports cross boundary)};
+\end{tikzpicture}
+\caption{R7 functional blueprint. Solid blue lines: collected optical mode; dashed teal: classical feedback; red: unobserved dissipation. The optical tap is destructive for a transferred excitation. No line from the intrinsic bath to the detector is assumed. EOM: electro-optic modulator; I/Q: two-quadrature control; LO: local oscillator. Not a lithography-ready mask or electrical pinout.}
+\end{figure}
+\begin{center}
+\small
+\begin{tabular}{p{.48\linewidth}p{.43\linewidth}}\toprule
+Component / quantity & Design target (not measurement)\\\midrule
+Ring radius, guide section & $50\,\mu$m; $800\times400$ nm nominal\\
+Optical wavelength, group index & 1550 nm; $n_g=2$\\
+Local mechanical frequency, effective mass & $\Omega/2\pi=1$ GHz; $10^{-15}$ kg\\
+Mechanical decay, intrinsic optical decay & $\gamma/2\pi=100$ Hz; $\kappa_i/2\pi=1$ MHz\\
+Single-photon coupling, reference $G$ & $g_0/2\pi=1$ kHz; $G/2\pi=100$ kHz\\
+External coupling reference, collection detector & $\kappa_e/2\pi=20$ MHz; $\eta_d=.999$\\
+Cold / warm temperatures & 10 mK / 300 K\\
+Weak Kerr validity target & $|\chi|\mu/\Omega\le .01$ at $\mu=85849$\\
+Sideband design restriction & $\kappa/\Omega\le .05$ (not an error proof)\\
+Intrinsic bath monitor & None in baseline; .999 used only as hypothetical comparison\\\bottomrule
+\end{tabular}
+\end{center}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth,font=\small]
+\begin{scope}
+\draw[fill=blue!7,draw=blue!55!black,line width=1.6pt] (2.2,1.95) circle (1.5);
+\draw[fill=white,draw=blue!55!black,line width=.7pt] (2.2,1.95) circle (1.38);
+\draw[blue!60!black,line width=2.3pt] (.1,3.68)--(4.55,3.68);
+\draw[->,blue!65!black] (.15,3.98)--(1.35,3.98) node[midway,above,font=\scriptsize]{input};
+\draw[->,blue!65!black] (3.25,3.98)--(4.45,3.98) node[midway,above,font=\scriptsize]{collected output};
+\draw[<->] (2.2,1.95)--(3.7,1.95) node[midway,above,font=\scriptsize]{$R=50\,\mu$m};
+\draw[<->,gray] (2.2,3.45)--(2.2,3.65);\draw[gray,thin] (2.3,3.55)--(4.15,3.12) node[right,font=\scriptsize]{gap TBD};
+\draw[fill=teal!20,draw=teal!70!black,rounded corners=1pt] (3.83,1.3) rectangle (4.25,2.55);
+\draw[gray,thick] (4.25,1.52)--(4.9,1.52) (4.25,2.33)--(4.9,2.33);
+\draw[->,teal!70!black] (4.04,1.22)--(4.04,.7) node[below,align=center,font=\scriptsize]{suspended defect\\shape and anchors TBD};
+\node[font=\small\bfseries] at (2.25,-.52) {A. Plan view (schematic)};
+\end{scope}
+\begin{scope}[xshift=7.25cm,yshift=.5cm]
+\draw[fill=gray!13,draw=gray!60] (0,0) rectangle (4.4,.55);
+\node[font=\scriptsize] at (2.2,.26) {Support / substrate stack TBD};
+\draw[fill=blue!17,draw=blue!60!black] (1.2,1.12) rectangle (2.8,1.92);
+\draw[<->] (1.2,2.15)--(2.8,2.15) node[midway,above] {800 nm};
+\draw[<->] (3.12,1.12)--(3.12,1.92) node[right] {400 nm};
+\draw[dashed,gray] (1.2,.55)--(1.2,1.12) (2.8,.55)--(2.8,1.12);
+\node[font=\scriptsize,align=center] at (2.0,.82) {cladding / clearance TBD};
+\node[align=center,font=\scriptsize] at (2.0,2.92) {Nominal dielectric guide\\material stack and modal confinement TBD};
+\node[font=\small\bfseries] at (2.2,-.38) {B. Guide cross-section};
+\end{scope}
+\end{tikzpicture}
+\caption{Nominal geometry targets, not to scale. TBD denotes a parameter not yet derived or qualified. The local mechanical defect is not the entire ring. This drawing is deliberately not a mask-ready or foundry-qualified design.}
+\end{figure}
+
+The bus is modeled as a Markov input-output port, $a_{\rm out}=a_{\rm in}-\sqrt{\kappa_e}a$. The other optical and mechanical ports carry independent vacuum/thermal inputs as specified per experiment. Cooling/transduction uses a red-detuned pump $\Delta=-\Omega$; the cat interval and phase correction require a separate calibrated Kerr/force operating mode. Port isolation and pump extinction during the Kerr interval must be measured or bounded, not assumed from the diagram. Required geometry-specific deliverables are the mechanical mode and effective mass, photoelastic and moving-boundary $g_0$, coupling gap and extraction fraction, material absorption/radiation and cryogenic thermal load, actual tunable Kerr coefficient, maximum force/current, quadrature calibration and switching errors. None are fixed by the nominal section dimensions. The blueprint is a testable design specification and not a verified full-device implementation.

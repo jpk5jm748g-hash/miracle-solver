@@ -1,0 +1,119 @@
+\section{R56: Deterministic support aggregation and equal-weight coupled-certificate compilation}\label{sec:r56}
+\noindent\textbf{Exact interface and scope.}
+R55 proves existence of $O(N/\delta^2)$ equal-weight local effects by a matrix concentration argument, assuming a positive-margin convex R54 certificate. We now give a \emph{deterministic, rational, polynomial-time algorithm in the explicit mixture input size} with $O(h/\delta)$ effects, where $h$ is the number of distinct allowed supports used in the input. This is a genuine algorithmic improvement of the \emph{mixture-to-list} handoff; it does not discover an R54 feasible mixture from an arbitrary succinct QMA verifier.
+
+\subsection{Exact aggregation of an arbitrary noncommutative local mixture}
+\begin{lemma}[One positive effect per distinct physical support]\label{lem:r56group}
+Let $\mathcal E$ be any finite family of allowed subsets of $[N]$, each of size at most $k$. Let
+\begin{equation}\label{eq:r56mixture}
+K=\sum_{i=1}^{m}p_i\,\widetilde A_{i,S_i}\otimes\I_{S_i^c},\qquad
+p_i\ge0,\quad\sum_i p_i=1,\quad0\preceq \widetilde A_{i,S_i}\preceq\I_{S_i},\quad S_i\in\mathcal E.
+\end{equation}
+Then there are distinct supports $S_1',\ldots,S_h'\in\mathcal E$, probabilities $w_a>0$, and local positive contractions $B_a$ on $S_a'$ such that
+\begin{equation}\label{eq:r56aggregate}
+K=\sum_{a=1}^{h}w_a(B_a\otimes\I_{(S_a')^c}),\quad
+\sum_a w_a=1,\quad h\le\min\{m,|\mathcal E|\}.
+\end{equation}
+If the input local matrices and weights are rational, so are $w_a,B_a$. Given the explicit input list, the aggregation uses polynomially many rational arithmetic operations on matrices of dimension at most $2^k$; no physical $2^N$ matrix is constructed. The input effects need not commute.
+\end{lemma}
+\begin{proof}
+For each distinct occurring support $S$, set $w_S=\sum_{i:S_i=S}p_i>0$ and
+$B_S=w_S^{-1}\sum_{i:S_i=S}p_i\widetilde A_{i,S}$. Each $B_S$ is a convex combination of positive contractions, hence $0\preceq B_S\preceq\I_S$. The embedded equality and total-weight identity follow by regrouping finite sums, with no commutativity step. Rational summation and division preserve rationality, and bit lengths grow at most polynomially in the total explicit input bit length.\qedhere
+\end{proof}
+
+\begin{lemma}[Deterministic largest-remainder integer allocation]\label{lem:r56roundweights}
+Given rational $w_1,\ldots,w_h\ge0$, $\sum_aw_a=1$, and an integer $M\ge1$, there is a deterministic allocation of nonnegative integers $n_a$, $\sum_an_a=M$, satisfying
+\begin{equation}\label{eq:r56quota}
+\left|\frac{n_a}{M}-w_a\right|\le\frac1M,\qquad
+\rho:=\sum_{a=1}^h\left|\frac{n_a}{M}-w_a\right|\le\frac{h}{M}.
+\end{equation}
+Consequently, for any positive contractions $B_a$ embedded on arbitrary supports,
+\begin{equation}\label{eq:r56normerror}
+K^{\mathrm{int}}:=\sum_a\frac{n_a}{M}B_a,\qquad
+\|K^{\mathrm{int}}-K\|\le\rho\le\frac{h}{M}.
+\end{equation}
+The output $\rho$ is an exact rational a posteriori error certificate.
+\end{lemma}
+\begin{proof}
+Let $q_a=\lfloor Mw_a\rfloor$, $r_a=Mw_a-q_a\in[0,1)$, and $R=M-\sum_aq_a=\sum_ar_a\in\{0,\ldots,h-1\}$. Set $n_a=q_a+1$ for the $R$ largest fractional parts and $n_a=q_a$ otherwise, breaking ties lexicographically. Then $\sum_an_a=M$ and $|n_a-Mw_a|<1$ whenever $r_a\ne0$; the stated weak inequality also covers $r_a=0$. The operator-norm inequality follows from the triangle inequality and $\|B_a\|\le1$. Computing floors, sorting, and the exact error requires only rational arithmetic.\qedhere
+\end{proof}
+
+\subsection{A deterministic fully noncommutative QG-3/QG-4 compiler}
+\begin{theorem}[Deterministic equal-weight compilation from a supplied positive-margin mixture]\label{thm:r56compiler}
+Use the R54--R55 objects $V,\mathcal D,F$, with $0\preceq F\preceq\I$, and
+\begin{equation}\label{eq:r56targets}
+C_F=\frac3{32}\I+\frac12\mathcal D^*(F),\qquad
+U_F=\frac5{32}\I+\frac12F.
+\end{equation}
+Suppose an \emph{explicit finite local mixture}~\eqref{eq:r56mixture} satisfies
+\begin{equation}\label{eq:r56input}
+K-C_F\succeq\delta\I,\qquad
+V^\dagger KV\preceq U_F,\qquad 0<\delta\le1/16.
+\end{equation}
+Let $h$ be the number of distinct supports in the explicit mixture and choose
+\begin{equation}\label{eq:r56M}
+\boxed{\quad M=\left\lceil\frac{16h}{\delta}\right\rceil.\quad}
+\end{equation}
+Apply Lemmas~\ref{lem:r56group} and~\ref{lem:r56roundweights}, calculate the exact $\rho$ in~\eqref{eq:r56quota}, put $\eta=32\rho/5$, and make $n_a$ copies of the effect $g_a=(1-\eta)B_a$ on support $S_a'$. Then every resulting check is a positive contraction supported on an original allowed set, and its equally weighted mean $K_M$ obeys
+\begin{equation}\label{eq:r56result}
+\boxed{\quad K_M-C_F\succeq\left(\delta-\frac{37\rho}{5}\right)\I
+\succeq\frac{43\delta}{80}\I,\qquad
+V^\dagger K_MV\preceq U_F.\quad}
+\end{equation}
+If the input mixture, $\delta$, and local matrix entries are rational, the output list, coefficients, and $\rho$ are rational and deterministically computable in time polynomial in the explicit input bit length, $M$, and $2^k$. The algorithm does \emph{not} require $V,\mathcal D,F$ as computational inputs once a certified $\delta$ and the rational mixture have been supplied.
+\end{theorem}
+\begin{proof}
+Write $K^{\mathrm{int}}=\sum_an_aB_a/M$ with $0\preceq K^{\mathrm{int}}\preceq\I$ and $\|K^{\mathrm{int}}-K\|\le\rho$. Since $M\ge16h/\delta$, $\rho\le\delta/16\le1/256$, so $0\le\eta=(32/5)\rho\le1/40<1$. The prescribed equal-weight list has mean $K_M=(1-\eta)K^{\mathrm{int}}$, and hence $0\preceq g_a\preceq\I$.
+For the all-state bound, the operator ordering $K^{\mathrm{int}}\preceq\I$ gives
+\begin{align}\label{eq:r56sound}
+K_M-C_F&=(K-C_F)+(K^{\mathrm{int}}-K)-\eta K^{\mathrm{int}}\\
+&\succeq\bigl(\delta-\rho-\eta\bigr)\I
+=\left(\delta-\frac{37\rho}{5}\right)\I
+\succeq\frac{43\delta}{80}\I.\nonumber
+\end{align}
+For encoded completeness, $V^\dagger K^{\mathrm{int}}V\preceq U_F+\rho\I$ and $U_F\succeq(5/32)\I$, so
+\begin{align}\label{eq:r56complete}
+V^\dagger K_MV
+&\preceq(1-\eta)(U_F+\rho\I)\\
+&\preceq U_F-\eta\frac5{32}\I+(1-\eta)\rho\I
+=U_F-\eta\rho\I\preceq U_F,\nonumber
+\end{align}
+where $\eta(5/32)=\rho$. No condition has been imposed on pairwise commutators or on off-code coherences. The arithmetic and algorithmic complexity follow from the two explicit lemmas.\qedhere
+\end{proof}
+
+\begin{corollary}[Support-sensitive resource ledger]\label{cor:r56resources}
+For fixed $k$, $h\le\sum_{j=0}^k{N\choose j}=O(N^k)$, and the deterministic list has size $O(N^k/\delta)$. If every allowed support lies inside one radius-$r$ ball of a bounded-degree physical interaction graph, with maximal ball cardinality $b_r$, then
+\begin{equation}\label{eq:r56geometry}
+\boxed{\quad h\le N\sum_{j=0}^{k}{b_r\choose j},\quad
+M=O\!\left(\frac{N}{\delta}\right)
+\quad\text{for fixed $r,k,b_r$.}\quad}
+\end{equation}
+These counts apply to specified $T^3$ periodic, solid-torus, or physically realizable twisted seam support graphs when the stated bounded-degree and finite-radius hypotheses hold. A purely topological label does not guarantee those hypotheses.
+\end{corollary}
+\begin{proof}
+Every allowed support is a subset of $[N]$ of size at most $k$, giving the first count. For the second, choose an anchor vertex whose radius-$r$ ball contains the support. There are at most $N$ anchors and at most $\sum_{j=0}^k{b_r\choose j}$ such subsets per anchor. Apply Theorem~\ref{thm:r56compiler}.\qedhere
+\end{proof}
+
+\begin{proposition}[Exact rational input and output complexity boundary]\label{prop:r56uniformity}
+For a rational explicit mixture of $m$ local effects with total binary description length $L$, fixed $k$, and rational $0<\delta\le1/16$, the R56 grouping, quota allocation, and expanded equal-weight list can be computed in deterministic time polynomial in $L+N+M$ and in the bit length of $\delta$. In particular, if $m,N,\delta^{-1}$ are bounded by polynomials in a succinct input length and the $m$ rational local effects are already provided, the compilation itself is uniform polynomial-time. No algorithmic conclusion holds for finding or certifying the \emph{input} positive-margin mixture from an arbitrary QMA verifier.
+\end{proposition}
+\begin{proof}
+For each support $S$, a local matrix has at most $4^k$ real rational components, and sums/products/divisions of $m$ rationals increase bit length by at most a polynomial in the total input bit length. Computing $w_S$ and $B_S$ uses only those local matrices, never $2^N\times2^N$ matrices. Exact integer floors and sorting of $h$ rationals are polynomial-time. Computing and writing $M$ rational $2^k$-dimensional effects costs polynomial time in $M$ and their bit lengths. The coupled all-state inequalities are an \emph{assumed certified input interface}; the algorithm does not solve them.\qedhere
+\end{proof}
+
+\begin{remark}[Exact scope of the four-tool and quantum-PCP handoffs]\label{rem:r56scope}
+Gaussian or Chebyshev filters enter only through a previously certified positive contraction $F$ and its exact coupled constraints. The $T^3$ / solid-torus / M\"obius structures restrict the allowed supports; R56 makes no geometry-changing long-range interaction and preserves every physical support. This is a deterministic finite-list \emph{compiler} conditional on a supplied feasible mixture, not a construction of a QMA-hard constant relative gap. The outstanding exact interface is the uniform, succinct, polynomial-time production of positive-margin local mixtures with fixed $k$ and constant $\delta$ for every QMA verifier; this is not established by R54--R56.
+\end{remark}
+
+\begin{center}\small
+\begin{tabular}{p{.68\linewidth}p{.20\linewidth}}\toprule
+R56 exact local interface & Verdict\\\midrule
+One positive $k$-local effect per distinct original support & CLOSED\\
+Deterministic rational quota allocation; $\rho\le h/M$ & CLOSED\\
+All-state QG-3 and encoded QG-4 with $43\delta/80$ margin & CLOSED\\
+Fixed-$k$ support count $O(N^k)$; bounded-range $O(N)$ & CLOSED\\
+Uniform polynomial-time compilation from an explicit rational mixture & CLOSED\\
+Uniform positive-margin mixture discovery from arbitrary QMA verifiers & NOT CLOSED\\
+General QMA-hard constant-relative-gap Quantum PCP & NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}

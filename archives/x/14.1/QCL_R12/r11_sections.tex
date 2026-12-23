@@ -1,0 +1,123 @@
+\section{R11: attainable passive-load envelope, fabrication tolerances, and thermal improvement}
+\label{sec:r11}
+The SHA-256-verified R10 archive is the sole numerical input authority. This revision does not promote the finite two-energy electronic work response to a calibrated material gain. It closes a sharper finite-matrix load optimization, constructs a nonzero geometric tolerance margin, improves the comparison heat bound when the declared source is confined to the active layer, and executes an independent public electromagnetic-solver benchmark. Real-device optical normalization, full open-cavity loss, process qualification and the physical optimum remain open.
+
+\subsection{Exact independent passive-load optimization}
+At one frequency use the R10 convention $q=K a$, with $a=(1,u)$ and two electrical amplitudes $u\in\mathbb C^2$. Partition
+\[
+ K=\begin{pmatrix} k_0&r\\k&M\end{pmatrix},\quad
+ G(u)=\kappa\operatorname{Im}(k_0+ru),\quad
+ p_j(u)=\operatorname{Im}\{\overline{u_j}(k+Mu)_j\}.
+\]
+Here $r$ is a row, $k$ a column and $\kappa>0$ is the archived R10 conversion factor. The admissible set $p_j\geq0$ permits independent passive electrical loads at this frequency; an actual physical circuit must also satisfy causal, frequency-dependent and spatial electromagnetic constraints. For $P_j$ the $j$th diagonal projector, define
+\[
+ W_j=\frac{P_jM-M^\dagger P_j}{2i},\quad b_j=\frac{P_jk}{2i},\quad
+ \ell=i r^\dagger,\quad g_0=\operatorname{Im}k_0.
+\]
+Thus $p_j=u^\dagger W_j u+2\operatorname{Re}(u^\dagger b_j)$ and $G/\kappa=g_0+\operatorname{Re}(\ell^\dagger u)$.
+\begin{theorem}[Constructive global enclosure for independent passive loads]
+For $\lambda_j\geq0$, let $A=-\sum_j\lambda_j W_j$ and $B=\ell/2+\sum_j\lambda_j b_j$. If $A\succ0$, then every independently passive termination satisfies
+\begin{equation}
+ G\leq \kappa\left(g_0+B^\dagger A^{-1}B\right).
+\label{eq:r11dual}
+\end{equation}
+For any real diagonal load $Z=\operatorname{diag}(z_1,z_2)$ with $Z-M$ invertible, $u=(Z-M)^{-1}k$ is a feasible witness with $p_j=0$, and its $G$ is a lower bound for the global optimum.
+\end{theorem}
+\begin{proof}
+For feasible $u$, add the nonnegative $\sum_j\lambda_jp_j$. Complete the square in $-u^\dagger A u+2\operatorname{Re}(u^\dagger B)$, obtaining $B^\dagger A^{-1}B-(u-A^{-1}B)^\dagger A(u-A^{-1}B)$. For the witness, $k+Mu=Zu$, so each electrical work term is $\operatorname{Im}(z_j|u_j|^2)=0$. This proves the enclosure without assuming strong duality or trusting the numerical optimizer.
+\end{proof}
+The exact rational certificate uses every decimal entry of the archived complex $K$ as a rational number. Floating optimization proposes $\lambda,z$; rational Sylvester minors, exact inversion and exact comparison certify the bounds. The exact gap is $3.183\times10^{-14}$ for 961 energy nodes and $3.762\times10^{-14}$ for 1921 nodes, in equivalent cm$^{-1}$. These gaps are not discretization error bars. They bound only the optimization of the archived finite matrices.
+\begin{table}[H]\centering\small
+\begin{tabular}{rrrrr}\toprule
+Nodes & Fixed leads & Floating both & Independent maximum$^*$ & Joint maximum$^*$\\\midrule
+961&$-4.681054$&65.294611&65.667728362&65.667733441\\
+1921&$-0.902092$&66.773711&67.155520067&67.155526303\\\bottomrule
+\end{tabular}\caption{R11 response envelopes (equivalent cm$^{-1}$). $^*$Rounded enclosed numerical values. None is a calibrated optical material gain.}
+\end{table}
+For the 1921-node matrix, the rational feasible reactances in the generalized drive convention are $z_1=-0.22308915$, $z_2=-0.001194799$. They are not physical impedances in ohms; no physical circuit conversion has been established. For the 961-node matrix the corresponding values are $-0.215538937$ and $-0.006422565$. Complete rational witnesses and dual multipliers are in \texttt{data/r11\_ports.json}.
+
+For jointly passive (not necessarily independently passive) electrical work the constraint is $p_1+p_2\geq0$. Set $A_0=-(M-M^\dagger)/(2i)\succ0$, $b=k/(2i)$ and $c=A_0^{-1}b$. The constraint is the exact ellipsoid $(u-c)^\dagger A_0(u-c)\leq b^\dagger A_0^{-1}b$. Its linear support gives
+\[
+ \sup \frac G\kappa=g_0+\operatorname{Im}(rc)+\sqrt{(b^\dagger A_0^{-1}b)(\ell^\dagger A_0^{-1}\ell)}.
+\]
+Cauchy--Schwarz in the $A_0$ norm proves the upper bound. When the denominator is positive, the extremizer is
+\[c+A_0^{-1}\ell\sqrt{\frac{b^\dagger A_0^{-1}b}{\ell^\dagger A_0^{-1}\ell}}.\] Any $u\ne0$ with total nonnegative work can be realized by some matrix $Z$ with $(Z-Z^\dagger)/(2i)\succeq0$ at this frequency: write $q=k+Mu$, choose $D=(\operatorname{Im}u^\dagger q/\|u\|^4)uu^\dagger$, and set $v=q-iDu$. Since $u^\dagger v$ is real, the Hermitian matrix
+\[
+ H=\frac{vu^\dagger+uv^\dagger}{\|u\|^2}-\frac{u^\dagger v}{\|u\|^4}uu^\dagger
+\]
+satisfies $Hu=v$; $Z=H+iD$ maps $u$ to $q$. For $u=0$ the ellipsoid bound is still valid, and for these numerical instances its maximizer is nonzero. This construction does not impose reciprocity or a passive causal realization over a band. Exact square-root intervals obtained using integer square roots are archived.
+
+\subsection{Uniform perturbation and physical coupling gate}
+\begin{theorem}[Passive-load Schur complement and error bound]
+Suppose $-\operatorname{Im}_{H}M\succeq mI$ with $m>0$, where $\operatorname{Im}_{H}M=(M-M^\dagger)/(2i)$, and $\operatorname{Im}_{H}Z\succeq0$. Then $Z-M$ is invertible, $\|(Z-M)^{-1}\|\leq1/m$, and the terminated optical response is $k_0+r(Z-M)^{-1}k$. If each block of $K$ is perturbed in norm by at most $\delta<m$, with the load held fixed, and $\|r\|,\|k\|\leq B_0$, then the response difference is bounded by
+\begin{equation}
+ \delta\left(1+\frac{2B_0+\delta}{m-\delta}+\frac{B_0^2}{m(m-\delta)}\right).
+\end{equation}
+\end{theorem}
+\begin{proof}
+For any vector $x$, the imaginary part of $x^\dagger(Z-M)x$ is at least $m\|x\|^2$. Cauchy--Schwarz gives the inverse norm bound. The perturbed block has the same bound with $m-\delta$. Apply the resolvent identity $R'-R=R'\Delta M R$ to $\Delta r R'(k+\Delta k)+rR'\Delta k+r(R'-R)k$, and add $\Delta k_0$. The triangle inequality yields the result.
+\end{proof}
+Exact rational checks give $m=0.65$ and $B_0=3.2$ as common valid conservative choices for both R10 matrices. After multiplication by $\kappa$, errors $\delta=0.001,0.005,0.01,0.02$ allow uniform equivalent response errors of 0.920601, 4.631550, 9.335469 and 18.967301 cm$^{-1}$ respectively. These are sensitivity budgets, not measured or certified continuum errors. Even a small error in the electronic matrix can have a substantial optical consequence.
+
+A physical finite-dimensional field projection needs an independently derived drive map $a_o=C E$ and a power normalization in watts. If its passive electromagnetic loss form is $L(E)$, the terminated electronic work form is bounded by the certified scalar response only when the same normalization and field map are used. In that event strict $L(E)>\gamma G_{\max}|CE|^2$ for every nonzero field in the model excludes a real-frequency source-free mode ($\gamma$ is the physical conversion to watts). This follows by the Poynting identity and passivity of the electrical termination. Failure of that exclusion inequality is not an existence proof: the full complex Maxwell dispersion, radiation boundary, mode competition and nonlinear saturation must also be solved. Neither $C$ nor $\gamma$ is identified by the R10 scalar threshold. Thus subtraction of the R10 scalar loss numbers from the R11 generalized response is not a lasing test.
+
+\subsection{Review-mask tolerance and independent production gates}
+R10's nominal 0.5-$\mu$m metal setback is smaller than a newly allocated simultaneous overlay/edge budget of $0.5+2(0.1)=0.7\,\mu$m. This is an engineering tolerance allocation, not measured foundry capability. R11 preserves the R10 epitaxy and GDS, and adds a six-cell review variant with side and axial metal setbacks of $1\,\mu$m, a $2\,\mu$m mid-IR side aperture inset and $5\,\mu$m axial aperture inset. The mid-IR fanout begins $2.5\,\mu$m inward from the ridge side and is intended to overlap metal on an independently qualified insulating surface. For any independent position errors of the declared sizes the metal-to-ridge planar margin is $0.3\,\mu$m or larger. The metal covers the mid-IR opening by at least $0.3\,\mu$m laterally; the nominal fanout-to-metal lateral overlap is $1.5\,\mu$m. These are rectangle inequalities, not 3D sidewall insulation proofs. Optical effects of the narrower and shorter metal must be recomputed; R10 optical thresholds are not automatically transferable.
+\begin{table}[H]\centering\small
+\begin{tabular}{lrr}\toprule
+Review cell (width $\times$ length in $\mu$m)& Minimum contact area ($\mu$m$^2$)& Model current guard (A)\\\midrule
+THz $14\times250$&2924.04&0.116962\\
+THz $14\times500$&5874.04&0.234962\\
+THz $30\times500$&13838.84&0.553554\\
+THz $50\times1000$&47694.84&1.907794\\
+THz $9\times500$&3385.04&0.135402\\
+Mid-IR $12\times3000$&23320.44&0.932818\\\bottomrule
+\end{tabular}\caption{Exact planar contact-area lower bounds. Current guard is $J_{\rm local}A_{\min}/1.25$ with the R10 assumed crowding factor, not a qualified drive rating.}
+\end{table}
+The six new cells are decoded from binary GDS and compared to a separate rectangle table. The geometry does not establish contact resistivity, sidewall leakage, 3D carrier alignment, or growth yield. For reliability, independence of devices on a wafer must not be inferred from a sample count. If a random representative device is sampled independently from each representative lot, and all tests are mission-duration tests, then for a bad design with marginal success probability at most $p_*$ the probability of $m$ independent successes is at most $p_*^m$. The union bound across six choices is $6p_*^m$. At $p_*=0.99$ and risk 0.05, exact integer-power comparison gives 477 independent tests per candidate (477 independent lots if independence can be asserted only between lots). Many correlated devices in one lot cannot substitute for that guarantee. No yield or lifetime data are generated here.
+
+\subsection{Improved source-localized repetitive heat comparison}
+Use R10's constant-property two-layer conduction domain, one-sided fixed bath, insulated free surfaces and nonnegative interfacial areal resistance $r_b$. In this refinement the heat source is confined to the active layer, with $Q/C\leq Mp(t)$ there; the receiver has no independent heat source. Let the receiver coordinate $y$ increase from its top to its bath at $H$. Define the weight
+\[
+ \phi_a=1,\qquad \phi_s(y)=\frac{H-y}{H+k_s r_b}.
+\]
+\begin{theorem}[Weighted comparison for localized pulse heating]
+With the stated heat source and boundary conditions, the maximum temperature for a zero initial rise satisfies
+\begin{equation}
+ T\leq T_s+M\tau+\frac{\tau}{P}U_*,\quad
+ U_*=M\left[\frac{C_at^2}{2k_a}+r_bC_at+\frac{C_atH}{k_s}
+ +\frac{C_sH^3}{3k_s(H+k_s r_b)}\right].
+\label{eq:r11pulse}
+\end{equation}
+The same supersolution bound applies to the ridge-only geometry over the declared receiver with insulated exposed top.
+\end{theorem}
+\begin{proof}
+The weight is nonnegative, at most one, harmonic within each layer, and zero at the bath. At the active/receiver interface, the boundary inequalities for a supersolution are $k_a\partial_\nu\phi_a+h(\phi_a-\phi_s)\geq0$ and $k_s\partial_\nu\phi_s+h(\phi_s-\phi_a)\geq0$, where $h=1/r_b$ for positive $r_b$. The first holds because $\phi_a$ is constant, and the second is equality by the chosen receiver slope. For $r_b=0$ continuity and the positive jump in downward heat flux give the equivalent weak supersolution. At the uncovered receiver top the outward derivative is nonnegative. Positivity and comparison for the homogeneous heat semigroup $S$ give $S(s)\phi\leq\phi$ and $S(s+h)\phi\leq S(s)\phi$. Since the actual heat-rate source is bounded by $M p(t)\phi$, repeat the R10 monotone-kernel pulse-tail proof with this weight. The most recent pulse contributes at most $M\tau$; earlier pulses contribute at most $(\tau/P)M\int_0^\infty S(s)\phi\,ds$. Bound this last integral with the stationary two-layer column solving the source $MC\phi$. Integrating active flux and interface resistance gives the first two terms; receiver flux from the active gives the third; receiver heating integrates $\int_0^H (H-y)C_s M\phi_s(y)\,dy/k_s$, giving the fourth. Its restriction is a supersolution at the uncovered insulated top. This establishes Eq.~\eqref{eq:r11pulse} throughout the declared geometry.
+\end{proof}
+The last term replaces R10's $C_sH^2/(2k_s)$ by a strictly smaller weighted value. Actual heat deposition in metal, contacts, receiver, or other layers invalidates the source-localization assumption unless it is bounded separately. For a fixed 100-ns pulse and fixed local current ceiling, the maximum duty allowed by this affine sufficient screen is exactly $d_{\max}=\min\{1,(T_{\rm lim}-T_s-M\tau)/U_*\}$ if the numerator is nonnegative. If negative there is no feasible positive duty. For relative property boxes we use lower $k_a,k_s,C_a$ and upper $C_s$, independently bound the positive $r_b$ term above and use its lower value in the denominator. Dimensions and voltage are fixed. This conservative enclosure does not assume these boxes are the real material errors.
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}\toprule
+Material&Property box&Peak bound (K)&Max pulse at 1 ms (ns)&Max repetition at 100 ns (Hz)\\\midrule
+THz&0\%&118.192&177.220&6212.53\\
+THz&10\%&124.068&155.094&4209.28\\
+THz&20\%&131.781&133.259&2668.62\\
+Mid-IR&0\%&328.617&233.136&6502.80\\
+Mid-IR&10\%&337.586&199.725&4581.82\\
+Mid-IR&20\%&349.647&167.455&3112.02\\\bottomrule
+\end{tabular}\caption{Exact rational weighted thermal screen with declared constant properties, one-sided bath, localized source and 150/400-K limits. Peak column uses 100 ns and 1 ms. The repetition maximum optimizes the sufficient inequality, not the physical device.}
+\end{table}
+For a single-net-photon-per-stage cycle, $P_o\leq N(E_\gamma/e)I$ before optical losses. This is a cycle-specific photon count, not a universal statement about arbitrary multitransition transport. For the primary THz and mid-IR cells and nominal property bounds, the resulting average pulse-train ceilings at their respective optimized comparison duties and new current guards are 0.322486 and 8.871420 mW. At the compliance voltages 20 and 35 V, the corresponding ideal chip energy-conversion ceilings are 22.190625\% and 41.785724\%; lower actual voltage, other transitions, internal photon yield and output loss change these quantities. These ceilings are not a prediction of output, nor a universal upper bound for all QCL architectures. No physical lasing branch has been established for the revised masks.
+
+\subsection{External Meep execution and reproducibility}
+A public generic lossless dielectric slab test (index 2, thickness 0.37 vacuum wavelengths, normal incidence) was executed on GitHub standard Ubuntu 24.04 runners, without publishing the unpublished QCL geometry. The first attempt failed because the Ubuntu package \texttt{python3-meep} was unavailable. The second installed conda-forge Meep 1.36.0 and executed all four 3D simulations, but failed flux/reflection checks: without explicit zero Bloch vector the lateral boundaries were metallic, not periodic. The third set \texttt{k\_point=Vector3()} explicitly and pinned Meep 1.36.0. This distinction follows the Meep user-interface documentation. The exact analytical reflectance follows from two-interface transfer amplitudes, $R=|r_{01}(1-e^{4\pi indf})/(1-r_{01}^2e^{4\pi indf})|^2$ in units $c=1$, with $r_{01}=(1-n)/(1+n)$. It is 0.3590903224.
+\begin{table}[H]\centering\small
+\begin{tabular}{rrrrr}\toprule
+Resolution&Reflectance&Transmittance&$|R+T-1|$&$|R-R_{\rm exact}|$\\\midrule
+20&0.352463404&0.647565130&$2.8534\times10^{-5}$&0.006626918\\
+32&0.348929204&0.651074983&$4.1868\times10^{-6}$&0.010161118\\\bottomrule
+\end{tabular}\caption{Retrieved success-run data, not local simulated data. The final test meets its declared 0.02 energy and 0.03 reflectance thresholds. Reflectance error is not monotone and no continuum error certification follows.}
+\end{table}
+Successful run 48951386807, commit \texttt{ac7e9a00a633817553af8eb6ddaf9c0c13005c68}, artifact 16607123140. Both failed-run artifacts and the successful artifact are stored in their original ZIP form with SHA-256 and extracted source, solver logs and package versions where available; the three YAML files are exact Git blob matches. Full runner setup logs are not duplicated locally; first-failure excerpt and run identifiers are preserved. The public workflow specifies 90-day retention and the local, unexecuted private QCL workflow now requests 400 days; actual repository-wide settings were not changed. No private runner was used because free entitlement was not verified. This successful generic benchmark tests full-vector Maxwell numerical infrastructure in a translationally invariant slab. It does not compute a finite open-sided QCL ridge, facet loss, gain, or thermal feedback. See \href{https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/48951386807}{public run} and \href{https://meep.readthedocs.io/en/stable/Python_User_Interface/}{Meep user interface}.
+
+\subsection{R11 final evidence ledger}
+The independent verifier accepts both exact passive-load certificates, six mask cells and 64 rectangles, six exact pulse schedules, twelve response error budgets and three remote artifact hashes. Closed within the stated domains: passive diagonal and joint work envelopes, Schur perturbation bound, planar tolerance inequalities, source-localized heat comparison, and independent-lot sampling criterion. Passed: generic Meep slab benchmark, not full-device Maxwell. Production gates remain HOLD for real process qualification, 3D electromagnetic field/contact normalization, full in-plane many-body transport, coupled nonlinear optical and thermal behavior, manufacturing yield and lifetime, and physical global optimization. No actual fabrication, measurement, or 100\% physical WPE is claimed.

@@ -1,0 +1,212 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,amsthm,mathtools,booktabs,microtype,hyperref}
+\hypersetup{hidelinks}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newcommand{\I}{\mathbb I}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\D}{\mathcal D}
+\title{Register Consistency for Streaming Quantum PCP:\\ A Dimension-Free Energy Transfer and the Qubit-Locality Boundary}
+\author{Han Jae Jun\\Chungnam National University}
+\date{27 November 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+We test the remaining locality-reduction step in the frozen R62 four-geometry program and its 25--26 November joint addenda. For an arbitrary explicitly described list of quantum effects, independent witness registers coupled by full-register swap tests on a regular graph obey a dimension-independent, all-state energy-transfer inequality. In particular a source lower bound $b$ yields a normalized energy lower bound $\gamma b^2/16$, where $\gamma$ is the graph's normalized Laplacian gap. This needs no common eigenbasis and no assumption of product states in the soundness proof. A second explicit construction lowers the qubit locality of products of commuting rejection projections at a factor $1/L$ in energy density, with $L$ the maximum product length. We identify the exact failure of replacing whole-register swaps by individual swaps and derive the optimal simultaneous classical-record error for two overlapping qubit swaps. These establish a concrete alternative route and its precise unresolved interface, not an unconditional solution of quantum PCP: the full-register swaps and streaming effects still require a uniform qubit-local constant-energy-density implementation. The previous 292-page authority is retained unchanged.
+\end{abstract}
+\section{The remaining interface and the input model}
+The R62 authority, Definition 40.1, and the 26 November exact-transfer addendum~\cite{r62,exact} establish a conditional uniform fixed-qubit-locality reduction when an amplified effect has the explicitly supplied selector-local representation. That representation is not known to exist for arbitrary QMA inputs. We do not assume it here. Instead start with any finite-dimensional quantum system $\mathcal H=(\mathbb C^2)^{\otimes n}$ and positive contractions
+\begin{equation}\label{eq:source}
+ F=\frac1m\sum_{i=1}^{m} A_i,\qquad 0\preceq A_i\preceq\I,\qquad m\ge2.
+\end{equation}
+All source terms may be noncommuting. For complexity statements the list is explicitly supplied in a polynomial-size representation, not as exponentially large matrices. One important application is the deterministic streaming quantum PCP of Bergamaschi, Metger, Vidick and Zhang~\cite{stream}, Definition 1.9 and Theorem 1.4: the amplified terms are complements of products of constant-qubit-local projections (on disjoint factor registers), the list has polynomial length, and a constant promise separation is available with negligible YES energy. We use that published theorem only for its stated source promise and representation, not as a locality-reduction theorem. Its factorized terms are not themselves constant-qubit-local. Uniformly weighted lists are considered here; if weights are rational, a polynomial-size approximation by rounding or repetition is possible to any fixed additive accuracy, as in R55--R58. No preservation of a negligible YES error under a merely constant-accuracy rounding is claimed. Our operator theorems apply directly to the supplied unweighted list, and the weighted variant uses weighted vertices and pair tests as described below.
+
+\section{A dimension-free register consistency estimate}
+For a connected $d$-regular undirected graph $G$ on $[m]$, let $P_G$ be its normalized adjacency matrix, $\gamma=\lambda_2(\I-P_G)>0$, and let $E$ be its edge set. Each vertex holds a copy of $\mathcal H$. A physical state $\rho$ on $\mathcal H^{\otimes m}$ may have arbitrary correlations or entanglement. Put $\rho_i=\Tr_{[m]\setminus i}\rho$, $\bar\rho=m^{-1}\sum_i\rho_i$, and define effects
+\begin{equation}\label{eq:checks}
+ U=\frac1m\sum_i A_i^{(i)},\qquad B=\frac1{|E|}\sum_{\{i,j\}\in E} B_{ij},\qquad
+ B_{ij}=\frac{\I-S_{ij}}2,
+\end{equation}
+where $S_{ij}$ exchanges the entire registers. Let $u=\Tr\rho U$, $e=\Tr\rho B$, and $f=\Tr F\bar\rho$.
+\begin{lemma}[An edge estimate]\label{lem:edge}
+For every edge and arbitrary $\rho$,
+\begin{equation}\label{eq:edge}
+ \|\sqrt{\rho_i}-\sqrt{\rho_j}\|_2^2\le8e_{ij}(1-e_{ij})\le8e_{ij},
+ \qquad e_{ij}=\Tr\rho B_{ij}.
+\end{equation}
+The norm $\|\cdot\|_2$ here and below is the Hilbert--Schmidt norm.
+\end{lemma}
+\begin{proof}
+Purify $\rho$ to a unit vector $|\Psi\rangle$. Its overlap with $(S_{ij}\otimes\I)|\Psi\rangle$ is $\Tr\rho S_{ij}=1-2e_{ij}$. These two vectors purify $\rho_i$ and $\rho_j$ on the same selected subsystem. Writing their coefficient matrices as $M,N$, with $MM^\dagger=\rho_i$, $NN^\dagger=\rho_j$, polar decomposition and trace-norm duality give
+\[
+ |\Tr M^\dagger N|\le\|\sqrt{\rho_i}\sqrt{\rho_j}\|_1.
+\]
+Indeed $M=\sqrt{\rho_i}V$, $N=\sqrt{\rho_j}W$ with partial isometries, and the remaining factor $WV^\dagger$ is a contraction. For arbitrary density matrices $C,D$, Schatten H\"older applied to $C^{1/4}(C^{1/4}D^{1/4})D^{1/4}$ gives
+\[
+ \|\sqrt C\sqrt D\|_1^2\le\|C^{1/4}D^{1/4}\|_2^2
+ =\Tr\sqrt C\sqrt D,
+\]
+since the Schatten $4$-norms of $C^{1/4}$ and $D^{1/4}$ equal one. Consequently $\Tr\sqrt{\rho_i}\sqrt{\rho_j}\ge(1-2e_{ij})^2$. Expanding the Hilbert--Schmidt square proves the assertion, including singular reduced states.
+\end{proof}
+\begin{theorem}[All-state marginal consistency and linear energy transfer]\label{thm:consistency}
+The map $\D:\rho\mapsto\bar\rho$ is CPTP, and
+\begin{equation}\label{eq:nonlinear}
+ f\le u+\sqrt{8e/\gamma}.
+\end{equation}
+In particular, for every $\tau>0$,
+\begin{equation}\label{eq:linear}
+ U+\frac{2}{\gamma\tau} B\succeq \D^*(F)-\tau\I.
+\end{equation}
+\end{theorem}
+\begin{proof}
+The partial traces, their average, and therefore $\D$ are CPTP. Set $x_i=\sqrt{\rho_i}$ in Hilbert--Schmidt space and $\bar x=m^{-1}\sum_i x_i$. The graph Poincar\'e inequality applied to each real coordinate gives
+\[
+ \frac1m\sum_i\|x_i-\bar x\|_2^2
+ \le \frac{1}{2\gamma|E|}\sum_{\{i,j\}\in E}\|x_i-x_j\|_2^2.
+\]
+This follows by applying $\I-P_G\succeq\gamma(\I-J/m)$ to the mean-zero coordinate vector, with $J$ the all-ones matrix; $md=2|E|$ fixes the factor. The pairwise mean square is twice the variance. Lemma~\ref{lem:edge} therefore implies
+\[
+ \frac1{m^2}\sum_{i,j}\|x_i-x_j\|_2^2\le8e/\gamma.
+\]
+Because $\|x_i\|_2=1$,
+\[
+ \|\rho_i-\rho_j\|_1
+ =\|x_i(x_i-x_j)+(x_i-x_j)x_j\|_1\le2\|x_i-x_j\|_2.
+\]
+The identity is valid without commutation. For a traceless Hermitian difference and a positive contraction $A_i$, the absolute expectation difference is at most half its trace norm. Hence
+\begin{align*}
+ f-u&=\frac1{m^2}\sum_{i,j}\Tr A_i(\rho_j-\rho_i)\\
+ &\le\frac1{2m^2}\sum_{i,j}\|\rho_i-\rho_j\|_1\le\sqrt{8e/\gamma}.
+\end{align*}
+Finally $\sqrt{8e/\gamma}\le\tau+2e/(\gamma\tau)$, by completing the scalar square. Since the resulting linear expectation inequality holds for every physical density matrix, it is equivalent to~\eqref{eq:linear}.
+\end{proof}
+\begin{corollary}[A constant normalized register-level promise]\label{cor:gap}
+Let $K_{\rm reg}=(U+B)/2$. If $\lambda_{\min}(F)\le a$, then $\lambda_{\min}(K_{\rm reg})\le a/2$. If $F\succeq b\I$, $0<b\le1$, then
+\begin{equation}\label{eq:reggap}
+ K_{\rm reg}\succeq\frac{\gamma b^2}{16}\I.
+\end{equation}
+\end{corollary}
+\begin{proof}
+For YES use the product witness $|\psi\rangle^{\otimes m}$ with source expectation at most $a$. Every swap fixes this state, so $e=0,u\le a$. In NO,~\eqref{eq:nonlinear} gives $b\le u+\sqrt{8e/\gamma}$. If $u\ge b$, then $(u+e)/2\ge b/2\ge\gamma b^2/16$, because $\gamma\le2$. If $u\le b$, then $e\ge\gamma(b-u)^2/8$, and
+\[
+ u+\gamma(b-u)^2/8-\gamma b^2/8
+ =u[1-\gamma(2b-u)/8]\ge0.
+\]
+This proves the asserted bound for every state.
+\end{proof}
+For explicit polynomial-size lists use, for example, the complete graph: $d=m-1$ and $\gamma=m/(m-1)\ge1$. Repeating each vertex term $d$ times and each edge term twice gives $2md$ equal-weight positive contractions and exactly $K_{\rm reg}$. All register sizes and term counts are polynomial in the source description. For constant-degree expanding graphs the same construction uses $O(m)$ terms. The terms act on one or two \emph{registers}, not one or two qubits. A swap has a succinct circuit of $n$ disjoint two-qubit swaps, but its positive rejection projector acts on $2n$ qubits. The witness construction is not a linear cloning isometry; the proof uses only existence of an accepting witness, the sufficient completeness requirement for ordinary PCP hardness. In particular it does not satisfy the stronger R43 exact recovery contract by fiat.
+
+For a weighted source $F=\sum_i p_i A_i$ with positive rational weights summing to one, a complete pair distribution $p_i p_j$ provides a direct version. Define $u=\sum_i p_i\Tr A_i\rho_i$, $e=\sum_{ij}p_i p_j\Tr\rho B_{ij}$ with $B_{ii}=0$, and $\bar\rho=\sum_i p_i\rho_i$. Purifying and using the trace distance between a vector and its swapped vector gives $\frac12\|\rho_i-\rho_j\|_1\le2\sqrt{e_{ij}}$, by contractivity. Averaging yields $f\le u+2\sqrt e$, and $K=(U+B)/2\succeq b^2\I/8$ in NO by the preceding scalar argument. YES remains $\le a/2$. This is an exact weighted statement; representing rational weights by an equal-weight list to fixed error changes the promise by that error. A strictly positive constant gap is enough for such rounding.
+
+\section{Direct qubit-local reduction of streaming OR tests}
+A different candidate does not require separate witness copies. Assume each $A_j$ is a streaming rejection projection
+\begin{equation}\label{eq:or}
+ R_j=\I-\prod_{\ell=1}^{L}(\I-P_{j\ell}),\qquad
+ S_j'=\sum_{\ell=1}^{L}P_{j\ell},
+\end{equation}
+where $P_{j\ell}$ are at most $k$-local orthogonal projections commuting within a fixed $j$. There is no inter-context commutation assumption. Pad shorter lists by zero projections. Introduce one flag bit $t_j$ per context and set
+\begin{equation}\label{eq:gadget}
+ g_{j\ell}=|0\rangle\langle0|_{t_j}\otimes P_{j\ell}
+       +\frac1L|1\rangle\langle1|_{t_j}\otimes\I,
+ \qquad K_{\rm clip}=\frac1{mL}\sum_{j,\ell}g_{j\ell}.
+\end{equation}
+\begin{theorem}[Explicit flagged clipping, including all flag states]\label{thm:clip}
+The $mL$ terms are positive contractions of locality at most $k+1$. For $F=m^{-1}\sum_jR_j$,
+\begin{equation}\label{eq:clip}
+ K_{\rm clip}\succeq (F/L)\otimes\I_{\rm flags},\qquad
+ \lambda_{\min}(K_{\rm clip})\le\lambda_{\min}(F).
+\end{equation}
+For $m=1$, minimization over the single flag yields the exact ground energy of $R_1/L$. In particular the coefficient $1/L$ is attained on a nonzero violation eigenspace, and cannot be enlarged in the full-state comparison for this construction if a single-violation pattern is realizable.
+\end{theorem}
+\begin{proof}
+Simultaneous spectral decomposition within each context gives $R_j\preceq S_j'\preceq L R_j$. The unnormalized sum of its $L$ terms is $|0\rangle\langle0|\otimes S_j'+|1\rangle\langle1|\otimes\I\succeq R_j\otimes\I$. Sum these inequalities, without multiplying noncommuting contexts. This proves the entire-space lower bound. All-zero flags and a source ground state give the upper bound by $S_j'\preceq LR_j$. For one context each joint eigenvector with $v$ violations has optimal flag energy $\min(v,1)/L$; for $v=1$ the claimed coefficient is attained. Rational input projectors give rational output matrices directly. Algebraic or computably approximable projectors can be rationally repaired under the known positive-contraction error budget.
+\end{proof}
+This explicit candidate returns to fixed qubit locality, but NO energy $b/L$ rather than a constant. In the streaming regime $L$ may grow polynomially. It therefore does not combine the two desired properties. Increasing a coefficient without counting its contribution to the normalized list would be an invalid repair.
+
+\section{The remaining swap localization interface}
+\subsection{A physical-coordinate replacement changes completeness}
+For a pair of $n$-qubit registers, write $S_{ij}=\prod_{q=1}^n S_{ij,q}$, the product of pairwise commuting coordinate swaps. Their eigenvalues are $\pm1$. The whole-register rejection effect is the parity projector
+\begin{equation}\label{eq:parity}
+ B_{ij}=\frac{\I-\prod_q S_{ij,q}}2.
+\end{equation}
+It is not the mean of the coordinate rejections $(\I-S_{ij,q})/2$. For any pure register state $|\psi\rangle$, the two-copy state $|\psi\rangle^{\otimes2}$ has zero energy for $B_{ij}$, whereas
+\begin{equation}\label{eq:purity}
+ \langle\psi|^{\otimes2}\frac{\I-S_{ij,q}}2|\psi\rangle^{\otimes2}
+ =\frac{1-\Tr(\rho_q^2)}2.
+\end{equation}
+This follows by tracing the swap identity $\Tr[S(X\otimes Y)]=\Tr(XY)$ on the selected pair. When $n$ is even and $\psi$ is a product of Bell pairs inside each register, every $\rho_q=\I/2$ and the mean local rejection is $1/4$. The new penalty in the half-weighted register Hamiltonian would be $1/8$ on these honest copy witnesses. This is a specific failure of that replacement, not a statement about all possible witness encodings.
+
+\begin{theorem}[Sharp direct parity approximation bound]\label{thm:parity}
+For the two-register effect $B_{ij}$ in~\eqref{eq:parity}, the operator-norm distance from all normalized sums of positive contractions on fewer than $n$ physical qubits per term is exactly $1/2$. The same lower bound applies to any Hermitian operator that is a sum of such local terms, without positivity or normalization.
+\end{theorem}
+\begin{proof}
+For each coordinate pair select a unit symmetric vector $|s\rangle$ and unit antisymmetric vector $|a\rangle$, for example $|00\rangle$ and $(|01\rangle-|10\rangle)/\sqrt2$. Form the uniform mixtures $\sigma_+$ and $\sigma_-$ of their tensor-product strings with even and odd numbers of antisymmetric factors. The effect $B_{ij}$ has expectation zero on $\sigma_+$ and one on $\sigma_-$. A support touching fewer than $n$ physical qubits misses at least one entire coordinate pair. The two distributions of the signs on the remaining coordinate pairs are identical: each sign assignment has exactly the same number of even and odd completions. Partial traces within any touched pair preserve this equality. Thus the two density matrices have identical restrictions to every allowed support. Every sum $C$ of these local terms has the same expectation on $\sigma_+$ and $\sigma_-$. If $\|C-B_{ij}\|\le\eta$, these two expectations differ by at most $2\eta$ from the difference of the target expectations, implying $1\le2\eta$. The positive contraction $\I/2$ attains the claimed error, using an identity term of empty support. This proof concerns the given data registers, with no encoded auxiliary system. It does not prohibit a general encoded compiler.
+\end{proof}
+
+\subsection{Coherent classical recording of overlapping swap contexts}
+The preceding exact-transfer paper can use a common classical register to control quantum tests. It is therefore natural to try recording the signs of the local swaps and applying a classical parity verifier to the records. An exact common classical record of noncommuting projections, however, is not a free operation. We give the precise error for the simplest overlapping case. A joint record of two projections $P,Q$ consists of an isometry $V$ and commuting flag projections $C,D$ such that $V^\dagger C V$ and $V^\dagger D V$ approximate $P,Q$. Equivalently one has four positive effects $G_{ab}$ summing to $\I$, with $a,b\in\{-1,+1\}$, whose marginals are the two approximants. One implication uses the four flag-sector projections; conversely $V|\psi\rangle=\sum_{a,b}|a,b\rangle\otimes\sqrt{G_{ab}}|\psi\rangle$ is an isometry. This equivalence does not assume a measurement or discard of the original state, and allows any ancillary dimension.
+\begin{lemma}[Two qubit projection records]\label{lem:records}
+Let $P=(\I+\boldsymbol n\cdot\boldsymbol\sigma)/2$, $Q=(\I+\boldsymbol m\cdot\boldsymbol\sigma)/2$ be rank-one projections on a two-dimensional space, with unit real Bloch vectors $\boldsymbol n,\boldsymbol m$. Write $c=\|\boldsymbol n+\boldsymbol m\|/2$ and $s=\|\boldsymbol n-\boldsymbol m\|/2$. The minimum possible value of
+\[
+ \max\{\|V^\dagger C V-P\|,\|V^\dagger D V-Q\|\}
+\]
+over common commuting records is
+\begin{equation}\label{eq:recorderr}
+ \eta_* =\frac{c+s-1}{2\sqrt2}.
+\end{equation}
+\end{lemma}
+\begin{proof}
+If $c=0$ or $s=0$ the targets are commuting and the formula is zero. Otherwise $\boldsymbol u=(\boldsymbol n+\boldsymbol m)/(2c)$ and $\boldsymbol v=(\boldsymbol n-\boldsymbol m)/(2s)$ are orthonormal. Write the binary observable marginals of the four-outcome POVM as $A'=\alpha\I+\boldsymbol a\cdot\boldsymbol\sigma$ and $B'=\beta\I+\boldsymbol b\cdot\boldsymbol\sigma$, so $A'=\sum a_0G_{a_0b_0}$ and $B'=\sum b_0G_{a_0b_0}$. Error at most $\eta$ implies $\|\boldsymbol a-\boldsymbol n\|,\|\boldsymbol b-\boldsymbol m\|\le2\eta$, because the operator norm of $x\I+\boldsymbol w\cdot\boldsymbol\sigma$ equals $|x|+\|\boldsymbol w\|$.
+Since $A'+B'=2(G_{++}-G_{--})$, $A'-B'=2(G_{+-}-G_{-+})$ and all $G$ are positive, testing the former with $\boldsymbol u\cdot\boldsymbol\sigma$ and the latter with $\boldsymbol v\cdot\boldsymbol\sigma$ gives
+\[
+ \boldsymbol u\cdot(\boldsymbol a+\boldsymbol b)+\boldsymbol v\cdot(\boldsymbol a-\boldsymbol b)\le2.
+\]
+Indeed each signed trace is bounded above by the trace of the sum of the corresponding two $G$'s, and $\Tr\I=2$. The corresponding target linear functional is $2(c+s)$. Its change is at most $4\sqrt2\eta$ by Cauchy--Schwarz and the orthonormality of $\boldsymbol u,\boldsymbol v$. This proves the lower bound.
+For attainment let $d_0=(c+s-1)/2$, $p=c-d_0$, $q=s-d_0$. These numbers are nonnegative and sum to one. With probability $p$ measure $\boldsymbol u\cdot\boldsymbol\sigma$ and report its sign in both flags; with probability $q$ measure $\boldsymbol v\cdot\boldsymbol\sigma$ and report opposite signs. The associated POVM is positive and has observable Bloch vectors $p\boldsymbol u+q\boldsymbol v$ and $p\boldsymbol u-q\boldsymbol v$. Each effect differs from its target by exactly $d_0/\sqrt2$. The isometry above realizes this POVM coherently, proving equality.
+\end{proof}
+\begin{corollary}[Optimal error for overlapping swaps]\label{cor:overlap}
+On three qubits let $P=(\I-S_{12})/2$ and $Q=(\I-S_{23})/2$. The optimal common-record error, in operator norm on the entire three-qubit Hilbert space, is
+\begin{equation}\label{eq:swaperr}
+ \boxed{\eta_* = \frac{\sqrt3-1}{4\sqrt2}>\frac1{64}.}
+\end{equation}
+\end{corollary}
+\begin{proof}
+Both projections preserve total excitation number. On the one-excitation space, their ranges are respectively the lines spanned by $(|100\rangle-|010\rangle)/\sqrt2$ and $(|010\rangle-|001\rangle)/\sqrt2$. The inner product is $-1/2$. The two-dimensional span reduces both projections and their orthogonal complement has both zero. In that span the squared overlap is $1/4$, giving Bloch dot product $2(1/4)-1=-1/2$ and hence $c=1/2$, $s=\sqrt3/2$. Compression of any common POVM to this span is a POVM with no larger norm error; Lemma~\ref{lem:records} proves the lower bound. The two-excitation subspace is unitarily equivalent by bitwise complementation. On each of these two-dimensional spans use the attaining POVM of the lemma, and on the common zero spaces report the zero-projection outcomes. Their direct sum attains the same norm error on the entire space. The strict comparison with $1/64$ follows from $\sqrt3>3/2$ and $\sqrt2<2$.
+\end{proof}
+The error in~\eqref{eq:swaperr} concerns a specific proposed interface: simultaneous scalar flags for both overlapping swaps. It is not a lower bound on the optimal error of every possible local encoding of the total register Hamiltonian. Context-dependent quantum certificates, rather than a shared classical record, might evade it. In a matching, all swaps commute and each local sign has an explicit common basis; the shared-record step is then easy, but the matching does not give connected consistency for arbitrarily many vertices. Nor does a matching basis automatically diagonalize the source tests.
+
+\section{Independent finite checks}
+The script \texttt{verify\_register\_consistency.py} tests 1,500 exact rational expectation inequalities on complex integer-amplitude vectors, 5 source PSD certificates, 5 full-register PSD certificates and 5 linear decoder PSD certificates on complete and cycle graphs with up to six two-dimensional registers. For the two-register example $F=(2\I+X+Z)/4$, the source minimum is $(2-\sqrt2)/4$; the computed register minimum is approximately $0.0495155660$. The exact rational lower bound certified for this case uses $b=1/8,\gamma=2$ and is $1/512$. The script also tests four flag sectors of two noncommuting OR contexts, 77 exact single-context clipping cases, 56 parity marginals and two coordinate-swap Bell-state penalties. The two-dimensional overlapping-swap POVM has four exactly positive effects and its two error matrices square to $\eta_*^2\I$ in symbolic arithmetic. The optimal error is approximately $0.1294095226$. PSD checks use exact Schur elimination; numeric eigenvalues are illustrative only. These finite checks neither assume nor certify the unknown general fixed-qubit-local constant-gap compiler.
+
+\section{Four-geometry accounting and the stopping point}
+The Gaussian component supplies the earlier global spectral filter or can smooth the register graph by its heat kernel. For the genuine nearest-neighbor cubic torus $T_L^3$ ($L\ge3$), the graph Fourier eigenvalues of the normalized Laplacian are
+\[
+ 1-\tfrac13\bigl(\cos(2\pi k_1/L)+\cos(2\pi k_2/L)+\cos(2\pi k_3/L)\bigr).
+\]
+Its first positive eigenvalue is $(1-\cos(2\pi/L))/3$, which tends to zero. Thus ordinary torus adjacency alone does not give constant $\gamma$. The heat kernel $\exp[-s(\I-P_G)]$ is a symmetric stochastic matrix, with gap $1-e^{-s\gamma}$; this follows by spectral calculus and $e^{-s}\sum_{t\ge0}s^tP_G^t/t!$. A diffusive time $s\asymp L^2$ gives a constant graph gap, but the kernel connects distant vertices. The complete graph above already supplies a rational uniform construction for the abstract register theorem. A $T^3$ labeling does not make those edges Euclidean-nearest-neighbor. For the M\"obius tool the coordinate swap is an actual $\mathbb Z_2$ involution, and the global rejection is the parity of its commuting sign factors on a single edge, not their sum. A twist permutation or tubular solid-torus labeling leaves these estimates unchanged under simultaneous unitary conjugation. No independent gap bound follows from the labels. Neither Gaussian smoothing nor a classical parity tester proves the missing qubit-local quantum consistency.
+
+The construction yields a polynomial-size, constant-energy-density comparison for the register model of an amplified source with sufficiently small YES error. The direct clipping construction instead yields a fixed-qubit-local list but loses $1/L$ of the NO threshold. This is not the simultaneous conclusion required by quantum PCP. The October 2026 combinatorial amplification theorem of Bafna, Nguyen and Zhang~\cite{bnz} likewise does not establish general quantitative energy amplification and alphabet reduction. We distinguish energy from merely nonzero term violations: even two one-qubit rank-one projectors with distinct nearly parallel ranges have no simultaneous kernel, so every state violates at least one of the two terms, but their average can have arbitrarily small positive minimum eigenvalue. For example, ranges spanned by $|1\rangle$ and $(|1\rangle+t|0\rangle)/\sqrt{1+t^2}$ give minimum $(1-1/\sqrt{1+t^2})/2$ as $t\to0$, while the projectors have rational entries for rational $t$.
+
+\begin{center}\small
+\begin{tabular}{p{.65\linewidth}p{.27\linewidth}}\toprule
+Obligation & Status\\\midrule
+Dimension-free all-state register consistency, linear decoder bound and constant register-level gap & CLOSED\\
+Explicit positive fixed-qubit-local clipping with $1/L$ soundness & CLOSED\\
+Coordinate swap completeness check, direct parity error, optimal overlapping flag-record error & CLOSED in specified models\\
+Uniform constant-gap reduction in fixed physical qubit locality, including quantum consistency & NOT CLOSED\\
+General QG-2--QG-4 simultaneously on every QMA input & NOT CLOSED\\
+Unconditional quantum PCP & NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}
+The remaining target is a uniform constant-locality, polynomial-size replacement of the streaming and consistency tests whose energy density stays separated on all NO states while a YES witness retains low energy, or an entirely different reduction proving the same standard promise. The original problem is not shown impossible. No claim of general closure is made. Numerical checks in the accompanying code are finite checks, separate from the dimension-uniform proofs above. The addendum records an alternative direct attempt and not another numbered clock or rounding refinement.
+
+\begin{thebibliography}{9}
+\bibitem{r62} H. J. Han, \emph{Quantum PCP: GTSM R62 cumulative authority}, supplied manuscript, 24 November 2026, pp. 137--139, 207--210.
+\bibitem{exact} H. J. Han, \emph{Exact local energy transfer with coherent classical controls and unbounded quantum registers}, supplied manuscript, 26 November 2026.
+\bibitem{stream} T. Bergamaschi, T. Metger, T. Vidick and T. Zhang, Derandomised tensor product gap amplification for quantum Hamiltonians, CCC 2026, LIPIcs 383, Art. 15. \href{https://doi.org/10.4230/LIPIcs.CCC.2026.15}{doi:10.4230/LIPIcs.CCC.2026.15}; \href{https://arxiv.org/abs/2510.01333}{arXiv:2510.01333}.
+\bibitem{bnz} M. Bafna, Q. T. Nguyen and T. Zhang, Gap amplification for local Hamiltonians with combinatorial soundness, \href{https://arxiv.org/abs/2610.04952}{arXiv:2610.04952}, 2026.
+\end{thebibliography}
+\end{document}

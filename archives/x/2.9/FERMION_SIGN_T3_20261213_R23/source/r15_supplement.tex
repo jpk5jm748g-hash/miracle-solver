@@ -1,0 +1,193 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,amsthm,mathtools,booktabs,array}
+\usepackage[a4paper,margin=24mm]{geometry}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!45!black]{hyperref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\TV}{d_{\mathrm{TV}}}
+\newcommand{\E}{\mathbb E}
+\newcommand{\R}{\mathbb R}
+\title{Structural Resolution of the Fermion Sign Problem: R15 Supplement\\\large Conditional Gaussian Counting, Full-Field Sampling, and Fourier Doping Control}
+\author{Han Jae Jun\\Chungnam National University}
+\date{27 November 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+We construct an all-slice sampler for the grand-canonical Gaussian Hubbard--Stratonovich (HS) probability law of spin-conserving conjugate-paired attractive Hubbard models, without weak hopping or dilute-carrier restrictions. An interval restriction of any Gaussian variable produces an exact nonnegative paired occupation interaction. A cyclic column determinant converts every rectangular restricted integral to complementary log-concave counting, allowing application of the recent Chen--Liu counting theorem. A uniform univariate variation estimate and rational moment discretization complete the reduction to a full-field total-variation sampler. This is not a mixing theorem for the pre-existing local HS Markov chain. A second result uses imaginary charge fields and finite Fourier inversion for repulsive bipartite models, controlling relative-error counting for logarithmically bounded total doping fields. We distinguish new reductions from recent external theorems and from unresolved general doped strong-coupling simulation. All proofs in this supplement are mathematical reductions; the verification code implements an exhaustive small-instance counting oracle, not the external polynomial-time counter.
+\end{abstract}
+\section{Scope and conventions}
+This supplement extends, rather than replaces, the historical R14 main manuscript. Set $N=|\Lambda|$, $M\geq1$, $\tau=\beta/M$, and let $K$ be an arbitrary Hermitian $N\times N$ matrix. The Hamiltonian is
+\begin{equation}
+ H= d\Gamma(K)\otimes I+I\otimes d\Gamma(\overline K)
+ -\sum_x U_x(n_{x\uparrow}-1/2)(n_{x\downarrow}-1/2),\quad U_x\geq0.
+\end{equation}
+We work on the full two-component Fock space; canonical projections are not implicit. The kinetic term includes equal real chemical potentials. In particular, $K$ can carry arbitrary Hermitian hopping on the three-torus, conjugate fluxes in the two species, and flat $\mathbb Z_2$ twists. Gauge changes act by conjugate diagonal unitaries and commute with all density factors; the cyclic determinant and all box masses are invariant. No worldline cancellation beyond these algebraic conditions is assumed.
+
+Write $j=(\ell,x)$, $d=NM$, $a_j=\lambda_j^2=\tau U_x$ and $\xi_j=\phi_j+\lambda_j$, where $\phi_j$ denotes the original centered-density Gaussian HS variable in R14. With standard normal product measure $\gamma$, define
+\begin{equation}
+ X_j=e^{\lambda_j\xi_j-a_j/2},\quad T=e^{-\tau K}\operatorname{diag}_x(e^{-\tau U_x/2}),\quad
+ F(X)=\det\left(I+\prod_{\ell=M}^{1}T\operatorname{diag}_x X_{\ell x}\right).
+\end{equation}
+Completing the Gaussian square in the centered-density HS identity gives
+\begin{equation}\label{eq:r15Z}
+ Z_M=e^{\sum_j a_j/4} Z',\qquad Z'=\E_\gamma |F(X)|^2,\qquad
+ d\pi=|F(X)|^2d\gamma/Z'.
+\end{equation}
+For example, the scalar factor $e^{-a_j/4-\lambda_j\phi_j}$ times the original Gaussian density equals $e^{a_j/4}$ times the translated Gaussian density, and $e^{\lambda_j\phi_j}=e^{-a_j/2}X_j$. Thus translating back recovers precisely the original full HS law, not a different one-layer marginal. Variables with $a_j=0$ are independent standard normals and can be omitted from the counting steps. The finite-$M$ transfer is the usual unsymmetrized Lie product, whose trace equals that of the corresponding symmetrized transfer raised to $M$.
+
+The recent results of Chen--Liu \cite{chenliu}, Rayudu et al. \cite{rayudu}, and Yang et al. \cite{yang} give important external counting and simulation primitives. Our box reduction below uses Chen--Liu as a theorem, not as a numerical black box presumed to have been run. We make no claim of independent proof or priority for that theorem. The numerical validation is independent of it.
+\section{Exact interval reduction and determinant count}
+\begin{theorem}[All rectangular masses]\label{thm:box}
+For every box $\mathcal I=\prod_{j=1}^d I_j$ of intervals of nonzero Gaussian measure, $W(\mathcal I)=\E_\gamma[\mathbf1_{\mathcal I}|F(X)|^2]$ is a nonnegative complementary coefficient of two homogeneous multiaffine log-concave polynomials, up to an explicit positive scalar. Its matrix dimension is $d$. No restriction on the strength of the hopping or interactions is needed.
+\end{theorem}
+\begin{proof}
+Let $\Phi$ denote the standard normal CDF. If $I_j=[l_j,r_j]$ (infinite endpoints allowed), then its first three moments are
+\begin{equation}\label{eq:moments}
+ m_{jk}=\E[\mathbf1_{I_j} X_j^k]
+ =e^{(k^2-k)a_j/2}[\Phi(r_j-k\lambda_j)-\Phi(l_j-k\lambda_j)],\quad k=0,1,2.
+\end{equation}
+Set $\mu_j=m_{j1}/m_{j0}>0$, $g_j=m_{j0}m_{j2}/m_{j1}^2-1\geq0$. The inequality is Cauchy--Schwarz on the restricted Gaussian. For occupations $n_1,n_2\in\{0,1\}$,
+\begin{equation}\label{eq:local}
+ \E[\mathbf1_{I_j}X_j^{n_1+n_2}]=m_{j0}\mu_j^{n_1+n_2}(1+g_j n_1n_2).
+\end{equation}
+Check the four possible pairs: the values are $m_{j0},m_{j1},m_{j1},m_{j2}$. The fermionic Fock trace identity $\Tr\Gamma(A)=\det(I+A)$ and $\Gamma(AB)=\Gamma(A)\Gamma(B)$ follow by exterior powers, so expansion of the integrated pair factors yields
+\begin{equation}\label{eq:sum}
+ W(\mathcal I)=\left(\prod_j m_{j0}\right)\sum_{S\subseteq[d]}\left(\prod_{j\in S}g_j\right)|f_S|^2,
+\end{equation}
+where $f_S$ is the single-component trace with occupation insertions $n_x$ at events in $S$ and with all deterministic factors $T\operatorname{diag}(\mu_{\ell x})$. Equivalently $f_S$ is the coefficient of $y^S$ in
+\begin{equation}
+ f(y)=\det\left(I+\prod_{\ell=M}^1 L_\ell(y)\right),\quad
+ L_\ell(y)=T\operatorname{diag}_x[\mu_{\ell x}(1+y_{\ell x})].
+\end{equation}
+Indeed, $1+y_j n_x$ is the Fock lift of the corresponding rank-one diagonal update. Insertions in the two components are at the identical sites and times. Their traces are conjugates even if the single-component trace is complex.
+
+For $M\geq2$ use the cyclic block matrix
+\begin{equation}
+ C(y)=\begin{pmatrix}I&0&\cdots&L_M(y)\\-L_1(y)&I&\cdots&0\\0&-L_2(y)&\ddots&0\\\vdots& &\ddots&I\end{pmatrix}.
+\end{equation}
+Block elimination gives $\det C(y)=f(y)$ (for $M=2$ the two block rows suffice). For $M=1$ use $C(y)=I+L_1(y)$. Each variable enters exactly one column, written $c_j+y_j b_j$. Thus $f_S=\det A_S$, where $A_S$ selects $b_j$ for $j\in S$ and $c_j$ otherwise from $A=[c_1,b_1,\ldots,c_d,b_d]$. This avoids any inversion of a possibly singular no-event matrix. The two polynomials in $2d$ variables are
+\begin{align}
+ P(z)&=\det(A\operatorname{diag}(z)A^\dagger),\\
+ Q(z)&=\prod_{j=1}^d (g_j z_{c_j}+z_{b_j}).
+\end{align}
+Cauchy--Binet expands $P$ as a homogeneous multiaffine nonnegative polynomial of degree $d$. If $A$ has full row rank, $A\operatorname{diag}(z)A^\dagger$ is positive definite for all positive $z$, so concavity of log determinant gives log-concavity. If rank is deficient, the mass is zero. $Q$ is a product of nonnegative linear polynomials and is log-concave where positive; $g_j=0$ is allowed. A term in the coefficient of $\prod_j z_{c_j}z_{b_j}$ in $PQ$ must choose exactly one column in each pair. The complementary factor contributes $g_j$ precisely when the chosen column is $b_j$. This coefficient is exactly the sum in \eqref{eq:sum}.
+\end{proof}
+\begin{corollary}[Rational counting oracle]\label{cor:count}
+If $T,\mu_j,m_{j0},g_j$ are rational (real and imaginary parts for $T$) of polynomial bit length, every box weight in Theorem~\ref{thm:box} has an FPRAS, using the Chen--Liu theorem \cite[Theorem 5.1 and Appendix A.5]{chenliu} in its complementary-coefficient form (also stated by Yang et al. \cite[Theorem 4.2]{yang}).
+\end{corollary}
+\begin{proof}
+The coefficient oracle for $P$ uses exact Gaussian-rational elimination and a modulus square; a nonzero support element is obtained by pivoted column selection, or rank deficiency certifies zero. The oracle for $Q$ checks the one-column-per-pair rule; all $b_j$ give a support element. Clearing denominators and applying Hadamard's bound shows that the logarithm of the maximum-to-minimum positive coefficient ratio is polynomial in $d$ and input bit length (each nonzero determinant numerator has at least unit Gaussian-integer modulus). The analogous bound for $Q$ follows by multiplying at most $d$ positive rational $g_j$. Hence the external counting theorem applies, including zero complementary coefficients. Multiplying by the explicit scalar is exact rational arithmetic. Amplification by a median of independent runs gives arbitrary failure probability with logarithmic overhead. Theorem~\ref{thm:box} is a new reduction in this research series; the complementary-coefficient counting primitive and analogous interaction-vertex count were established externally \cite{chenliu,yang,rayudu}.
+\end{proof}
+\section{Uniform full-field sampling}
+\begin{lemma}[Conditional variation and tails]\label{lem:smooth}
+For any coordinate $j$, every normalized conditional density $f$ of $\xi_j$ obtained by integrating or fixing the other coordinates (when the normalization is positive) obeys
+\begin{equation}\label{eq:bv}
+ \int t^2 f(t)\,dt\leq4(1+a_j),\qquad
+ \int |f'(t)|\,dt\leq4\sqrt{1+a_j}.
+\end{equation}
+\end{lemma}
+\begin{proof}
+For fixed other coordinates, $F$ is affine in $X_j$, by the cyclic columns in Theorem~\ref{thm:box}. Integrating any subset of the others is equivalently a Hilbert-space-valued affine function, whose squared norm gives the marginal. For $a=a_j>0$, put $h=(X-1)/\sqrt{e^a-1}$, with $X=e^{\lambda t-a/2}$. Then $1,h$ are orthonormal in $L^2(\gamma_1)$. Write $f(t)=\varphi(t)\|u+vh(t)\|^2$ with $\|u\|^2+\|v\|^2=1$, where $\varphi$ is the standard Gaussian density. By Cauchy--Schwarz, $\|u+vh\|^2\leq1+h^2$. Direct Gaussian moments give
+\begin{align}
+ \E[t^2 h^2]&=1+\frac{a(4e^a-2)}{e^a-1}\leq3+4a,\\
+ \E[(h')^2]&=\frac{a}{1-e^{-a}}\leq1+a.
+\end{align}
+Use $e^a-1\geq a$ and $a/(1-e^{-a})=a+a/(e^a-1)$. Thus $\int t^2 f\leq4+4a$. Differentiating the density and applying Cauchy--Schwarz with the normalization yields
+\[
+ \int |f'|\leq\sqrt{\int t^2 f}+2\|v\|\sqrt{\E[(h')^2]}\leq4\sqrt{1+a}.
+\]
+If $a=0$, the coordinate is a standard normal independently of the rest; both bounds hold directly. No lower bound on $U_x$ or on an individual determinant is used.
+\end{proof}
+\begin{theorem}[Full original HS approximate sampler]\label{thm:sampler}
+Suppose $\beta,K,U_x$ have rational input of total bit length $b$ (complex $K$ specified by rational real and imaginary parts), with a supplied rational bound $A\geq1+\beta(\|K\|+U_{\max})$. For any $M\geq1$ and $0<\epsilon<1/2$, one can generate an independent sample within total variation $\epsilon$ of the entire translated HS law \eqref{eq:r15Z}, with work polynomial in $N,M,A,b,\epsilon^{-1}$, using the external counting theorem in Corollary~\ref{cor:count}. Continuous uniforms are ideal draws; a finite-bit implementation returns cell labels with the corresponding discrete TV guarantee. The bound is uniform in the sense that no exponential in $M$ is required. It does not establish rapid mixing of a previously chosen local-update chain.
+\end{theorem}
+\begin{proof}
+Let $a_* =\max_j a_j\leq A$. Choose $T_0=\lceil\sqrt{64d(1+A)/\epsilon}\rceil$ and $h=\epsilon/[32d(1+A)]$. Partition $[-T_0,T_0]$ into $J=\lceil 2T_0/h\rceil$ intervals of equal length (at most $h$). Both $J$ and $T_0$ are polynomial. By Lemma~\ref{lem:smooth} and the union bound, the target mass outside the cube is at most $4d(1+A)/T_0^2\leq\epsilon/16$.
+
+Let $f$ now denote the joint Lebesgue density. For each coordinate, conditional on the other coordinates, the $L^1$ norm of its partial derivative is bounded in mean by $4\sqrt{1+A}$, by Lemma~\ref{lem:smooth} and Fubini. For a differentiable one-dimensional density $g$, on an interval of length $h$ its distance in $L^1$ to its interval average is at most $h\int |g'|$: integrate $|g(x)-g(y)|\leq\int_{[x,y]}|g'|$ over the interval. Apply this coordinatewise on the cube. The averaging projections commute and contract $L^1$, so the telescoping bound is $4dh\sqrt{1+A}$ before cube normalization. Normalizing the restricted density divides by a mass at least $1-\epsilon/16$; hence the TV cost of replacing it by the cell histogram is at most $2dh\sqrt{1+A}/(1-\epsilon/16)<\epsilon/8$. This construction uses joint, rather than merely coordinatewise, TV.
+
+We next specify finite-precision moment data, so that counting is invoked only on rationals. For every site/time and finite bin, approximate $m_0,\mu,g$ by rational values $\widetilde m_0>0$, $\widetilde\mu>0$, $\widetilde g\geq0$ (clip at zero only for $g$); set $\widetilde m_1=\widetilde m_0\widetilde\mu$, $\widetilde m_2=\widetilde m_0\widetilde\mu^2(1+\widetilde g)$. For a union of bins sum these triples exactly, and recompute $\mu,g$ by rational division. The summed $2\times2$ moment matrices remain positive semidefinite; this guarantees $g\geq0$ for all prefix boxes. It also guarantees exact additivity between parents and children for the approximated law. The joint masses are therefore nonnegative and consistent by Theorem~\ref{thm:box}, even though the rationalized transfer need not be Hermitian.
+
+Here are quantitative sufficiency details. Put $B=2^{\lceil10(N+1)(A+1)\rceil}$, $L=M+d$, and choose $\zeta\leq\epsilon/[128\,4^N L B^{L+1}]$. Approximate $T$ in operator norm to $\zeta$, and each of the three bin moments to $\zeta/J$. This is possible with polynomial bit length: for bins in the cube, $m_0\geq (2T_0/J)e^{-T_0^2/2}/\sqrt{2\pi}$ and $X$ lies between $e^{-\sqrt A T_0-A/2}$ and $e^{\sqrt A T_0}$, so every required denominator is bounded below by $e^{-\operatorname{poly}(N,M,A,\epsilon^{-1},b)}$. Upper bounds on $\mu$ and $g+1$ are likewise exponentials with polynomial exponents. The desired accuracy of the triples follows by approximating $m_0,\mu,g$ to sufficiently many polynomially many bits, using \eqref{eq:moments}. Gaussian CDF values on bounded arguments and matrix exponentials can be approximated by Taylor series with rational interval error bounds (a number of terms polynomial in the argument size and requested bit accuracy); square roots by bisection. The formula for $g$ is well-defined even for small $a$, and clipping negative approximations to zero cannot increase the scalar error. Real arithmetic parameters can be conservatively replaced by rational upper bounds. No numerical relative precision of an individual exponentially small determinant is assumed.
+
+For clarity, compare all cell weights in $L^1$. On the two-species Fock space the diagonal local factor is $\operatorname{diag}(m_0,m_1,m_1,m_2)$ on site occupations. For each coordinate the sum of the norms of its bin factors is at most $3+e^{a_j}\leq4e^A$; the sum of differences of the approximate factors is at most $\zeta$. The transfer factor $\Gamma(T)\otimes\overline{\Gamma(T)}$ has norm at most $\max(1,\|T\|)^{2N}$ and is Lipschitz under $\|T-\widetilde T\|\leq\zeta$ with constant $2N(2e^A)^{2N-1}$. The latter follows by telescoping tensor powers and restricting to antisymmetric tensors, followed by telescoping the two-species tensor product. All these bounds (also for the perturbed factors) are at most $B$ except for the difference bounds, which are at most $B\zeta$. Telescoping the product of $L$ factors, summing over all bins, and using $|\Tr D|\leq4^N\|D\|$ gives an overall unnormalized $L^1$ error at most $4^N L B^L\zeta$. The full unconditioned $Z'\geq1$: in \eqref{eq:sum} with unrestricted intervals, the empty event contributes $|\det(I+T^M)|^2\geq1$ since $T$ is a product of positive definite matrices and is similar to a positive definite matrix. The cube normalizer is at least $1-\epsilon/16$. Thus normalization and rationalization change the label law by TV less than $\epsilon/16$.
+
+Starting with an empty prefix of labels, evaluate the $J$ child masses using Corollary~\ref{cor:count}, with relative error $\eta=\epsilon/(64d)$ and failure probability at most $\epsilon/(64dJ)$ per call. Unchosen coordinates use their full cube moments. Normalize the estimates and sample the next bin. On simultaneous success, the conditional TV error is at most $\eta/(1-\eta)$; this follows by the triangle inequality after normalizing the nonnegative estimated masses. Sequential coupling bounds the accumulated TV error by $d\eta/(1-\eta)$, and a union bound controls all oracle failures, including adaptive queries. A zero parent or invalid returned estimate may trigger an arbitrary fallback; it has no additional effect on the successful coupling. Finite-bit draws from rational child probabilities can be implemented by fixed-bit rounding with arbitrarily small inverse-polynomial TV cost. Finally draw uniformly within each chosen interval and translate back to $\phi_j=\xi_j-\lambda_j$. The preceding error bounds sum to less than $\epsilon$. All work is polynomial in the stated parameters, not necessarily practically small. The finite-bit statement concerns bin labels, not TV between a discrete real output and a continuous law.
+\end{proof}
+\begin{corollary}[Partition function and physical limit]\label{cor:z}
+For the conjugate-paired model there is a randomized polynomial-time relative approximation to $Z_M$, uniformly for every input $M$. The original Gibbs $Z$ also admits one with polynomially chosen $M$ in the numerical thermodynamic strength bounds.
+\end{corollary}
+\begin{proof}
+Apply Theorem~\ref{thm:box} with all intervals unrestricted, $m_0=m_1=1,m_2=e^{a_j}$, and the same rationalization argument without bin summation. Use $Z'\geq1$ and the explicit scalar in \eqref{eq:r15Z}. For the physical limit let $L_H=\|H_{\rm kin}\|+\|V\|$ and $S=e^{-\tau H_{\rm kin}/2}e^{-\tau V}e^{-\tau H_{\rm kin}/2}$. Its lowest eigenvalue and that of $e^{-\tau H}$ are at least $e^{-\tau L_H}$. The power series have identical constant and linear terms; bounding each remainder by $(\tau L_H)^2e^{\tau L_H}/2$ gives $\|S-e^{-\tau H}\|\leq(\tau L_H)^2e^{\tau L_H}$. The resolvent integral for the logarithm of positive matrices gives $\|\log S+\tau H\|\leq e^{\tau L_H}\|S-e^{-\tau H}\|$. Weyl's eigenvalue bound applied to the Hermitian logarithms implies
+\[
+ |\log Z_M-\log Z|\leq M(\tau L_H)^2 e^{2\tau L_H}.
+\]
+With $\tau L_H\leq1/4$, choosing $M=O(1+\beta L_H+\beta^2 L_H^2/\epsilon)$ suffices. In the specified model $L_H\leq 2N\|K\|+\sum_x U_x/4$. The strength bound is numerical, not logarithmic in a binary-encoded exponentially large physical energy. This corollary agrees with the recent external counting results \cite{rayudu,yang}.
+\end{proof}
+\section{Doping by a finite Fourier transform}
+\begin{theorem}[Near-symmetry doping, arbitrary intensive hopping]\label{thm:fourier}
+On an even bipartite torus with spin-independent Hermitian intersublattice hopping and no charge potential other than the centered uniform chemical field, the repulsive Hubbard grand partition at field $\mu$ has a randomized relative approximation polynomial in $N,M,A,b,\epsilon^{-1}$ whenever $\exp(|\beta\mu|N)$ is polynomially bounded. The original Gibbs limit follows with polynomial $M$. A nonnegative probability distribution on total charge sectors can also be approximated in TV under this condition.
+\end{theorem}
+\begin{proof}
+The usual down-spin staggered particle--hole map turns the repulsive model at zero centered charge field into a conjugate-paired attractive model, taking $Q=N_\uparrow+N_\downarrow-N$ to $S=N_\uparrow-N_\downarrow$. The kinetic identity is $-DK^TD=\overline K$ for intersublattice $K$ with $D$ the staggered diagonal sign. The conserved charge field commutes with both split terms. Let $Z_s$ be the nonnegative sector traces at zero field, $s\in[-N,N]$, and $Z_0^{\rm tot}=\sum_s Z_s$. Each sector trace is strictly positive for nonempty sectors, by the positive symmetrized transfer, and $Z_s=Z_{-s}$ by species exchange followed by complex conjugation. Define the unnormalized characteristic function
+\[
+ C(\theta)=\sum_s Z_s e^{i\theta s}.
+\]
+Insert fugacity $e^{i\theta}$ in one spin transfer and its conjugate in the other (e.g. multiply $T$ by $e^{i\theta/M}$ at each layer). The cyclic box count in Theorem~\ref{thm:box} continues to hold for this complex paired transfer; Hermiticity of the transfer is not used by that identity. It gives $C(\theta)\geq0$. Also $C(\theta)\leq Z_0^{\rm tot}$. With $q=2N+1$, $\theta_l=2\pi l/q$, exact discrete Fourier inversion gives
+\begin{equation}\label{eq:dft}
+ p_s=\frac{Z_s}{Z_0^{\rm tot}}=\frac1q\sum_{l=0}^{q-1}\frac{C(\theta_l)}{C(0)}e^{-is\theta_l}.
+\end{equation}
+The count may have zeros at some phases; only absolute error on the scale $Z_0^{\rm tot}$ is needed. The rationalization in Theorem~\ref{thm:sampler}, without restricting bins and including the phase approximation, controls the error uniformly on this scale since the *zero-field* $Z'\geq1$. Thus relative counting of the rational nonnegative sums and approximation of $C(0)$ to sufficient accuracy yields estimates of $C(\theta_l)/C(0)$ with additive error at most $\eta$. Fourier phase rounding can be included by halving the tolerance of each operation. The inverse gives real estimates with additive error $\eta$ per sector (renaming the tolerance if necessary). Replace negative values by zero, which cannot increase the error relative to $p_s\geq0$.
+
+Set $b_\mu=\beta\mu$ and $R=\sum_s p_s e^{b_\mu s}=Z(\mu)/Z_0^{\rm tot}$. Symmetry gives $R\geq1$. Then
+\[
+ |\widehat R-R|\leq q\eta e^{|b_\mu|N}.
+\]
+Choosing $\eta\leq\epsilon/(16q e^{|b_\mu|N})$ and amplifying the counting calls controls relative error in $Z(\mu)$ and TV of the normalized tilted probabilities, by normalization and the $L^1$ triangle inequality. The work is polynomial in the stated parameters and $e^{|b_\mu|N}$, so the logarithmic-total-field condition gives the claim. For the physical Gibbs limit, the log-Trotter comparison in Corollary~\ref{cor:z} applies to the full doped Hamiltonian; equivalently it holds sector by sector since the splitting preserves charge. No assertion is made about evaluating a fixed rare canonical charge sector to relative precision unless its probability is known to be inverse polynomial. This is a positive charge-sector representation, not the original signed HS law. Fixed nonzero $\mu$ at fixed $\beta$ has exponential worst-case error amplification in this proof.
+\end{proof}
+\section{Doped high-temperature domain and complexity boundary}
+An independent published theorem by Ramkumar et al. \cite[Theorem 5.11 and Lemma 5.2]{ramkumar} supplies a different positive representation of general high-temperature bounded-degree fermion Gibbs states as a probability mixture of fermionic Gaussian density matrices, with efficient sampling and partition-function approximation. These are density matrices rather than real Gaussian HS fields. For the spin-diagonal nearest-neighbor Hubbard torus with real site potentials $v_{x\sigma}$ and arbitrary complex hoppings, set $J_*=\max(\max_{e\sigma}|t_{e\sigma}|,\max_{x\sigma}|v_{x\sigma}|,\max_x|U_x|)$. Expanding in Majoranas $c=(\gamma_1+i\gamma_2)/2$ gives Hermitian terms of length at most four; a Majorana belongs to at most two terms per adjacent edge, one onsite density term and one centered Hubbard quartic term. The overlap-degree bound $d_*=64$ is conservative, since a term contains at most four Majoranas and each belongs to at most $14$ terms for the six-neighbor lattice. Constants from $v n$ can be removed exactly. All nonconstant coefficients have modulus at most $J_*$. The cited theorem therefore applies for
+\begin{equation}
+ \beta J_*\leq \frac{1}{50\cdot4\cdot64^2}=\frac{1}{819200}.
+\end{equation}
+This is a sufficient, not optimal, constant; it permits intensive nonzero chemical fields, hopping and repulsion in the grand-canonical thermodynamic limit. It is a literature-derived application, not a new proof of the underlying Gaussian-mixture theorem. Neither it nor Theorem~\ref{thm:fourier} proves the general low-temperature, fixed-doping, repulsive case.
+
+For clarity, a relative partition counter valid at arbitrary polynomial inverse temperature for an entire hard Hamiltonian class also controls its ground energy. In any Fock subspace of dimension $D$,
+\[
+ E_0-\frac{\log D}{\beta}\leq -\frac1\beta\log Z\leq E_0.
+\]
+Taking $\beta\geq4\log D/\Delta$ and relative counting error at most $1/4$ resolves inverse-polynomial energy promise gaps $\Delta$ with polynomial overhead. Thus applying such a counter to the appropriate particle-number sector of general repulsive Hubbard instances with site-dependent magnetic fields, for which ground energy is QMA-hard \cite{schuch}, would yield $\mathrm{QMA}\subseteq\mathrm{BPP}$. This is a conditional complexity consequence, not an unconditional impossibility proof and not a hardness theorem for the uniform doped nearest-neighbor torus. The exact original spin-HS sign obstruction in R14 applies to that specified representation, not every possible auxiliary-field representation. The NP-hard generic sign problem \cite{troyer} likewise does not rule out the structured families proved above.
+\section{Verification and status}
+The supplied Python script uses the exterior-power Fock trace and explicit cyclic-column expansion with independently generated matrices. It directly integrates a four-variable box, enumerates the 256 cells of a small $N=2,M=2$ histogram, verifies prefix normalization, and draws 24,000 independent labels. A separate Fourier test compares all charge-imbalance sectors against the Fock trace. The $27$-site torus test checks the cyclic determinant identity with nonzero complex hopping in all three directions and two negative boundary twists; it does not enumerate its exponentially many field configurations. The tests are double-precision checks, not interval-certified proofs or large-scale demonstrations of the imported FPRAS.
+\begin{center}
+\small
+\begin{tabular}{p{0.65\linewidth}r}
+\toprule Test & Result\\\midrule
+Independent box/Fock cases & 20\\
+Maximum relative box/Fock error & $1.901\times10^{-15}$\\
+Direct Gaussian quadrature relative error & $3.231\times10^{-15}$\\
+Cyclic determinant maximum relative error (small systems) & $7.469\times10^{-16}$\\
+Prefix mass consistency (maximum relative error) & $8.424\times10^{-16}$\\
+Exact sequential histogram TV difference & $3.959\times10^{-17}$\\
+24,000 independent empirical labels, TV to 256-cell law & $0.031719$\\
+Fourier sector maximum error divided by zero-field total & $9.398\times10^{-17}$\\
+Tilted partition relative error & $3.851\times10^{-16}$\\
+27-site log-determinant plus phase discrepancy & $8.190\times10^{-15}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The analytical results establish a polynomial relative partition counter and an all-slice independent approximate sampler for spin-conserving conjugate-paired grand-canonical models, relying on an identified external counting theorem. The high-temperature general-doping regime and near-symmetry Fourier regime have different assumptions. No local HS Markov-chain mixing claim, no efficient arbitrary fixed-$\mu$ low-temperature counter, and no universal cure of the unchanged signed HS representation is made. Canonical balanced-sector full-field sampling and spin-mixing quaternionic full-field sampling require additional reductions. The historical R14 manuscript is retained, not independently re-proved in full. This supplement records the new proofs and their explicit boundaries.
+\paragraph{Data and code availability.} The cumulative archive contains \texttt{code/verify\_r15.py} and \texttt{results/r15\_verification.json}. The preprint counting theorem is invoked analytically; its polynomial-time implementation is not supplied or benchmarked. The exhaustive verification oracle is exponential in the number of events.
+\begin{thebibliography}{9}
+\bibitem{chenliu} X. Chen and K. Liu, An FPRAS for Counting Common Bases of Two Matroids, arXiv:2610.06724v2, 3 November 2026. \url{https://arxiv.org/abs/2610.06724}.
+\bibitem{rayudu} C. Rayudu, J. Takahashi, O. Parekh and A. Zhao, Efficient classical simulation of Fermi-Hubbard models with Kramers symmetry, arXiv:2611.10039, November 2026. \url{https://arxiv.org/abs/2611.10039}.
+\bibitem{yang} Z. Yang, Y. Zhang, Y. Su, X. Wang, X. Wang and T. Li, Efficient Classical Algorithms for Ground Energy Estimation of Fermions with Conjugate-Pair Orbital Interactions, arXiv:2611.26382v1, 19 November 2026. \url{https://arxiv.org/abs/2611.26382}.
+\bibitem{ramkumar} A. Ramkumar, Y. Cai, Y. Tong and J. Jiang, High-Temperature Fermionic Gibbs States are Mixtures of Gaussian States, Phys. Rev. Lett. 137, 020601 (2026), arXiv:2505.09730v2. \url{https://doi.org/10.1103/qprk-k7wn}.
+\bibitem{schuch} N. Schuch and F. Verstraete, Computational complexity of interacting electrons and fundamental limitations of density functional theory, Nature Phys. 5, 732--735 (2009). \url{https://doi.org/10.1038/nphys1370}.
+\bibitem{troyer} M. Troyer and U.-J. Wiese, Computational complexity and fundamental limitations to fermionic quantum Monte Carlo simulations, Phys. Rev. Lett. 94, 170201 (2005). \url{https://doi.org/10.1103/PhysRevLett.94.170201}.
+\end{thebibliography}
+\end{document}

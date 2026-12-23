@@ -1,0 +1,50 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=19mm]{geometry}
+\usepackage{amsmath,graphicx,booktabs,xcolor,array}
+\usepackage[T1]{fontenc}\usepackage{lmodern,microtype}
+\pagestyle{plain}
+\definecolor{navy}{HTML}{17334C}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\begin{document}
+{\color{navy}\LARGE\bfseries R22-B | Six-transmon Floquet controller}\\[3pt]
+{\large Effective-circuit blueprint and operating-point specification}\\
+3 December 2026 (KST) \quad Han Jae Jun, Chungnam National University
+
+\textbf{Design status:} Pre-calibration engineering model. No fabricated chip, independently extracted coupler circuit, or measured hardware performance is claimed.
+\begin{center}\includegraphics[width=\linewidth]{../figures/r22_device_layout.pdf}\end{center}
+{\color{navy}\large\bfseries 1. Physical design targets}
+\begin{center}\begin{tabular}{@{}p{.43\linewidth}p{.53\linewidth}@{}}\toprule
+Item & Target / interface \\\midrule
+Qubits and graph & 6 identical flux-tunable transmons; 6 nearest-neighbour effective XXZ modules; no nonlocal coupler assumed.\\
+Transmon & $f_{01}=5$ GHz; $E_C/h=250$ MHz; $\alpha/2\pi=-250$ MHz; leading-model $E_J/h=13.78125$ GHz, $C_\Sigma=77.48$ fF, $I_c=27.75$ nA.\\
+Readout & 6 resonators at 6.4--6.9 GHz in 100 MHz steps; $g_r/2\pi=50$ MHz, $\kappa_r/2\pi=2$ MHz. Multiplexed feedline and ADC.\\
+Control & 6 IQ and 6 local detuning controls, 6 edge modules with separately calibrated exchange and cross-Kerr targets. Common clock and FPGA/AWG.\\
+Nominal loss assumption & $T_1=100\,\mu$s, $T_\phi=150\,\mu$s ($T_2=85.714\,\mu$s). Zero-temperature local amplitude damping and pure dephasing.\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Fabrication boundary.} Effective coefficients are target Hamiltonian parameters, not voltages or a fabrication mask. Obtain capacitance/Josephson extraction, coupler transfer functions, package/EM design, crosstalk and spectroscopy before fabrication or commissioning.
+\newpage
+{\color{navy}\Large\bfseries 2. Control schedule and verification}
+
+Reference mixed-field chain: $J=0.6,\ g=1,\ h=0.4$. Logical period $T=0.4$, selected step $\delta=0.2$, two symmetric steps per period. Each step is $Z,E,O,X,O,E,Z$; append three routed exchange layers $E,O,E$ to realize $x\mapsto x+3\pmod6$. Even edges $(0,1),(2,3),(4,5)$; odd edges $(1,2),(3,4),(5,0)$. All gates within each layer are disjoint.
+\begin{center}\begin{tabular}{@{}llll@{}}\toprule
+Pulse & Angle / condition & Width & Effective coefficient(s)\\\midrule
+$Z$ & $\phi_z=-0.08$ & 10 ns & $-\phi_z n/\tau_z$\\
+$ZZ$ & $\phi_{zz}=-0.12$ & 20 ns & $[2\phi_{zz}n_1n_2-\phi_{zz}(n_1+n_2)]/\tau_{zz}$\\
+$X$ & $\phi_x=-0.4$ & 30 ns & $\phi_x(a+a^\dagger)/(2\tau_x)$\\
+SWAP & $e\tau=\pi/2$ & 37.89975 ns & $e/(2\pi)=6.59635$ MHz, $\chi/(2\pi)=12.53141$ MHz\\\bottomrule
+\end{tabular}\end{center}
+Every pulse includes the idle anharmonicity $K_0=\alpha n(n-1)/2$ (summed over its sites). The SWAP pulse is $K_0+e(a_1^\dagger a_2+a_1a_2^\dagger)-e(n_1+n_2)+\chi n_1n_2$. For identical oscillators with $\alpha<0$, integer $m=10$ sets
+\[
+\tau=\pi(1-m-\sqrt{m^2-1})/\alpha,\qquad
+\chi\tau=\pi(1-m+\sqrt{m^2-1}).
+\]
+This gives exact coherent computational SWAP with zero final leakage in the specified number-conserving model. The period is 17 layers, 69 gate applications, $0.3736992462\,\mu$s excluding reset, readout, ramps and settling. Four periods take $1.494796985\,\mu$s. The separate three-phase controller uses $f(t)=0.2\sin(8t)+0.15\sin(8\sqrt2t)+0.1\sin(8\sqrt3t)$, pre/post $Z$ frame rotations and no SWAPs. It has no mathematical common period.
+\begin{center}\includegraphics[width=\linewidth]{../figures/r22_performance.pdf}\end{center}
+\begin{center}\begin{tabular}{@{}lrrr@{}}\toprule
+Four-period six-qutrit test & Target overlap & Final leakage & $|\Delta E|/N$\\\midrule
+Nominal, $\delta=.2$ & 0.960280 & 0.000171 & 0.023845\\
+Stress, $\delta=.2$ & 0.917860 & 0.000223 & 0.036026\\
+20 periods, nominal (separate diagnostic) & 0.808582 & 0.000556 & 0.041694\\\bottomrule
+\end{tabular}\end{center}
+Acceptance is for the specified finite-time inputs and noise model; overlap is not device energy efficiency. Stress halves the assumed loss times, adds 1\% amplitude errors and alternating $\pm20$ kHz detuning. Readout planning assumes known independent 2\% binary flips and exact leakage classification, 500000 shots per basis per endpoint. The two-time 95\% error bound is 0.0190081. Obtain real gate tomography, noise and readout calibration, all higher-level/coupler dynamics, analog transfer and cooling/power measurements before physical acceptance. See the CSV/JSON and QASM files for exact reproducible schedule and assumptions.
+\end{document}

@@ -1,0 +1,149 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,amsthm,mathtools,booktabs,microtype,hyperref}
+\hypersetup{hidelinks}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\newcommand{\I}{\mathbb I}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\D}{\mathcal D}
+\title{Exact Local Energy Transfer with Coherent Classical\protect\\ Controls and Unbounded Quantum Registers\protect\\\large Joint four-geometry continuation after the frozen R62 authority}
+\author{Han Jae Jun\\Chungnam National University}
+\date{26 November 2026 (KST)}
+\begin{document}
+\maketitle
+\begin{abstract}
+We extend the 25 November joint QG-2--QG-4 transfer theorem from fixed-dimensional quantum blocks to polynomially many quantum qubits. Each source sector is now a normalized, potentially noncommuting local Hamiltonian with efficiently computed classical control labels. A shared decodable classical word, separate proximity certificates, and a coherent reversible decoder yield explicit fixed-locality rational tests. Raising the rejection penalty above the largest clean test effect removes the additive proximity loss: the compressed encoded operator is exactly $\I/8+F_0/2$, and the same operator pulled back by the decoder is a lower bound on the entire physical space. The minimum energy is therefore transferred exactly up to the stated affine change. If the R42 filter is within $1/64$ of this supplied representation, the simultaneous QG margins are $3/128$ on both sides and the normalized promise separation is at least $15/64$. The construction does not require a fixed-size quantum block or an efficient eigenbasis for each sector. It does require the stated local representation of the amplified filter, which is not established for arbitrary QMA inputs. The general quantum PCP conjecture remains unproved by this work. No new numbered clock refinement is introduced.
+\end{abstract}
+\section{Source contract and the remaining goal}
+The R62 authority, pp.~137--139, Definition 40.1, asks for a uniformly generated list $K=\sum_{r=1}^M g_r$ of positive contractions on at most $k_*$ qubits each, an isometry $V$, and a CPTP map $\D$ such that for an R42 positive filter $0\preceq F\preceq\I$,
+\begin{equation}\label{eq:qg}
+ \D(V\rho V^\dagger)=\rho,\quad
+ K/M\succeq 3\I/32+\D^*(F)/2,\quad
+ V^\dagger(K/M)V\preceq 5\I/32+F/2.
+\end{equation}
+The required $k_*$ is a universal constant, and the list length, entry bit lengths, number of physical qubits, and descriptions of the encoding and decoding circuits must be polynomial in the source length. The previous joint paper established these properties on efficiently supplied scalar and fixed-size block representations. We now allow arbitrary polynomially large quantum blocks and noncommuting interactions within them.
+
+The input contract for the new theorem is a polynomial-size circuit $W$ on $n+b$ qubits, $n\ge1$, $b\ge0$ polynomially bounded, and the explicit data
+\begin{equation}\label{eq:source}
+ F_0=W\left(\sum_{z\in\{0,1\}^n}|z\rangle\langle z|\otimes H_z\right)W^\dagger,\qquad
+ H_z=\frac1m\sum_{j=1}^m E_{j,\ell_j(z)}.
+\end{equation}
+Here $m\ge1$ is polynomial, each classical function $\ell_j$ is uniformly polynomial-time computable, and $E_{j,t}$ for $t\in[d_j]$ are explicitly supplied rational Hermitian positive contractions on the $b$ quantum qubits. Each is specified by its small matrix and support, of size at most a fixed $k$. The number $d_j$ of options in a slot is at most a fixed $d$, although the matrices and their supports may depend on both the input and the slot. The matrices in one sector need not commute. Slot supports may vary with $t$; their union has at most $dk$ qubits. The values of $k$ and $d$ do not grow with input length. The circuit $W$ is supplied, not obtained by diagonalizing the input. For the transfer theorem $F_0$ need not be a Gaussian filter. For application to the R43 target, the extra input certificate is $\|F-F_0\|\le1/64$. Neither that certificate nor the representation is assumed for every QMA instance.
+
+\section{Uniform decoding and proximity verification}
+We use the explicit concatenated Reed--Solomon/Hadamard code of Lemma 1 of the 25 November joint paper~\cite{joint}. Its binary codeword $e(z)$ has polynomial length $p$ and a total deterministic polynomial-time decoder $d_0$ such that
+\begin{equation}\label{eq:dec}
+ \operatorname{dist}(y,e(z))/p\le1/32\ \Longrightarrow\ d_0(y)=z.
+\end{equation}
+The code and decoder exist by the construction in that paper: evaluation over a field of size at least $4n$, followed by an inner binary Hadamard code, has relative distance at least $3/8$; at radius $1/32$ nearest-inner decoding incurs at most $q/8$ erroneous outer symbols and polynomial-time Reed--Solomon decoding corrects them. The decoder returns a fixed default on all other inputs if its consistency checks fail.
+
+For each $j,t$, form a Boolean circuit on $p$ input bits for the predicate
+\begin{equation}\label{eq:pred}
+ C_{j,t}(y)=1\quad\Longleftrightarrow\quad y=e(d_0(y))\text{ and }\ell_j(d_0(y))=t.
+\end{equation}
+Use the standard assignment-tester theorem in its uniform efficient-prover form (Theorem 2.6 of Ohsaka~\cite{ohsaka}, citing the classical PCP-of-proximity literature). It produces constant-query, logarithmic-randomness verification with perfect completeness and rejection proportional to relative distance from the satisfying set. Apply a fixed number of independent repetitions, rejecting if any rejects, so that a word farther than $1/32$ from every satisfying word is rejected with probability at least $2/3$ for every proof. This is possible because the rejection-rate constant and decoding radius are fixed; an empty satisfying set is covered by the same far-from-all-assignments condition. Let $P_{j,t,r}$ be the resulting diagonal zero-one rejection predicate. For a satisfying word, an accepting proof can be generated in polynomial time. Each tester reads at most a fixed number $q_*$ of classical bits after repetition. Pad the randomness of all polynomially many testers to the same length $R=O(\log L)$, where $L$ is input length. Each seed $r\in\{0,1\}^R$ is equiprobable and every predicate can be enumerated explicitly in polynomial total time. If query decisions are adaptive, include the constant-size query tree in the support.
+
+Use a shared classical word register $y$, one flag $t_j$ of at most $\lceil\log_2(d+1)\rceil$ bits per slot, and separate proof registers for every $(j,t)$. On any unused flag pattern the test will reject with its maximal penalty. Define the clean word $u(z)$ by setting $y=e(z)$, flags $t_j=\ell_j(z)$, the corresponding proof registers to the deterministic perfectly accepting proof for $C_{j,\ell_j(z)}$, and all unused registers to zero. This entire word is polynomial in length and computable uniformly from $z$. The use of separate proof registers does not require determining whether arbitrary predicates $C_{j,t}$ are satisfiable.
+
+Write $s$ for a complete physical classical string and $D_0(s)=d_0(y(s))$. In particular, $D_0(u(z))=z$. Define $B|z\rangle=|u(z)\rangle$, and the isometry
+\begin{equation}\label{eq:coh}
+ J|s\rangle=|D_0(s)\rangle\otimes|s\oplus u(D_0(s))\rangle.
+\end{equation}
+The pair on the right determines $s$ uniquely. Compute it by reversible classical circuits with scratch uncomputed, leaving the $b$ quantum bits unchanged. The clean map $B$ is also implementable with reversible circuits, since the original label can be uncomputed from $u(z)$. Put $V=(B\otimes\I_b)W^\dagger$ and let $\D$ apply $J$ on the classical registers, trace out its garbage register, then apply $W$ to the decoded label and quantum block. Since $J B|z\rangle=|z\rangle|0\rangle$, we have exact recovery of every input state, including superpositions entangled with a reference. For the block form~\eqref{eq:source}, injectivity of the pair in~\eqref{eq:coh} gives the full-space identity
+\begin{equation}\label{eq:pull}
+ \D^*(F_0)=\sum_s|s\rangle\langle s|\otimes H_{D_0(s)}.
+\end{equation}
+In fact, an off-diagonal matrix element between distinct $s,s'$ requires both their decoded labels and their garbage strings to coincide, which would contradict injectivity. The identity does not restrict the physical density matrix to be classical.
+
+\section{Exact all-state transfer theorem}
+\begin{theorem}[Coherent controls with no proximity loss]\label{thm:exact}
+For every source satisfying~\eqref{eq:source}, a single deterministic polynomial-time algorithm outputs an explicit rational positive local list, an isometry and a CPTP decoder satisfying
+\begin{equation}\label{eq:exact}
+ \begin{aligned}
+ \D(V\rho V^\dagger)&=\rho,\\
+ K/M&\succeq\I/8+\D^*(F_0)/2,\\
+ V^\dagger(K/M)V&=\I/8+F_0/2.
+ \end{aligned}
+\end{equation}
+Each test acts on at most $\lceil\log_2(d+1)\rceil+dq_*+dk$ qubits. The output obeys the exact normalized ground-energy relation
+\begin{equation}\label{eq:ground}
+ \lambda_{\min}(K/M)=\tfrac18+\tfrac12\lambda_{\min}(F_0).
+\end{equation}
+\end{theorem}
+\begin{proof}
+For a slot $j$ and seed $r$, construct one local term. Within a valid flag sector $t$, define
+\begin{equation}\label{eq:term}
+ g_{j,r}|_{t_j=t}=\I/8+\tfrac12(\I-P_{j,t,r})\otimes E_{j,t}
+                    +\tfrac34 P_{j,t,r}\otimes\I_b .
+\end{equation}
+The baseline identity is extended to the complete support. Within an invalid flag sector take $7\I/8$. The direct sum over all flag values gives one term. Products in~\eqref{eq:term} are between disjoint classical and quantum registers. On an accepting classical assignment the term has eigenvalues in $[1/8,5/8]$; on rejection its value is $7/8$. Thus every term is a positive contraction. The union of all flag-controlled support sets obeys the fixed bound in the theorem, even though different $t$ can select different quantum supports. Every local matrix entry is rational of polynomial bit length; matrix dimension is constant, and the seeds and slots can all be enumerated in polynomial time. Set $K=\sum_{j,r}g_{j,r}$ and $M=m2^R$. The equal seed padding ensures the desired uniform average over slots.
+
+On the clean word $u(z)$, all selected tests accept for every seed. Their average is precisely $\I/8+H_z/2$. The coherent encoder and conjugation by $W$ prove the last equality in~\eqref{eq:exact}; recovery was already proved above.
+
+For an arbitrary complete classical string $s$, write $z=D_0(s)$. If $t_j=\ell_j(z)$ is valid, the seed-averaged slot effect equals
+\begin{equation*}
+ \I/8+E_{j,t_j}/2+\overline P_{j,t_j}(s)\bigl(3\I/4-E_{j,t_j}/2\bigr)
+ \succeq\I/8+E_{j,\ell_j(z)}/2,
+\end{equation*}
+where $\overline P$ denotes the classical rejection probability. If $t_j\ne\ell_j(z)$ is valid, then $y(s)$ must be farther than $1/32$ from every satisfying word of $C_{j,t_j}$. Otherwise~\eqref{eq:dec} would give a decoded label $z'$ with $\ell_j(z')=t_j$ and $z'=z$, a contradiction. Hence $\overline P\ge2/3$. Dropping the nonnegative accepting contribution in~\eqref{eq:term}, the slot average is at least
+\begin{equation*}
+ \I/8+\tfrac34\tfrac23\I=\I/8+\I/2\succeq\I/8+E_{j,\ell_j(z)}/2.
+\end{equation*}
+The invalid flag case has energy $7/8$ and also satisfies this inequality. Summation over $j$ preserves operator order without any commutation hypothesis on the quantum effects. The physical list is block diagonal in $s$, and~\eqref{eq:pull} holds in the entire space. Taking the orthogonal direct sum yields the lower bound in~\eqref{eq:exact}, including arbitrary entangled states.
+
+Finally, since the adjoint of a CPTP map is positive and unital, $\D^*(F_0)\succeq\lambda_{\min}(F_0)\I$. The lower bound in~\eqref{eq:exact} gives the lower bound of~\eqref{eq:ground}. The encoded minimum eigenstate supplies the matching variational upper bound. This proves equality.
+\end{proof}
+\begin{corollary}[Joint QG certificate and normalized gap]\label{cor:gap}
+If the R42 target obeys $\|F-F_0\|\le1/64$, then the same single construction has
+\begin{equation}\label{eq:margins}
+ \begin{aligned}
+ K/M&\succeq 3\I/32+\D^*(F)/2+3\I/128,\\
+ V^\dagger(K/M)V&\preceq 5\I/32+F/2-3\I/128.
+ \end{aligned}
+\end{equation}
+For the R42 promises YES $\lambda_{\min}(F)\le1/4$ and NO $F\succeq3\I/4$, this gives the respective thresholds $33/128$ and $63/128$, and the gap $15/64$.
+\end{corollary}
+\begin{proof}
+Both compression by an isometry and the adjoint of a CPTP channel preserve the Hermitian order interval $[-\I/64,\I/64]$. In~\eqref{eq:exact} replacing $F_0$ by $F$ therefore costs at most $\I/128$ on either side. The clean baseline $1/8=16/128$ is $4/128$ from each of the baseline QG bounds $3/32$ and $5/32$, leaving $3/128$. In YES the encoded energy is at most $1/8+1/8+1/128=33/128$. In NO the entire physical space has energy at least $1/8+3/8-1/128=63/128$. Their difference is $30/128=15/64$.
+\end{proof}
+
+\section{Noncommuting quantum content and the promise boundary}
+The previous fixed-size block condition has been genuinely removed: $b$ can grow polynomially, and each sector can be a general noncommuting $k$-local Hamiltonian. For example, a rational positive five-local list $H$ produced by the R62 QMA reduction gives an instance of~\eqref{eq:source} by taking $n=1$, $W=\I$, and $H_z=H/m$ independent of $z$. Each slot has a singleton dictionary; the quantum register is not reduced to constant dimension. Thus computing the minimum of a supplied sector at inverse-polynomial accuracy can retain QMA-hardness. The classical label alone does not determine its ground energy. The earlier implication from a hypothetical universal \emph{fixed-dimensional} representation to $\mathsf{QMA}\subseteq\mathsf{NP}$ is not an implication of this enlarged input contract.
+
+However, the preceding example does not give the amplified R42 filter: it retains the original inverse-polynomial gap, multiplied by the exact factor $1/2$ in~\eqref{eq:ground}. There is no hidden normalization gain. For a general input the unresolved construction is a polynomial-time map providing the data in~\eqref{eq:source} for the amplified filter with the stated norm certificate, or a different direct promise-preserving constant-locality construction. The R42 polynomial functional calculus supplies a symbolic filter, not this local decomposition. The R62 endpoint bounds supply inverse-polynomial normalized separation, not the constant separation required here. A polynomial-depth circuit realizing a measurement on initialized ancillas does not by itself furnish a full-space lower bound for arbitrary physical states. We use none of these invalid substitutions.
+
+In particular, a constant-gap guarantee for this selector compiler alone cannot close general quantum PCP. The modern combinatorial-gap amplification result of Bafna, Nguyen and Zhang~\cite{bnz} explicitly distinguishes nonzero violations from quantitative quantum energy; its completeness and combinatorial soundness are not a proof of a constant normalized ground-energy promise for arbitrary QMA sources. Its degree/alphabet parameters must also be accounted for. We make no assumption that the missing general-soundness and alphabet-reduction results have been proved.
+
+\section{Finite certificate and four-geometry accounting}
+The accompanying finite example uses a shared three-bit repetition word, two one-bit flags, and three quantum bits. Majority decoding gives the required label on every classical string; a wrong flag rejects on at least two of the three bit positions. This toy test is used only as a finite example, not as an asymptotic proximity verifier. The two test slots act on overlapping pairs of quantum bits with rational effects built from $Z_0Z_1$ and $X_1X_2$, which anticommute. The code enumerates all 32 classical sectors, checks the exact rational positive-contraction and soundness inequalities by Schur-complement elimination, constructs the full 256-dimensional average and the coherent decoder, and checks the compressed equality and ground-energy identity. There is also an exact spectral check. In units of $1/16$, the two logical blocks are $7\I-4P+2Q$ and $8\I-2P-4Q$, where $P=Z_0Z_1$ and $Q=X_1X_2$. Since $PQ=-QP$, $P^2=Q^2=\I$, and both centered blocks have zero trace, their centered eigenvalues are exactly $\pm2\sqrt5$. Thus
+\[
+ \lambda_{\min}(F_0)=\frac{7-2\sqrt5}{16},\qquad
+ \lambda_{\min}(K/M)=\frac{11-2\sqrt5}{32}.
+\]
+The matrix code checks the two centered square identities and traces in integer arithmetic. Numerical eigenvalues are illustrations, not a proof of the general transfer theorem.
+
+The Gaussian/Chebyshev component remains the logical spectral target $F$. Finite periodic $T^3$ labels and fixed seam permutations may label the support hypergraph, preserving operator spectra under simultaneous relabeling. The repeated classical rejection projector has the exact M\"obius inclusion--exclusion identity $\I-\prod_i(\I-P_i)=\sum_{\emptyset\ne S}(-1)^{|S|+1}\prod_{i\in S}P_i$ because these predicates commute. Tubular solid-torus labels do not add an independent energy estimate. Coherent recovery and the proved rejection penalty, not topological terminology, give the actual soundness inequality. A Euclidean nearest-neighbor embedding is neither assumed nor claimed. The following ledger distinguishes the proven transfer interface from the still-missing uniform amplification.
+
+\begin{center}\small
+\begin{tabular}{p{.66\linewidth}p{.25\linewidth}}\toprule
+Proof obligation & Status\\\midrule
+Uniform explicit selector list with growing quantum register & CLOSED on supplied class\\
+Exact coherent recovery, full-space lower bound, encoded equality & CLOSED on supplied class\\
+Exact affine ground-energy transfer & CLOSED on supplied class\\
+Joint QG margins and $15/64$ gap for a certified R42 representation & CLOSED on supplied class\\
+Such a representation or direct constant-gap reduction for arbitrary QMA & NOT CLOSED\\
+Unconditional general quantum PCP & NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}
+The frozen 281-page R62 manuscript and its six-page joint sequel are retained without changes. This single addendum records the new positive construction and its precise limitation; it does not claim to discharge an unproved premise by finite numerical evidence.
+
+\begin{thebibliography}{9}
+\bibitem{r62} H. J. Han, \emph{Quantum PCP: GTSM R62 cumulative authority}, supplied manuscript, 24 November 2026, pp. 137--139 and 207--210.
+\bibitem{joint} H. J. Han, \emph{Simultaneous local energy certificates via coherent proximity decoding and bounded quantum blocks}, supplied manuscript, 25 November 2026.
+\bibitem{ohsaka} N. Ohsaka, Yet another simple proof of the PCRP theorem, ICALP 2025, Art. 122, Theorem 2.6. \href{https://doi.org/10.4230/LIPIcs.ICALP.2025.122}{doi:10.4230/LIPIcs.ICALP.2025.122}.
+\bibitem{bnz} M. Bafna, Q. T. Nguyen and T. Zhang, Gap amplification for local Hamiltonians with combinatorial soundness, \href{https://arxiv.org/abs/2610.04952}{arXiv:2610.04952}, 2026, Theorem 9.3 and Section 2.6.
+\end{thebibliography}
+\end{document}

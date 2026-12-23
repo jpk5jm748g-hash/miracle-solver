@@ -1,0 +1,96 @@
+name: Public Na relaxed candidate resolution reference
+on:
+  push:
+    paths:
+      - '.github/workflows/qe-na-relaxed-resolution.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        phase: [bcc, fcc, cI16, hP4]
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      PHASE: ${{ matrix.phase }}
+    steps:
+      - name: Install QE
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y quantum-espresso
+          dpkg-query -W quantum-espresso | tee environment.txt
+      - name: Public fixed-cell cutoff and k-resolution benchmark
+        run: |
+          mkdir -p evidence scratch
+          cp environment.txt evidence/
+          curl -fL --retry 2 https://pseudopotentials.quantum-espresso.org/upf_files/Na.pbe-spn-kjpaw_psl.1.0.0.UPF -o Na.pbe-spn-kjpaw_psl.1.0.0.UPF
+          sha256sum Na.pbe-spn-kjpaw_psl.1.0.0.UPF | tee evidence/pseudo.sha256
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess,re,xml.etree.ElementTree as ET
+          p=pathlib.Path('evidence'); phase=os.environ['PHASE']
+          # Public rounded coordinates from workflow 48915685025, atomic units.
+          cells={
+            'bcc':[[-2.415804840076,2.415804840076,2.415804840076],[2.415804840076,-2.415804840076,2.415804840076],[2.415804840076,2.415804840076,-2.415804840076]],
+            'fcc':[[0,3.040308906111,3.040308906111],[3.040308906111,0,3.040308906111],[3.040308906111,3.040308906111,0]],
+            'cI16':[[-4.800824195960,4.800824195960,4.800824195960],[4.800824195960,-4.800824195960,4.800824195960],[4.800824195960,4.800824195960,-4.800824195960]],
+            'hP4':[[5.459110582631,0,0],[-2.729555291316,4.727728446626,0],[0,0,8.263097611438]]}
+          positions={
+            'bcc':[[0,0,0]],'fcc':[[0,0,0]],
+            'cI16':[[-1.872336579096,1.872336579096,6.673160775056],[-.528075518884,4.272748677076,.528075518884],[6.673160775056,-1.872336579096,1.872336579096],[.528075518884,-.528075518884,4.272748677076],[1.872336579096,6.673160775056,-1.872336579096],[4.272748677076,.528075518884,-.528075518884],[.528075518884,.528075518884,.528075518884],[2.928487616863,2.928487616863,2.928487616863]],
+            'hP4':[[0,0,0],[0,0,4.131548805719],[0,3.151818964419,6.197323208579],[2.729555291318,1.575909482208,2.065774402860]]}
+          cell=cells[phase];pos=positions[phase];n=len(pos);k0={'bcc':8,'fcc':8,'cI16':4,'hP4':6}[phase];k1={'bcc':12,'fcc':12,'cI16':6,'hP4':8}[phase]
+          rows=[]
+          for cut,k in [(100,k0),(100,k1)]:
+              name=f'na_{cut}_{k}'
+              xyz='\n'.join('Na '+' '.join(map(str,v)) for v in pos)
+              lattice='\n'.join(' '.join(map(str,v)) for v in cell)
+              inp=f"""&CONTROL
+          calculation='scf',prefix='{name}',outdir='./scratch',pseudo_dir='./',tstress=.true.,tprnfor=.true.,
+          /
+          &SYSTEM
+          ibrav=0,nat={n},ntyp=1,ecutwfc={cut},ecutrho={cut*8},
+          occupations='smearing',smearing='fd',degauss=0.02,nbnd={(9*n+1)//2+4},
+          /
+          &ELECTRONS
+          conv_thr={n*1e-7:.6e},mixing_beta=0.2,electron_maxstep=150,diagonalization='cg',
+          /
+          ATOMIC_SPECIES
+          Na 22.989769 Na.pbe-spn-kjpaw_psl.1.0.0.UPF
+          ATOMIC_POSITIONS bohr
+          {xyz}
+          CELL_PARAMETERS bohr
+          {lattice}
+          K_POINTS automatic
+          {k} {k} {k} 0 0 0
+          """
+              f=p/(name+'.in');f.write_text(inp);o=p/(name+'.out')
+              with o.open('w') as h:
+                  res=subprocess.run(['pw.x','-in',str(f)],stdout=h,stderr=subprocess.STDOUT)
+              t=o.read_text()
+              if res.returncode or 'JOB DONE' not in t or 'convergence has been achieved' not in t:
+                  print(t[-5000:]);raise RuntimeError(name)
+              x=pathlib.Path('scratch')/(name+'.save')/'data-file-schema.xml'
+              (p/(name+'.xml')).write_bytes(x.read_bytes())
+              E=float(re.findall(r'!\s+total energy\s+=\s+([-+\d.Ee]+)',t)[-1])
+              P=float(re.findall(r'P=\s*([-+\d.Ee]+)',t)[-1])
+              r=dict(phase=phase,nat=n,cutoff_Ry=cut,k=k,free_energy_Ry_atom=E/n,pressure_GPa=P/10)
+              if n%2==0:
+                  es=[[float(v) for v in y.text.split()] for y in ET.parse(x).getroot().iter() if y.tag.split('}')[-1]=='eigenvalues']
+                  occ=9*n//2
+                  if es and all(len(y)>occ for y in es):
+                      r['nominal_sample_gap_eV']=(min(y[occ] for y in es)-max(y[occ-1] for y in es))*27.211386245988
+              rows.append(r);(p/'results.json').write_text(json.dumps(rows,indent=2))
+              print('RESULT '+json.dumps(r),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relaxed-na-resolution-${{ matrix.phase }}
+          path: evidence
+          retention-days: 90

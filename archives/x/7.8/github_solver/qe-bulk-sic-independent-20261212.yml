@@ -1,0 +1,134 @@
+name: Public SiC independent cutoff and k mesh benchmarks
+on:
+  push:
+    branches: [qe-bulk-sic-benchmark-20261202]
+    paths: [.github/workflows/qe-bulk-sic-independent-20261212.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bulk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cut: 100, rho: 800, mesh: 12, q: 'none'}
+          - {cut: 120, rho: 960, mesh: 10, q: 'none'}
+          - {cut: 120, rho: 960, mesh: 12, q: '0.10'}
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - name: Install pinned conda-forge Quantum ESPRESSO
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe-benchmark
+          create-args: >-
+            qe=7.6=mpi_openmpi_hdb26816_104
+            -c conda-forge
+          init-shell: bash
+      - name: Record solver environment
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/pseudo
+          micromamba list --explicit > evidence/environment.txt
+          command -v pw.x ph.x mpirun > evidence/version.txt
+          uname -a >> evidence/version.txt
+          echo "$GITHUB_SHA" >> evidence/version.txt
+      - name: Download versioned PBE ultrasoft pseudopotentials
+        run: |
+          set -euo pipefail
+          cd evidence/pseudo
+          curl --fail --location --retry 3 -o Si.UPF https://pseudopotentials.quantum-espresso.org/upf_files/Si.pbe-n-rrkjus_psl.1.0.0.UPF
+          curl --fail --location --retry 3 -o C.UPF https://pseudopotentials.quantum-espresso.org/upf_files/C.pbe-n-rrkjus_psl.1.0.0.UPF
+          grep -q 'element="Si"' Si.UPF
+          grep -Eq 'element="[[:space:]]*C[[:space:]]*"' C.UPF
+          sha256sum *.UPF > ../pseudo-SHA256.txt
+          echo 'f3538158e59976e2d05079f4b7bdf890ee0c40d3bc3f4c49198762049cc80037  C.UPF' | sha256sum -c -
+          echo '669fb75395a9d26973b0ea1ce8223bbcb30d3396c5d48bf5e794d1243c52375a  Si.UPF' | sha256sum -c -
+      - name: Bulk fixed-lattice SCF and Gamma DFPT
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          set -euo pipefail
+          cd evidence
+          for setting in "${{ matrix.cut }} ${{ matrix.rho }} ${{ matrix.mesh }}"; do
+            read -r cut rho mesh <<< "$setting"
+            dir="cut-${cut}-k-${mesh}"
+            mkdir -p "$dir"
+            cd "$dir"
+            cat > scf.in <<EOF
+          &CONTROL
+            calculation='scf', prefix='sic', outdir='./tmp', pseudo_dir='../pseudo',
+            tprnfor=.true., tstress=.true.,
+          /
+          &SYSTEM
+            ibrav=0, nat=2, ntyp=2, ecutwfc=$cut, ecutrho=$rho, occupations='fixed',
+          /
+          &ELECTRONS
+            conv_thr=1.0d-10,
+          /
+          ATOMIC_SPECIES
+          Si 28.085 Si.UPF
+          C 12.011 C.UPF
+          CELL_PARAMETERS angstrom
+          0.0 2.1798 2.1798
+          2.1798 0.0 2.1798
+          2.1798 2.1798 0.0
+          ATOMIC_POSITIONS crystal
+          Si 0.0 0.0 0.0
+          C 0.25 0.25 0.25
+          K_POINTS automatic
+          $mesh $mesh $mesh 0 0 0
+          EOF
+            cat > ph.in <<EOF
+          &INPUTPH
+            prefix='sic', outdir='./tmp', tr2_ph=1.0d-13,
+            ldisp=.false., epsil=.true., fildyn='sic.dyn',
+          /
+          0.0 0.0 0.0
+          EOF
+            mpirun -np 2 pw.x -in scf.in > scf.out 2>&1 || { tail -80 scf.out; exit 1; }
+            grep 'JOB DONE' scf.out
+            mpirun -np 2 ph.x -in ph.in > ph.out 2>&1 || { tail -80 ph.out; exit 1; }
+            grep 'JOB DONE' ph.out
+            cat > dynmat.in <<EOF
+          &INPUT
+            fildyn='sic.dyn', asr='crystal', q(1)=1.0, q(2)=0.0, q(3)=0.0,
+            filout='gamma-asr.modes',
+          /
+          EOF
+            dynmat.x -in dynmat.in > dynmat.log 2>&1 || { tail -80 dynmat.log; exit 1; }
+            for q in '${{ matrix.q }}'; do
+              if [[ "$q" == none ]]; then continue; fi
+              cat > "q-$q.in" <<EOF
+          &INPUTPH
+            prefix='sic', outdir='./tmp', tr2_ph=1.0d-13,
+            ldisp=.false., epsil=.false., fildyn='q-$q.dyn',
+          /
+          $q 0.0 0.0
+          EOF
+              mpirun -np 2 ph.x -in "q-$q.in" > "q-$q.out" 2>&1 || { tail -80 "q-$q.out"; exit 1; }
+              grep 'JOB DONE' "q-$q.out"
+            done
+            rm -rf tmp
+            cd ..
+          done
+      - name: Preserve inputs and solver logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-sic-qe-${{ matrix.cut }}-k-${{ matrix.mesh }}-q-${{ matrix.q }}
+          path: |
+            evidence/version.txt
+            evidence/environment.txt
+            evidence/pseudo-SHA256.txt
+            evidence/cut-*/*.in
+            evidence/cut-*/*.out
+            evidence/cut-*/*.dyn
+            evidence/cut-*/*.log
+            evidence/cut-*/*.modes
+          retention-days: 14

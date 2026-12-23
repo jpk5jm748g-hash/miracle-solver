@@ -1,0 +1,105 @@
+name: Public waveguide symmetry and vacancy coordinate references
+on:
+  push:
+    paths: ['.github/workflows/public-emitter-symmetry.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  waveguide:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Meep symmetric dipole and full transverse aperture
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends python3-meep python3-numpy python3-scipy python3-matplotlib python3-h5py
+          dpkg-query -W python3-meep
+          /usr/bin/python3 - <<'PY'
+          import meep as mp,numpy as np,json,os
+          mp.verbosity(0)
+          rows=[]
+          # Generic nondispersive public dielectric guide, independent of any private design.
+          # Centered Ey dipole is odd under physical y reflection and even under x,z.
+          for res,dp,duration,width in [(20,.6,60,.42),(28,.6,60,.42),(36,.6,60,.42),(28,.85,90,.42),(28,.6,60,.34),(28,.6,60,.50)]:
+              x,y,z=1.6,1.05,.90
+              sim=mp.Simulation(cell_size=mp.Vector3(2*(x+.25+dp),2*(y+.25+dp),2*(z+.25+dp)),
+                  boundary_layers=[mp.PML(dp)],resolution=res,
+                  geometry=[mp.Block(size=mp.Vector3(mp.inf,width,.30),material=mp.Medium(index=2.0))],
+                  sources=[mp.Source(mp.GaussianSource(1.35,fwidth=.40),component=mp.Ey,center=mp.Vector3())],
+                  symmetries=[mp.Mirror(mp.X,phase=1),mp.Mirror(mp.Y,phase=-1),mp.Mirror(mp.Z,phase=1)])
+              # Use add_flux so transverse symmetry is exploited, following Meep documentation.
+              X=sim.add_flux(1.35,.2,3,mp.FluxRegion(center=mp.Vector3(x,0,0),size=mp.Vector3(0,2*y,2*z),direction=mp.X))
+              Y=sim.add_flux(1.35,.2,3,mp.FluxRegion(center=mp.Vector3(0,y,0),size=mp.Vector3(2*x,0,2*z),direction=mp.Y))
+              Z=sim.add_flux(1.35,.2,3,mp.FluxRegion(center=mp.Vector3(0,0,z),size=mp.Vector3(2*x,2*y,0),direction=mp.Z))
+              sim.run(until_after_sources=duration)
+              px,py,pz=[np.asarray(mp.get_fluxes(a)) for a in [X,Y,Z]]
+              mode=sim.get_eigenmode_coefficients(X,[1],eig_parity=mp.ODD_Y+mp.EVEN_Z)
+              fwd,back=np.abs(mode.alpha[0,:,0])**2,np.abs(mode.alpha[0,:,1])**2
+              total=2*(px+py+pz)
+              ratio=2*fwd/total
+              row=dict(res=res,pml=dp,duration=duration,width=width,freq=mp.get_flux_freqs(X),
+                       px=px.tolist(),py=py.tolist(),pz=pz.tolist(),total=total.tolist(),fwd=fwd.tolist(),back=back.tolist(),
+                       guided=ratio.tolist(),port_residual=(px-fwd+back).tolist(),
+                       kdom=[[v.x,v.y,v.z] for v in mode.kdom])
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+              assert np.all(np.isfinite(ratio)) and np.min(total)>0
+              sim.reset_meep()
+          print('RESULT_JSON '+json.dumps(dict(solver=mp.__version__,commit=os.environ['GITHUB_SHA'],rows=rows)),flush=True)
+          PY
+  defect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: PySCF charged hBN vacancy distinct spin sectors and buckling
+        run: |
+          pip install 'pyscf==2.8.0'
+          pip freeze
+          python - <<'PY'
+          import numpy as np,os,json,pyscf
+          from pyscf.pbc import gto,dft,scf
+          a=2.5; A=np.array([[2*a,0,0],[-a,a*np.sqrt(3),0],[0,0,15.]])
+          sy=[];f=[]
+          for i in range(2):
+              for j in range(2):
+                  if (i,j)!=(0,0):sy.append('B');f.append([i/2,j/2,.5])
+                  sy.append('N');f.append([(i+2/3)/2,(j+1/3)/2,.5])
+          f=np.array(f);xyz=f@A;dirs=[]
+          for i,(s,fr) in enumerate(zip(sy,f)):
+              if s!='N':continue
+              d=min([(fr-np.array([j,k,.5]))@A for j in [-1,0,1] for k in [-1,0,1]],key=np.linalg.norm)
+              if np.linalg.norm(d)<1.5:dirs.append((i,d/np.linalg.norm(d)))
+          assert len(dirs)==3
+          for i,d in dirs:xyz[i]+=.03*d
+          rows=[]
+          # Spin-constrained finite-cell free energies, not optical excitations.
+          # Out-of-plane local buckling adds a coordinate absent in a radial-only scan.
+          for spin,h in [(2,0.),(0,0.),(2,-.04),(2,.04)]:
+              pos=xyz.copy()
+              for i,d in dirs:pos[i,2]+=h
+              cell=gto.M(atom=list(zip(sy,pos)),a=A,unit='Angstrom',pseudo='gth-pbe',
+                 basis='gth-szv',mesh=[61,61,131],charge=-1,spin=spin,verbose=0)
+              mf=dft.UKS(cell);mf.xc='pbe';mf.conv_tol=1e-8;mf.max_cycle=80
+              mf=scf.addons.smearing_(mf,sigma=.01,method='fermi',fix_spin=True)
+              E=float(mf.kernel());dm=mf.make_rdm1();S=mf.get_ovlp()
+              row=dict(spin=spin,z_A=h,energy_Ha=E,free_Ha=float(mf.e_free),converged=bool(mf.converged),
+                       counts=[float(np.trace(d@S).real) for d in dm],expected=list(cell.nelec))
+              rows.append(row);print('ROW '+json.dumps(row),flush=True)
+          assert all(r['converged'] and np.max(abs(np.array(r['counts'])-np.array(r['expected'])))<1e-5 for r in rows)
+          E0,Es,Em,Ep=[r['free_Ha'] for r in rows]
+          print('RESULT_JSON '+json.dumps(dict(solver=pyscf.__version__,commit=os.environ['GITHUB_SHA'],rows=rows,
+               constrained_spin_difference_Ha=Es-E0,buckling_gradient_Ha_A=(Ep-Em)/.08,buckling_curvature_Ha_A2=(Ep+Em-2*E0)/.04**2)),flush=True)
+          PY

@@ -1,0 +1,10 @@
+# External public data audit (not a private research computation)
+Repository: https://github.com/jpk5jm748g-hash/miracle-solver
+Branch: public-vo2-data-audit-20261130
+PR: https://github.com/jpk5jm748g-hash/miracle-solver/pull/86 (open, not merged)
+Workflow: .github/workflows/public-vo2-data-audit.yml
+First commit 56c9ebff05ca9e7c084d8c33c9f1673974a5b6c9; run 46383859854, job 141729206672, failure. Verified dataset download succeeded, but parser read zero numeric delays because the header contains tokens such as -10.000ps. Exact failure: ValueError ('header width', ..., 0, 156, ...). The parser was amended to strip the ps suffix.
+Second commit 37ca62974a1f608a29cf9830bd0b5f61192f792c; run 46384183553, job 141730285055, success. All three steps completed successfully. URL https://github.com/jpk5jm748g-hash/miracle-solver/actions/runs/46384183553
+Standard public GitHub-hosted Linux runner (ubuntu-latest), standard-library Python, no extra paid runner or solver installation required. First-run image Ubuntu 26.04.1 LTS, runner 2.338.2; successful run reported Python 3.14.4 (GCC 15.2.0), Linux-7.0.0-1020-azure-x86_64-with-glibc2.43.
+Dataset: https://doi.org/10.5281/zenodo.11241993 ; repository_thinfilm_VO2.zip, 19,517,154 bytes. Expected and actual MD5 461756c8ecbfe1d1967658801aca44c5. External SHA-256 cf03278a958221c52c74aa0f7beafe056e69697d6e10e31c7e26351b0ca81857. Primary article DOI 10.1021/acsphotonics.4c01414.
+The numerical CSV is a transcription of the successful external job's printed summaries, not a local download or reproduction of the raw archive. The workflow printed all six requested delays exactly, 10 folders, energy ranges, time ranges, grid sizes and band point counts. The 400 nm 5.353 folder spelling is retained; the record description says 5.352. No uncertainty model or substrate inversion was implemented. No unpublished manuscript, parameters, or private data were sent to the public repo. The private Dr repository metadata was checked (private; read and push access), not modified.

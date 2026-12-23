@@ -1,0 +1,228 @@
+\section{R06: a finite-speed three-level current register and its exact reset}\label{sec:r06}
+R05 treated the full-record erasure cost as a lower bound, not a finite-time attainable cost. We now change the readout architecture rather than pretend to erase an entire record for the cost of its sufficient statistic. The working pair, exchange stroke and thermal population kernel of Section~\ref{sec:r05} are retained. The new register records only the signed exchange current; a finite-temperature fresh Gibbs ancilla resets it exactly to a specified \emph{mixed} blank. The finite-rate controls, reservoir resources and auxiliary cost are explicit. This is an open, reservoir-driven circuit with a cyclic working pair and register, not an autonomous finite isolated device. Related finite-time erasure bounds and resource trade-offs are established in \cite{miller20,vu22,lee22,landauernernst23}; we do not claim priority for the SWAP or the Landauer identity.
+
+\subsection{Circuit synthesis, minimal register alphabet and finite-duration reset}
+Let the working hot bit be $X$, the cold bit be $Y$, and $X'$ the hot bit after the work stroke. The current is $J=X-X'\in\{-1,0,1\}$. Let a qutrit register $M$ have a degenerate Hamiltonian during marking and a classical blank law
+\begin{equation}
+ q=(1-2e,e,e),\quad 0<e<1/3,\qquad k_e=1-3e,
+ \quad E_m=\theta_m\log\frac{1-2e}{e},\quad \theta_m=\beta_m^{-1}>0.
+ \label{eq:r06blank}
+\end{equation}
+Here $2e$ is the blank error probability (not $e$). The ancilla Hamiltonian is $H_A=E_m\Pi$, $\Pi=|1\rangle\langle1|+|2\rangle\langle2|$, so its Gibbs law is exactly $q$. Let $X_3|b\rangle=|b+1\pmod3\rangle$. The sequence is a controlled $X_3^X$, the exchange $U_x$, then controlled $X_3^{-X'}$. The final register label is $R=B+J\pmod3$, where the blank label $B$ has law $q$. The use of $B$ as a trit label in this section is distinct from the thermal transition matrix $B$ in Section~\ref{sec:r05}; subscripts or context disambiguate them.
+
+\begin{theorem}[Exact current instrument and finite-resource reset]\label{th:r06reset}
+Suppose the pair has a diagonal initial law and is independent of the fresh mixed blank. After the marking sequence, measuring the trit in its computational basis gives a diagonal conditional state of the pair; its joint classical statistics with the latent TPM current are the R05 measured work transition law followed by the symmetric additive trit channel $q_{R-J}$. Tracing out the trit gives exactly the R05 unconditional measured transition. Raising its Hamiltonian from $0$ to $E_m\Pi$, swapping it with an independent Gibbs ancilla of Hamiltonian $E_m\Pi$, and returning its Hamiltonian to zero produces a new blank $q$ independent of the pair and all earlier systems. Write $a_J=\Pr(|J|=1)$. The mean reset work and heat deposited in that ancilla are exactly
+\begin{equation}
+ W_m=Q_m=E_m k_e a_J.\label{eq:r06reset}
+\end{equation}
+For a bound $v_m>0$ on the magnitude of the gap ramp rate, Hermitian interaction-picture marking norm cap $\hbar g_m$, and swap norm cap $\hbar h_m$, the serialized fastest duration of the prescribed exact marking and reset operations is
+\begin{equation}
+ t_m=\frac{4\pi}{3g_m}+\frac{2E_m}{v_m}+\frac{\pi}{2h_m}.
+ \label{eq:r06tm}
+\end{equation}
+These durations are individually attained by constant centered logarithms of the gates and linear gap ramps. An ideal, perfectly distinguishable three-valued register requires at least three orthogonal states; the qutrit uses this minimal alphabet for exact three-label marking in the zero-error limit. Finite $e$ gives noisy, not error-free, discrimination.
+\end{theorem}
+\begin{proof}
+For a fixed input basis state $i$ of the pair and initial blank $b$, the marked state is $\sum_j(U_x)_{ji}|j\rangle|b+X_i-X_j\rangle$. In the one-excitation sector the only two possible output pair states have different hot occupations, hence different trit labels modulo three. Outside that sector only one output is possible. Tracing out the register or projecting it onto a computational-basis label removes the cross terms between distinct permitted $j$ for each fixed $(i,b)$. Averaging over the classical input and blank proves the instrument and channel claims. No independent dephasing pulse is needed. The outgoing ancilla can be measured later: it has no further interaction with the working pair, so this measurement commutes with subsequent working-pair operations. Actual copying of these sampled labels into another persistent memory is not included as free work.
+
+The post-marking marginal is $r=q*\mathop{\rm law}(J)$ on the cyclic group $\mathbb Z_3$. In particular $r_0=1-2e-k_e a_J$. A commuting gap ramp changes energy by $E_m(1-r_0)$ with no change of occupation. The SWAP commutes with the sum of the now-identical bare Hamiltonians. It exchanges the entire register state (including its correlations) with the independent ancilla state. Consequently the new register is exactly $q$ and factorizes from the rest. Lowering its gap recovers $2eE_m$. Their difference proves \eqref{eq:r06reset}. The outgoing ancilla has the former register marginal $r$ and carries any correlations. The coherent ramp phases do not change its energy distribution. This energy ledger assumes an ideal cyclic control work source and no uncounted leakage; additional measured losses must be charged separately. In particular, the fresh Gibbs ancilla is a thermal resource, not a free pure reset.
+
+The controlled shift has eigenvalues $1,e^{2\pi i/3},e^{-2\pi i/3}$, so its shortest covering spectral arc has length $4\pi/3$. The centered-log norm bound of Section~\ref{sec:r04time} gives the minimum time $2\pi/(3g_m)$ modulo a global phase, attained by a block-diagonal logarithm. At zero register gap the controlled gate commutes with the bare pair energy. The full SWAP has eigenvalues $\pm1$, so its centered-log time is $\pi/(2h_m)$; the SWAP generator commutes with the common bare Hamiltonian. Two ramps of gap $E_m$ at slope bound $v_m$ each take at least $E_m/v_m$. Under serialized scheduling the times add. This proves minimality within the prescribed exact gate sequence, not across arbitrary apparatus architectures or parallel schedules. Orthogonal encoding of three distinguishable values requires dimension at least three.
+\end{proof}
+
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{blueprint_r06.pdf}\caption{R06 logical circuit blueprint. The two marking gates use a mixed qutrit, with finite gap ramps and an energy-conserving reset SWAP. A reservoir stream supplies Gibbs ancillas; outgoing ancillas carry heat and possible correlations. Timing arrows are serial even when drawn as parallel wires. This is a quantum-control schematic, not a device mask or a measured circuit.}\label{fig:r06blue}
+\end{figure}
+
+The reset has a useful exact entropy decomposition. Since $\log q=-\beta_m E_m\Pi-\log Z_m$ in the label basis,
+\begin{equation}
+ \beta_m W_m=H(r)-H(q)+D(r\Vert q).
+ \label{eq:r06land}
+\end{equation}
+The nonnegative excess is precisely the outgoing Gibbs-relative entropy of the ancilla marginal. The register marginal $r$ is diagonal by the instrument proof. Correlations with the working system and with prior outgoing ancillas are not eliminated by this marginal equality. In a finite run with $N$ fresh ancillary qutrits, their total initial energy is $2eNE_m$, and their total mean energy increase is $N W_m$ in stationary operation. Their joint entropy and relative entropy obey the full finite-reservoir ledger (Section~\ref{sec:ledger2}); replacing a correlated collection by a product of its marginals in that ledger would miss mutual information. A finite bank is consumed after $N$ cycles unless it is physically refreshed. Indefinite stationary operation presumes an ideal stream or a specified regeneration process; the latter's time, control and resource costs must be added if it is inside the device boundary. The finite-bath no-perfect-purification obstruction is respected because $q$ has full rank and finite $E_m$. No zero-error finite-resource limit is claimed.
+
+\subsection{Stationary activity, exact net-work threshold and global reduction}
+Define $\Delta=p_h-p_c>0$, $D_\eps=\eps_h-\eps_c>0$, $b_0=p_h+p_c-2p_hp_c$, $s=\sin^2x$, $a=e^{-y}$, and
+\begin{align}
+ d&=\frac{(1-a)\Delta}{1-a+2as},&\mu&=sd,\\
+ b&=b_0-\frac{\Delta(\Delta-d)}{1+a},&a_J&=sb.
+ \label{eq:r06act}
+\end{align}
+The simplification of $b$ follows from the R05 stationary moment formula: the stationary joint excitation probability is $p_hp_c+a\Delta\mu/(1-a^2)$, using $\Delta-d=2a\mu/(1-a)$. All populations are probabilities of the same R05 stationary chain, not reinitialized Gibbs variables at every work stroke. Let $c_0\ge0$ be other nonrecovered control work per cycle, $t_b\ge0$ a fixed overhead outside the explicit marking, reset and heat/work strokes, and $\ell(e)=E_m k_e$. Then the net work and power of this serialized ideal circuit are exactly
+\begin{align}
+ n(x,y,e)&=s(D_\eps d-\ell(e)b)-c_0,\\
+ T(x,y,e)&=x/g+y/\kappa+t_b+t_m(e),\\
+ P(x,y,e)&=n(x,y,e)/T(x,y,e).
+ \label{eq:r06power}
+\end{align}
+The three thermal contacts have mean entropy change $A\mu+\beta_m W_m$, where $A=b_c-b_h$ as in R05; the auxiliary cost is separately debited, with any extra entropy assigned only after its sink is specified. $Q_h=\eps_h\mu>0$ remains the hot-bath heat. Net thermal efficiency is $n/Q_h$, rather than the gross efficiency of the exchange stroke. This model credits energy delivered to the ideal work source and debits all modeled ramps and the stipulated $c_0$. It does not assign unit efficiency to an unspecified physical transducer.
+
+\begin{theorem}[Exact positive-output threshold and compact global optimum]\label{th:r06threshold}
+At fixed allowed $e$, there exists a finite-time point with positive net output if and only if
+\begin{equation}
+ D_\eps\Delta-\ell(e)b_0>c_0.\label{eq:r06threshold}
+\end{equation}
+Let $E_m\le E_{\max}<\infty$ and $2e\le\varepsilon_{\max}<2/3$, and assume the admissible interval $[e_{\min},e_{\max}]$ is nonempty, where
+\begin{equation}
+ e_{\min}=\frac1{2+e^{E_{\max}/\theta_m}},\qquad e_{\max}=\varepsilon_{\max}/2.
+\end{equation}
+For the positive-output maximum with only these error and gap constraints, the optimal error is $e_{\max}$. If any point has positive power, a global positive-power maximizer exists with $0<x\le\pi/2$, $0<y<\infty$. Its value can be enclosed by subdivision of an explicit compact rectangle, with no extrapolation to infinite-duration strokes.
+\end{theorem}
+\begin{proof}
+At fixed $a$, $0<d\le\Delta$ and $b_0-\Delta^2/(1+a)>0$ because $b_0-\Delta^2=p_h(1-p_h)+p_c(1-p_c)>0$. The current-to-activity ratio $d/b$ is increasing in $d$ and is at most $\Delta/b_0$. More directly, write
+\begin{equation}
+ D_\eps d-\ell b=(D_\eps-\ell\Delta/(1+a))d-\ell(b_0-\Delta^2/(1+a)).
+\end{equation}
+If the coefficient of $d$ is negative the expression is negative. Otherwise it is bounded above by $D_\eps\Delta-\ell b_0$. Therefore $n>0$ implies \eqref{eq:r06threshold}, since $s\le1$. Conversely as $x=\pi/2$ and $y\to\infty$, $n$ tends to its upper value $D_\eps\Delta-\ell b_0-c_0>0$; continuity gives a finite $y$ with $n>0$. This proves the sharp feasibility threshold, not positive power at $y=\infty$.
+
+Both $E_m(e)$ and $\ell(e)$ strictly decrease in $e$ on $(0,1/3)$: $E_m'=\theta_m[-2/(1-2e)-1/e]<0$ and $\ell'=k_e E_m'-3E_m<0$. Thus at fixed $(x,y)$ raising $e$ decreases reset time and work, increasing positive net power. The gap bound is exactly the lower bound on $e$ displayed above. For compactness let $P_L>0$ be an attained lower bound, and let $t_*=t_b+t_m(e_{\max})>0$. Since
+\begin{equation}
+ n\le D_\eps\mu\le D_\eps\Delta\min\{x^2,(e^y-1)/2,1\},\quad T\ge t_*,\quad T\ge y/\kappa,
+\end{equation}
+any point with $P\ge P_L$ satisfies
+\begin{align}
+ x&\ge\sqrt{P_Lt_*/(D_\eps\Delta)},\quad
+ y\ge\log(1+2P_Lt_*/(D_\eps\Delta)),\\
+ y&\le\kappa D_\eps\Delta/P_L.
+ \label{eq:r06compact}
+\end{align}
+If this interval is infeasible there is no such positive candidate. Otherwise $P$ is continuous on the resulting compact set, and the maximum exists. For explicit numerical enclosure one may use a known feasible $P_L$, exact rational rectangles, and interval evaluations of $P$ and its derivatives. The natural interval extension and mean-value enclosure converge in width to zero as boxes shrink because the denominator is bounded away from zero; this gives arbitrary absolute objective accuracy for the unconstrained fixed-error problem. At a positive interior maximum the gradient vanishes. At $x=\pi/2$ the phase derivative of the numerator is zero, and the derivative of the positive ratio is $-n/(gT^2)<0$, excluding that boundary in the unconstrained problem. No uniqueness for arbitrary choices of parameters is assumed.
+\end{proof}
+
+\subsection{Readout precision, exact error elimination and joint output statistics}
+\begin{theorem}[Exact noisy-current precision with temporal correlations]\label{th:r06precision}
+Decode the outgoing register as $Y_R=0,1,-1$ for labels $R=0,1,2$ and use $\widehat J=Y_R/k_e$. For a stationary $N$-cycle run let $V_N=\Var(\sum J_n)$ be the exact R05 variance \eqref{eq:r05var}. Then
+\begin{align}
+ \E\sum\widehat J_n&=N\mu,\\
+ \Var\left(\sum\widehat J_n\right)&=V_N+N\left(\frac{2e}{k_e^2}+\frac{3e}{k_e}a_J\right),\label{eq:r06noise}\\
+ R_N^{\rm obs}&=\frac{N^2\mu^2}{V_N+N(2e/k_e^2+3ea_J/k_e)}.
+\end{align}
+For a required $R_N^{\rm obs}\ge R_*>0$ define $K=N\mu^2/R_*-V_N/N$. If $K<0$ no detector error is feasible. Otherwise put
+\begin{equation}
+ z_* =\frac{\sqrt{(2+3a_J)^2+24K}-(2+3a_J)}{12},\qquad e_* =\min\{e_{\max},z_* /(1+3z_*)\}.
+ \label{eq:r06eopt}
+\end{equation}
+The feasible errors at fixed $(x,y)$ are exactly $[e_{\min},e_*]$, if nonempty. When positive net power is possible at that point, its maximum over error is attained at $e_*$. The precision-constrained positive-power optimization is thus an exact two-variable reduction, not a three-variable local search. Any attained positive lower bound again gives the compact set \eqref{eq:r06compact}; the precision constraint is closed there. Global upper certificates follow by discarding infeasible boxes or bounding $e_*$ and using the monotonic positive-power property. Isolated feasible points need not be found by a naive uniform grid, so a lower certificate must exhibit a feasible point.
+\end{theorem}
+\begin{proof}
+The symmetric additive noise has conditional mean $\E(Y_R|J)=k_e J$ and conditional second moment $\E(Y_R^2|J)=2e+k_e J^2$. Consequently the conditionally unbiased decoded noise has conditional variance $2e/k_e^2+3eJ^2/k_e$. Fresh blanks are independent from cycle to cycle and from the latent working-pair trajectory: the unconditional transition law does not depend on the initial blank and the reset supplies a product blank. Conditional on the latent path, the decoded noise variables are independent and centered. The law of total variance proves \eqref{eq:r06noise} without an independent-cycle approximation for the physical current. Set $z=e/(1-3e)$, a strictly increasing nonnegative coordinate. The noise term becomes $6z^2+(2+3a_J)z$, strictly increasing in $z$. Solving the quadratic constraint proves \eqref{eq:r06eopt}. Monotonic positive power in $e$ is Theorem~\ref{th:r06threshold}. The finite positive chain and interior work pulse make $V_N>0$ (paths with zero and nonzero total current have positive probability). All functions are continuous on the compact domain for finite positive $e$, so a positive maximum exists if the feasible positive set is nonempty. For a box, the upper bound of $K$ and lower bound of $a_J$ give an upper bound on $z_*$ and $e_*$. Evaluating $P$ at that upper error gives an upper enclosure on any positive feasible value in the box. This logic also covers the nonsmooth minimum with $e_{\max}$; no differentiability of the reduced error selection is used in the certificate.
+\end{proof}
+
+A stronger accounting retains net-work fluctuations rather than simply subtracting a mean erasure cost from every realization. Let $b$ denote the initial trit label and $b'$ the fresh post-reset label. For a path $i,j,k$ (pre-work, post-work, next pre-work), the transition from $(i,b)$ to $(k,b')$ has elementary probability $M_{ij}B_{jk}q_{b'}$. Its reward pair is
+\begin{equation}
+ w=D_\eps J_{ij}-E_m[\mathbf 1_{b+J_{ij}\ne0\ ({\rm mod}\ 3)}-\mathbf 1_{b'\ne0}]-c_0,
+ \qquad u=Y_{b+J_{ij}}/k_e.
+ \label{eq:r06reward}
+\end{equation}
+Both ramp terms are retained; the fresh blank appears in the next cycle. This classical reward assignment is the diagonal TPM realization of the commuting gap ramps, with the outgoing register measured if a record is needed. It is not a claim about an incompatible coherent work observable. The exact joint tilted kernel is
+\begin{equation}
+ {\cal K}_{t,v}[(i,b),(k,b')]=\sum_j M_{ij}B_{jk}q_{b'}\exp(tw+vu).
+\end{equation}
+For stationary initialization $\rho(i,b)=\pi_i q_b$, the moment generating function of total net work and decoded current is $\rho {\cal K}_{t,v}^N\mathbf1$. Differentiating gives their full covariance, all finite-block boundary terms, and higher moments. In particular it proves the mean $N n$; finite-$N$ net-work variance need not equal $D_\eps^2 V_N$. The reward kernel is a finite constructive large-deviation model: its positive Perron eigenvalue near zero gives the asymptotic cumulant rate. The code verifies the first and second moments by differentiating the matrix product recursively rather than numerical differentiation of the tilted spectrum.
+
+\subsection{Exact sufficient-statistic compression without a hidden erasure subsidy}
+\begin{theorem}[Full-path type statistic preserves likelihood, Fisher information and reversal KL]\label{th:r06type}
+Consider the R05 complete $N$-cycle record $\omega=(z_0,z'_0,z_1,\dots,z'_{N-1},z_N)$ and any regular parameter family of its fixed-support kernels $M_\theta,B_\theta$ and initial laws. The statistic
+\begin{equation}
+ \mathcal T(\omega)=(z_0,z_N,C^M,C^B),\quad
+ C^M_{ij}=\#\{n:z_n=i,z'_n=j\},\quad C^B_{jk}=\#\{n:z'_n=j,z_{n+1}=k\}
+ \label{eq:r06type}
+\end{equation}
+is sufficient for the forward model and for the paired forward and reversed model on the same path labels. It preserves the full Fisher matrix and the relative entropy of the forward and reverse path laws, and all moments of the total work current. Its number of possible values is no larger than $16(N+1)^{32}$; hence its entropy is at most $\log16+32\log(N+1)$. For full acquired records, reversible encoding into this type and a within-type rank retains the exact original entropy; erasing the rank without accessible side information cannot be treated as free.
+\end{theorem}
+\begin{proof}
+The forward path probability factors as $\pi_\theta(z_0)\prod_{ij}M_{\theta,ij}^{C^M_{ij}}\prod_{jk}B_{\theta,jk}^{C^B_{jk}}$. The reverse probability written on forward labels factors as its initial law at $z_N$ times the corresponding reversed matrix entries to the same powers. These expressions depend only on the statistic. Thus the conditional distribution within each nonempty type is uniform and independent of the model parameters and the protocol direction whenever the type has positive probability. The likelihood-ratio and score are type-measurable, proving equality in the data-processing identities for relative entropy and Fisher information. This argument uses common support for finite KL and regular Fisher information; infinite KL is preserved when the other law vanishes on a positive type. The total current is $\sum_{ij}C^M_{ij}(X_i-X_j)$, so its full distribution is preserved. Counting initial/terminal labels and 32 integer counts between 0 and $N$ gives the cardinality bound (not necessarily tight or minimal).
+
+Choose an ordering of all records of each type and encode a record as the type and its index within that type. This is a finite one-to-one map on the record space and has a reversible logical extension with sufficient workspace. The chain rule gives $H(\omega)=H(\mathcal T)+H(\text{rank}|\mathcal T)$. With only the type retained, a degenerate-memory reversible-limit erasure of the rank must export at least $\beta_m^{-1}H(\text{rank}|\mathcal T)$ of heat/work under the usual accessible-type side-information assumption and no other resources; without the type available the cost may be larger. Erasing the type later incurs its own cost. Finite-time and workspace costs are additional. Thus logarithmic-size sufficient statistics are an exact inference compression, not a proof of logarithmic total dissipation after first acquiring the entire extensive record. Directly acquiring only $J$ changes the instrument and can avoid creating much of that record, as above; it is not asserted to preserve the full parameter Fisher information.
+\end{proof}
+The noisy current record itself is a hidden Markov model with emission-weighted transition matrix
+\begin{equation}
+ K_\theta(r)_{ik}=\sum_j M_{\theta,ij}B_{\theta,jk}q_{r-J_{ij}}.
+\end{equation}
+Its exact likelihood is $\pi_\theta K_\theta(r_1)\cdots K_\theta(r_N)\mathbf 1$, and differentiating the product gives its score. In general the sum of the recorded currents alone need not be sufficient for a thermal parameter; the temporal correlations matter. For fixed detector and protocol and hot parameter $b_h$, data processing and the scalar Cram\'er--Rao score inequality give
+\begin{equation}
+ \frac{(N\partial_{b_h}\mu)^2}{V_N+N(2e/k_e^2+3ea_J/k_e)}
+ \le F_{\rm current\ sum}\le F_{\rm noisy\ record}\le F(\pi)+N F_{b_h}^{\rm rate},
+ \label{eq:r06F}
+\end{equation}
+where $\partial_{b_h}\mu=-s(1-a)p_h(1-p_h)/(1-a+2as)$ and the right side is \eqref{eq:r05fi}. This separates estimation precision, observable constancy and thermodynamic cost rather than conflating them. A common readout channel preserves the prior reversal-based TUR inequality by data processing; the sufficient statistic even preserves the complete engine-only KL, but detector and auxiliary heat belong in a separate physical entropy ledger. A Gaussian readout error is another common channel and can only reduce the available information; none of the exact trit or path calculations relies on a Gaussian approximation.
+
+\subsection{A reproducible globally certified normalized design}\label{sec:r06cert}
+Use the R05 energy and bath benchmark $b_h=0.5,b_c=2,\eps_h=2E_0,\eps_c=E_0,g=\kappa=1/t_u$. The new, explicitly author-selected design resources are $\theta_m=0.02E_0$, $E_{\max}=0.2E_0$, $\varepsilon_{\max}=0.02$, $g_m=10/t_u$, $h_m=5/t_u$, $v_m=2E_0/t_u$, $t_b=0.2t_u$, $c_0=0.005E_0$, where $t_u$ is an arbitrary time unit. The cap $E_{\max}$ and reliability constraint admit $e=e_{\max}=0.01$. There is no conversion into measured SI performance without a calibrated choice of $E_0,t_u$ and hardware controls. The necessary and sufficient feasibility threshold is $\ell<(D_\eps\Delta-c_0)/b_0=0.622855956874\,E_0$ for this benchmark; its actual $\ell=0.0889483690862\,E_0$ is well below it.
+
+\begin{table}[H]\centering\small
+\caption{R06 normalized benchmark at the unique unconstrained optimum. Values are floating evaluations at the optimizer; the separate interval certificate below encloses the true optimum. The 2\% allowed blank error is not a hardware measurement.}\label{tab:r06bench}
+\begin{tabular}{lr}\toprule
+Quantity & Value\\\midrule
+Exchange phase $x$ & 1.45161456\\
+Thermal action $y$ & 2.47212563\\
+Gap $E_m/E_0$ & 0.09169934957\\
+Cycle time $T/t_u$ & 4.94847782\\
+Gross work / $E_0$ & 0.21551270\\
+Activity $a_J$ & 0.39165345\\
+Reset work / $E_0$ & 0.03483694\\
+Auxiliary cost / $E_0$ & 0.00500000\\
+Net work / $E_0$ & 0.17567576\\
+Net power / $(E_0/t_u)$ & 0.0355009701991\\
+100-cycle physical-current precision & 15.87882790\\
+100-cycle decoded-current precision & 14.25282962\\
+100-cycle net-work variance / $E_0^2$ & 27.32875740\\
+100-cycle work/decoded-current covariance / $E_0$ & 28.10204507\\
+Two engine baths entropy per cycle (nats) & 0.32326905\\
+Memory bath entropy change per cycle (nats) & 1.74184677\\\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[H]\centering\includegraphics[width=.88\linewidth]{power_r06.pdf}\caption{Fixed-error net-power landscape with explicit marking and reset time. The circle is the certified unique optimum; the triangle is the phase/time coordinate of a precision-constrained candidate with a different error, not an optimum of the plotted fixed-error surface. The figure is illustrative; the certificates use interval arithmetic, not contour resolution.}\end{figure}
+
+\begin{theorem}[Global certificate at the specified resources]\label{th:r06cert}
+For the preceding benchmark the unrestricted positive net-power maximum over $x,y$ and the allowed errors is unique, with $e=0.01$, and the maximizing phases lie in
+\begin{equation}
+ x\in[1.45160,1.45163],\qquad y\in[2.47210,2.47215].
+\end{equation}
+The certified value satisfies
+\begin{equation}
+ 0.0355009701<P_{\max}/(E_0/t_u)<0.0355009710.
+ \label{eq:r06certbounds}
+\end{equation}
+With the additional constraint $R_{100}^{\rm obs}\ge16$, the global maximum is enclosed by
+\begin{equation}
+ 0.03442470<P_{\max,R\ge16}/(E_0/t_u)<0.03443500.
+ \label{eq:r06certprec}
+\end{equation}
+The second enclosure certifies the objective globally, not uniqueness of its optimizer. A feasible point is $x=1.51228,y=3.04965,e=0.0086768$, whose precision exceeds 16.0000675. All inequalities are verified with the supplied outward-rounded interval backend, not with a local optimizer tolerance.
+\end{theorem}
+\begin{proof}[Reproducible interval proof]
+We describe the finite certificate so that its mathematical validity is independent of the floating-point search that suggested the incumbent. All numerical constants in the certificate are exact decimals or integers, and every subdivision endpoint is a rational number. The script \texttt{certify\_r06.py} uses 35-decimal-place outward-rounded interval evaluation of the analytic formula and its two derivatives. The derivative formulas used in the verifier follow from $D=1-a+2as$:
+\begin{align}
+ d_s&=-2ad/D,& d_a&=-2s\Delta/D^2,\\
+ n_s&=D_\eps d-\ell b+s(D_\eps-\ell\Delta/(1+a))d_s,\\
+ n_a&=s[(D_\eps-\ell\Delta/(1+a))d_a-\ell\Delta(\Delta-d)/(1+a)^2],\\
+ P_x&=(n_s\sin(2x)T-n/g)/T^2,&P_y&=(-a n_aT-n/\kappa)/T^2.
+\end{align}
+The feasible rational incumbent $(x,y)=(1.45161456,2.47212563)$ at $e=0.01$ has interval-evaluated $P>0.0355009701$. The compactness bounds prove all points with greater value lie inside $[0.1,1.6]\times[0.1,8]$; here extending the upper $x$ edge beyond $\pi/2$ only enlarges the search. The positive unconstrained maximum is interior to the physical domain by Theorem~\ref{th:r06threshold}. At each rational box, discard it if the objective interval or its mean-value upper bound is below the incumbent, or if either derivative interval excludes zero. A mean-value bound has the form $P(c)+\nabla P(B)\cdot(B-c)$ for box $B$ and center $c$. Otherwise bisect, until the box lies in the target rectangle. The executed verifier processed 363 boxes: 33 excluded by value, 145 by gradient, and four terminal boxes retained (the other 181 were bisected). Every possible maximizer therefore lies in the target rectangle. Interval automatic differentiation gives $P_{xx}< -0.05968$ and Hessian determinant greater than $0.00035617$ throughout that rectangle. Symmetry and Sylvester's criterion imply strict concavity there, hence uniqueness. Monotonicity in allowed error at positive power fixes $e=0.01$. The interval mean-value bound from the feasible point to the entire target gives an upper bound less than $0.035500970230$, which in particular proves \eqref{eq:r06certbounds}. The displayed decimal bounds are rounded outward; the JSON contains the full interval outputs.
+
+For the constrained problem use the feasible point in the theorem, verified by intervals to have $P>0.03442470$ and $R_{100}^{\rm obs}>16$. The same compact search rectangle covers all better points. The script \texttt{certify\_precision\_r06.py} first bounds every positive feasible value by fixed-error power at $e_{\max}$. It then bounds $K$ and $a_J$ on a box, discards it when $K<0$ or its maximum feasible error is below $e_{\min}$, and otherwise bounds $P$ at the resulting upper feasible error. That is a valid upper bound by Theorem~\ref{th:r06precision}, even if that upper error does not itself satisfy the local precision constraint. Natural and mean-value interval enclosures use a fixed error for each box, so derivatives of the nonsmooth optimized error are not required. Every terminal box was excluded by infeasibility or by the objective ceiling $0.03443500$: 11,825 total boxes, 5,912 power exclusions and one precision exclusion (5,912 bisections). This proves \eqref{eq:r06certprec}. No claim of exact symbolic optimizer coordinates or an arbitrary-parameter uniqueness theorem is made. The certificate relies on the documented interval operations of mpmath.iv 1.3.0, with replayable code; it is not a proof-assistant kernel verification of the interval library.
+\end{proof}
+
+\subsection{R06 numerical audits, four-geometry mapping and final scope}
+Independent floating-point checks used 160 randomized timing/error cases and a 12-state reward recursion, plus 30 explicit quantum marking and reset circuit matrix cases (including the 36-dimensional pair-register-ancilla state). The largest residual was $1.43\times10^{-14}$ among the moment checks and $1.67\times10^{-16}$ in the circuit state checks; the activity identity, mean work, noisy-readout variance, exact reset entropy and threshold passed. No external solver or hardware was used. For the three-cycle sufficient-statistic enumeration, 864 complete paths grouped into 754 types and 27 noisy records were evaluated. Both the full and type Fisher information were 0.7163124030043261 in the finite-difference diagnostic; forward KL was 0.7023797796510272 for both. The noisy-record Fisher information was 0.29823355732870344, above the current-sum score lower bound 0.22422328168209307. The HMM likelihood versus enumeration residual was $2.23\times10^{-16}$. The finite-difference Fisher check is numerical, not the proof of information preservation. An additional floating numerical search for $R_{100}^{\rm obs}=20$ returned no feasible candidate within the search window; this is not an infeasibility certificate and no claim of global infeasibility is made. All numerical logs and the two interval certificates are separately stored.
+
+The four mathematical tools remain separated. Gaussian refers to optional common readout smoothing and the central-limit law of the finite tilted matrix, not the actual trit channel. $\mathbb T^3$ labels independently periodic control phases when present; in this serialized circuit the single periodic orbit is embedded in a phase torus, and the pulse times and caps are actual constraints. The M\"obius-type involution reverses physical records; the type statistic is compatible with the reversal, preserving engine-only relative entropy. The solid torus is a tubular representation of the recurrent control orbit, with the disk measuring local timing deviations; it does not restore the consumed Gibbs reservoir. Strict positivity of the finite population kernel and the product fresh blank give stability; the topology is not a substitute for this dynamical proof. These are well-defined mathematical correspondences, not extra assumed physics.
+
+\begin{table}[H]\centering\small
+\caption{R06 final closure ledger. Earlier R01--R05 proofs and code remain cumulative; R05's historical ledger above records its original boundaries.}\label{tab:r06ledger}
+\begin{tabular}{p{.45\linewidth}p{.48\linewidth}}\toprule
+Obligation & Status and domain\\\midrule
+Classical/quantum TUR, multivariate forward and symmetric statistical frontiers & Prior R01--R04 results retained within their defined domains\\
+Finite-time mixed-blank erasure and control-action sequence & CLOSED for the stated three-level stream-reset architecture (Theorem~\ref{th:r06reset})\\
+Positive net-power existence and optimal allowed error & CLOSED, exact necessary and sufficient threshold (Theorem~\ref{th:r06threshold})\\
+Readout precision and all-lag memory-noise correction & CLOSED for the measured exchange and fresh-blank model (Theorem~\ref{th:r06precision})\\
+Complete-record sufficient statistic; reversible rank cost & CLOSED statistically and at the reversible-limit cost ledger; hardware compressor cost OPEN\\
+Joint finite-block net-work/readout fluctuations & CLOSED by the exact finite tilted kernel\\
+Specified normalized maximum mean net power & CLOSED by interval certificate, unique maximum\\
+Specified precision-constrained mean net power & Global objective enclosed to $1.03\times10^{-5}$ in normalized units; optimizer uniqueness not certified\\
+Arbitrary constrained hardware, regenerative finite-bath apparatus, feedback, actual controller efficiency & OPEN; no unique inputs or universal optimality theorem supplied\\
+Fabrication, calibration, external replication, publication priority & OPEN; no measurement or novelty certification\\\bottomrule
+\end{tabular}
+\end{table}
+
+R06 resolves the main R05 theoretical gap for a declared finite-speed reset and readout architecture: the reset is a concrete finite sequence, the positive-output threshold is necessary and sufficient, the exact joint precision formula permits optimal error elimination, and the benchmark has a verified global net-power optimum. The complete-record compression theorem preserves information but correctly charges discarded information. The result does not optimize all possible erasure mechanisms, arbitrary feedback controllers, arbitrary multi-level hardware, or the regeneration of a finite ancilla bank. These require additional physical control and resource specifications; the numerical benchmark is a research design, not a material or laboratory performance claim. A universal claim of 100\% thermodynamic efficiency remains excluded by the established resource-dependent bounds and the distinction between ideal and actual apparatus. The cumulative code, both interval certificates, quantum circuit blueprint and all preceding evidence are retained in a single slim archive. No GitHub or Deepnote execution was needed for these small finite matrices and local interval computations; historical R01 Deepnote evidence is preserved and not presented as R06 external validation.

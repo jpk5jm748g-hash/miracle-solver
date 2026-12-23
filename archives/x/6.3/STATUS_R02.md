@@ -1,0 +1,12 @@
+# BQED R02 — verification status (2026-11-30 KST)
+
+- CLOSED (defined spectral calculation): hydrogenic Schrödinger 1S, 2S, 2P Bethe-logarithm spectral expressions, discrete/continuum tail inequalities and interval Taylor quadrature using mpmath.iv. Backend not formally verified. Intervals in bethe_results.json; the raw interval displays in historical logs are rounded, use outward_report_interval.
+- CLOSED (defined NR models): exact rational continuum-residual enclosures for infinite and rounded finite nuclear mass helium, with 161-term residual proposals and 95-term R01 upper bounds. Frozen coefficient independent check PASS for both; width reduction factor 5.95.
+- CLOSED (graph-domain theorem and broad bounds): contact density and Araki–Sucher bilinear finite part for fixed nucleus; exact trial finite part also evaluated at rounded finite mass. Broad error bounds do not meet physical precision.
+- CLOSED (defined first-order models): spherical finite-size remainder bound with third radial moment; analytic alternating tail for NR 2S-2P Uehling expectation. Not a full physical error certificate.
+- PARTIAL: self-energy, VP, two-loop and recoil audit. A62/A61, GSE reference coefficients, V61, WK and selected B terms evaluated. GVP constant, B61/B60, higher terms, complete radiative recoil and nuclear structure remain. Selected partial sum 1057.478584 MHz (351.216 kHz below 2018 reference); R01's smaller discrepancy was cancellation, not convergence.
+- PARTIAL: gauge-invariant action, Green functions, Dirac-Coulomb-Breit, BS/NRQED matching (preserved R01). Uniform relativistic truncation, complete hard matching, interacting helium Bethe logarithms, precision singular-form estimates and complete all-orders theory remain OPEN.
+- OPEN: 2026 helium metastable triplet discrepancy (0.474(52) MHz per Drake/Bondy), no ad hoc offset or new boson introduced. No novelty-priority claim.
+- R02 external solver: both requested GitHub repositories were accessible; no Actions launched, no files uploaded/modified; local standard Python interval and rational computations sufficed for completed certificates. R01 Deepnote two-run evidence retained as historical. No new external cross-verification is claimed.
+- R02 compiled PDF: 28 A4 pages; full-page rendering inspected; final LaTeX log has no overfull hbox or undefined-reference warnings.
+- Final universal research goal: NOT CLOSED. No all-orders or full spectroscopy error certification claimed.

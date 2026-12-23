@@ -1,0 +1,135 @@
+\section{R60: Uniform five-local QMA history transport, an explicit inverse-polynomial promise, and a sharp clock trial-state interface}\label{sec:r60}
+\noindent\textbf{Scope and provenance.} This section supplies a uniform circuit-to-local-Hamiltonian construction for arbitrary QMA verification circuits. The Feynman--Kitaev unary-clock architecture and QMA amplification are standard prior results; the purpose of the present derivation is to close the \emph{explicit positive-effect, normalized, full-physical-space and arithmetic-resource ledger} used by R43--R59. No fixed constant normalized gap is claimed.
+
+\begin{definition}[Verifier and clock]\label{def:r60verifier}
+Let $U=U_T\cdots U_1$ act on $w$ witness and $a$ zero-initialized ancillary qubits, with $T\ge2$ and each $U_t$ supported on at most two work qubits. Fix an output ancilla $o$ and measure it as acceptance on outcome $1$. The amplified verifier promise is
+\[
+\begin{array}{ll}
+\mathrm{YES}:&\exists\,|\psi\rangle:\;\Pr[\mathrm{reject}\mid |\psi\rangle|0^a\rangle]\le 1/100,\\
+\mathrm{NO}:&\forall\,|\psi\rangle:\;\Pr[\mathrm{reject}\mid |\psi\rangle|0^a\rangle]\ge1/2.
+\end{array}
+\]
+Standard QMA amplification gives these constants with polynomial overhead. Put $b=a+1$ and $J=16b^2(T+1)^3$. The clock has $T$ qubits, legal states $|t\rangle_c=|1^t0^{T-t}\rangle$, $0\le t\le T$, with fixed \emph{classical} sentinels $c_0=1$, $c_{T+1}=0$ when describing boundary-local projectors.
+\end{definition}
+
+\begin{lemma}[Positive fixed-locality propagation projectors]\label{lem:r60local}
+For $1\le t\le T$, on the three clock labels $(c_{t-1},c_t,c_{t+1})$ and at most two gate-work qubits, define
+\begin{align}\label{eq:r60prop}
+ h_{\mathrm p,t}=\frac12\big(&|100\rangle\langle100|\otimes I+|110\rangle\langle110|\otimes I\\[-2pt]
+ &-|110\rangle\langle100|\otimes U_t-|100\rangle\langle110|\otimes U_t^\dagger\big).\nonumber
+\end{align}
+The boundary sentinels are substituted as scalar conditions (no extra physical qubits). Each $h_{\mathrm p,t}$ is a positive orthogonal projector supported on at most five physical qubits. Define
+\begin{equation}\label{eq:r60components}
+\begin{split}
+ H_{\mathrm p}&=\sum_{t=1}^T h_{\mathrm p,t},\qquad H_{\mathrm c}=\sum_{t=1}^{T-1} (|01\rangle\langle01|)_{c_tc_{t+1}},\\
+ H_{\mathrm{in}}&=\sum_{i=1}^a (|1\rangle\langle1|)_{A_i}\,(|0\rangle\langle0|)_{c_1},\\
+ H_{\mathrm{out}}&=(|0\rangle\langle0|)_o\,(|1\rangle\langle1|)_{c_T}.
+\end{split}
+\end{equation}
+All displayed summands are positive contractions of locality at most five. The legal and illegal clock subspaces reduce every summand. On the legal sector, the unitary
+\[
+ W=\sum_{t=0}^T (U_t\cdots U_1)\otimes |t\rangle\langle t|,\qquad U_0=I,
+\]
+conjugates $H_{\mathrm p}$ to $I\otimes\frac12\sum_{t=1}^T(|t\rangle-|t-1\rangle)(\langle t|-\langle t-1|)$. In particular its kernel is the uniform history subspace and its strictly positive eigenvalues are bounded below by
+\begin{equation}\label{eq:r60clockgap}
+\gamma_T=1-\cos\frac\pi{T+1}\ge\frac2{(T+1)^2}.
+\end{equation}
+\end{lemma}
+\begin{proof}
+In the ordered $100/110$ clock block, $2h_{\mathrm p,t}$ is $\big(\begin{smallmatrix}I&-U_t^\dagger\\-U_t&I\end{smallmatrix}\big)$; its square equals twice itself. Each term is therefore a projector. On a legal unary word, the two indicated local configurations are precisely the clock instants $t-1$ and $t$. Transitions between them preserve legality, and Hermiticity makes the legal subspace reducing. The other components are clock-diagonal; $H_{\mathrm c}$ counts forbidden $01$ substrings. Unwinding the work unitaries gives the path-Laplacian matrix and eigenvalues $1-\cos(j\pi/(T+1))$, $j=0,\ldots,T$. Finally $1-\cos x=2\sin^2(x/2)\ge 2x^2/\pi^2$ for $0\le x\le\pi$, proving the stated bound.
+\end{proof}
+
+\begin{lemma}[Initialization/rejection compression on every witness]\label{lem:r60boundary}
+Under the NO verifier promise, let $P_h$ project onto the full propagation-history kernel in the legal clock sector and let $B=H_{\mathrm{in}}+H_{\mathrm{out}}$. Then
+\begin{equation}\label{eq:r60compressed}
+P_hBP_h\succeq\frac{1}{8(T+1)}P_h,\qquad \|B\|\le b.
+\end{equation}
+\end{lemma}
+\begin{proof}
+For an arbitrary initial work vector $\phi$, write $P\phi$ for its component with all ancillary inputs zero and $Q\phi$ for the orthogonal complement. Input initialization contributes at least $\|Q\phi\|^2$ on a history state, and final rejection contributes $\langle\phi,D\phi\rangle$ with $D=U^\dagger(|0\rangle\langle0|)_oU$, $0\preceq D\preceq I$ and $PDP\succeq P/2$ by the NO promise. The elementary estimate
+\[
+\|D^{1/2}(u+v)\|^2\ge\frac12\|D^{1/2}u\|^2-\|D^{1/2}v\|^2
+\]
+then gives $\langle\phi,(Q+D)\phi\rangle\ge\|P\phi\|^2/4$; positivity separately gives $\langle\phi,(Q+D)\phi\rangle\ge\|Q\phi\|^2$. Averaging these lower bounds yields $\langle\phi,(Q+D)\phi\rangle\ge\|\phi\|^2/8$. Uniform history normalization contributes $1/(T+1)$. There are $a+1=b$ projector summands in $B$, so $\|B\|\le b$.
+\end{proof}
+
+\begin{theorem}[Uniform positive five-local inverse-polynomial QMA promise]\label{thm:r60uniform}
+Define the fully physical Hamiltonian and exact list length
+\begin{equation}\label{eq:r60H}
+H=J(H_{\mathrm c}+H_{\mathrm p})+H_{\mathrm{in}}+H_{\mathrm{out}},\qquad
+M=J(2T-1)+a+1.
+\end{equation}
+Each of the $2T-1$ clock/propagation projectors is repeated $J$ times, and each input/output penalty is listed once. Therefore $H=\sum_{j=1}^M e_j$ with $0\preceq e_j\preceq I$, each at most five-local, and $M=\operatorname{poly}(T,a)$. Its ground energy on the \emph{entire} work-plus-clock Hilbert space satisfies
+\begin{equation}\label{eq:r60promises}
+\boxed{\begin{array}{ll}
+\mathrm{YES}: &\lambda_{\min}(H/M)\le\dfrac1{100(T+1)M},\\[4pt]
+\mathrm{NO}: &\lambda_{\min}(H/M)\ge\dfrac1{16(T+1)M}.
+\end{array}}
+\end{equation}
+In particular the output is a uniform polynomial-time five-local positive-term QMA-hard promise problem with a certified normalized YES--NO gap at least
+\begin{equation}\label{eq:r60gap}
+\Delta_{60}=\frac{21}{400(T+1)M}>0.
+\end{equation}
+If one requires every test to have a positive baseline, set $g_j=I/8+e_j/2$. All $g_j$ lie between $I/8$ and $5I/8$, and the normalized promises become $\frac18+\frac1{200(T+1)M}$ (YES upper) and $\frac18+\frac1{32(T+1)M}$ (NO lower), separated by $21/[800(T+1)M]$.
+\end{theorem}
+\begin{proof}
+In a YES instance use a clean-input accepting witness and its unit-normalized uniform history vector. Every clock/propagation/initialization term has expectation zero; $H_{\mathrm{out}}$ contributes at most $1/[100(T+1)]$. This proves completeness.
+
+For soundness, $H_{\mathrm c}\succeq I$ on the illegal clock subspace, which is reducing by Lemma~\ref{lem:r60local}, so the illegal block has $H\succeq JI$. On the legal block put $P_h$ for the propagation-history kernel and write any unit vector $\xi=x+y$, where $x=P_h\xi$ and $y=(I-P_h)\xi$. By Lemmas~\ref{lem:r60local} and~\ref{lem:r60boundary}, with $v=1/[8(T+1)]$,
+\[
+\langle\xi,H\xi\rangle\ge J\gamma_T\|y\|^2+v\|x\|^2-2b\|x\|\|y\|.
+\]
+Applying $2b\|x\|\|y\|\le(v/2)\|x\|^2+(2b^2/v)\|y\|^2$ gives
+\[
+\langle\xi,H\xi\rangle\ge\frac v2\|x\|^2+
+\left(J\gamma_T-\frac{2b^2}{v}\right)\|y\|^2.
+\]
+By the explicit choices $J=16b^2(T+1)^3$ and $\gamma_T\ge2/(T+1)^2$, the parenthesis is at least $32b^2(T+1)-16b^2(T+1)=16b^2(T+1)\ge v/2$. Hence $H\succeq vI/2$ on the legal sector; this is also below $J$ on the illegal sector. Dividing by the exact $M$ gives the NO bound. The gap and baseline formulas are exact arithmetic, not asymptotic substitutes.
+\end{proof}
+
+\begin{theorem}[Exact sine-clock witness and density interface]\label{thm:r60sine}
+For every verifier whatsoever, YES or NO, and every $T\ge2$, the same Hamiltonian satisfies
+\begin{equation}\label{eq:r60sine}
+\boxed{\lambda_{\min}(H/M)\le
+\frac{J[1-\cos(\pi/T)]}{J(2T-1)+a+1}
+\le\frac{\pi^2}{2T^2(2T-1)}.}
+\end{equation}
+Thus this \emph{particular} uniform unary-clock positive-term architecture has a normalized ground-energy upper bound $O(T^{-3})$, independent of the verifier and of how large the repeated propagation/clock strength $J>0$ is chosen. This is an exact route-specific handoff datum, not a no-go theorem for other Quantum PCP architectures.
+\end{theorem}
+\begin{proof}
+For any unit work vector $\phi$, use the legal history-shaped trial vector
+\[
+|\Phi\rangle\propto\sum_{t=1}^{T-1}\sin\left(\frac{\pi t}{T}\right)(U_t\cdots U_1)|\phi\rangle\otimes|t\rangle.
+\]
+Its amplitudes vanish at $t=0$ and $t=T$, so both $H_{\mathrm{in}}$ and $H_{\mathrm{out}}$ vanish; $H_{\mathrm c}$ vanishes by legality. Unwinding the gates reduces the Rayleigh quotient of $H_{\mathrm p}$ to the Dirichlet path eigenvalue $1-\cos(\pi/T)$. The first bound follows from the variational principle; the second uses $1-\cos x\le x^2/2$ and $M\ge J(2T-1)$.
+\end{proof}
+
+\begin{corollary}[Finite-rational fixed-locality handoff]\label{cor:r60rational}
+Suppose each fixed-size circuit gate matrix has a deterministic polynomial-bit rational approximation (as for standard finite algebraic universal gate sets). Approximate each at-most-five-local positive projector $e_j$ by a rational Hermitian $C_j$ with $\|C_j-e_j\|\le\eta$, and set $d_j=(C_j+\eta I)/(1+2\eta)$ on its original support. Then $0\preceq d_j\preceq I$ and $\|d_j-e_j\|\le2\eta$. In particular choose $\eta=1/[10000(T+1)M]$. The normalized full-space energy moves by at most $2\eta$, so the original YES--NO gap remains strictly positive after rationalization. The uniform algorithm and output size are polynomial in the verifier circuit encoding length. The R58--R59 local positive-contraction precision interface is used here with a \emph{derived} inverse-polynomial input tolerance, not with an assumed constant QMA soundness margin.
+\end{corollary}
+\begin{proof}
+The exact Loewner bounds follow from $-\eta I\preceq C_j-e_j\preceq\eta I$ and $0\preceq e_j\preceq I$, and the norm bound is R58's affine-repair identity. Each term acts on at most five qubits, so a fixed $32\times32$ matrix entry can be approximated to norm error $\eta$ with $O(\log(1/\eta))$ bits. The difference between the normalized mean operators has norm at most $2\eta$, and the variational principle bounds each ground energy shift. Since $2(2\eta)=4\eta<21/[400(T+1)M]$, the promise remains separated.
+\end{proof}
+
+\begin{remark}[Exact four-geometry and Gaussian scope]\label{rem:r60geometry}
+The $w+a+T$ physical registers may be labeled by distinct vertices in a periodic $T^3$ lattice or in a discretized solid-torus subdomain. A specified M\"obius $\mathbb Z_2$ seam permutation $\Pi$ acts by a physical qubit-permutation unitary $W_\Pi$, and $H\mapsto W_\Pi H W_\Pi^\dagger$ preserves every eigenvalue, projector norm, and at-most-five-local support size. These are exact geometric covariance statements, not a proof of nearest-neighbor geometric realizability: the FK checks are 5-local but can connect distant work and clock vertices. The rational local Gaussian certification of R59 may be used for separately given bounded-support calibration effects at a perturbation budget below $\Delta_{60}/4$; it does not create a constant normalized gap. No theorem here identifies an arbitrary nonlocal QMA acceptance filter with a constant-locality Gaussian sum.
+\end{remark}
+
+
+\begin{proposition}[A fully enumerated noncommuting two-gate certificate]\label{prop:r60finite}
+Take one witness qubit $W$, two ancillary qubits $S,O$ with $O$ the measured output, and $T=2$. Let $U_1=H_S$ (Hadamard on scratch $S$), $U_2=\mathrm{CNOT}_{S\to O}$. For every witness state with the ancillas initialized to $|00\rangle$, the output is $1$ with probability exactly $1/2$. Thus the instance satisfies the NO promise and $U_1U_2\ne U_2U_1$. The exact resource counts are $J=3888$, $M=11667$, physical register count $w+a+T=5$, and physical Hilbert space dimension $2^5=32$.
+The analytic theorem gives $\lambda_{\min}(H)\ge1/48$ and the exact sine history trial has energy $J[1-\cos(\pi/2)]=3888$. Direct full-matrix diagonalization, used only as an independent finite check, yields $\lambda_{\min}(H)\simeq0.09758740617$. Replacing $U_1$ by $X_S$ while retaining the CNOT makes a YES verifier with acceptance probability one, and a valid uniform history vector of exactly zero energy. All gates are supported on at most two work qubits; the associated propagation projectors do not commute.
+\end{proposition}
+
+\subsection*{R60 status ledger}
+\begin{center}\small
+\begin{tabular}{p{.72\linewidth}p{.18\linewidth}}\toprule
+Proof obligation & Status\\\midrule
+Uniform QMA verifier to all-physical-space five-local positive projector list & CLOSED\\
+Quantitative normalized YES/NO promise and rational finite-precision transfer & CLOSED\\
+Exact sine-clock Rayleigh upper bound for the stated unary-clock architecture & CLOSED\\
+Constant normalized gap from the same construction & NOT CLOSED\\
+R43 universal QG-3/QG-4 simultaneous decoder compiler for arbitrary QMA instances & NOT CLOSED\\
+General Quantum PCP QMA-hard constant-relative-gap theorem & NOT CLOSED\\\bottomrule
+\end{tabular}
+\end{center}

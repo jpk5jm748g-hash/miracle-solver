@@ -1,0 +1,114 @@
+\section{R10: Sharp repeater-assisted capacities and finite-block cut certificates}\label{sec:r10}
+\subsection{Operational model and normalization}
+We now cross a protocol boundary that was deliberately excluded from R09: intermediate nodes may hold quantum memories, perform ideal local gates and Bell measurements, exchange unlimited two-way classical messages, and adapt subsequent operations to heralded outcomes. The underlying graph $G=(V,E)$ is finite and undirected; each link $e$ supplies one independent qubit erasure-channel use per \emph{parallel edge-use round},
+\begin{equation}\label{eq:r10eras}
+ \mathcal E_{q_e}(\rho)=q_e\rho\oplus(1-q_e)|\mathrm{er}\rangle\langle\mathrm{er}|,
+ \qquad 0\leq q_e\leq1,
+\end{equation}
+where the erasure flag is orthogonal to the qubit output. Each edge connects exactly two parties, and the parties may send the prescribed channel input in one chosen orientation (Bell entanglement is undirected once distributed). Independent channel uses are assumed across the $n$ attempts on every edge. The entire direct-link set is available once per round, so the network rate can exceed one qubit per round if the source has parallel outgoing edges. Classical signalling time, memory lifetime, local-gate errors, and heralding time are not included in the rate denominator. These are explicit operational specifications, not conclusions of the microscopic Lieb--Robinson theorem. No identification of spatial geometric distance with teleportation latency is made.
+
+For each $S\subset V$ with $s\in S$ and $t\notin S$, write $\delta(S)$ for its undirected edge cut, and define
+\begin{equation}\label{eq:r10C}
+ C_G(s,t):=\min_{S:s\in S,\,t\notin S}\sum_{e\in\delta(S)}q_e.
+\end{equation}
+For a single simple route $\mathcal P$, an \emph{unprocessed} serial erasure transmission has survival probability $q_{\mathcal P}=\prod_{e\in\mathcal P}q_e$ and unassisted quantum capacity $[2q_{\mathcal P}-1]_+$ \cite{BennettDiVincenzoSmolin1997}. This quantity is not the repeater-assisted network capacity below.
+
+\begin{theorem}[Exact parallel-use repeater-assisted cut/flow law]\label{thm:r10cut}
+For the network \eqref{eq:r10eras} with the specified ideal local operations, unlimited two-way classical communication, and quantum memories, the asymptotic end-to-end entanglement distribution capacity (equivalently faithful qubit transmission capacity via teleportation) satisfies
+\begin{equation}\label{eq:r10main}
+ Q_{2,\mathrm{network}}(s,t)=C_G(s,t)
+ =\max\{\operatorname{val}(f):f\text{ is a feasible }s\!\!\to\!\!t\text{ flow with edge capacities }q_e\}.
+\end{equation}
+All capacities are counted in ebits/qubits per simultaneous one-use-per-edge round. Both sides remain valid for zero and unit survival probabilities.
+\end{theorem}
+\begin{proof}
+For achievability, send half of a local Bell state through each elementary erasure channel. The receiver's orthogonal flag identifies whether a perfect Bell pair survived. On edge $e$, $S_e(n)$ surviving pairs are obtained from $n$ independent uses, where $S_e(n)/n\to q_e$ almost surely. For any fixed $\delta>0$, eventually each edge has at least $n(q_e-\delta)_+$ Bell pairs with probability tending to one; the graph is finite. Route an integral flow with the surviving Bell pairs as unit edge resources, and perform entanglement swapping along its paths. Classical maximum-flow/min-cut on the integer multigraph supplies $n(C_G-O(|E|\delta))-O(|E|)$ end-to-end Bell pairs, which teleport arbitrary unknown qubits. Let $n\to\infty$, then $\delta\downarrow0$, to attain $C_G$.
+
+For the converse, fix any cut $S$. The erasure channel is teleportation-covariant, and its Choi state is a flagged mixture $q_e\Phi_2\oplus(1-q_e)(I_2/2\otimes|\mathrm{er}\rangle\langle\mathrm{er}|)$. Its relative entropy of entanglement equals $q_e$: preparing Bell halves and retaining successful outcomes distils $q_e$ ebits/use, while convexity of relative entropy of entanglement gives the matching upper bound. Teleportation simulation and stretching across the cut reduce an arbitrary adaptive protocol to LOCC on the product of these Choi states for crossing uses. Monotonicity, subadditivity and asymptotic continuity of relative entropy of entanglement bound the output rate by $\sum_{e\in\delta(S)}q_e$ \cite{PLOB2017,Pirandola2019}. Minimize over $S$. The finite classical max-flow/min-cut theorem establishes the final equality in \eqref{eq:r10main}. The construction and converse match.
+\end{proof}
+
+\subsection{A per-realization sharp finite-block theorem}
+\begin{theorem}[Exact integer output and nonasymptotic ledger]\label{thm:r10finite}
+Fix any realized multigraph of retained \emph{perfect} Bell pairs with nonnegative integer counts $k_e$. The maximum number of perfect end-to-end Bell pairs that these resources can generate via LOCC is exactly
+\begin{equation}\label{eq:r10integer}
+ F(\bm k)=\min_{S:s\in S,\,t\notin S}\sum_{e\in\delta(S)}k_e.
+\end{equation}
+For independent $S_e\sim\mathrm{Binomial}(n,q_e)$, $M=|E|$, and $C=C_G(s,t)$,
+\begin{equation}\label{eq:r10expect}
+ nC-\sum_{e\in E}\sqrt{nq_e(1-q_e)}
+ \leq \mathbb E F(\bm S)\leq nC.
+\end{equation}
+Moreover, for $0<\varepsilon<1$,
+\begin{equation}\label{eq:r10prob}
+ \Pr\!\left\{F(\bm S)\geq nC-
+ M\sqrt{\frac n2\log\frac M\varepsilon}\right\}\geq1-\varepsilon.
+\end{equation}
+The equalities \eqref{eq:r10integer} hold for each outcome even if the erasure events are statistically correlated; independence is needed for the distributional bounds.
+\end{theorem}
+\begin{proof}
+Integral max-flow/min-cut produces $F(\bm k)$ edge-disjoint Bell-pair paths in the resource multigraph. Bell measurements at internal nodes swap each path into one exact $s$--$t$ Bell pair. Conversely, choose any cut $S$. Across the bipartition, the \emph{initial pure} state is a tensor product of $\sum_{e\in\delta(S)}k_e$ Bell pairs and local pure states. Its Schmidt rank is $2^{\sum k_e}$. Every local Kraus branch of LOCC cannot increase Schmidt rank, so outputting more than that many \emph{perfect} Bell pairs is impossible even in a heralded branch. Minimization proves exact equality.
+
+For every real count vector $\bm k$, use $\min_S\sum_{e\in\delta(S)}k_e\geq nC-\sum_e|k_e-nq_e|$. Expectation and Cauchy--Schwarz imply $\mathbb E|S_e-nq_e|\leq\sqrt{nq_e(1-q_e)}$; concavity of the minimum and $\mathbb E S_e=nq_e$ give the upper bound. For \eqref{eq:r10prob}, Hoeffding's inequality gives $\Pr[S_e<n(q_e-\delta)]\leq e^{-2n\delta^2}$ for each edge. A union bound and the same deterministic cut inequality yield $F\geq nC-Mn\delta$. Set $\delta=\sqrt{\log(M/\varepsilon)/(2n)}$.
+\end{proof}
+\begin{remark}[Sharpness is model-specific]
+The integer theorem is an exact result for the particular, heralded \emph{network of already shared Bell pairs}. It is stronger than a Monte Carlo estimate, but it is not a finite-block converse for arbitrary schemes that act coherently across unobserved channel uses. The asymptotic full-protocol converse is Theorem~\ref{thm:r10cut}.
+\end{remark}
+
+\subsection{Exact separation from non-repeater serial transmission}
+\begin{corollary}[Two-link and multipath separation]\label{cor:r10sep}
+For $m$ serial erasure links all having $q=3/5$, direct unassisted forwarding along the chain has
+\begin{equation}
+ Q_{\mathrm{raw}}(m)=[2(3/5)^m-1]_+,
+ \qquad Q_{2,\mathrm{repeater}}(m)=3/5.
+\end{equation}
+In particular $Q_{\mathrm{raw}}(m)=0$ for every integer $m\geq2$, but the ideal-repeater rate is $3/5>0$. For a diamond with two edge-disjoint two-hop routes, all four links having $q=3/5$, the parallel-use repeater capacity is $6/5$ qubits per round, while either isolated raw route has zero unassisted quantum capacity.
+\end{corollary}
+\begin{proof}
+The composite of unprocessed flagged erasure channels is another erasure channel with survival $(3/5)^m$, so the known erasure-channel formula applies. Every source--sink cut in a chain contains an edge with capacity $3/5$, and some cut has only one; hence $C=3/5$. In the diamond, each cut crosses exactly two $3/5$ edges or more, and the two edge-disjoint source--sink paths supply matching flow $6/5$.
+\end{proof}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.88\linewidth]{../figures/r10_chain_capacity.pdf}
+\caption{Analytic unassisted raw-chain and repeater-assisted capacity at $q=3/5$ (one use of each link per parallel round). The values follow from exact channel and cut theorems, not an extrapolated numerical fit.}\label{fig:r10chain}
+\end{figure}
+
+\subsection{Geometric graph realizations: T$^3$, $\mathbb Z_2$ holonomy and solid torus}
+The graph construction makes the geometry explicit, rather than renaming an arbitrary channel a topological one. For the twisted discrete three-torus, use vertices
+\begin{equation}
+ V=(\mathbb Z_3)^3\times\{0,1\},
+\end{equation}
+nearest-neighbor edges along $x,y,z$ of success probabilities $(3/5,1/2,2/5)$, an internal-layer rung of probability $1/5$, and the $x$-seam identification $(2,y,z,s)\sim(0,y,z,1-s)$ for the $x$-neighbor edge. In the untwisted comparison, the same seam preserves $s$. Thus the twist is a concrete $\mathbb Z_2$ holonomy acting on two layers; it does not require the spatial torus itself to be nonorientable. The graph has $54$ vertices and $189$ undirected channel edges.
+
+A M\"obius ladder comprises vertices $(i,s)$ with $i\in\mathbb Z_8$, $s\in\{0,1\}$, longitudinal edges of survival $3/5$, rungs of survival $1/5$, and seam flip $(7,s)\leftrightarrow(0,1-s)$. For the source $(0,0)$ and destination $(7,1)$, the twisted seam is a direct one-edge path; without the flip the best route has two edges. A solid-torus communication skeleton is represented by two coaxial cycles of eight vertices (core and peripheral ring) with longitudinal survival $(2/3,1/2)$ and radial rungs $1/4$. The graph is the one-skeleton of a discrete $D^2\times S^1$ network, not a continuum Maxwell model.
+
+\begin{table}[htbp]\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+Network & $|V|$ & $|E|$ & $C_G$ (exact) & Best raw path $Q$\\
+\midrule
+Two-hop chain & 3 & 2 & $3/5$ & $0$\\
+Two-path diamond & 4 & 4 & $6/5$ & $0$\\
+Twisted M\"obius ladder & 16 & 24 & $7/5$ & $1/5$\\
+Untwisted ladder & 16 & 24 & $7/5$ & $0$\\
+Twisted T$^3$ double layer & 54 & 189 & $16/5$ & $0$\\
+Untwisted T$^3$ double layer & 54 & 189 & $16/5$ & $0$\\
+Solid-torus two-ring skeleton & 16 & 24 & $5/4$ & $0$\\
+\bottomrule
+\end{tabular}
+\caption{Exact rational network min cuts, checked with independent maximum-flow and cut evaluations; the raw-route capacity column uses one unprocessed best single path and the erasure-channel formula. Every rate is normalized per parallel edge-use round. These are synthetic model parameters, not device measurements.}\label{tab:r10networks}
+\end{table}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.88\linewidth]{../figures/r10_topology_comparison.pdf}
+\caption{The operational distinction between a best unassisted path and a full ideal-repeater network. A twisted seam can change the direct route while preserving the minimum-cut capacity.}\label{fig:r10topology}
+\end{figure}
+
+\subsection{Finite-block computation, exact residuals, and inference limits}
+The verification program uses rational edge probabilities, clears all denominators to integers, solves a directed representation of each undirected min cut, and checks equality to the corresponding integer maximum flow. To distinguish the two-way shared edge from two independently usable opposite-direction channels, only the net antisymmetrized flow is retained: simultaneous counterflow cancels and does not consume more resource than the undirected edge allows. For 3- and 4-vertex examples, every admissible $s$--$t$ vertex partition is independently enumerated. For heralded finite-block realizations, binomial sample counts $S_e$ are fed as exact integer capacities and each instance is certified by an exact integral max-flow/min-cut equality.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.88\linewidth]{../figures/r10_finite_block.pdf}
+\caption{Finite-block Monte Carlo sample means for chain and diamond geometries at $q=3/5$. The exact finite-block expectation and tail inequalities are proved in Theorem~\ref{thm:r10finite}; plotted Monte Carlo means do not serve as interval proofs.}\label{fig:r10block}
+\end{figure}
+
+The source $\mathtt{verify\_r10\_repeaters.py}$ fixes a reproducible random seed, emits JSON/TXT ledgers and three PDF/PNG figures, and uses no external datasets or network connections. Edge labels and seam rules are given above and in executable form, so geometry is an actual graph input. The R10 extension uses standard erasure channels and exact LOCC, not a claim of overcoming Lieb--Robinson causal bounds with instantaneous physical messages. Where classical signals travel at finite speed, the memory lifetime and end-to-end communication delay enter a separate timing ledger. No universal many-body Lindblad propagation velocity is inferred from \eqref{eq:r10main}.

@@ -1,0 +1,32 @@
+name: SFQ R06 nominal SPICE regression
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nominal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install missing specialized simulator on standard runner
+        run: |
+          if ! command -v ngspice >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ngspice
+          fi
+          ngspice --version
+      - name: Run finite-edge nominal SPICE regression
+        run: |
+          cd code
+          ngspice -b jtl_r06_alternative.cir > r06_spice.log 2>&1
+          python3 verify_r06_spice.py > r06_spice_result.json
+          cat r06_spice_result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sfq-r06-nominal-spice
+          path: |
+            code/r06_spice.log
+            code/r06_spice_result.json
+            code/jtl_r06_alternative.dat

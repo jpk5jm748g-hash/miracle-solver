@@ -1,0 +1,138 @@
+\section{R07: spatially nonlocal fluorescence, coupled equilibrium and vector-beam transport}
+\label{sec:r07}
+This extension replaces the local renewal closure of R06 by an explicit spatial transport kernel. The need to resolve geometric trapping and its competition with impurity capture is independently supported by the fluorescence ray-tracing methodology of Tanaka and P\"uschel \cite{tanaka2024} and the cryogenic experiments of Zhong et al. \cite{zhong}. No measured kernel or material tensor is imported from these studies. All new numerical examples use the declared synthetic constants. The optical relay is an ideal image-preserving port model, not an as-built resonator.
+
+\subsection{Spatial renewal and the local energy ledger}
+Partition the crystal into $m$ equal-volume cells. One fluorescence photon emitted in cell $j$ is absorbed in cell $i$ with probability $K_{ij}\geq0$, or escapes with probability $e_j=1-\sum_i K_{ij}$. Let $q$ be the internal radiative probability and $z$ the conditional probability that absorption regenerates a cooling ion. In this monochromatic, instantaneous renewal model, $R_i$ is active pump absorption in W, and $X_i/E_p$ is the total decay-event rate in cell $i$ (with $E_p$ expressed in joules for this interpretation). Set $f=E_f/E_p$. The pump and all subsequent excitation cycles satisfy
+\begin{equation}
+ X=R+qzKX,\qquad Q=qf(X-KX)-R.\label{eq:r07spatial}
+\end{equation}
+The second equality is obtained cell by cell by subtracting the energy of absorbed fluorescence and the active pump input from emitted fluorescence. Nonradiative decay does not produce an emitted photon. Thus the local absorption term includes both regenerating and terminal impurity absorption; adding an independent impurity heat term for the same photons would double count. The passive pump background $B_i$ and external loads are separate. This ledger is stationary: a dynamic extension must retain electronic and photon storage terms.
+
+\begin{theorem}[Nonlocal extraction and robust renewal]
+Suppose $K\geq0$ is column substochastic, $0<q\leq1$, $0\leq z\leq1$ and $\gamma=qz\|K\|_1<1$. Then $X=(I-qzK)^{-1}R$ is the unique solution in the positive cone, and
+\begin{align}
+ \boldsymbol{1}^{\mathsf T}Q&= f v^{\mathsf T}R-\boldsymbol{1}^{\mathsf T}R,\\
+ v&=(I-qzK^{\mathsf T})^{-1}qe,\label{eq:r07yield}\\
+ \|X-X_N\|_1&\leq\frac{\gamma^{N+1}}{1-\gamma}\|R\|_1,\quad X_N=\sum_{j=0}^N(qzK)^jR.
+\end{align}
+For a residual $r_v=\tilde v-qe-qzK^{\mathsf T}\tilde v$, the exact error satisfies $\|v-\tilde v\|_\infty\leq\|r_v\|_\infty/(1-\gamma)$. If $e_\ell\leq e_j\leq e_u$ for all sources, then
+\begin{equation}
+ \frac{q e_\ell}{1-qz(1-e_\ell)}\leq v_j\leq\frac{q e_u}{1-qz(1-e_u)}.\label{eq:r07yieldbounds}
+\end{equation}
+\end{theorem}
+\begin{proof}
+The Neumann series converges in the stated norm, has nonnegative terms, and gives the resolvent and geometric remainder. Summing (\ref{eq:r07spatial}) and using $\boldsymbol{1}^{\mathsf T}(I-K)=e^{\mathsf T}$ gives the energy identity. The error formula is the transpose resolvent applied to $r_v$. For $h(a)=qa/[1-qz(1-a)]$, the constant vector $h(e_u)\boldsymbol{1}$ is a supersolution of the positive affine map $v\mapsto qe+qzK^{\mathsf T}v$: its component difference is $(e_u-e_j)q[1-z h(e_u)]\geq0$. Here $0\leq h(e_u)\leq1$. The lower constant is a subsolution by the same argument. Iterate the contraction. The proof also applies to a probability kernel on a measurable continuous spatial domain, with the positive operator on bounded test functions and essential uniform escape bounds; no discretization is required for the identities.
+\end{proof}
+
+The nonlocal heat operator has a useful sign structure. For $M=qf(I-K)(I-qzK)^{-1}-I$,
+\begin{equation}
+ M=(qf-1)I-qf(1-qz)K(I-qzK)^{-1}.\label{eq:r07M}
+\end{equation}
+In particular $M_{ij}\leq0$ for $i\ne j$. If local active absorption $R_i(T_i)$ is strictly increasing, all column cooling yields $fv_i-1$ are positive, and the background is independent of temperature, the thermal dynamics with fixed local pump intensities is cooperative: the heat vector field has nonnegative off-diagonal derivatives, including conduction. The column sum of its Jacobian in power units is $-(fv_j-1)R'_j(T_j)$ minus nonnegative surface-loss derivatives. Thus a uniform positive lower bound on these factors gives strict $\ell^1$ contraction. For positive local heat capacities, write energy coordinates $U_i=\int^{T_i} C_i(s)\dd s$; each Jacobian column is divided by $C_i(T_i)>0$. The same sign conclusion holds. This argument is for fixed local intensity and a fixed kernel; the nonlocal pump propagation below is not assumed to obey that simpler sign structure.
+
+\subsection{Geometry-imposed physical bounds}
+For a lossless planar interface in the geometrical-optics limit, the rectangular specular crystal preserves the absolute direction cosines. When $n=1.45>\sqrt2$, the three axis escape cones are disjoint and their combined solid-angle fraction is $e_u=3(1-\sqrt{1-n^{-2}})=0.8275862069$. Fresnel reflection and absorption can only lower this single-emission escape probability. A conservative lower bound follows from restricting the initial direction to the two cones of half-angle $30^\circ$ about the slab normal. Side faces are then totally reflecting, the distance to a normal face is at most $L/\cos30^\circ$, and the s-polarized reflectance at $30^\circ$ bounds both Fresnel reflectances in these cones. Hence, with homogeneous attenuation $a_f>0$,
+\begin{equation}
+ e_\ell=(1-\cos30^\circ)\exp[-a_f L/\cos30^\circ](1-R_s(30^\circ)).
+\end{equation}
+The lower bound is deliberately conservative, not a fit to Monte Carlo output. By (\ref{eq:r07yieldbounds}), $q=.999,z=.99$ gives $v_j\leq0.9967179313$. A fraction $\xi=.0002$ of escaped fluorescence is assumed to return to the cold body. Define $g_u=(1-\xi)fv_u-1$. For the inherited two-level population factor $p(T)=[1+\exp(d/k_BT)]^{-1}$, the saturable resonant absorption is bounded by $A_0p(T)$, whereas the background absorption coefficient is $B_0$. Integrating the pointwise absorption inequality yields $R_{\rm tot}\leq A_0p(T)B_{\rm tot}/B_0$ for an isothermal specimen. If the entire temperature field is bounded above by $T$, the same inequality holds with that $T$. Thus
+\begin{equation}
+ Q_{\rm net}\leq g_u R_{\rm tot}-B_{\rm tot}-H_{\rm other}\leq\left(g_u\frac{A_0p(T)}{B_0}-1\right)B_{\rm tot}-H_{\rm other},\quad H_{\rm other}\geq0.
+\end{equation}
+This establishes an unloaded necessary temperature floor $T_0=(d/k_B)/\log((1-p_*)/p_*)$ with $p_*=B_0/(A_0g_u)$ when $0<p_*<1/2$. If all points are colder than $T_0$, there can be no net extraction. For $H_{\rm other}>0$ there is no steady state with all points at or below $T_0$. Independently $R_{\rm tot}\leq P_{\rm in}$ for a passive stationary ring, so for wall-plug conversion $\eta_L$ the useful COP is bounded by $\eta_L g_u$ (before extra electrical loads). These are upper-performance bounds, not attained optima or universal bounds for other materials/geometries. Sixty-decimal interval arithmetic on the declared constants gives $T_0\in(78.2566069,78.2566071)$ K and $\mathrm{COP}_{\rm wall}\leq0.007219325$ for $\eta_L=.4$. The reference Carnot COP for 100 K against 300 K is $0.5$ when heat is ultimately rejected at that reservoir; the optical bound here is much stricter and is restricted to the synthetic one-photon model.
+
+\subsection{Polarization-resolved ray kernel and independent statistical check}
+The declared slab is $24\times24\times5$ mm, with isotropic real refractive index $1.45$ and homogeneous total fluorescence absorption $a_f=1,10,50\ \mathrm{m}^{-1}$. Absorption paths are exponentially distributed. Source points are uniform in each cell, directions isotropic, and the polarization an incoherent uniform mixture of transverse linear polarizations. At each boundary, the incident Jones vector is decomposed in its local s/p basis; complex Fresnel reflection amplitudes, including total-internal-reflection phase, are applied and the reflected polarization is normalized conditional on reflection. No polarization reset is made at reflection. A trapped ray is unfolded through the rectangular lattice and folded back to its absorption position; this is exact for specular direction cosines. The ray terminates at transmission or absorption. A bounce safety cap would raise an error, not assign a terminal result; none was reached. Incoherent ray transport neglects interference between separate paths, scattering, birefringence, temperature-dependent spectra and photon flight times. The kernel is a synthetic geometrical model, not the full vector fluorescence Green function.
+
+Four independent kernel runs used 108 cells with 8192 rays per source for each of three absorption coefficients, plus 864 cells with 2048 rays per source for $a_f=1$. The total number of single-emission paths is 4,423,680. Integer counts $C_{ij}$ and $N_j^{\rm esc}$ satisfy $\sum_i C_{ij}+N_j^{\rm esc}=N$ exactly. We set $K=C/N$, $e=N^{\rm esc}/N$. Sampling can give an empirical escape fraction greater than the geometric upper bound; for example the fine grid's maximum was .841797. This is sampling fluctuation, not a violation of the geometric probability theorem. It would be incorrect to identify the empirical kernel with the exact physical kernel.
+
+For the empirical matrix, choose a candidate $\tilde v$ with entries rounded to integer multiples of $10^{-12}$. Since $q=999/1000$ and $qz=98901/100000$, the residual in (\ref{eq:r07yield}) can be computed by exact integer products and rational division. The largest certified $\ell^\infty$ error among all four empirical resolvents is below $9.57\times10^{-13}$. This certifies algebraic error only. A separate Monte Carlo calculation of complete continuous-position cascades starts from the pump absorption distribution (uniform within each source cell), samples emission, terminal capture and regeneration until escape or loss, and does not replace intermediate positions by cell centers. Six runs use $500,000$ primary excitations per case; an additional independent 4-million-excitation run checks the near-threshold 80-K case. The total number of primary cascades is 7 million, excluding the single-emission kernel runs. Escape counts yield exact Clopper--Pearson 95-percent per-case intervals for an iid Bernoulli sampling model; the reproducible pseudorandom generator is used for this simulation. These are not simultaneous confidence statements, deterministic bounds on physical specimens, or interval arithmetic certificates of the transport kernel. The first 500,000-sample run at $a_f=1$, 80 K gave a net-cooling interval crossing zero; the independent larger run gave $[3.565,5.093]$ mW. All runs, including the inconclusive result, are retained.
+
+\begin{figure}[htbp]\centering\includegraphics[width=.79\linewidth]{r07_cascade.pdf}\caption{Independent full-cascade statistical checks for the fixed isothermal pump states. Each bar is a per-case 95-percent interval under the specified random model, not a material uncertainty certificate. The 80-K, 1-$\mathrm{m}^{-1}$ point uses the additional four-million-trial run.}\end{figure}
+
+\subsection{Joint stationary pump, renewal and nonlocal heat equations}
+At each transverse cell the ideal image relay returns the outgoing pump amplitude with fixed real phase, mirror loss $M=.003$, input coupling $c=.012$ and incident power $P_{\rm in}=20$ W. The entrance and exit powers in axial cell $i$ are $P_{i,0},P_{i,1}$, shared by adjacent cells. The entrance amplitude of each column obeys $\sqrt{P_0}=\sqrt{(1-c)(1-M)P_{\rm last}}+\sqrt{cP_{\rm in}/N_{xy}}$. The transverse relay has no lateral diffraction or spatial-mode reshaping; these assumptions intentionally isolate nonlocal fluorescence. Within a cell with area $A_c$, length $\ell_z$, temperature $T_i$, $a=A_0p$, $b=B_0$, $I_s=I_{s0}/(1+p)$, define $A=a+b$, $h=b/(A_cI_s)$ and $u=A+hP_{i,0}$, $w=A+hP_{i,1}$. Exact integration of the saturable intensity equation yields
+\begin{align}
+ 0&=\log(P_{i,0}/P_{i,1})+(a/b)\log(u/w)-A\ell_z,\\
+ R_i&=aI_s A_c\log(u/w)/b,\qquad B_i=P_{i,0}-P_{i,1}-R_i.
+\end{align}
+For fixed temperature the scalar optical flow has a monotone attenuation root, and the implemented bracketing uses the no-absorption entrance power as an upper endpoint. The heat equation uses a conservative finite-volume conduction matrix $L_h$ with nonnegative edge conductances and zero column sums, and the stated surface load. If $F_{\rm esc}=qf e^{\mathsf T}X$, the surface heat source per cell is
+\begin{equation}
+ H_i=\frac{S_i}{S}\left[P_{\rm load}+\xi P_{\rm in}+\xi F_{\rm esc}+G(T_h-T_i)\right]+S_i\epsilon\sigma(T_h^4-T_i^4).
+\end{equation}
+Warm pump return is budgeted by $\xi P_{\rm in}$ and is a separate heat load. The joint residual of heat balance is $H+B-Q-L_h T$. The numerical solver splits mean and zero-mean heat equations and repeats the optical--renewal solution at the updated temperature field. Table \ref{tab:r07eq} gives actual stationary calculations. The local-equivalent comparator replaces $Q_i$ by $(fv_i-1)R_i$, preserving total extraction for the same pump field but not its spatial distribution. It is not a different measured device.
+
+\begin{table}[htbp]\centering\small
+\caption{Nonlocal coupled equilibria and fixed-temperature lift, synthetic ideal relay.}\label{tab:r07eq}
+\begin{tabular}{rrrrrr}\toprule
+Cells &$a_f$ (m$^{-1}$)& Mean $T$ (K)& Range (mK)& $Q_{80}$ (mW)&$Q_{100}$ (mW)\\\midrule
+108&1&79.722955&18.911&3.942&174.877\\
+864&1&79.719836&23.462&3.987&174.933\\
+108&10&81.240438&18.387&-16.505&149.915\\
+108&50&91.573552&10.674&-104.073&43.010\\\bottomrule
+\end{tabular}
+\end{table}
+The maximum cell heat residual of the four numerical cases is $2.55\times10^{-11}$ W. The maximum optical energy-ledger residual at the tabulated 100-K states is below $9.57\times10^{-11}$ W. At $a_f=1$ the fine-grid local-equivalent versus nonlocal field differs by at most 1.139 mK. The coarse/fine mean difference of 3.119 mK is a sensitivity check, not a deterministic continuum error bound, because sampling and grid errors are mixed. The nominal 100-K incremental wall COP for the fine case is $0.174933/55\simeq0.003181$ under the inherited illustrative 55-W electric input. No measured wall-plug efficiency is claimed.
+
+\begin{figure}[htbp]\centering\includegraphics[width=.79\linewidth]{r07_equilibria.pdf}\caption{Nonlocal equilibrium sensitivity to fluorescence absorption. The lower line is the deterministic necessary temperature floor of the declared rectangular synthetic model, not an achieved limit.}\end{figure}
+
+\subsection{A posteriori existence and quasistatic dynamic stability}
+For the 108-cell calculations, include the 144 pump boundary powers, 108 renewal states, and 108 temperatures as 360 independent unknowns $s$. Let $F(s)$ be the square residual defined above, including all attenuation equations, amplitude closures, renewal equations and heat balances. All input floats other than the exactly decimal $q,z$ are treated as exact represented constants; the geometry coefficients are the represented values of the specified cell geometry. The interval certificate uses 45-decimal interval elementary functions and outward binary64 endpoint conversion and matrix arithmetic. The approximate inverse is an arbitrary dyadic point matrix $A$ computed at the center; no assumption that the floating-point inverse is exact is needed. Each matrix product in the enclosure is formed as a sum of individual products rounded outwards using adjacent floating-point values, not an unbounded BLAS rounding claim.
+
+\begin{theorem}[Local coupled root certificate]
+Let $F$ be continuously differentiable on the closed sup-norm box $\mathcal B=\{s:\|s-s_0\|_\infty\leq r\}$. If $\|I-A DF(\mathcal B)\|_\infty\leq\rho<1$ and $\|A F(s_0)\|_\infty\leq\delta$ with $\delta+\rho r<r$, then $F$ has a unique zero in $\mathcal B$.
+\end{theorem}
+\begin{proof}
+The map $G(s)=s-AF(s)$ maps the box into itself and is a contraction by integration of the Jacobian along segments. The fixed point exists and is unique by Banach's theorem. Since $ADF$ is invertible by the Neumann lemma, $A$ is invertible, and the fixed point is a zero of $F$. Any other zero in the box would be another fixed point.
+\end{proof}
+For the actual certificate, the derivative of $\log(u/w)$ is evaluated in a cancellation-resistant form:
+\begin{equation}
+ \log(u/w)=\log[1+h(P_{i,0}-P_{i,1})/w],\qquad
+ \partial_T\log(u/w)=\frac{(P_{i,0}-P_{i,1})(h'A-a'h)}{uw}.
+\end{equation}
+The first attempt used a $10^{-6}$ componentwise box and separate nearly equal differences, giving overlarge interval norms and no proof. Those scripts, logs and arrays are retained. Two numerical Newton center refinements and a $3\times10^{-9}$ componentwise box (W or K in the relevant coordinate) yield strict inequalities for all three cases, as shown in Table \ref{tab:r07cert}. These are certificates for the finite empirical-kernel model, not for the true transport kernel or a continuum field.
+
+For quasistatic optics and fluorescence, separate fast algebraic variables $Y$ and temperatures $T$, with residuals $F_Y(Y,T)$ and thermal power $H(Y,T)$. Implicit differentiation yields
+\begin{equation}
+ D_Y=-[\partial_Y F_Y]^{-1}\partial_T F_Y,\qquad J_{\rm eff}=\partial_T H+\partial_Y H D_Y.
+\end{equation}
+The fast Jacobian inverse is certified by a separate Neumann defect test. For any candidate $D_0$ and point preconditioner $A_Y$ with $\|I-A_Y\partial_YF_Y\|_\infty\leq\rho_Y<1$, each column error is bounded by the corresponding infinity norm of $A_Y(\partial_YF_Y D_0+\partial_TF_Y)$ divided by $1-\rho_Y$. This gives an interval Schur complement. We evaluate $\mu_1(J_{\rm eff})=\max_j(J_{jj}+\sum_{i\ne j}|J_{ij}|)$ using the upper diagonal and interval absolute maxima. All three bounds are strictly negative. With any finite positive differentiable cell heat capacities, pass to energy coordinates: the Jacobian is $J_{\rm eff}\operatorname{diag}(1/C_i)$ and its column logarithmic norms remain negative. Therefore each certified equilibrium is locally asymptotically exponentially stable in the quasistatic optical/renewal thermal system. This is stronger than a numerical eigenvalue computation, but it does not certify finite optical flight delays, actuator dynamics, or time-dependent fluorescence populations.
+
+\begin{table}[htbp]\centering\small
+\caption{Outward-arithmetic finite-model root and quasistatic stability certificates. All mean-temperature intervals below are rounded outwards.}\label{tab:r07cert}
+\begin{tabular}{rlll}\toprule
+$a_f$ (m$^{-1}$)& Mean temperature interval (K)&$\rho$ upper&$\mu_1$ upper (W/K)\\\midrule
+1&[79.722954643,79.722954651]&$2.517\cdot10^{-5}$&$-1.2157\cdot10^{-4}$\\
+10&[81.240438142,81.240438151]&$2.596\cdot10^{-5}$&$-1.0908\cdot10^{-4}$\\
+50&[91.573551531,91.573551539]&$2.950\cdot10^{-5}$&$-4.9550\cdot10^{-5}$\\\bottomrule
+\end{tabular}
+\end{table}
+The maximum center correction is below $7.09\times10^{-15}$ in the unscaled sup norm, and the fast-block inverse defect upper bound is below $4.34\times10^{-8}$. Stability is local in the declared box and under instantaneous algebraic equilibration. For a finite-time fast extension $\varepsilon\dot Y=F(Y,T)$, $\dot T=G(Y,T)$, the equilibrium linearization has blocks $A,B,C,D$. If $A$ and the slow Schur complement $S=D-CA^{-1}B$ have strictly negative logarithmic norms $-\alpha,-\beta$ in chosen equivalent norms, set $H=-A^{-1}B$ and $Z=Y-HT$. Then
+\begin{align}
+ \dot Z&=(A/\varepsilon-HC)Z-HST, &\dot T&=CZ+ST.
+\end{align}
+A sufficient weighted block-contraction condition is $(\alpha/\varepsilon-\|HC\|)\beta>\|HS\|\|C\|$ and $\alpha/\varepsilon>\|HC\|$. This follows from the two scalar norm comparison inequalities and a positive weight for which both row sums are negative. This constructive criterion is not an evaluation for the actual optical and excitation time constants; the required dynamic equations, including electronic energy storage and pump delay, must be specified. It avoids extrapolating the quasistatic certificate to unspecified dynamics.
+
+\subsection{Finite-beam vector angular spectrum and interface constraint}
+The earlier plane-wave ledger is extended to a transverse periodic Fourier box: each propagating $\bm k_\perp$ has orthogonal TE/TM modes with electric fields transverse to the full wavevector. Use flux-normalized amplitudes (the tangential-field admittance factors are absorbed in the normalization); Parseval then sums the time-averaged normal flux over orthogonal modes. A uniaxial planar slab acts diagonally by $r_{\bm k,p},t_{\bm k,p}$ from the R06 Maxwell interface solution. Its absorption fraction $a_{\bm k,p}$ is independently integrated from $\Im\varepsilon$ and the internal counterpropagating fields. Thus $|r|^2+|t|^2+a=1$ for each mode. The finite Gaussian beam is represented by its transverse projection of an x-polarized field, with angular-spectrum weight $\exp(-w^2|\bm k_\perp|^2/4)$, normalized to unit incoming power. No claim is made that multiplication by a spatial aperture in this representation is the exact scattering operator of a real aperture.
+
+In a one-way linear ideal relay, dump the slab's backward port at the warm stage. With mode-preserving phase $\phi$ and mirror loss $M$, the circulating amplitude and the reflected coupler amplitude satisfy
+\begin{align}
+ a_m&=\frac{\sqrt{cP_{\rm in}}g_m}{1-\sqrt{(1-c)(1-M)}\,t_m e^{i\phi}},\\
+ b_m&=\sqrt{1-c}\sqrt{P_{\rm in}}g_m-\sqrt{c(1-M)}t_m e^{i\phi} a_m.
+\end{align}
+The denominator never vanishes for $c>0$ and passive modes. The contraction bound is $\sqrt{(1-c)(1-M)}\sup_m|t_m|<1$. The global power ledger is
+\begin{equation}
+ P_{\rm in}=\sum_m a_m^{\rm abs}|a_m|^2+\sum_m|r_ma_m|^2+M\sum_m|t_ma_m|^2+\sum_m|b_m|^2,
+\end{equation}
+where $a_m^{\rm abs}$ denotes the absorption fraction (not the circulating amplitude). This follows by unitarity of the coupler and modal Poynting identity. More generally, a passive linear full-vector scattering operator between actual flux ports is contractive on incoming power norm if all omitted output and absorption ports are nonnegative by the Poynting theorem. Inserting a strict input-coupler attenuation makes its linear stationary feedback map contractive even for a finite structure. This is an operator theorem, not a computation of that structure's scattering operator. Nonlinear material response requires its own Lipschitz and passivity estimates.
+
+The synthetic uncoated slab uses the same complex tensor as R06. The vector-beam calculations used $128^2$ and $256^2$ transverse modes with two polarizations, three wavelengths, and one tight-beam stress case. The phase is locked to the central transmitted mode, not independently optimized for every transverse mode. At a 7.2-mm beam waist, the 256-grid cases at inherited wavelength 1020.446078 nm, slab resonance 1020.479977 nm, and slab antiresonance 1020.444069 nm give absorbed pump powers 0.279471, 14.220376 and 0.275896 W respectively, for the same 20 W source. The central slab reflectance at resonance is $1.76\times10^{-6}$, whereas the inherited wavelength gives .124612. The maximum modal Poynting residual is below $2\times10^{-15}$ and ring power residual below $5\times10^{-15}$ over the reported cases (floating-point). The synthetic tensor is linear and these absorbed powers are not cooling powers. The comparison shows why uncoated interfaces, the actual pump spectrum and etalon control cannot be ignored. The 50-$\mu$m waist stress case yields only .919564 W absorbed at the central-mode resonance due to angular detuning. It is not an alternative device optimization.
+
+\begin{figure}[htbp]\centering\includegraphics[width=.82\linewidth]{r07_vector_ledger.pdf}\caption{Linear vector-beam slab/relay power partition. The backward port is an ideal warm dump. Absorption is total optical absorption and not net refrigeration.}\end{figure}
+
+\begin{figure}[htbp]\centering\includegraphics[width=\linewidth]{r07_blueprint.pdf}\caption{R07 monitored energy-ledger functional architecture. AR coating or etalon lock, finite apertures, tensor dispersion, heat loads and actual power-handling must be qualified. No fabrication-ready optical assembly or PCB is claimed.}\end{figure}
+
+\subsection{Remaining physical qualification}
+The R07 additions close the spatial renewal ledger and its stability and error theorems in the stated models, and certify three finite coupled equilibrium roots and their quasistatic thermal stability. The statistical checks and the finite-beam vector benchmarks are independent calculations, not exact specimen data. Real finite crystal edges, nonuniform nonlinear vector permittivity, lens/coating geometry, optical delay and finite-lifetime fluorescence dynamics have not been fully solved. The true spectral and spatial transport kernel, temperature-dependent measured material coefficients, impurity pathways, cold returns, component power limits and wall-plug losses are not supplied. The monochromatic isotropic kernel may not represent Yb:YLF. The geometry-specific 78.2566-K floor does not constrain other shapes, different spectra or Purcell-engineered emitters. A global optimum over unspecified materials is not a well-defined certified optimization. No new external specialist solver was required for the exact scalar flow, ray sampling, linear algebra, analytic Maxwell angular spectrum or interval algebra. Historical R02 GitHub records remain intact; no Deepnote run or public research upload is made. The physical overall status remains OPEN.

@@ -1,0 +1,161 @@
+\clearpage
+\section{R3: driven multilevel secular transport and electrostatics}
+R3 replaces the fixed R2 population by a computed stationary population, retaining the limitations of the envelope projection. It also implements a distinct projected inelastic NEGF solver. These two benchmarks must not be mistaken for a single full-device SCBA calculation. The present section uses the same nominal mid-IR and THz repeats as R2; dielectric constants, masses, doping placement, roughness, contacts and other coefficients remain illustrative unless specifically attributed.
+
+\subsection{Finite-stack projection and scattering network}
+On $M$ identical composition repeats with Dirichlet outer endpoints, solve the same effective-mass finite-volume eigenproblem with the applied ramp and periodic Hartree correction. Select eigenstates with over half their norm in the central repeat and energy in $(0.02,0.56)$ eV (mid-IR) or $(-0.025,0.16)$ eV (THz). Use a one-to-one assignment maximizing squared translated overlaps to select downstream states. For central type $a$ and downstream type $b$, the ideal ladder energy difference is $g_{ab}^{(d)}=E_a-E_b+d eV_p$ for displacement $d=0,1$. Numerical energies here are in eV. The deviation between actual finite-stack and ideal ladder energies is measured, not concealed. This projection omits higher states, non-nearest-period channels and coherences. It does not prove continuum convergence.
+
+For every distinct unordered same-period pair and every ordered adjacent-period pair, compute LO-phonon rates from Eq.\ \eqref{eq:r2lo}, using the two matched envelope states. Add Gaussian interface roughness with independent interfaces, rms height $0.15$ nm and correlation length $8$ nm. For $g\geq0$ the roughness rate is
+\begin{align}
+ R_{\rm IR}(g)&=\frac{m(\Delta E_c)^2}{\hbar^3}\sum_j |\psi_a(z_j)\psi_b(z_j)|^2\pi\Delta^2\Lambda^2\notag\\
+ &\quad\times\int_0^\infty e^{-x}\exp[-(k_i-k_f)^2\Lambda^2/4]\,I_{0e}(k_i k_f\Lambda^2/2)\,\dd x,
+\end{align}
+where $I_{0e}(u)=e^{-|u|}I_0(u)$, $\xi=k_BT x$, $k_i=\sqrt{2m\xi}/\hbar$ and $k_f=\sqrt{2m(\xi+g)}/\hbar$ (joules in this formula). The angular integral of the Gaussian power spectrum gives this Bessel factor; the inverse-mass discontinuity contribution is omitted. Use reverse rates $R(-g)=e^{-g/(k_BT)}R(g)$ for both mechanisms. Ionized-impurity, alloy, acoustic and many-carrier collision operators are not included in this multilevel network. The transverse distribution is Maxwell--Boltzmann at lattice temperature, not a solved hot-carrier distribution.
+
+Let an edge $a\to b$ with displacement $d$ have forward and backward rates $r^+,r^->0$. Write its flux as $F=p_a r^+-p_b r^-$. The reduced generator $Q$ has nonnegative off-diagonal entries and zero column sums; self-edges $a=b$ are retained in the transport ledger, not in $Q$. The steady probabilities solve $Qp=0$, $\sum_a p_a=1$. The period-crossing rate is $j=\sum dF$, current density $J=e n_s j$, and bath energy rate per electron $q_b=\sum g_{ab}^{(d)} F$. Self-consistent electrostatics uses these populations, $n_j=(n_s/d_z)\sum_a p_a\sum_m |v_{a,j+mn}|^2$. As in R2, donor density is uniform over well cells and the periodic potential is inverted in Fourier space with zero mean. A 0.7 new/0.3 old potential mixture is used; convergence residual does not establish uniqueness. The computed eigenstate assignment is checked separately.
+
+\begin{theorem}[Conservation and entropy in the finite periodic rate model]
+If the finite type generator is irreducible, its stationary probability is unique and strictly positive. In the dark steady state,
+\begin{equation}
+ q_b=eV_p j,\qquad \dot S/k_B=\sum F\log\frac{p_a r^+}{p_b r^-}\geq0.
+\end{equation}
+With one intraperiod stimulated channel $s\geq0$ between $u,l$, the corresponding identity is $q_b+ (E_u-E_l)s(p_u-p_l)=eV_p j$.
+\end{theorem}
+\begin{proof}
+The finite irreducible Markov-chain stationary theorem follows, for example, by uniformization to an irreducible stochastic matrix with positive diagonal. Multiply the stationary equations by $E_a$ and sum. For each edge the contribution to the energy derivative is $(E_b-E_a)F$; hence the $E_a-E_b$ part of the bath ledger sums to zero in the dark. With the stimulated channel it sums to minus the stimulated energy emission. The remaining term is exactly $eV_p j$. For positive $x,y$, $(x-y)\log(x/y)\geq0$. For dark detailed-balanced edge pairs, stationarity also cancels the $\log p_a-\log p_b$ contribution, giving $\dot S=q_b/T$. These statements are exact for the declared graph and do not rely on small residuals.
+\end{proof}
+
+\subsection{Gain and numerical results}
+For the isolated transition Lorentzian approximation, use the same total outgoing edge rates $\gamma_a$ to set the half-width $\Gamma_{ab}=\hbar[(\gamma_a+\gamma_b)/2+\gamma_\phi]$. Same-type interperiod jumps are counted as dephasing events in this chosen closure; the pure dephasing rate is assumed $0.5$ ps$^{-1}$ (mid-IR) or $0.2$ ps$^{-1}$ (THz). Sum intraperiod Lorentzian gains including negative population differences. The peak contribution of one pair equals $\omega |e z_{ab}|^2 n_s(p_a-p_b)/(n_r\epsilon_0 c L_p\Gamma_{ab})$. This is a rotating-wave diagonal response, not the full conserving NEGF vertex response \cite{lee,wacker}. The largest-dipole candidate in the designated spectral window is not necessarily the largest positive gain. R2 and R3 use distinct linewidth closures.
+\begin{table}[H]\centering\small\caption{Same-stack multilevel results, including domain and mesh changes. A negative inversion is an actual result of the projected model. Gain is the selected pair's contribution at resonance.}
+\begin{tabular}{lrrrrrr}\toprule
+Band/$T$ (K)&$M$&$d_z$ (nm)&$p_u-p_l$&$J$ (kA/cm$^2$)&$g$ (cm$^{-1}$)\\\midrule
+Mid-IR 300&3&0.100&$-0.01609$&4.089&$-5.376$\\
+Mid-IR 300&5&0.050&$-0.01602$&4.103&$-5.321$\\
+Mid-IR 300&7&0.050&$-0.01602$&4.103&$-5.321$\\
+THz 77&9&0.050&0.16427&1.270&164.819\\
+THz 150&9&0.050&0.16747&2.017&144.765\\
+THz 261&5&0.050&0.14063&3.157&81.957\\
+THz 261&9&0.050&0.14385&3.026&87.821\\
+THz 261&9&0.025&0.15332&3.011&90.929\\
+THz 300&9&0.050&0.13249&3.275&72.206\\\bottomrule
+\end{tabular}\end{table}
+At 300 K the seven-period mid-IR calculation selects 12 types and 210 undirected/displacement-paired channels. Its minimum squared translation overlap is 0.99999990 and ladder RMS mismatch $1.14\times10^{-7}$ meV. The nine-period THz calculation selects four types and 22 channels. At 261 K and 0.025 nm the minimum match is 0.99060 and RMS mismatch 0.04267 meV. A three-period THz calculation has poor translation correspondence, so cannot be accepted as a domain-converged prediction. Across the tested cases the Poisson fixed-point voltage defect is below $2\times10^{-7}$ V; stationary and graph energy residuals are tested below $10^{-10}$ in their respective units. Discretization, cutoff, scattering-model and omitted-state errors remain independent of these residuals. In particular the 261 K gain changes by about 3.5\% between the two finest meshes; neither the predicted 300 K gain nor its magnitude proves actual room-temperature lasing. The experimental 261 K report \cite{khalatpour} does not validate this new benchmark. Mid-IR R3 has negative candidate inversion and its sampled net modal gain never reaches the assumed loss. Thus the R2 high-efficiency reduced optimum does not transfer to the nominal layer sequence under this more detailed closure.
+\begin{figure}[H]\centering\includegraphics[width=.94\linewidth]{figures/r3_gain.pdf}\caption{R3 diagonal THz material gain including all selected intraperiod pairs, nine-period 0.05 nm calculations. The dashed loss is illustrative; no device-level threshold is inferred.}\end{figure}
+
+\section{R3: projected inelastic SCBA--Poisson benchmark}
+This second calculation uses a three-orbital projection of the nominal finite-stack eigenstates (lower, upper and nearest other orbital to the upper). The effective Hermitian phonon coupling matrix in meV is $D=\left(\begin{smallmatrix}1&2&1\\2&1&2\\1&2&1\end{smallmatrix}\right)$. The left/right reservoir broadening diagonals are $(0,2,12)$ and $(12,2,0)$ meV; the chemical potentials are $\mu_R=-20$ meV relative to the lower bare level and $\mu_L=\max E_a+20$ meV. These are explicitly assumed inputs, not values obtained from a physical contact or microscopic Fr\"ohlich continuum. Both reservoirs and phonons are at the selected lattice temperature. The in-plane momentum continuum and full multiband states are absent.
+
+Define $G^n=-iG^<$, $G^p=iG^>$, $\Sigma^{\rm in}=-i\Sigma^<$ and $\Sigma^{\rm out}=i\Sigma^>$. On a uniform energy grid with phonon energy equal to an integral multiple of its spacing, use zero extensions for energy shifts:
+\begin{align}
+ S_{\rm ph}^{\rm in}(E)&=D[(N_B+1)G^n(E+E_0)+N_BG^n(E-E_0)]D,\\
+ S_{\rm ph}^{\rm out}(E)&=D[(N_B+1)G^p(E-E_0)+N_BG^p(E+E_0)]D,\\
+ G^r&=[EI-H-\operatorname{Re}\Sigma^r+i\Gamma/2]^{-1},\quad \Gamma=S^{\rm in}+S^{\rm out},\\
+ G^{n,p}&=G^r S^{\rm in,out}G^a.
+\end{align}
+The retarded real part of the phonon contribution is the discrete zero-padded Hilbert transform of $\Gamma_{\rm ph}/2$. This is a finite-window approximation to the causal dispersion integral. Reservoirs use wide-band Fermi in/out functions. The integrated $G^n/(2\pi)$ provides a coherent density matrix; fold the projected wavefunction products and solve one-period Dirichlet Poisson at zero boundary correction with uniform fixed donors. Project the correction back onto all three orbitals. Unlike the neutral periodic rate model, the Dirichlet benchmark permits net charge balanced by boundary fields. The mode density scale is assumed, so terminal current is quoted per projected transport mode only.
+\begin{theorem}[Discrete SCBA collision conservation]
+For a finite uniform grid, integral phonon shifts, zero extension, a common Hermitian $D$ and consistent in/out evaluation, the sum of $\operatorname{Tr}(S_{\rm ph}^{\rm in}G^p-S_{\rm ph}^{\rm out}G^n)$ over the grid vanishes identically. The energy-weighted sum need not vanish; it measures the electronic energy received from the phonon bath.
+\end{theorem}
+\begin{proof}
+In the emission term in $S^{\rm in}$ shift the index $E\mapsto E+E_0$ and cyclically permute the trace to obtain the matching emission term in $S^{\rm out}$. Zero extension gives identical valid index pairs. The absorption terms cancel by the opposite shift. Energy weighting leaves the difference of the initial and final electronic energies, exactly $\pm E_0$ for each surviving pair. At self-consistency, the spectral identity $i(G^r-G^a)=G^n+G^p$ follows by subtracting inverse resolvents. Also $\operatorname{Tr}(S^{\rm in}G^p-S^{\rm out}G^n)=0$: writing $S^{\rm out}=\Gamma-S^{\rm in}$, the two terms reduce to $\operatorname{Tr}(S^{\rm in}G^r\Gamma G^a)-\operatorname{Tr}(\Gamma G^r S^{\rm in}G^a)$ and cancel using $G^r\Gamma G^a=G^a\Gamma G^r=i(G^r-G^a)$. Thus reservoir particle and energy fluxes plus bath flux sum to zero. The exact identities concern the converged discrete model; finite iterative residuals are reported independently.
+\end{proof}
+\begin{table}[H]\centering\small\caption{Projected SCBA numerical tests. Charge and energy residuals use the final newly evaluated phonon collision integrals; currents are per projected transport mode, not ridge currents.}
+\begin{tabular}{lrrrrr}\toprule
+Band&Energy points&Iterations&$I_L$ ($\mu$A)&$|I_L+I_R|$ (A)&$|\sum P|$ (W)\\\midrule
+Mid-IR&943&46&0.154&$2.43\,10^{-18}$&$7.73\,10^{-19}$\\
+Mid-IR&2259&46&0.154&$2.15\,10^{-18}$&$6.91\,10^{-19}$\\
+THz&623&43&0.208&$4.63\,10^{-16}$&$4.21\,10^{-17}$\\
+THz&1779&44&0.207&$3.58\,10^{-16}$&$2.70\,10^{-17}$\\\bottomrule
+\end{tabular}\end{table}
+The combined stopping residual is a maximum of separately dimensioned eV self-energy defects and V potential defects, each compared to $2\times10^{-10}$ in its own units. Maximum phonon-only charge residual is $1.21\times10^{-24}$ A. Positive electron and hole density eigenvalues and spectral identities are verified. Spectral weight is slightly below unity because of the finite energy window (e.g. THz fine-grid eigenvalues 0.99616, 0.99618, 0.99871). No rigorous window/continuum error estimate or self-consistent vertex gain is established. Thus this benchmark bridges genuine energy-shift scattering and projected electrostatics, not all physical scattering channels in a full device.
+
+\section{R3: exact saturated single-mode optimization in a frozen multilevel network}
+\begin{theorem}[Rank-one stimulated saturation]
+Let $Q$ be an irreducible finite generator and add a bidirectional rate $s$ between distinct $u,l$. For $w=e_u-e_l$, the modified generator is $Q-sww^t$. Replace its last row by ones to solve for normalized populations. Let $A$ denote the resulting matrix at $s=0$, and $w'$ be $w$ with last entry zero. Then for $s\geq0$,
+\begin{equation}
+ p(s)=p_0+\frac{s A^{-1}w' d_0}{1+\kappa s},\quad
+ w^tp(s)=\frac{d_0}{1+\kappa s},\quad \kappa=-w^t A^{-1}w'>0,
+\end{equation}
+where $d_0=w^tp_0$. Any linear current functional has the same affine-fractional dependence on $s$.
+\end{theorem}
+\begin{proof}
+The normalized system is $(A-s w'w^t)p=b$; Sherman--Morrison gives the displayed formula. The matrix tree theorem expresses the determinant of the normalized system up to a fixed sign as the sum of rooted spanning-tree products. Each tree can contain at most one of the two opposite added links, so the sum is affine in $s$ with positive constant and strictly positive slope: at least one directed rooted tree can be built containing one of those links in an irreducible graph. The determinant lemma identifies this slope ratio with $\kappa$. The linear-current claim follows by multiplication.\end{proof}
+Freeze the dark Hartree states, rates and linewidth at each temperature. This assumes stimulated emission does not modify the potential, widths, carrier temperature or other transitions. Let $g_0$ be the unsaturated modal gain of the chosen pair, $\alpha_i$ its internal loss, $x$ useful outcoupling, and $y=\alpha_i+x$. The above-threshold single-mode equation gives $s=(g_0/y-1)/\kappa$ when $g_0>y$. Hence $s/(1+\kappa s)=(1-y/g_0)/\kappa$. Both the net photon generation rate and period-crossing rate are affine functions of $x$. Terminal input includes a chosen 0.5 V contact drop and 0.15 ohm series resistance. With $N$ stages, area $100\,\mu$m by 3 mm and a 10 micrometre homogeneous core, use overlap $N L_p/(10\,\mu{\rm m})$ and internal conductor loss from the next section. The exact rationalized WPE is a polynomial quotient in $x$; its stationary points satisfy $P'Q-PQ'=0$. We use exact root isolation and interval Horner evaluation of these roots, constraint boundaries and endpoints, as in R2. Constraints are $1\leq x\leq20$ cm$^{-1}$, nonnegative above-threshold margin, $J\leq5$ kA/cm$^2$, positive current and nonnegative heat. The current denominator stays positive throughout the interval for these cases. This covers the full specified continuous outcoupling interval, not continuous growth thickness or temperature. All floating inputs are rationalized as exact binary64 values; physical model uncertainty is not represented by the resulting algebraic certificate.
+\begin{table}[H]\centering\caption{Exact-rationalized isothermal THz optimization, best of the four specified stage counts at each temperature. Values are rounded. All four use 369 periods.}\small
+\begin{tabular}{rrrrrr}\toprule
+$T$ (K)&$x$ (cm$^{-1}$)&$P_{\rm out}$ (W)&$P_{\rm in}$ (W)&Heat (W)&WPE (\%)\\\midrule
+77&20.000&6.745&117.654&110.909&5.73324\\
+150&20.000&10.497&195.720&185.223&5.36334\\
+261&20.000&12.704&293.158&280.454&4.33346\\
+300&18.772&11.863&313.005&301.142&3.79007\\\bottomrule
+\end{tabular}\end{table}
+The 16 cases use $N\in\{100,200,300,369\}$ and $T\in\{77,150,261,300\}$ K. All rational lower/upper certificates are in \texttt{data/r3\_opt.json}. The global maximum in this finite union is the exact rational value attained at 77 K, 369 periods, $x=20$ cm$^{-1}$, about 5.73324389\%. The maximum is at the boundary; the exact rational upper and lower values coincide for this winner. These are ideal isothermal optical outputs of a frozen model. No CW feasibility follows.
+
+\section{R3: electromagnetic and spatial thermal boundary models}
+\subsection{Finite-width metal guide}
+Take a homogeneous dielectric guide of width $a$ in $x$, height $b$ in $z$ and propagation along $y$, with ideal PEC walls. The exact lossless TE$_{10}$ mode has $H_y=H_0\cos(k_c x)e^{i\beta y}$, $k_c=\pi/a$, $\beta^2=k^2-k_c^2$, $k=n_r\omega/c$. Maxwell's equations give $|H_x|=\beta |H_0\sin(k_c x)|/k_c$ and $|E_z|=\omega\mu |H_0\sin(k_c x)|/k_c$. Thus the electric field is polarized along the growth direction. The field satisfies the PEC conditions on all four guide walls; reflecting ends would quantize $\beta$ for a closed rectangular cavity. For the traveling mode, its power is $P=\omega\mu\beta ab|H_0|^2/(4k_c^2)$. To first order in a small surface resistance $R_s=\sqrt{\pi f\mu/\sigma_m}$, wall power loss is $(R_s/2)\oint |H_t|^2\dd l$. Dividing by $P$ yields power attenuation
+\begin{equation}
+ \alpha_c=R_s\left(\frac{2 k^2}{\omega\mu\beta b}+\frac{4 k_c^2}{\omega\mu\beta a}\right).
+\end{equation}
+The first term tends to the parallel-plate TEM result as $a\to\infty$. At 4.036 THz, $b=10\,\mu$m, $n_r=3.6$ and assumed bulk conductivity $4.1\times10^7$ S/m, the losses for widths 50, 100 and 200 micrometres are 12.384, 12.004 and 11.933 cm$^{-1}$, respectively. The ideal mode is exact for its stated geometry; the perturbative losses are not rigorous bounds on actual metal films or open facets. The useful port loss is an independent design variable. A full open 3D Maxwell solution with real metallization, cladding and facets remains unresolved. A solid-torus ring would require its own vector curvature-dependent eigenproblem; the present guide is straight and is not declared topologically toroidal.
+
+\subsection{Three-dimensional heat equation and a spectral tail bound}
+Use a rectangular homogeneous heat block with dimensions $(X,Y,Z)=(0.5,3,0.12)$ mm and a bottom Dirichlet sink; other faces are insulating. Thermal conductivity is the diagonal matrix $(68,68,45)$ W/(m K), assumed constant. Let $f$ be the normalized spatial indicator of a rectangular heated stripe near the upper face. With total dissipated power $P_h$, $-\nabla\cdot K\nabla\theta=P_h f$. The heat-source average rise is $\langle f,\theta\rangle=P_h R_{\rm th}$. For orthonormal product modes $\varphi_{ijk}$ (cosines in $x,y$, half-integer sine modes in $z$),
+\begin{equation}
+ \lambda_{ijk}=k_x(i\pi/X)^2+k_y(j\pi/Y)^2+k_z((k+1/2)\pi/Z)^2,
+ \quad R_{\rm th}=\sum_{ijk}\frac{|\langle f,\varphi_{ijk}\rangle|^2}{\lambda_{ijk}}.
+\end{equation}
+\begin{proposition}[Positive spectral tail majorant]
+Let $f=f_xf_yf_z$, $S_d=\|f_d\|^2$, $s_d$ the retained squared coefficient sum on axis $d$, and $\ell_d$ the smallest eigenvalue among modes omitted on that axis. If $R_m$ is the rectangular partial sum, then
+\begin{equation}
+ R_m\leq R_{\rm th}\leq R_m+S_xS_yS_z\sum_d\frac{1-s_d/S_d}{\ell_d}.
+\end{equation}
+\end{proposition}
+\begin{proof}
+All terms are nonnegative. The omitted set is contained in the union of the three sets where one axis index lies beyond its cutoff. Bound the reciprocal eigenvalue on each set by $1/\ell_d$; factor the product coefficient sums using Parseval, and sum the three upper bounds. Overlaps of the omitted sets can only enlarge this bound.\end{proof}
+For the mid-IR benchmark the heat stripe is $12\,\mu$m by 2.8 mm by $3.588\,\mu$m; for THz it is $100\,\mu$m by 2.8 mm by $10\,\mu$m. The analytic tail majorant is rigorous for the specified continuous homogeneous boundary problem. The displayed numerical evaluations are ordinary floating-point, not directed-rounding interval arithmetic; the analytic tail is far larger than the observed arithmetic sensitivity. Interface thermal resistances, heat sinks, cryogenic conductivity variation and spatially varying source profiles are not modeled.
+\begin{table}[H]\centering\small\caption{Source-average thermal resistance using positive partial sums and analytic tail majorants (floating-point evaluation).}
+\begin{tabular}{lrrrr}\toprule
+Band&Mode cutoffs&Partial (K/W)&Upper (K/W)&Tail (K/W)\\\midrule
+Mid-IR&64,32,48&7.502688&8.279088&0.776400\\
+Mid-IR&128,48,96&7.526852&7.749013&0.222161\\
+Mid-IR&256,64,128&7.533546&7.630001&0.096455\\
+THz&64,32,48&3.910108&3.940255&0.030147\\
+THz&128,48,96&3.912485&3.921546&0.009061\\
+THz&256,64,128&3.913173&3.917254&0.004082\\\bottomrule
+\end{tabular}\end{table}
+\begin{theorem}[Spatial thermal feedback stability]
+Let $L=-\nabla\cdot K\nabla$ with the stated boundary conditions, and suppose the heat law $q$ satisfies $[q(x)-q(y)](x-y)\leq\ell(x-y)^2$ for all relevant temperatures. For a constant positive volumetric heat capacity $C_v$, consider
+\begin{equation}
+ C_v\partial_t\theta=-L\theta+f q(T_s+\langle f,\theta\rangle).
+\end{equation}
+If $\max(0,\ell)R_{\rm th}<1$, solutions in the specified range contract exponentially in $L^2$; any equilibrium in that range is unique.
+\end{theorem}
+\begin{proof}
+Subtract two solutions, test by their difference $v$, and use the one-sided Lipschitz bound. The Cauchy--Schwarz inequality for $L^{1/2}$ gives $|\langle f,v\rangle|^2\leq\|L^{-1/2}f\|^2\|L^{1/2}v\|^2=R_{\rm th}\langle v,Lv\rangle$. The energy derivative is at most $-(1-\max(0,\ell)R_{\rm th})\lambda_1\|v\|^2$, where $\lambda_1>0$ by the bottom Dirichlet condition. Gronwall yields contraction. This proves conditional stability, not existence of a physical equilibrium or the validity of the quasi-static heat law.\end{proof}
+The evaluated upper majorants give sufficient slopes below about 0.1311 W/K (mid-IR) and 0.2553 W/K (THz). No claim is made that the actual temperature-dependent laser meets these bounds.
+
+\subsection{Coupled heat balance and elimination of the isothermal optimum}
+Use the frozen multilevel THz networks at 77, 150, 261 and 300 K. For each of the 20 fixed pairs $(N,x)$ with $N\in\{100,200,300,369\}$ and $x\in\{1,5,10,15,20\}$ cm$^{-1}$, compute stationary stimulated emission and the power balance at these four nodes; if the pair is below threshold set $s=0$. Interpolate the resulting heat law piecewise linearly, as a declared surrogate, on $[77,300]$ K. For fixed $R$, the heat-balance residual $F(T)=T-77-R P_h(T)$ is affine on each segment. For nonnegative $P_h$ and $R\geq R_{\rm low}$, $F(T)\leq T-77-R_{\rm low}P_h(T)$. If the latter is strictly negative at every node, it is negative everywhere. This tests all continuous temperatures in the interpolation interval and all thermal resistances in the analytic interval, not just a selected root. All 20 design pairs fail to have a thermal equilibrium in the tested range; the largest upper residual at any node is $-118.47$ K. At 261 K the isothermal optimum with 369 stages requires 280.454 W of heat removal; with a 77 K sink, its necessary resistance is at most $(261-77)/280.454=0.6561$ K/W. This is far below the modeled block resistance. A full device-level solution would require redesigned current footprint, cooling or stage count and a new self-consistent electronic response; this failure is not a universal impossibility theorem for THz QCLs.
+\begin{figure}[H]\centering\includegraphics[width=.94\linewidth]{figures/r3_coupled.pdf}\caption{Heat-balance residual versus temperature for four stage counts at outcoupling 20 cm$^{-1}$, with the lower thermal resistance partial sum. No zero occurs in the declared piecewise-linear surrogate.}\end{figure}
+
+\section{R3: simultaneous fabrication variation and reliability}
+\subsection{Continuous form-comparison theorem}
+Consider a finite layered Dirichlet stack with nominal thicknesses $t_i$ and perturbations $|\delta_i|\leq\delta<t_{\min}$. Map nominal intervals affinely to perturbed intervals, with Jacobian $s(z)=1+\delta_i/t_i$ and centered endpoints. Let $s_-=1-\delta/t_{\min}$, $s_+=1+\delta/t_{\min}$. In mapped coordinates, nominal material masses and offsets remain layerwise identical; only geometric factors and applied ramp change. Assume the nominal potential $U_0+C\geq0$ and $|U_\delta(z')-U_0(z)|\leq D$ (e.g. field times a conservative total layer-displacement bound). For ordered exact continuum eigenvalues, the following comparison holds:
+\begin{equation}
+ \frac{\min(1/s_+,s_-)}{s_+}(\lambda_k+C)-C-D
+ \leq\lambda'_k\leq
+ \frac{\max(1/s_-,s_+)}{s_-}(\lambda_k+C)-C+D.
+\end{equation}
+\textit{Proof.} Pull back the form and norm: the kinetic term has factor $1/s$, the potential term factor $s$, and the squared norm is $\int s|\psi|^2$. Compare the shifted positive form with the nominal shifted form and bound the potential difference by $D$ times the transformed norm. The min--max principle then gives the stated inequalities for each ordered eigenvalue. This covers simultaneous, not just one-at-a-time, thickness uncertainty, under its exact hypotheses. It does not track a physical lasing state through crossings or include self-consistent Hartree and mass changes.
+
+Using $\delta=0.1$ nm and nominal finite-difference eigenvalues as illustrative substitutions gives very wide transition bounds (mid-IR 0--1288.45 meV; THz 0--120.52 meV). These are not certified continuum bounds because the exact nominal continuum eigenvalues are not enclosed. The theorem is rigorous but this particular evaluation is non-informative for device release. A separate simultaneous numerical sample of 32 Sobol thickness perturbations of the mid-IR 22-layer repeat yields candidate gaps 257.604--271.977 meV. All 16 corners of the THz four-layer repeat give 15.434--18.177 meV. A pair is selected by dipole within the declared window; its identity may change. Corner enumeration does not certify the continuous box. Process covariance, dopant placement, strain, interfaces and defect yield remain unmeasured. Thus neither deterministic robust lasing nor a physical global manufacturing optimum is established.
+
+\subsection{Lifetime identification and qualification}
+A semiconductor transport, optical and heat solution does not uniquely determine failure kinetics. For example, append an independent failure clock of rate $\lambda>0$ to the same pre-failure equations. Its survival is $e^{-\lambda t}$, so two arbitrarily different lifetimes can agree on all pre-failure electrical and optical observables. This gives a precise non-identifiability result in the absence of failure-mechanism parameters, not a prediction that failures are independent exponential clocks. A specified qualification model can be certified separately: for independent constant-hazard devices observed for total exposure $E$ device-hours with zero failures, $\Pr(0)=e^{-\lambda E}$. The one-sided 95\% upper hazard is $-\log(0.05)/E$, hence the lower bound for mean lifetime is $E/[-\log(0.05)]$. Exposures of $10^5,10^6,3\times10^6$ device-hours would imply about 33,381, 333,808 and 1,001,425 hours, respectively. These are hypothetical qualification examples, not generated aging data. For a single Arrhenius failure mechanism, $\lambda(T)=A\exp(-E_a/k_BT)$; with a hypothetical $E_a=1.2$ eV the acceleration from 300 to 350 K is about 758.36. A real lifetime forecast requires identification of the mechanism, its coefficients and validity range, plus stress and process data. The whole-system WPE must additionally include auxiliary cryogenic power when relevant.
+
+\section{R3 scope and closure ledger}
+The finite graph conservation theorem, discrete SCBA trace identity, rank-one saturation theorem, exact rationalized frozen THz outcoupling optimization, rectangular heat tail theorem, conditional feedback stability theorem and continuous form-comparison theorem are closed within their stated hypotheses. Numerically verified are projected Poisson feedback, finite-window SCBA, finite-width guide loss, 13 domain/temperature rate-network cases, 16 frozen outcoupling cases, 20 interpolated coupled-heat cases and 48 simultaneous thickness samples. The geometric tools enter concretely: Gaussian roughness Fourier transform, periodic Poisson inverse (one periodic growth coordinate rather than an artificial three-torus), matrix exchange update on optical pair and the distinction between straight guide and actual solid-torus waveguide. The earlier $T^3$ Bloch formulation remains applicable to bulk crystal physics. No Möbius twist is claimed in these straight structures.
+
+Open: predictive full-stack multiband inelastic SCBA with self-consistent charge, all microscopic collision self-energies, in-plane nonthermal occupations, conserving optical response and nonperturbative stimulated feedback; actual 3D open ports and spatially resolved material/package heat; THz observed threshold and temperature under realizable cooling; simultaneous process-qualified gain and survival; continuous global geometry, bias, temperature and lifetime optimization. The negative mid-IR gain and missing THz CW equilibrium are retained as falsification tests of particular approximations. Full 100\% wall-plug conversion is not established; for a purely electrical input with no net environmental heat uptake, energy conservation bounds useful optical output by input, and equality requires all other net sinks to vanish. This does not assert a universal WPE bound for heat-assisted devices with additional energy inputs. Neither data nor measurements have been fabricated.
