@@ -19,11 +19,12 @@ jobs:
           python-version: "3.12"
       - run: |
           pip install uv
-          uv pip install --system numpy scipy sympy mpmath matplotlib pandas numba networkx h5py pillow pyscf pymupdf qutip python-flint cvxpy shapely ezdxf scikit-fem ase || true
+          for p in numpy scipy sympy mpmath matplotlib pandas numba networkx h5py pillow pyscf pymupdf qutip python-flint cvxpy shapely ezdxf scikit-fem ase; do uv pip install --system "$p" -q || echo "NOT INSTALLED $p"; done
           for p in grcwa rdkit cadquery; do uv pip install --system "$p" || echo "NOT INSTALLED $p"; done
           sudo apt-get install -y -q libgmp-dev >/dev/null || true
           mkdir -p out; pip freeze > out/env-main${{ matrix.shard }}.txt
           timeout 2100 python run_shard.py ${{ matrix.shard }} 36 600 main 1500 || true
+          echo '=====RESULTS====='; cat out/*.jsonl; echo '=====END====='
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -46,6 +47,7 @@ jobs:
         run: |
           mkdir -p out; micromamba list > out/env-meep${{ matrix.shard }}.txt
           timeout 2100 python run_shard.py ${{ matrix.shard }} 4 600 meep 1500 || true
+          echo '=====RESULTS====='; cat out/*.jsonl; echo '=====END====='
       - uses: actions/upload-artifact@v4
         if: always()
         with:
