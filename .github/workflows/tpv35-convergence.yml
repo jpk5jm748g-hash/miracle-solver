@@ -1,0 +1,68 @@
+name: TPV35 mesh convergence 500-250-167 m
+on:
+  push:
+    branches: [solver/eqdyna-tpv35-convergence-20261224]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned EQdyna and run
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MPLBACKEND=Agg OMP_NUM_THREADS=1
+          nproc; free -g; mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gfortran mpich libmpich-dev libnetcdf-dev libnetcdff-dev >/dev/null
+          python -m pip install -q numpy scipy matplotlib xarray netCDF4
+          git clone -q --depth 1 --branch v5.25.1 https://github.com/EQDYNA/EQdyna.git upstream
+          test "$(git -C upstream rev-parse HEAD)" = d14ca8db003297039256e230ce0a921cc98ec9b3
+          export EQDYNAROOT="$PWD/upstream"
+          export PATH="$EQDYNAROOT/bin:$EQDYNAROOT/scripts:$PATH"
+          export PYTHONPATH="$EQDYNAROOT/src/python"
+          (cd upstream && ./install-eqdyna.sh -m ubuntu > ../evidence/install.log 2>&1)
+          C="case${{ matrix.n }}"; create.newcase "$PWD/$C" test.tpv35
+          python tpv35/patch_case.py "$C" ${{ matrix.n }}
+          cd "$C"; ./case.setup | tee ../evidence/setup.log
+          time mpirun -np 4 eqdyna > ../evidence/run.log 2>&1 || { tail -40 ../evidence/run.log; exit 1; }
+          grep -E "Cells total|Memory total|WARNING|dropped" ../evidence/run.log || true
+          cd ..; mkdir -p "evidence/$C"; cp "$C"/body*.txt "$C"/faultst*.txt "$C"/frt.txt* "$C"/user_defined_params.py "evidence/$C/"
+          (cd evidence && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tpv35-n${{ matrix.n }}
+          path: evidence/
+          retention-days: 90
+  score:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Score against the two SCEC observation archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -q numpy scipy
+          git clone -q --depth 1 --branch v5.25.1 https://github.com/EQDYNA/EQdyna.git upstream
+          L=""; for n in 1 2 3; do if ls art/tpv35-n$n/case$n/frt.txt* >/dev/null 2>&1; then mv art/tpv35-n$n/case$n case$n; L="$L case$n"; fi; done
+          echo "cases:$L"; python tpv35/score.py $L
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tpv35-scores
+          path: scores.json
+          retention-days: 90
