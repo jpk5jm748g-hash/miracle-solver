@@ -5,31 +5,21 @@ on:
 permissions:
   contents: read
 jobs:
-  capture:
+  mqe:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        nb: [4, 8, 16]
-        seed: [1, 2, 3]
+        part: [a, b, c]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: |
-          pip install -q numpy scipy
-          timeout 2400 python capture_fine.py ${{ matrix.nb }} ${{ matrix.seed }}
-  mqe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        dt: [4, 16]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.12"}
-      - run: timeout 2400 python mqe_lower_fine.py ${{ matrix.dt }} $(( 80 * ${{ matrix.dt }} / 4 )) 570 900 ${{ matrix.shard }} 8 r06_mqe.py
+          case ${{ matrix.part }} in
+            a) DT=4; OFF=0;; b) DT=16; OFF=0;; c) DT=16; OFF=4;;
+          esac
+          NS=$(( 80 * DT / 4 ))
+          for s in 0 1 2 3; do timeout 2700 python mqe_lower_fine.py $DT $NS 576 760 $(( s + OFF )) $([ $DT = 4 ] && echo 4 || echo 8) r06_mqe.py > log$s.txt 2>&1 & done
+          wait; cat log*.txt
