@@ -62,8 +62,8 @@ for c in cases:
     F = np.vstack(rows); _, ix = np.unique(np.round(F[:, [0, 2]], 3), axis=0, return_index=True); F = F[ix]
     dx = np.diff(np.unique(np.round(F[:, 0], 3))).max(); xs, zs = F[:, 0], F[:, 2]
     a = dx*dx*np.where((abs(xs-xs.min()) < 1) | (abs(xs-xs.max()) < 1), .5, 1)*np.where((abs(zs-zs.min()) < 1) | (abs(zs) < 1), .5, 1)
-    slip = np.hypot(F[:, 4], F[:, 5]); M0 = 30e9*(a*slip).sum(); pk = F[:, 11]
-    out[c] = dict(dx=float(dx), nodes=len(F), area_km2=float(a.sum()/1e6), slipped_km2=float(a[pk >= 1e-3].sum()/1e6), peak_rate_cols=[float(F[:, 10].max()), float(pk.max())], max_slip=float(slip.max()), M0=float(M0), Mw=float(2/3*(np.log10(M0)-9.1)), stations=len(sim[c]))
+    slip = np.hypot(F[:, 4], F[:, 5]); M0 = 30e9*(a*slip).sum(); pk = F[:, 7:11].max(1); print('COLMAX', c, [float(x) for x in abs(F).max(0)])
+    out[c] = dict(dx=float(dx), nodes=len(F), area_km2=float(a.sum()/1e6), slipped_km2=float(a[pk >= 1e-3].sum()/1e6), colmax=[float(x) for x in abs(F).max(0)], ruptured_km2=float(a[F[:, 3] < 1e4].sum()/1e6), slip_gt_1cm_km2=float(a[slip > .01].sum()/1e6), max_slip=float(slip.max()), M0=float(M0), Mw=float(2/3*(np.log10(M0)-9.1)), stations=len(sim[c]))
     for tag in obs:
         L = []
         for s, (t, v) in sim[c].items():
@@ -77,7 +77,14 @@ for i in range(len(cases)):
         e = []
         for s in sim[cases[i]]:
             if s in sim[cases[j]]:
-                u, v = (np.stack([np.interp(T, sim[c][s][0], sim[c][s][1][:, k]) for k in range(3)], 1) for c in (cases[i], cases[j])); e.append(np.linalg.norm(u-v)/np.linalg.norm(v))
-        conv[cases[i]+' vs '+cases[j]] = dict(n=len(e), median=float(np.median(e)), max=float(max(e)))
+                u, v = (np.stack([np.interp(T, sim[c][s][0], sim[c][s][1][:, k]) for k in range(3)], 1) for c in (cases[i], cases[j])); n = np.linalg.norm(v)
+                if n == 0 or np.linalg.norm(u) == 0: print('ZERO', cases[i], cases[j], s, np.linalg.norm(u), n); continue
+                t0, v0 = sim[cases[i]][s]; sh = [np.linalg.norm(np.stack([np.interp(T[20:-20]+q, t0, v0[:, k]) for k in range(3)], 1)-v[20:-20])/np.linalg.norm(v[20:-20]) for q in np.arange(-2, 2.001, .01)]
+                e.append((np.linalg.norm(u-v)/n, min(sh), -2+.01*int(np.argmin(sh))))
+        conv[cases[i]+' vs '+cases[j]] = dict(n=len(e), median=float(np.median([x[0] for x in e])), max=float(max(x[0] for x in e)), shifted_median=float(np.median([x[1] for x in e])), shifted_max=float(max(x[1] for x in e)), shift_median=float(np.median([x[2] for x in e])))
 out['convergence_0_18s'] = conv
+common = [s for s in sim[cases[0]] if all(s in sim[c] and np.abs(sim[c][s][1]).max() > 0 for c in cases)]
+for c in cases:
+    for tag in obs:
+        X = np.array([r[1:4] for r in out[c][tag]['rows'] if r[0] in common]); out[c][tag]['common'] = [len(X)]+[float(x) for x in np.median(X, 0)]
 json.dump(out, open('scores.json', 'w'), indent=1); print('RESULT_JSON_BEGIN'); print(json.dumps(out)); print('RESULT_JSON_END')

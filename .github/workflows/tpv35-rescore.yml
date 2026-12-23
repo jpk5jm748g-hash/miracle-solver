@@ -1,0 +1,32 @@
+name: TPV35 rescoring of run 51423747536
+on:
+  push:
+    branches: [solver/eqdyna-tpv35-convergence-20261224]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+          run-id: 51423747536
+          github-token: ${{ github.token }}
+      - name: Score against the two SCEC observation archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -q numpy scipy
+          git clone -q --depth 1 --branch v5.25.1 https://github.com/EQDYNA/EQdyna.git upstream
+          L=""; for n in 1 2 3; do if ls art/tpv35-n$n/case$n/frt.txt* >/dev/null 2>&1; then mv art/tpv35-n$n/case$n case$n; L="$L case$n"; fi; done
+          echo "cases:$L"; python tpv35/score.py $L
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tpv35-scores
+          path: scores.json
+          retention-days: 90
