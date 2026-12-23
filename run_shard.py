@@ -31,7 +31,7 @@ def one(job):
     src=f'{A}/{b}/{s}';wd=f'{W}/{b}_{s}_{abs(hash(p))%10**8}';shutil.rmtree(wd,ignore_errors=True);shutil.copytree(src,wd)
     cw=[os.path.dirname(p)];x=cw[0]
     while x:x=os.path.dirname(x);cw.append(x)
-    env=dict(os.environ,MPLBACKEND='Agg',OMP_NUM_THREADS='1',PYTHONDONTWRITEBYTECODE='1');t0=time.time();st='FAIL';err=out=''
+    pp=sorted({dp for dp,_,fs in os.walk(wd) if any(x.endswith('.py') for x in fs)});env=dict(os.environ,MPLBACKEND='Agg',OMP_NUM_THREADS='1',PYTHONDONTWRITEBYTECODE='1',PYTHONPATH=os.pathsep.join(pp));t0=time.time();st='FAIL';err=out=''
     left=max(30,min(TO,BUDGET+TO-(time.time()-START)))
     for c in cw:
         try:r=subprocess.run([sys.executable,os.path.join(wd,p)],cwd=os.path.join(wd,c),env=env,capture_output=True,text=True,errors='ignore',timeout=left)

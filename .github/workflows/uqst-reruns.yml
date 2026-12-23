@@ -5,51 +5,76 @@ on:
 permissions:
   contents: read
 jobs:
-  main:
+  rerun:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35]
+        include:
+          - {group: retry, shard: 0, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 1, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 2, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 3, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 4, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 5, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 6, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 7, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 8, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 9, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 10, n: 12, to: 600, budget: 1500}
+          - {group: retry, shard: 11, n: 12, to: 600, budget: 1500}
+          - {group: long, shard: 0, n: 4, to: 2700, budget: 60}
+          - {group: long, shard: 1, n: 4, to: 2700, budget: 60}
+          - {group: long, shard: 2, n: 4, to: 2700, budget: 60}
+          - {group: long, shard: 3, n: 4, to: 2700, budget: 60}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+        with: {python-version: "3.12"}
       - run: |
-          pip install uv
-          for p in numpy scipy sympy mpmath matplotlib pandas numba networkx h5py pillow pyscf pymupdf qutip python-flint cvxpy shapely ezdxf scikit-fem ase; do uv pip install --system "$p" -q || echo "NOT INSTALLED $p"; done
-          for p in grcwa rdkit cadquery; do uv pip install --system "$p" || echo "NOT INSTALLED $p"; done
+          pip install -q uv
+          for p in numpy scipy sympy mpmath matplotlib pandas numba networkx h5py pillow threadpoolctl reportlab geometric pyscf pymupdf qutip python-flint cvxpy shapely ezdxf scikit-fem ase scikit-learn grcwa; do uv pip install --system -q "$p" || echo "NOT INSTALLED $p"; done
           sudo apt-get install -y -q libgmp-dev >/dev/null || true
-          mkdir -p out; pip freeze > out/env-main${{ matrix.shard }}.txt
-          timeout 2100 python run_shard.py ${{ matrix.shard }} 36 600 main 1500 || true
+          mkdir -p out
+          timeout 3000 python run_shard.py ${{ matrix.shard }} ${{ matrix.n }} ${{ matrix.to }} ${{ matrix.group }} ${{ matrix.budget }} || true
           echo '=====RESULTS====='; cat out/*.jsonl; echo '=====END====='
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: uqst-main-${{ matrix.shard }}
-          path: out/
-  meep:
+  nucleus:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        shard: [0,1,2,3]
+        include:
+          - {den: 50, shard: 0, ns: 1, lo: "28.7", hi: "28.9"}
+          - {den: 200, shard: 0, ns: 6, lo: "26", hi: "32"}
+          - {den: 200, shard: 1, ns: 6, lo: "26", hi: "32"}
+          - {den: 200, shard: 2, ns: 6, lo: "26", hi: "32"}
+          - {den: 200, shard: 3, ns: 6, lo: "26", hi: "32"}
+          - {den: 200, shard: 4, ns: 6, lo: "26", hi: "32"}
+          - {den: 200, shard: 5, ns: 6, lo: "26", hi: "32"}
+          - {den: 1000, shard: 0, ns: 6, lo: "28", hi: "30"}
+          - {den: 1000, shard: 1, ns: 6, lo: "28", hi: "30"}
+          - {den: 1000, shard: 2, ns: 6, lo: "28", hi: "30"}
+          - {den: 1000, shard: 3, ns: 6, lo: "28", hi: "30"}
+          - {den: 1000, shard: 4, ns: 6, lo: "28", hi: "30"}
+          - {den: 1000, shard: 5, ns: 6, lo: "28", hi: "30"}
     steps:
       - uses: actions/checkout@v4
-      - uses: mamba-org/setup-micromamba@v2
-        with:
-          environment-name: m
-          create-args: python=3.12 pymeep numpy scipy sympy mpmath matplotlib h5py
-      - shell: bash -el {0}
-        run: |
-          mkdir -p out; micromamba list > out/env-meep${{ matrix.shard }}.txt
-          timeout 2100 python run_shard.py ${{ matrix.shard }} 4 600 meep 1500 || true
-          echo '=====RESULTS====='; cat out/*.jsonl; echo '=====END====='
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: uqst-meep-${{ matrix.shard }}
-          path: out/
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: timeout 3000 python refine/nucleus_fine.py ${{ matrix.den }} ${{ matrix.shard }} ${{ matrix.ns }} ${{ matrix.lo }} ${{ matrix.hi }}
+  waveform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        n: ["48", "96", "144", "192"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install -q numpy scipy numba
+          timeout 3000 python refine/waveform_fine.py archives/x/2.2/NMQ_R10/code ${{ matrix.n }}

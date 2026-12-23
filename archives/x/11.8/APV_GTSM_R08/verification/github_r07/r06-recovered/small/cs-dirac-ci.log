@@ -1,0 +1,201 @@
+#INFO: **** input file is /home/runner/work/miracle-solver/miracle-solver/benchmarks/cs_dirac_active_ci.py ****
+"""Standard finite-active-space Dirac-Coulomb benchmark for neutral Cs.
+Public atomic constants; no experimental or private data. Not an RCCSDT calculation."""
+import itertools, json, sys
+import numpy as np
+from scipy.special import roots_legendre
+from pyscf import gto, scf, ao2mo, lib
+import pyscf, scipy
+lib.num_threads(2)
+c=lib.param.LIGHT_SPEED
+R=4.8/52917.7210903
+GF=2.2225161464300974e-14
+spec=sys.argv[1] if len(sys.argv)>1 else 'ano-rcc@6s5p3d1f'
+out=dict(basis=spec,pyscf=pyscf.__version__,numpy=np.__version__,scipy=scipy.__version__,python=sys.version)
+def save():
+    open('cs-dirac-ci.json','w').write(json.dumps(out,indent=2))
+    print('RESULT',json.dumps(out),flush=True)
+basis=gto.basis.load(spec,'Cs')+[[l,[e,1.0]] for l in (0,1) for e in (.002,.006,.018)]
+mol=gto.M(atom='Cs 0 0 0',unit='Bohr',basis={'Cs':basis},charge=1,spin=0,nucmod='G',verbose=4,max_memory=3000)
+mol.set_nuc_mod(0,3/(2*R*R))
+mf=scf.DHF(mol); mf.conv_tol=1e-9; mf.max_cycle=80
+E=mf.kernel()
+if not mf.converged: raise RuntimeError('DHF failed')
+n=mol.nao_2c(); C=mf.mo_coeff; eps=mf.mo_energy; S=mf.get_ovlp(); loc=mol.ao_loc_2c()
+def weights(l):
+    ix=np.concatenate([np.arange(loc[k],loc[k+1]) for k in range(mol.nbas) if mol.bas_angular(k)==l])
+    X=C[ix,:]; return np.einsum('ij,ik,kj->j',X.conj(),S[np.ix_(ix,ix)],X).real
+sw,pw=weights(0),weights(1)
+def groups(ix):
+    result=[]
+    for i in ix:
+        if not result or abs(eps[i]-eps[result[-1][0]])>1e-6: result.append([])
+        result[-1].append(int(i))
+    return result
+occ=np.flatnonzero(mf.mo_occ>0)
+vir=np.flatnonzero((mf.mo_occ==0)&(np.arange(len(eps))>=n))
+core=[g for g in groups(occ[pw[occ]>.5]) if len(g)==2][-1]
+ss=groups(vir[sw[vir]>.5])[:2]; pp=groups(vir[pw[vir]>.5])[:2]
+assert len(ss)==len(pp)==2 and all(len(g)==2 for g in ss) and all(len(g) in (2,4) for g in pp)
+active=core+sum(ss,[])+sum(pp,[])
+assert len(set(active))==len(active)
+out.update(DHF_Eh=float(E),nao_2c=n,core=core,s_groups=ss,p_groups=pp,orbital_energies_Eh=eps[active].tolist(),metric_error=float(np.max(abs(C.conj().T@S@C-np.eye(2*n)))))
+save()
+frozen=np.setdiff1d(occ,core)
+U=C[:,active]; L=U[:n]; T=U[n:]/(2*c)
+dm=C[:,frozen]@C[:,frozen].conj().T
+vj,vk=mf.get_jk(mol,dm)
+h=U.conj().T@(mf.get_hcore()+vj-vk)@U
+m=len(active)
+def tr(a,b,op):
+    return ao2mo.general(mol,(a,a,b,b),intor=op,aosym='s4').reshape(m,m,m,m)
+eri=tr(L,L,'int2e_spinor')+tr(T,T,'int2e_spsp1spsp2_spinor')
+ls=tr(L,T,'int2e_spsp2_spinor')
+eri+=ls+ls.transpose(2,3,0,1)
+out.update(eri_exchange_error=float(np.max(abs(eri-eri.transpose(2,3,0,1)))),eri_hermiticity=float(np.max(abs(eri-eri.transpose(1,0,3,2).conj()))))
+D=np.zeros((2*n,2*n),complex)
+D[:n,:n]=mol.intor_symmetric('int1e_r_spinor',comp=3)[2]
+D[n:,n:]=mol.intor_symmetric('int1e_sprsp_spinor',comp=3)[2]/(2*c)**2
+D=U.conj().T@D@U
+def weak(nr):
+    u,w=roots_legendre(nr); t=6*(u+1); wt=6*w
+    mu,wm=roots_legendre(8); phi=np.arange(16)*2*np.pi/16
+    dirs=np.array([[np.sqrt(1-a*a)*np.cos(p),np.sqrt(1-a*a)*np.sin(p),a] for a in mu for p in phi])
+    xyz=(R/np.sqrt(3)*t[:,None,None]*dirs[None,:,:]).reshape(-1,3)
+    weight=((wt*t*t*np.exp(-t*t/2)/(2*np.pi)**1.5)[:,None]*(np.repeat(wm,16)*2*np.pi/16)[None,:]).ravel()
+    l=mol.eval_gto('GTOval_spinor',xyz)@L
+    s=mol.eval_gto('GTOval_sp_spinor',xyz)@T
+    ls=np.einsum('sgi,g,sgj->ij',l.conj(),weight,s,optimize=True)
+    return (ls+ls.conj().T)*GF*(-73.23)/(2*np.sqrt(2))
+W=weak(64); W32=weak(32)
+dets=[sum(1<<p for p in g) for g in itertools.combinations(range(m),3)]
+idx={v:i for i,v in enumerate(dets)}
+def op(x,p,create):
+    bit=1<<p
+    if bool(x&bit)==create: return None
+    return (x^bit,(-1)**((x&(bit-1)).bit_count()))
+def one(a):
+    M=np.zeros((len(dets),len(dets)),complex)
+    for j,x in enumerate(dets):
+        for q in range(m):
+            v=op(x,q,False)
+            if v is None: continue
+            for p in range(m):
+                w=op(v[0],p,True)
+                if w is not None: M[idx[w[0]],j]+=a[p,q]*v[1]*w[1]
+    return M
+H=one(h)
+for j,x in enumerate(dets):
+    for q in range(m):
+        v=op(x,q,False)
+        if v is None: continue
+        for s in range(m):
+            w=op(v[0],s,False)
+            if w is None: continue
+            for r in range(m):
+                u=op(w[0],r,True)
+                if u is None: continue
+                for p in range(m):
+                    t=op(u[0],p,True)
+                    if t is not None: H[idx[t[0]],j]+=.5*eri[p,q,r,s]*v[1]*w[1]*u[1]*t[1]
+DM=one(D); WM=one(W); W32M=one(W32)
+# CI parity from complete s/p spinor multiplets.
+par=np.array([(-1)**sum((x>>k)&1 for k,i in enumerate(active) if pw[i]>.5) for x in dets])
+ev=np.flatnonzero(par==1); od=np.flatnonzero(par==-1)
+def maxabs(x): return float(np.max(abs(x)))
+out.update(determinants=len(dets),even=len(ev),odd=len(od),H_hermiticity=maxabs(H-H.conj().T),H_parity=maxabs(H[np.ix_(ev,od)]),D_even=maxabs(DM[np.ix_(ev,ev)]),W_even=maxabs(WM[np.ix_(ev,ev)]),W_quadrature_diff=maxabs(WM-W32M))
+assert out['H_hermiticity']<1e-8 and out['H_parity']<1e-8
+assert out['D_even']<1e-8 and out['W_even']<1e-16
+he=H[np.ix_(ev,ev)]; ho=H[np.ix_(od,od)]
+ee,ve=np.linalg.eigh((he+he.conj().T)/2); eo,vo=np.linalg.eigh((ho+ho.conj().T)/2)
+def roots(g):
+    seed=[idx[(1<<0)|(1<<1)|(1<<active.index(i))] for i in g]
+    loc=[int(np.flatnonzero(ev==i)[0]) for i in seed]
+    score=np.sum(abs(ve[loc,:])**2,axis=0)
+    k=np.argsort(score)[-2:]
+    return np.sort(k),score[k].tolist()
+a,wa=roots(ss[0]); b,wb=roots(ss[1])
+assert not set(a)&set(b)
+out.update(target_a=ee[a].tolist(),target_b=ee[b].tolist(),target_a_weights=wa,target_b_weights=wb,even_residual=maxabs(he@ve-ve*ee),odd_residual=maxabs(ho@vo-vo*eo))
+d=ve.conj().T@DM[np.ix_(ev,od)]@vo
+def response(w):
+    w=vo.conj().T@w[np.ix_(od,ev)]@ve
+    amp=np.array([[np.sum(d[i,:]*w[:,j]/(ee[j]-eo)+w[:,i].conj()*d[j,:].conj()/(ee[i]-eo)) for j in a] for i in b])
+    return np.linalg.svd(amp,compute_uv=False).tolist()
+out.update(gap_a=float(np.min(abs(ee[a,None]-eo))),gap_b=float(np.min(abs(ee[b,None]-eo))),target_excitation_Eh=float(np.mean(ee[b])-np.mean(ee[a])),amplitude_singular_values_au=response(WM),amplitude32_singular_values_au=response(W32M))
+save()
+#INFO: ******************** input file end ********************
+
+
+System: uname_result(system='Linux', node='ip-10-0-138-10', release='7.0.0-1018-aws', version='#19-Ubuntu SMP PREEMPT Tue Nov 10 20:30:58 UTC 2026', machine='x86_64')  Threads 2
+Python 3.11.18 (main, Oct 26 2026, 02:48:29) [GCC 15.2.0]
+numpy 1.26.4  scipy 1.13.1  h5py 3.16.0
+Date: Sat Dec 12 01:56:46 2026
+PySCF version 2.8.0
+PySCF path  /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/pyscf
+
+[CONFIG] conf_file None
+[INPUT] verbose = 4
+[INPUT] num. atoms = 1
+[INPUT] num. electrons = 54
+[INPUT] charge = 1
+[INPUT] spin (= nelec alpha-beta = 2S) = 0
+[INPUT] symmetry False subgroup None
+[INPUT] Mole.unit = Bohr
+[INPUT] Symbol           X                Y                Z      unit          X                Y                Z       unit  Magmom
+[INPUT]  1 Cs     0.000000000000   0.000000000000   0.000000000000 AA    0.000000000000   0.000000000000   0.000000000000 Bohr   0.0
+[INPUT] Gaussian nuclear model for atoms ['Cs']
+
+nuclear repulsion = 0
+number of shells = 10
+number of NR pGTOs = 207
+number of NR cGTOs = 55
+basis = {'Cs': [[0, [43741594.9, 0.00027873, -9.746e-05, 4.395e-05, -2.015e-05, 7.86e-06, -1.72e-06], [7873687.34, 0.00060654, -0.00021234, 9.578e-05, -4.392e-05, 1.713e-05, -3.75e-06], [1852155.65, 0.00160671, -0.0005636, 0.00025429, -0.00011659, 4.548e-05, -9.96e-06], [504542.03, 0.00369913, -0.00130242, 0.00058798, -0.00026967, 0.0001052, -2.304e-05], [154191.073, 0.00839511, -0.00297541, 0.00134454, -0.00061653, 0.00024049, -5.268e-05], [51638.8627, 0.01851922, -0.00663761, 0.00300455, -0.0013792, 0.0005382, -0.0001179], [18660.0284, 0.04076822, -0.01491271, 0.00677047, -0.00310618, 0.00121157, -0.00026563], [7177.33645, 0.08869175, -0.03363975, 0.01535818, -0.00706776, 0.00276007, -0.00060507], [2902.88968, 0.182662, -0.07443966, 0.03435827, -0.01580488, 0.00616674, -0.00135497], [1224.09014, 0.31374235, -0.14732928, 0.06958468, -0.03230189, 0.0126422, -0.00277885], [534.883231, 0.35137548, -0.2143341, 0.10587049, -0.04927488, 0.01925798, -0.00425561], [238.946336, 0.16375646, -0.08452333, 0.04257483, -0.02073252, 0.00825776, -0.00179677], [109.978553, 0.00994767, 0.40673658, -0.2948027, 0.15200973, -0.06093351, 0.01342041], [52.359668, 0.00327516, 0.58972232, -0.61315729, 0.33351604, -0.1343832, 0.02979568], [25.3350581, -0.00242618, 0.17283268, -0.02405667, 0.02210659, -0.0114878, 0.00231026], [12.4425921, 0.0016345, 0.00674468, 0.87927456, -0.87117409, 0.40511678, -0.09051714], [6.07225684, -0.00105586, -0.00011724, 0.3997666, -0.48810748, 0.22758593, -0.05380016], [2.8975966, 0.00060287, 8.372e-05, 0.00910987, 0.95198494, -0.61541993, 0.15130696], [1.33489028, -0.00030845, -0.00034802, 0.00594867, 0.57128546, -0.67912727, 0.16901993], [0.55211656, 0.00014916, 0.00022858, -0.00188092, 0.01441406, 0.65676958, -0.19451364], [0.2176292, -6.793e-05, 5.691e-05, 0.00208366, 0.02075757, 0.77875929, -0.3460314], [0.08705168, 4.825e-05, 6.651e-05, -0.00066233, -0.00496274, 0.00799628, -0.18363364], [0.03482067, -3.459e-05, -9.046e-05, 0.00018946, 0.00255203, 0.02356242, 0.68554085], [0.01392827, 4.77e-06, -5.566e-05, -0.00050199, -0.00282816, -0.01774092, 0.58874614], [0.00557131, -5.53e-06, -3.14e-06, 0.00011178, 0.00084207, 0.00668669, -0.02947973], [0.00222852, 1.94e-06, 9.7e-07, -3.9e-05, -0.00029543, -0.00236066, 0.01074463]], [1, [3127489.24, 2.223e-05, -1.054e-05, 4.73e-06, -1.59e-06, 3e-07], [459367.446, 8.297e-05, -3.937e-05, 1.769e-05, -5.94e-06, 1.11e-06], [96636.8075, 0.00029938, -0.0001423, 6.394e-05, -2.144e-05, 4.02e-06], [25325.1102, 0.00107098, -0.00051073, 0.00022985, -7.716e-05, 1.448e-05], [7898.00768, 0.00382874, -0.00183358, 0.00082463, -0.00027646, 5.181e-05], [2836.59436, 0.01332438, -0.00644372, 0.00290989, -0.00097784, 0.0001836], [1135.93879, 0.0430859, -0.02117308, 0.00956802, -0.0032095, 0.00060131], [493.723904, 0.11971367, -0.06088506, 0.02779772, -0.0093632, 0.00175914], [227.953266, 0.25857629, -0.13806194, 0.06344546, -0.02133718, 0.00399627], [109.896427, 0.37670759, -0.21361181, 0.10025669, -0.03399549, 0.00640078], [54.493211, 0.29052745, -0.10939718, 0.04204529, -0.01338364, 0.00244927], [26.8611892, 0.0820251, 0.29228859, -0.18964762, 0.06743909, -0.01262865], [13.5790489, 0.00243651, 0.56228582, -0.41812213, 0.15543324, -0.02967675], [6.89780504, 0.00122905, 0.26498766, -0.04982975, -8.111e-05, 0.00095629], [3.35956284, -0.00069832, 0.02631134, 0.60783959, -0.29090588, 0.05566087], [1.60472212, 0.00022829, 0.00105672, 0.50539913, -0.28982305, 0.05840505], [0.64738236, -0.00011278, -8.288e-05, 0.06553594, 0.36775759, -0.09113946], [0.25895294, 5.844e-05, 4.993e-05, -0.00499795, 0.66853935, -0.14666221], [0.10358118, -3.212e-05, -3.125e-05, 0.00286613, 0.17669986, -0.09341232], [0.04143247, 1.738e-05, 1.704e-05, -0.00146273, 0.00359938, 0.27876677], [0.01657299, -8.29e-06, -1.048e-05, 0.00063878, 0.00022515, 0.7062626], [0.00662919, 2.84e-06, 3.18e-06, -0.00022908, 0.00017663, 0.14974935]], [2, [2902.88968, 0.00032889, -0.00014312, 2.068e-05], [1224.09014, 0.00114066, -0.00049206, 7.357e-05], [534.883231, 0.00614076, -0.0026864, 0.00038932], [238.946336, 0.02654867, -0.01161637, 0.00171977], [109.978553, 0.09178443, -0.04094521, 0.00597356], [52.359668, 0.23043591, -0.10357802, 0.01536624], [25.3350581, 0.38138052, -0.16744732, 0.02438014], [12.4425921, 0.3519711, -0.10759004, 0.01579197], [6.07225684, 0.12987282, 0.20972816, -0.03858846], [2.8975966, 0.01121172, 0.4940747, -0.08273235], [1.33489028, 0.00049403, 0.38222522, -0.06632367], [0.55211656, -0.00021392, 0.08774096, 0.16899919], [0.1932408, 6.271e-05, 0.00011264, 0.28038482], [0.06763428, -3.448e-05, 0.00122255, 0.20418405], [0.02705371, 1.312e-05, -0.00047246, 0.66128277]], [3, [1.332172, 0.1089936], [0.532869, 0.76833529], [0.213147, 0.22259065], [0.085259, 0.0270369]], [0, [0.002, 1.0]], [0, [0.006, 1.0]], [0, [0.018, 1.0]], [1, [0.002, 1.0]], [1, [0.006, 1.0]], [1, [0.018, 1.0]]]}
+ecp = {}
+CPU time:         0.38
+
+WARN: Singularity detected in overlap matrix (condition number = 3.41e+08). SCF may be inaccurate and hard to converge.
+
+
+
+******** <class 'pyscf.scf.dhf.DHF'> ********
+method = DHF
+initial guess = minao
+damping factor = 0
+level_shift factor = 0
+DIIS = <class 'pyscf.scf.diis.CDIIS'>
+diis_start_cycle = 1
+diis_space = 8
+diis_damp = 0
+SCF conv_tol = 1e-09
+SCF conv_tol_grad = None
+SCF max_cycles = 80
+direct_scf = True
+direct_scf_tol = 1e-13
+chkfile to save SCF result = /tmp/tmpu0kmstp2
+max_memory 3000 MB (current use 107 MB)
+with_ssss True, with_gaunt False, with_breit False
+light speed = 137.03599967994
+Set gradient conv threshold to 3.16228e-05
+init E= -16510.1722362094
+HOMO 54 = -0.673912175977  LUMO 55 = -0.058611866937
+cycle= 1 E= -8089.95560483726  delta_E= 8.42e+03  |g|= 1.06  |ddm|= 1.16e+04
+HOMO 54 = -0.976452422657  LUMO 55 = -0.171576971184
+cycle= 2 E= -8089.96310897096  delta_E= -0.0075  |g|= 0.0256  |ddm|= 4.28
+init E= -8046.16008261684
+HOMO 54 = -0.826840015667  LUMO 55 = -0.12856806811
+cycle= 1 E= -8045.94472025692  delta_E= 0.215  |g|= 0.083  |ddm|=   85
+HOMO 54 = -0.839381308083  LUMO 55 = -0.130305462503
+cycle= 2 E= -8045.94477494016  delta_E= -5.47e-05  |g|= 0.00105  |ddm|= 0.26
+init E= -8045.66442011657
+HOMO 54 = -0.840580263368  LUMO 55 = -0.130535530544
+cycle= 1 E= -8045.66438152499  delta_E= 3.86e-05  |g|= 0.00103  |ddm|= 0.954
+HOMO 54 = -0.840795579632  LUMO 55 = -0.13057613691
+cycle= 2 E= -8045.66438156883  delta_E= -4.38e-08  |g|= 3.29e-05  |ddm|= 0.00561
+HOMO 54 = -0.840825960076  LUMO 55 = -0.130582359301
+cycle= 3 E= -8045.66438156924  delta_E= -4.07e-10  |g|= 6.04e-06  |ddm|= 0.000967
+HOMO 54 = -0.840830498958  LUMO 55 = -0.13058334591
+Extra cycle  E= -8045.66438156766  delta_E= 1.58e-09  |g|= 1.25e-06  |ddm|= 0.000186
+converged SCF energy = -8045.66438156766
+RESULT {"basis": "ano-rcc@6s5p3d1f", "pyscf": "2.8.0", "numpy": "1.26.4", "scipy": "1.13.1", "python": "3.11.18 (main, Oct 26 2026, 02:48:29) [GCC 15.2.0]", "DHF_Eh": -8045.664381567659, "nao_2c": 110, "core": [158, 159], "s_groups": [[164, 165], [172, 173]], "p_groups": [[166, 167], [168, 169, 170, 171]], "orbital_energies_Eh": [-0.8995786268049424, -0.8995786267948068, -0.13058334590996926, -0.13058334590205115, -0.05591920228723445, -0.05591920227663828, -0.08543434304733259, -0.0854343430367414, -0.08362952242445981, -0.08362952241956836, -0.08362952241104055, -0.08362952240389408], "metric_error": 5.129230373768223e-14}
+RESULT {"basis": "ano-rcc@6s5p3d1f", "pyscf": "2.8.0", "numpy": "1.26.4", "scipy": "1.13.1", "python": "3.11.18 (main, Oct 26 2026, 02:48:29) [GCC 15.2.0]", "DHF_Eh": -8045.664381567659, "nao_2c": 110, "core": [158, 159], "s_groups": [[164, 165], [172, 173]], "p_groups": [[166, 167], [168, 169, 170, 171]], "orbital_energies_Eh": [-0.8995786268049424, -0.8995786267948068, -0.13058334590996926, -0.13058334590205115, -0.05591920228723445, -0.05591920227663828, -0.08543434304733259, -0.0854343430367414, -0.08362952242445981, -0.08362952241956836, -0.08362952241104055, -0.08362952240389408], "metric_error": 5.129230373768223e-14, "eri_exchange_error": 2.220446049250313e-16, "eri_hermiticity": 7.24247051220317e-17, "determinants": 220, "even": 116, "odd": 104, "H_hermiticity": 3.8510861166685117e-16, "H_parity": 6.455150947320966e-12, "D_even": 1.6700985402752995e-09, "W_even": 1.7237783801458537e-22, "W_quadrature_diff": 1.37324906581117e-26, "target_a": [-2.3663062589409267, -2.36630625894078], "target_b": [-2.291521909309866, -2.291521909309864], "target_a_weights": [0.9997789042226873, 0.9997789042227876], "target_b_weights": [0.9999842996411725, 0.9999842996411834], "even_residual": 3.1086244689504383e-15, "odd_residual": 3.9968028886505635e-15, "gap_a": 0.04521996682107332, "gap_b": 0.027714820494197934, "target_excitation_Eh": 0.07478434963098834, "amplitude_singular_values_au": [6.882168507463792e-12, 6.882168466204799e-12], "amplitude32_singular_values_au": [6.882168507463808e-12, 6.8821684662047875e-12]}
