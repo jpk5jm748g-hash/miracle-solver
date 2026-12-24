@@ -77,6 +77,23 @@ def tail(beta):
     t = beta ** (MORD + 1) / factorial(MORD + 1)
     return t / (1 - beta / (MORD + 2))
 
+PERM = [IX ^ (1 << b) for b in range(14)]
+def step_np(R, I, diag, off, M, lim):
+    rr = R.copy(); ii = I.copy(); tr = R.copy(); ti = I.copy(); ok = True
+    for k in range(1, M + 1):
+        sr = tr[PERM[0]].copy(); si = ti[PERM[0]].copy()
+        for p in PERM[1:]: sr += tr[p]; si += ti[p]
+        vr = off * sr + diag * tr; vi = off * si + diag * ti
+        tr, ti = vi // (D * k), (-vr) // (D * k)
+        rr += tr; ii += ti
+        if max(int(np.abs(tr).max()), int(np.abs(ti).max())) > lim: ok = False
+    return rr, ii, ok
+def anorm_np(R, I):
+    sr = R[PERM[0]].copy(); si = I[PERM[0]].copy()
+    for p in PERM[1:]: sr += R[p]; si += I[p]
+    sr >>= 20; si >>= 20
+    return int((sr * sr).sum() + (si * si).sum())
+
 try:
     import numba
     @numba.njit(cache=True)
@@ -118,22 +135,7 @@ try:
     JIT = True
 except ImportError:
     JIT = False
-    PERM = [IX ^ (1 << b) for b in range(14)]
-    def step(R, I, diag, off, M, lim):
-        rr = R.copy(); ii = I.copy(); tr = R.copy(); ti = I.copy(); ok = True
-        for k in range(1, M + 1):
-            sr = tr[PERM[0]].copy(); si = ti[PERM[0]].copy()
-            for p in PERM[1:]: sr += tr[p]; si += ti[p]
-            vr = off * sr + diag * tr; vi = off * si + diag * ti
-            tr, ti = vi // (D * k), (-vr) // (D * k)
-            rr += tr; ii += ti
-            if max(int(np.abs(tr).max()), int(np.abs(ti).max())) > lim: ok = False
-        return rr, ii, ok
-    def anorm(R, I):
-        sr = R[PERM[0]].copy(); si = I[PERM[0]].copy()
-        for p in PERM[1:]: sr += R[p]; si += I[p]
-        sr >>= 20; si >>= 20
-        return int((sr * sr).sum() + (si * si).sum())
+    step, anorm = step_np, anorm_np
 assert D == 20000000
 
 def cell(off, h, U, verbose=False):
@@ -214,11 +216,18 @@ if __name__ == '__main__':
     lo_unit = int(Q(1, 470) / unit)                       # floor: covers gamma <= 470
     hi_unit = -(-Q(1, 20).numerator * D // (Q(1, 20).denominator * DEN))   # ceil of (1/20)/unit
     offs = plan(h, lo_unit, hi_unit)
+    assert offs[0] - h <= lo_unit and offs[-1] + h >= hi_unit
     if len(sys.argv) > 6: offs = [int(x) for x in sys.argv[6].split(',')]
     mine = offs[shard::nsh]
     print(f"plan: {len(offs)} cells, half-width {h} units = {float(h*unit):.3e} in 1/gamma; shard {shard}/{nsh}: {len(mine)} cells; U={U}; JIT={JIT}; "
-          f"VarV={VARV} (~{float(VARV):.6f}), ||A psi||^2={A2}, mu={float(MU):.9f}", flush=True)
-    assert offs[0] - h <= lo_unit and offs[-1] + h >= hi_unit
+          f"VarV~{float(VARV):.9f}, ||A psi||^2={A2}, mu={float(MU):.9f}", flush=True)
+    if JIT:   # bitwise cross-check of the JIT kernel against the plain numpy kernel
+        R0 = np.zeros(N, np.int64); I0 = np.zeros(N, np.int64); R0[ids] = cf * S
+        for o in (mine[0], 199856, 8654):
+            a1 = step(R0, I0, DIAG, o, MORD, 10**18); a2 = step_np(R0, I0, DIAG, o, MORD, 10**18)
+            assert (a1[0] == a2[0]).all() and (a1[1] == a2[1]).all()
+            assert anorm(a1[0], a1[1]) == anorm_np(a1[0], a1[1])
+        print('JIT kernel bitwise identical to numpy kernel on test steps', flush=True)
     res = []
     if nproc > 1:
         from multiprocessing import Pool
