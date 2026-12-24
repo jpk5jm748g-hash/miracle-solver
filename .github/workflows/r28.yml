@@ -1,0 +1,32 @@
+name: UQST R28 assumption certificates
+on:
+  push:
+    branches: [uqst-elim-r28]
+permissions:
+  contents: read
+jobs:
+  small:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install -q mpmath numpy scipy
+          for c in batch08_1811.py batch11_2619.py batch12_2791.py batch15_3860.py batch15_3639.py batch16_3958.py batch16_3945.py batch17_4268.py batch19_4652.py batch23_5842.py; do
+            echo "=====RUN $c"; timeout 900 python3 $c; echo "=====EXIT $c $?"; done
+  secant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ["--M 1", "--M 2 --secant 0.035", "--M 2 --secant 0.0175", "--M 2 --secant 0.00875"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install -q numpy scipy
+          echo "=====RUN ${{ matrix.args }}"; timeout 3000 python3 batch10_2318.py ${{ matrix.args }}; echo "=====EXIT $?"
