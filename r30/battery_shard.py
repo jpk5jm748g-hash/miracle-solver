@@ -25,5 +25,5 @@ while stack:
         nb = list(box); nb[k] = h; stack.append(tuple(nb))
 tag = 'word %s m=%d T=%s K=%d cell %d/%d' % (name, m, T, K, cell, K * K)
 if ok: print('CERTIFIED-SHARD: 14.9 %s: sum l_i >= T on the cell (%d boxes, %.0fs)' % (tag, n, time.time() - t0), flush=True)
-elif ok is False: print('REFUTED-CELL: 14.9 %s: a box of width < 1e-5 with relaxation bound < T' % tag, flush=True)
+elif ok is False: print('UNDECIDED: 14.9 %s: relaxation not tight on a box of width < 1e-5 (not a refutation)' % tag, flush=True)
 else: print('UNDECIDED: 14.9 %s: time limit (%d boxes)' % (tag, n), flush=True)
