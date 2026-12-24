@@ -7,7 +7,7 @@ permissions:
 jobs:
   small:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,17 +16,30 @@ jobs:
           pip install -q mpmath numpy scipy
           for c in batch08_1811.py batch11_2619.py batch12_2791.py batch15_3860.py batch15_3639.py batch16_3958.py batch16_3945.py batch17_4268.py batch19_4652.py batch23_5842.py; do
             echo "=====RUN $c"; timeout 900 python3 $c; echo "=====EXIT $c $?"; done
-  secant:
+  field:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        args: ["--M 1", "--M 2 --secant 0.035", "--M 2 --secant 0.0175", "--M 2 --secant 0.00875"]
+        args: ["1 0.0", "1 0.035", "2 0.0", "2 0.035", "2 0.0175", "2 0.00875"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: |
           pip install -q numpy scipy
-          echo "=====RUN ${{ matrix.args }}"; timeout 3000 python3 batch10_2318.py ${{ matrix.args }}; echo "=====EXIT $?"
+          set -- ${{ matrix.args }}; echo "N=F_$1_$2" >> "$GITHUB_ENV"; mkdir o; time python3 secant_split.py one $1 $2 o/F_$1_$2.json
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ env.N }}", path: o}
+  secant:
+    needs: field
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/download-artifact@v4
+        with: {path: o, merge-multiple: true}
+      - run: pip install -q numpy scipy; python3 secant_split.py combine o/*.json
