@@ -16,7 +16,7 @@ Singular computes a Groebner basis over Q.  A reduced basis {1} proves that no c
 solution of that degree type exists.  Otherwise (or on timeout) the triple is undecided.
 usage: fourdir_groebner.py N d_f d_s seconds [sanity]
 """
-import sys, subprocess, time, re
+import sys, subprocess, time, re, os
 import sympy as sp
 
 N, DF, DS = map(int, sys.argv[1:4]); SECS = float(sys.argv[4]); SANITY = len(sys.argv) > 5
@@ -99,9 +99,9 @@ def run_singular(eqs, vars_, budget):
     sub = {v: sp.Symbol(nm) for v, nm in zip(vars_, names)}
     polys = [str(sp.expand(e.subs(sub))).replace('**', '^') for e in eqs]
     scr = 'ring r = 0, (%s), dp;\noption(redSB);\nideal I = %s;\nideal G = std(I);\nprint(size(G)); print(G[1]);\nquit;\n' % (','.join(names), ',\n'.join(polys))
-    open('/tmp/fd.sing', 'w').write(scr)
+    fn = '/tmp/fd_%d.sing' % os.getpid(); open(fn, 'w').write(scr)
     try:
-        out = subprocess.run(['timeout', str(int(budget)), 'Singular', '-q', '/tmp/fd.sing'], capture_output=True, text=True).stdout
+        out = subprocess.run(['timeout', str(int(budget)), 'Singular', '-q', fn], capture_output=True, text=True).stdout
     except Exception as e:
         return 'error %s' % e
     return out.strip()
