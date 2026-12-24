@@ -1,0 +1,74 @@
+name: UQST R31c certified computations (14.2 RTD orbit/Thm5/R7 strictness, 14.7 MQE bracket)
+on:
+  push:
+    branches: [uqst-r31c-compute]
+    paths: ['r31c/**', '.github/workflows/r31c.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  quench-upper:
+    # Sec. 14.7.58.3 (p.14315): compact stationary subsolution, finer step h and peak p (exact rationals)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ph: ["28.77 0.001", "28.76 0.0001", "28.755 0.00005", "28.76 0.00005", "28.765 0.00005", "28.76 0.00002"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: timeout 840 python3 r31c/mqe_upper.py ${{ matrix.ph }}
+  quench-lower:
+    # Sec. 14.7.33.1 / 14.7.68 (p.14275, 14332): Gaussian comparison lower MQE (exact rationals)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        qd: ["57.99 0.001 glob", "57.995 0.0002 glob", "58.000 0.0002 g90", "58.000 0.0001 g90", "58.001 0.0001 g90", "58.001 0.00005 g90", "58.002 0.00005 g90"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: timeout 840 python3 r31c/mqe_lower.py ${{ matrix.qd }}
+  rtd-orbit:
+    # Sec. 14.2 Thm 5 / Table 14.2.4 (p.13844) conditional rows: validated orbit + internal-voltage range
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [R1, R2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q numpy scipy
+      - run: |
+          python3 r31c/rtd_model.py
+          python3 r31c/rtd_thm5.py
+          python3 r31c/rtd_witness.py ${{ matrix.tag }}
+          timeout 780 python3 r31c/rtd_validate.py ${{ matrix.tag }}
+  rtd-attain:
+    # Sec. 14.2.39 Thm 18 (p.13882), Table 14.2.22: strictness of the 38 R7 instance bounds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q numpy scipy
+      - run: timeout 840 python3 r31c/rtd_attain.py 0 1
+  aggregate:
+    needs: [quench-upper, quench-lower, rtd-orbit, rtd-attain]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 r31c/aggregate.py
