@@ -1,0 +1,26 @@
+name: UQST R30e 3.x T12a bounded-degree Groebner search (pilot)
+on:
+  push:
+    branches: [uqst-r30-compute]
+    paths: ['.github/workflows/r30e.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fourdir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ["1 1 1 600 sanity", "1 1 1 840", "1 1 2 840", "1 2 1 840", "2 1 1 840"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq singular > /dev/null
+          which Singular
+          pip install -q sympy
+      - working-directory: r30
+        run: timeout 960 python3 fourdir_groebner.py ${{ matrix.args }}
