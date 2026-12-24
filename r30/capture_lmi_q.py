@@ -9,7 +9,7 @@ Hermitian 4x4 matrix function on the grid t_k = k/N.  If, exactly, on every segm
    (i)  Lambda(s) - Pc >= 0,
    (ii) -(Lambda'(s) + L_v^dag(Lambda(s))) >= 0  for the 4 control vertices v,
 each certified by the matrix Lukacs identity  P(s) = G11 + s(G12+G12^*) + s^2 G22 + s(h-s) S1
-with exact rational G = [[G11,G12],[G12^*,G22]] > 0 and S1 > 0 (Cholesky in Fractions),
+with exact rational G = [[G11,G12],[G12^*,G22]] > 0 and S1 > 0 (Cholesky in Fractions), written in sigma = s/h in [0,1],
 then for every measurable control and every stopping time tau <= 1:
    Tr(Pc rho(tau)) <= Tr(Lambda(tau) rho(tau)) <= Tr(Lambda(0) rho0),
 because rho(t) >= 0, d/dt Tr(Lambda rho) = Tr[(Lambda' + L_u^dag Lambda) rho], the generator is affine
@@ -25,7 +25,7 @@ import sys, time
 from fractions import Fraction as F
 import numpy as np
 
-N = int(sys.argv[1]); EPS = float(sys.argv[2]) if len(sys.argv) > 2 else 1e-7
+N = int(sys.argv[1]); EPS = float(sys.argv[2]) if len(sys.argv) > 2 else 1e-6
 THM32 = F('0.64071425471'); WITNESS = F('0.62028925086')
 
 # ---- exact model (Fractions; complex entries as pairs)
@@ -103,8 +103,9 @@ def propose():
             polys.append((-(D + adjn(H, L[k])), -(2 * E[k] + adjn(H, D)), -adjn(H, E[k])))
         row = []
         for P0, P1, P2 in polys:
+            P1 = h * P1; P2 = (h * h) * P2
             G = cp.Variable((8, 8), hermitian=True); S1 = cp.Variable((4, 4), hermitian=True)
-            cons += [G[:4, :4] == P0, G[:4, 4:] + G[4:, :4] == P1 - h * S1, G[4:, 4:] == P2 + S1,
+            cons += [G[:4, :4] == P0, G[:4, 4:] + G[4:, :4] == P1 - S1, G[4:, 4:] == P2 + S1,
                      G >> EPS * np.eye(8), S1 >> EPS * np.eye(4)]
             row.append((G, S1))
         cert.append(row)
@@ -138,10 +139,11 @@ def main():
             for H in Hs:
                 polys.append((csc(-1, cadd(D, adj(H, Lr[k]))), csc(-1, cadd(csc(2, Er[k]), adj(H, D))), csc(-1, adj(H, Er[k]))))
             for (P0, P1, P2), (Gv, Sv) in zip(polys, certs[k]):
+                P1 = csc(h, P1); P2 = csc(h * h, P2)
                 S1 = hsym(rat(Sv)); Gr = rat(Gv, herm=False)
                 A12 = ([[(Gr[0][i][j + 4] - Gr[0][j + 4][i]) / 2 for j in range(4)] for i in range(4)],
                        [[(Gr[1][i][j + 4] + Gr[1][j + 4][i]) / 2 for j in range(4)] for i in range(4)])   # anti-Hermitian part of G12
-                G12 = cadd(csc(F(1, 2), cadd(P1, csc(-h, S1))), A12)
+                G12 = cadd(csc(F(1, 2), cadd(P1, csc(-1, S1))), A12)
                 G22 = cadd(P2, S1)
                 if not (is_pd(embedn(S1))[0] and is_pd(embedn(block(P0, G12, G22)))[0]): ok = False; why = 'segment %d' % k; break
             if not ok: break
