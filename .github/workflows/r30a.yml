@@ -1,0 +1,73 @@
+name: UQST R30a exact re-certifications (7.8, 11.3, 8.2.18.3, 11.5)
+on:
+  push:
+    branches: [uqst-r30-compute]
+    paths: ['.github/workflows/r30a.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  nftr:
+    # Sec. 7.8.22-7.8.27 pp.6762/6797/6804: Tables 7.8.29 (v8) and 7.8.34 (v9) in exact dyadic arithmetic
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        table: [v8, v9]
+        cand: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q numpy
+      - working-directory: r30
+        run: |
+          echo "=====RUN nftr_exact.py ${{ matrix.table }} ${{ matrix.cand }}"
+          nproc
+          timeout 1080 python3 nftr_exact.py ${{ matrix.table }} ${{ matrix.cand }}
+  squid:
+    # Sec. 11.3.61-11.3.65 p.11252-11254: (11.3.19) in exact integer arithmetic
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - working-directory: r30
+        run: timeout 800 python3 squid_minimax_exact.py
+  capture:
+    # Sec. 8.2.18.3 p.7348-7349: exact degree-one HJB upper bound for V* (SDP proposal, exact check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [20, 40, 80, 160]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q numpy cvxpy clarabel scs
+      - working-directory: r30
+        run: timeout 1080 python3 capture_lmi.py ${{ matrix.n }}
+  holevo:
+    # Sec. 11.5.13.1 p.11370: exact Holevo-bound enclosures of the two-arm probe family
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - working-directory: r30
+        run: timeout 800 python3 holevo_exact.py
+  aggregate:
+    needs: [nftr, squid, capture, holevo]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 r29/aggregate.py
