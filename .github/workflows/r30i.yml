@@ -1,0 +1,28 @@
+name: UQST R30i 3.x T12a bounded-degree Groebner search (60 triples in 12 batched jobs)
+on:
+  push:
+    branches: [uqst-r30-compute]
+    paths: ['.github/workflows/r30i.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fourdir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: ["1 1 3;2 3 1;3 2 2;3 4 1;4 3 2", "1 2 2;3 1 2;3 3 1;4 1 3;4 4 1", "1 3 1;3 2 1;4 1 2;4 2 2;2 4 4", "2 1 2;4 1 1;4 2 1;4 3 1;3 3 4", "2 2 1;1 2 4;1 3 4;1 4 4;3 4 3", "3 1 1;1 3 3;1 4 3;2 3 4;4 2 4", "1 1 4;1 4 2;2 2 4;2 4 3;4 3 3", "1 2 3;2 1 4;2 3 3;3 2 4;4 4 2", "1 3 2;2 2 3;2 4 2;3 3 3;3 4 4", "1 4 1;2 3 2;3 1 4;3 4 2;4 3 4", "2 1 3;2 4 1;3 2 3;4 1 4;4 4 3", "2 2 2;3 1 3;3 3 2;4 2 3;4 4 4"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq singular > /dev/null
+          which Singular
+          pip install -q sympy
+      - working-directory: r30
+        run: |
+          IFS=';' read -ra T <<< "${{ matrix.batch }}"
+          for t in "${T[@]}"; do timeout 175 python3 fourdir_groebner.py $t 160 || echo "UNDECIDED: 3.x T12a triple $t: job-level timeout (175 s)"; done
