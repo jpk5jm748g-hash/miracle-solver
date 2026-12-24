@@ -81,7 +81,9 @@ def popparity(x):
 def rank_mod_p(entries, nrows, ncols, p):
     if nrows == 0 or ncols == 0 or not entries: return 0, 'trivial'
     try:
-        import flint
+        import flint, os
+        try: flint.ctx.threads = os.cpu_count() or 1
+        except Exception: pass
         M = flint.nmod_mat(nrows, ncols, p)
         for (i, j), v in entries.items():
             M[i, j] = v % p

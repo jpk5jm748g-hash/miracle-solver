@@ -3,20 +3,24 @@
 via the Actions API) and print one summary.  For the Dyson shards, the certified global upper bound
 for a configuration is the maximum of its shard maxima, valid only if every shard of it succeeded."""
 import json, os, re, subprocess, sys
-repo = os.environ['GITHUB_REPOSITORY']; run = os.environ['GITHUB_RUN_ID']
+repo = os.environ['GITHUB_REPOSITORY']; runs = (os.environ.get('RUN_IDS') or os.environ['GITHUB_RUN_ID']).split()
 def api(path, raw=False):
     out = subprocess.run(['gh', 'api', '-H', 'Accept: application/vnd.github+json', path], capture_output=True, text=True)
-    if out.returncode: return None
+    if out.returncode:
+        print('  [api error]', path, out.stderr.strip()[:300]); return None
     return out.stdout if raw else json.loads(out.stdout)
-jobs = []; page = 1
-while True:
-    j = api(f'repos/{repo}/actions/runs/{run}/jobs?per_page=100&page={page}')
-    if not j or not j['jobs']: break
-    jobs += j['jobs']; page += 1
-    if len(jobs) >= j['total_count']: break
+jobs = []
+for run in runs:
+    page = 1; got = 0
+    while True:
+        j = api(f'repos/{repo}/actions/runs/{run}/jobs?per_page=100&page={page}')
+        if not j or not j['jobs']: break
+        for x in j['jobs']: x['name'] = f"run {run} / {x['name']}"
+        jobs += j['jobs']; got += len(j['jobs']); page += 1
+        if got >= j['total_count']: break
 shard = {}
 for job in sorted(jobs, key=lambda x: x['name']):
-    if job['name'].startswith('aggregate'): continue
+    if job['name'].split(' / ')[-1].startswith('aggregate') or job['status'] != 'completed': continue
     print(f"===== {job['name']}: {job['conclusion']}")
     log = api(f"repos/{repo}/actions/jobs/{job['id']}/logs", raw=True) or ''
     for line in log.splitlines():
