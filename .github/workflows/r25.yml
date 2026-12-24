@@ -1,0 +1,174 @@
+name: UQST R25 certificates
+on:
+  push:
+    branches: [uqst-push-r25]
+permissions:
+  contents: read
+jobs:
+  exact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install -q numpy scipy mpmath
+          for c in "python3 batch15_clique.py data/r05_exact.json" "python3 batch09_network.py" "python3 batch19_csl_closed_form.py" "python3 batch06_thm51_check.py" "python3 batch18_check_iso.py" "python3 batch05_mobius_check.py" "python3 batch21_check_arc.py" "python3 batch20_pure_joint_selftest.py"; do
+            echo "=====RUN $c"; timeout 900 $c; echo "=====EXIT $?"; done
+  frame:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {src: data/frame450.csv, seed: 0, tries: 0, budget: 600}
+          - {src: data/r11_pure_frame.csv, seed: 1, tries: 1000000000, budget: 2400}
+          - {src: data/r11_pure_frame.csv, seed: 2, tries: 1000000000, budget: 2400}
+          - {src: data/r11_pure_frame.csv, seed: 3, tries: 1000000000, budget: 2400}
+          - {src: data/r11_pure_frame.csv, seed: 4, tries: 1000000000, budget: 2400}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install -q numpy
+          mkdir -p out
+          BUDGET=${{ matrix.budget }} timeout 3000 python3 batch20_pure_joint_compress.py ${{ matrix.src }} out ${{ matrix.seed }} 2500 ${{ matrix.tries }} 2>&1 | grep -v "ok False" ; echo "=====EXIT"
+          echo '=====FRAME'; cat out/*.json; sha256sum out/*.csv; head -c 0 out/*.csv; python3 -c "import sys;print(open(sys.argv[1]).read())" out/*.csv | gzip -9 | base64 -w0; echo; echo '=====END'
+  triangle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {m: 6, shard: 0, ns: 8}
+          - {m: 6, shard: 1, ns: 8}
+          - {m: 6, shard: 2, ns: 8}
+          - {m: 6, shard: 3, ns: 8}
+          - {m: 6, shard: 4, ns: 8}
+          - {m: 6, shard: 5, ns: 8}
+          - {m: 6, shard: 6, ns: 8}
+          - {m: 6, shard: 7, ns: 8}
+          - {m: 7, shard: 0, ns: 16}
+          - {m: 7, shard: 1, ns: 16}
+          - {m: 7, shard: 2, ns: 16}
+          - {m: 7, shard: 3, ns: 16}
+          - {m: 7, shard: 4, ns: 16}
+          - {m: 7, shard: 5, ns: 16}
+          - {m: 7, shard: 6, ns: 16}
+          - {m: 7, shard: 7, ns: 16}
+          - {m: 7, shard: 8, ns: 16}
+          - {m: 7, shard: 9, ns: 16}
+          - {m: 7, shard: 10, ns: 16}
+          - {m: 7, shard: 11, ns: 16}
+          - {m: 7, shard: 12, ns: 16}
+          - {m: 7, shard: 13, ns: 16}
+          - {m: 7, shard: 14, ns: 16}
+          - {m: 7, shard: 15, ns: 16}
+          - {m: 8, shard: 0, ns: 32}
+          - {m: 8, shard: 1, ns: 32}
+          - {m: 8, shard: 2, ns: 32}
+          - {m: 8, shard: 3, ns: 32}
+          - {m: 8, shard: 4, ns: 32}
+          - {m: 8, shard: 5, ns: 32}
+          - {m: 8, shard: 6, ns: 32}
+          - {m: 8, shard: 7, ns: 32}
+          - {m: 8, shard: 8, ns: 32}
+          - {m: 8, shard: 9, ns: 32}
+          - {m: 8, shard: 10, ns: 32}
+          - {m: 8, shard: 11, ns: 32}
+          - {m: 8, shard: 12, ns: 32}
+          - {m: 8, shard: 13, ns: 32}
+          - {m: 8, shard: 14, ns: 32}
+          - {m: 8, shard: 15, ns: 32}
+          - {m: 8, shard: 16, ns: 32}
+          - {m: 8, shard: 17, ns: 32}
+          - {m: 8, shard: 18, ns: 32}
+          - {m: 8, shard: 19, ns: 32}
+          - {m: 8, shard: 20, ns: 32}
+          - {m: 8, shard: 21, ns: 32}
+          - {m: 8, shard: 22, ns: 32}
+          - {m: 8, shard: 23, ns: 32}
+          - {m: 8, shard: 24, ns: 32}
+          - {m: 8, shard: 25, ns: 32}
+          - {m: 8, shard: 26, ns: 32}
+          - {m: 8, shard: 27, ns: 32}
+          - {m: 8, shard: 28, ns: 32}
+          - {m: 8, shard: 29, ns: 32}
+          - {m: 8, shard: 30, ns: 32}
+          - {m: 8, shard: 31, ns: 32}
+          - {m: 9, shard: 0, ns: 64}
+          - {m: 9, shard: 1, ns: 64}
+          - {m: 9, shard: 2, ns: 64}
+          - {m: 9, shard: 3, ns: 64}
+          - {m: 9, shard: 4, ns: 64}
+          - {m: 9, shard: 5, ns: 64}
+          - {m: 9, shard: 6, ns: 64}
+          - {m: 9, shard: 7, ns: 64}
+          - {m: 9, shard: 8, ns: 64}
+          - {m: 9, shard: 9, ns: 64}
+          - {m: 9, shard: 10, ns: 64}
+          - {m: 9, shard: 11, ns: 64}
+          - {m: 9, shard: 12, ns: 64}
+          - {m: 9, shard: 13, ns: 64}
+          - {m: 9, shard: 14, ns: 64}
+          - {m: 9, shard: 15, ns: 64}
+          - {m: 9, shard: 16, ns: 64}
+          - {m: 9, shard: 17, ns: 64}
+          - {m: 9, shard: 18, ns: 64}
+          - {m: 9, shard: 19, ns: 64}
+          - {m: 9, shard: 20, ns: 64}
+          - {m: 9, shard: 21, ns: 64}
+          - {m: 9, shard: 22, ns: 64}
+          - {m: 9, shard: 23, ns: 64}
+          - {m: 9, shard: 24, ns: 64}
+          - {m: 9, shard: 25, ns: 64}
+          - {m: 9, shard: 26, ns: 64}
+          - {m: 9, shard: 27, ns: 64}
+          - {m: 9, shard: 28, ns: 64}
+          - {m: 9, shard: 29, ns: 64}
+          - {m: 9, shard: 30, ns: 64}
+          - {m: 9, shard: 31, ns: 64}
+          - {m: 9, shard: 32, ns: 64}
+          - {m: 9, shard: 33, ns: 64}
+          - {m: 9, shard: 34, ns: 64}
+          - {m: 9, shard: 35, ns: 64}
+          - {m: 9, shard: 36, ns: 64}
+          - {m: 9, shard: 37, ns: 64}
+          - {m: 9, shard: 38, ns: 64}
+          - {m: 9, shard: 39, ns: 64}
+          - {m: 9, shard: 40, ns: 64}
+          - {m: 9, shard: 41, ns: 64}
+          - {m: 9, shard: 42, ns: 64}
+          - {m: 9, shard: 43, ns: 64}
+          - {m: 9, shard: 44, ns: 64}
+          - {m: 9, shard: 45, ns: 64}
+          - {m: 9, shard: 46, ns: 64}
+          - {m: 9, shard: 47, ns: 64}
+          - {m: 9, shard: 48, ns: 64}
+          - {m: 9, shard: 49, ns: 64}
+          - {m: 9, shard: 50, ns: 64}
+          - {m: 9, shard: 51, ns: 64}
+          - {m: 9, shard: 52, ns: 64}
+          - {m: 9, shard: 53, ns: 64}
+          - {m: 9, shard: 54, ns: 64}
+          - {m: 9, shard: 55, ns: 64}
+          - {m: 9, shard: 56, ns: 64}
+          - {m: 9, shard: 57, ns: 64}
+          - {m: 9, shard: 58, ns: 64}
+          - {m: 9, shard: 59, ns: 64}
+          - {m: 9, shard: 60, ns: 64}
+          - {m: 9, shard: 61, ns: 64}
+          - {m: 9, shard: 62, ns: 64}
+          - {m: 9, shard: 63, ns: 64}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install -q numpy scipy
+          timeout 2700 python3 batch22_triangle_words.py ${{ matrix.m }} ${{ matrix.shard }} ${{ matrix.ns }} 8 || true
+          echo '=====JSON'; cat batch22_triangle_m*_s*.json 2>/dev/null || echo none; echo '=====END'
