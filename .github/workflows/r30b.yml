@@ -1,0 +1,23 @@
+name: UQST R30b 8.2.18.3 HJB certificate refinement
+on:
+  push:
+    branches: [uqst-r30-compute]
+    paths: ['.github/workflows/r30b.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ["capture_lmi.py 320", "capture_lmi_q.py 40", "capture_lmi_q.py 80", "capture_lmi_q.py 160", "capture_lmi_q.py 320"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q numpy cvxpy clarabel scs
+      - working-directory: r30
+        run: timeout 1230 python3 ${{ matrix.args }}
