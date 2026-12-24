@@ -5,7 +5,7 @@ for a configuration is the maximum of its shard maxima, valid only if every shar
 import json, os, re, subprocess, sys
 repo = os.environ['GITHUB_REPOSITORY']; runs = (os.environ.get('RUN_IDS') or os.environ['GITHUB_RUN_ID']).split()
 def api(path, raw=False):
-    out = subprocess.run(['gh', 'api', '-H', 'Accept: application/vnd.github+json', path], capture_output=True, text=True)
+    out = subprocess.run(['gh', 'api', '-H', 'Accept: application/vnd.github+json'] + (['--allow-escape-sequences'] if raw else []) + [path], capture_output=True, text=True)
     if out.returncode:
         print('  [api error]', path, out.stderr.strip()[:300]); return None
     return out.stdout if raw else json.loads(out.stdout)
