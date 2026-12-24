@@ -1,0 +1,104 @@
+name: UQST R29 certified computations
+on:
+  push:
+    branches: [uqst-r29-compute]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  PIP_PKGS: python-flint mpmath sympy numpy scipy networkx
+jobs:
+  sic-hessian:
+    # Sec. 13.4.25-13.4.33 p.13326: type of the cubic-phase critical point of the nuclear norm (Arb balls)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        primes: ["5 7 11 13 17 19 23", "29 31 37 41 43 47 53"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q $PIP_PKGS
+      - working-directory: r29
+        run: |
+          echo "=====RUN sic_nuclear_hessian.py ${{ matrix.primes }}"
+          timeout 1080 python3 sic_nuclear_hessian.py ${{ matrix.primes }}
+  pxp-kernel:
+    # Sec. 3.11 p.2849 / Table IV p.2778: exact screw-pi kernel dimension beyond L=11 (modular rank)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ["13 both", "15 1", "15 -1", "17 1 1000003", "17 -1 1000003"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q $PIP_PKGS
+      - working-directory: r29
+        run: |
+          echo "=====RUN pxp_kernel.py ${{ matrix.args }}"
+          for L in 3 5 7 9 11; do python3 pxp_kernel.py $L both 1000003 | grep CERTIFIED; done
+          free -g
+          timeout 1080 python3 pxp_kernel.py ${{ matrix.args }}
+  network:
+    # Sec. 6.1 p.5443: certified lower bounds eta*_n >= w (exact Sturm certificate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [9, 11, 13, 15, 17, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q $PIP_PKGS
+      - working-directory: r29
+        run: |
+          echo "=====RUN network_search.py ${{ matrix.n }}"
+          timeout 1080 python3 network_search.py ${{ matrix.n }} 720
+  dyson:
+    # Sec. 2.2 (T1c) p.166 / G.19: finer signed-Dyson upper bound for F* (exact rationals)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ["256 128 64 0 1", "512 256 256 0 1", "1024 512 512 0 4", "1024 512 512 1 4", "1024 512 512 2 4", "1024 512 512 3 4"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q $PIP_PKGS
+      - working-directory: r29
+        run: |
+          echo "=====RUN dyson_shard.py ${{ matrix.args }}"
+          timeout 1080 python3 dyson_shard.py ${{ matrix.args }}
+  clique:
+    # Sec. 9.4 p.8888 / G.14, G.47: difference families and exact invariant minimum
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q $PIP_PKGS
+      - working-directory: r29
+        run: |
+          echo "=====RUN clique_difference_family.py"
+          timeout 1080 python3 clique_difference_family.py 900 0 1
+  aggregate:
+    needs: [sic-hessian, pxp-kernel, network, dyson, clique]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 r29/aggregate.py
