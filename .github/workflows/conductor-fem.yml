@@ -1,0 +1,38 @@
+name: Generic 3D conductor FEM benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/conductor-fem.yml'
+permissions:
+  contents: read
+jobs:
+  fem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install independent finite element solver
+        run: |
+          python3 -m venv /tmp/fem
+          /tmp/fem/bin/pip install scikit-fem==11.0.0 numpy scipy
+      - name: Solve unit-conductivity L-shaped prism
+        run: |
+          /tmp/fem/bin/python - <<'PY'
+          import numpy as np, scipy, skfem, platform
+          from skfem import MeshTet, Basis, ElementTetP1, asm, condense, solve
+          from skfem.models.poisson import laplace
+          print("versions",platform.python_version(),skfem.__version__,np.__version__,scipy.__version__)
+          for n in (2,4,8):
+              m=MeshTet.init_tensor(np.linspace(0,4,4*n+1),np.linspace(0,4,4*n+1),np.linspace(0,1,n+1))
+              c=m.p[:,m.t].mean(axis=1)
+              m=m.remove_elements(np.flatnonzero((c[0]<3)&(c[1]>1)))
+              # remove upper-left and retain the horizontal arm and vertical arm
+              b=Basis(m,ElementTetP1())
+              K=asm(laplace,b)
+              d0=b.get_dofs(lambda x: np.isclose(x[0],0)).all()
+              d1=b.get_dofs(lambda x: np.isclose(x[1],4)).all()
+              D=np.unique(np.r_[d0,d1]); x=np.zeros(b.N);x[d1]=1
+              u=solve(*condense(K,np.zeros(b.N),x=x,D=D))
+              R=1/float(u@(K@u))
+              print("n",n,"elements",m.nelements,"resistance",R)
+              assert 6-1e-8<=R<=20/3+1e-8
+          PY
