@@ -42,7 +42,7 @@ for i,s in enumerate(NAME):
         tap=np.ones(len(pad));tap[-25:]=np.cos(np.linspace(0,np.pi/2,25))**2;r.append(np.fft.rfft(pad*tap[:,None,None,None],NF,axis=0))
     R[s]=np.where(keepf,H2/np.where(keepf,PS,1),0)[None,:,None,None,None]*np.stack(r)*area # comp,f,dir,z,x ; velocity per unit slip(rate)
 def tdom(spec): # comp,f,... -> at times G0
-    y=np.fft.irfft(spec*1/DT,NF,axis=1);p=G0/DT;i=np.floor(p+1e-9).astype(int);a=p-i;return y[:,i]*(1-a)[None,:,None]+y[:,i+1]*a[None,:,None] if spec.ndim==3 else None
+    y=np.fft.irfft(spec,NF,axis=1);p=G0/DT;i=np.floor(p+1e-9).astype(int);a=p-i;return y[:,i]*(1-a)[None,:,None]+y[:,i+1]*a[None,:,None] if spec.ndim==3 else None
 # --- check of the Green functions with the dynamic run: known slip and rupture time, one rise time
 F=np.vstack([np.loadtxt(q,ndmin=2) for q in glob.glob(CASE+'/frt.txt*')]);_,ix=np.unique(np.round(F[:,[0,2]],3),axis=0,return_index=True);F=F[ix]
 cx=np.floor(F[:,0]/1e3+30).astype(int);cz=np.floor(-F[:,2]/1e3/(15.5/16)).astype(int);ok=(cx>=0)&(cx<CX)&(cz>=0)&(cz<CZ)&(F[:,3]<1e4);SL=np.zeros((2,CZ,CX));RT=np.zeros((CZ,CX));CN=np.zeros((CZ,CX))
@@ -88,7 +88,7 @@ def lap():
         T+=np.outer(r,r)
     return np.kron(np.eye(2),np.kron(np.eye(NW),S)+np.kron(T,np.eye(NP)))+.05*np.eye(K)
 LL=lap();SC=None
-def nnls(M,b,x,it=1500):
+def nnls(M,b,x,it=600):
     L=np.linalg.norm(M,2) if K<10 else float(np.linalg.eigvalsh(M[:1,:1])[0]) if 0 else power(M);y=x.copy();t=1.
     for _ in range(it):
         xn=np.maximum(0,y-(M@y-b)/L);tn=(1+(1+4*t*t)**.5)/2
@@ -103,12 +103,12 @@ def power(M):
     return 1.02*v@M@v
 GG={}
 def gram(s):
-    if s not in GG: a=A[s].reshape(-1,K);GG[s]=a.T@a
+    if s not in GG: a=A[s].reshape(-1,K);GG[s]=(a.T@a).astype("f4")
     return GG[s]
 def fit(tag,S,lam,x=None,rounds=3):
-    O=obs[tag];sh={s:len(SH)//2 for s in S};x=np.zeros(K) if x is None else x
+    O=obs[tag];sh={s:len(SH)//2 for s in S};x=np.zeros(K,"f4") if x is None else x
     for r in range(rounds):
-        M=lam*SCALE*LL;b=np.zeros(K);M=M.copy()
+        M=(lam*SCALE*LL).astype("f4");b=np.zeros(K,"f4")
         for s in S: n2=(O[s][sh[s]]**2).sum();M+=gram(s)/n2;b+=A[s].reshape(-1,K).T@O[s][sh[s]].ravel()/n2
         x=nnls(M,b,x)
         for s in S: y=(A[s]@x);sh[s]=int(np.argmin(np.linalg.norm(O[s]-y,axis=(1,2))/np.linalg.norm(O[s],axis=(1,2))))
