@@ -150,9 +150,11 @@ if TAG=='NGA':
         if s in obs['TPV35']: d=obs['NGA'][s];y=obs['TPV35'][s][m];e.append(min(np.linalg.norm(d-y,axis=(1,2))/np.linalg.norm(d,axis=(1,2))))
     print('  dynamic run on the same stations',round(float(np.median(e)),4),'vr',round(1-float(np.mean(np.square(e))),4),len(e))
 else:
-    S=[s for s in order if s in obs['Ma']];ITS=1500;x=None;LX=float(power(sum(gram(s)/(obs['Ma'][s][len(SH)//2]**2).sum() for s in S)))
-    for lam in(3,.3,.03,.003,0.):
-        x,sh=fit('Ma',S,lam,x,rounds=3 if lam else 2);r=score('Ma',S,x);g=np.zeros(K);J=0.
-        for s in S:
-            d=obs['Ma'][s][sh[s]];n2=(d**2).sum();y=A[s]@x-d;J+=(y**2).sum()/n2;g+=A[s].reshape(-1,K).astype(float).T@y.ravel()/n2
-        M=10*x.sum();low=J+2*(-(g@x)+M*min(0,g.min()));print('BEST FIT lambda',lam,'mean square residual',round(J/len(S),4),'lower bound for every source with ten times the slip',round(max(0,low)/len(S),4),'median',summ(r)['median'][:3],{k:v for k,v in props(x).items() if k!='slip'},round(time.time()-t0),flush=True)
+    from scipy.optimize import nnls as lh
+    S=[s for s in order if s in obs['Ma']];ITS=1500;x,sh=fit('Ma',S,.03)
+    for rnd in range(3):
+        B=np.concatenate([A[s].reshape(-1,K).astype(float)/np.linalg.norm(obs['Ma'][s][sh[s]]) for s in S]);d=np.concatenate([obs['Ma'][s][sh[s]].ravel()/np.linalg.norm(obs['Ma'][s][sh[s]]) for s in S])
+        q,rr=np.linalg.qr(B) if B.shape[0]>K else (None,None);M_,v_=(rr,q.T@d) if q is not None else (B,d);off=(d@d-v_@v_) if q is not None else 0.
+        x,rn=lh(M_,v_,maxiter=40000);g=B.T@(B@x-d);J=((B@x-d)**2).sum();low=J+2*(-(g@x)+10*x.sum()*min(0,g.min()));r=score('Ma',S,x)
+        print('EXACT',rnd,'rows',B.shape,'mean square residual',round(J/len(S),6),'lower bound, ten times the slip',round(low/len(S),6),'median',summ(r)['median'][:3],{k:v for k,v in props(x).items() if k!='slip'},'positive',int((x>0).sum()),round(time.time()-t0),flush=True)
+        for s in S: y=A[s]@x;sh[s]=int(np.argmin(np.linalg.norm(obs['Ma'][s]-y,axis=(1,2))/np.linalg.norm(obs['Ma'][s],axis=(1,2))))
