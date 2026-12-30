@@ -32,10 +32,29 @@ def cons(v):
     return np.array(eq), np.array(ineq)
 rng = np.random.default_rng(seed); best = None
 for r in range(R):
-    v0 = np.concatenate([np.abs(rng.normal(size=nU)), rng.uniform(0.2, 1.2, size=m)])
+    ua = np.abs(rng.normal(size=nU)) ** rng.uniform(1, 3)
+    # project the random amplitudes onto the mass equalities by alternating block rescaling
+    for _ in range(200):
+        uu = amps(ua)
+        for i in range(1, m):
+            uu[i] = uu[i] / np.linalg.norm(uu[i])
+        for i in range(1, m + 1):
+            for B in blocks(i):
+                ma = sum(uu[i - 1][x] ** 2 for x in B); mb = sum(uu[i][x] ** 2 for x in B)
+                if i < m and mb > 0:
+                    for x in B: uu[i][x] *= np.sqrt(ma / mb)
+        ua = np.concatenate(uu[1:m])
+    uu = amps(ua); t0 = []
+    for i in range(1, m + 1):
+        a = 0.0
+        for B in blocks(i):
+            ma = sum(uu[i - 1][x] ** 2 for x in B)
+            if ma > 1e-12: a = max(a, np.arccos(min(1.0, sum(uu[i - 1][x] * uu[i][x] for x in B) / ma)))
+        t0.append(min(1.5707, a + 1e-3))
+    v0 = np.concatenate([ua, np.array(t0)])
     res = minimize(lambda v: np.sum(v[nU:]), v0, method='SLSQP',
                    constraints=[{'type': 'eq', 'fun': lambda v: cons(v)[0]}, {'type': 'ineq', 'fun': lambda v: cons(v)[1]}],
-                   bounds=[(0, 1)] * nU + [(0, 1.5707)] * m, options={'maxiter': 400, 'ftol': 1e-12})
+                   bounds=[(0, 1)] * nU + [(0, 1.5707)] * m, options={'maxiter': 2000, 'ftol': 1e-12})
     if not res.success: continue
     e, q = cons(res.x)
     if np.max(np.abs(e)) > 1e-7 or np.min(q) < -1e-7: continue
