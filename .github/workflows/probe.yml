@@ -4,12 +4,14 @@ permissions: {contents: read}
 jobs:
   p:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
       - run: |
-          B=https://g-3a9041.a78b8.36fe.data.globus.org/ucvm/models
-          for u in $B/CCA/CCA06.ascii $B/cca/i06/vp.dat $B/CCA/i06/vp.dat $B/CCA/CCA_ASCII/i06.ascii $B/CCA/CCA06/i06.ascii; do echo "== $u"; curl -s -r 0-300 -m 40 -D - $u | head -c 700; echo " exit $?"; done
-          git clone -q --depth 1 https://github.com/SCECcode/cca; tail -60 cca/data/make_data_files.py | head -5; sed -n 90,120p cca/data/make_data_files.py; cat cca/data/Makefile.am
-          for q in "ucvm" "cca" "sceccode"; do curl -s "https://hub.docker.com/v2/search/repositories/?query=$q&page_size=50" | python3 -c "import json,sys;[print(r['repo_name'],r['pull_count']) for r in json.load(sys.stdin).get('results',[]) if 'cec' in r['repo_name'] or 'ucvm' in r['repo_name']]"; done
-          curl -s "https://zenodo.org/api/records?q=%22CCA06%22%20velocity%20model&size=10" | python3 -c "import json,sys;[print(h['id'],h['metadata']['title'],[(f['key'],f['size']) for f in h.get('files',[])][:6]) for h in json.load(sys.stdin)['hits']['hits']]"
-          curl -s "https://zenodo.org/api/records?q=Parkfield%20velocity%20model%203D&size=20" | python3 -c "import json,sys;[print(h['id'],h['metadata']['title'],[(f['key'],f['size']) for f in h.get('files',[])][:6]) for h in json.load(sys.stdin)['hits']['hits']]"
+          pip install -q numpy; cd parkfield; python media.py points; wc -l pts.txt; chmod 666 pts.txt; chmod 777 .
+          docker pull -q sceccode/ucvm_257_cvmsi
+          docker run --rm --entrypoint bash -v $PWD:/w sceccode/ucvm_257_cvmsi -lc 'env | grep -i ucvm; ls $UCVM_INSTALL_PATH $UCVM_INSTALL_PATH/conf $UCVM_INSTALL_PATH/bin | head -60; ls $UCVM_INSTALL_PATH/model; which ucvm_query' || true
+          docker run --rm --entrypoint bash -v $PWD:/w sceccode/ucvm_257_cvmsi -lc 'cd /tmp; P=${UCVM_INSTALL_PATH:-/app/ucvm}; source $P/conf/ucvm_env.sh 2>/dev/null; Q=$(command -v ucvm_query || find / -name ucvm_query -type f 2>/dev/null | head -1); echo $Q; head -3 /w/pts.txt | $Q -f $P/conf/ucvm.conf -m cvmsi -c gd; $Q -f $P/conf/ucvm.conf -m cvmsi -c gd < /w/pts.txt > /w/out.txt 2>/w/err.txt'; tail -3 err.txt; head -3 out.txt; ls -la out.txt
+          python media.py read
+      - uses: actions/upload-artifact@v4
+        with: {name: medium, path: parkfield/medium.bin, retention-days: 90}
