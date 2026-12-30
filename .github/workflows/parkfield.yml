@@ -2,30 +2,17 @@ name: parkfield-source
 on: {push: {branches: [solver/parkfield-source-20261230]}}
 permissions: {contents: read, actions: read}
 jobs:
-  green:
-    runs-on: ubuntu-latest
-    timeout-minutes: 80
-    strategy: {fail-fast: false, matrix: {s: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]}}
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          cd parkfield && g++ -O3 -march=native -ffast-math -fopenmp fd.cpp -o fd && mkdir g
-          for n in $(seq ${{ matrix.s }} 16 128); do i=$((n/3)); c=$((n%3)); set -- $(sed -n "$((i+2))p" stations.txt)
-            sx=$(python3 -c "print(float('$4')/1e3)"); sy=$(python3 -c "print(float('$3')/1e3)")
-            time ./fd .15 -34 26 -14 11 21 25 18 $c $sx $sy g/g_${i}_$c.bin; done
-      - uses: actions/upload-artifact@v4
-        with: {name: "g-${{ matrix.s }}", path: parkfield/g, retention-days: 90}
   invert:
-    needs: green
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 25
+    strategy: {fail-fast: false, matrix: {tag: [Ma, NGA, TPV35], fc: [0.3, 0.5, 1.0]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: {pattern: "g-*", path: parkfield/g, merge-multiple: true}
+        with: {pattern: "g-*", path: parkfield/g, merge-multiple: true, run-id: 52754725941, github-token: "${{ github.token }}"}
       - uses: actions/download-artifact@v4
         with: {name: tpv35-n3, path: art, run-id: 51423747536, github-token: "${{ github.token }}"}
-      - run: pip install -q numpy scipy && cd parkfield && ls g | wc -l && find ../art -maxdepth 2 && python -W ignore invert.py g ../art/case3
+      - run: pip install -q numpy scipy && cd parkfield && python -W ignore invert.py g ../art/case3 ${{ matrix.tag }} ${{ matrix.fc }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: parkfield-model, path: "parkfield/*.npy\nparkfield/parkfield.json", retention-days: 90}
+        with: {name: "model-${{ matrix.tag }}-${{ matrix.fc }}", path: "parkfield/*_*.*"}

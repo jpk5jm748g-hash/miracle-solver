@@ -3,9 +3,9 @@ relative residual of the three components together with one shift of at most 1 s
 smoothing chosen inside the training stations only. usage: invert.py <gf dir> <case dir>"""
 import sys,io,json,glob,zipfile,urllib.request,pathlib,itertools,time,numpy as np
 from scipy.signal import butter,filtfilt
-t0=time.time();GD,CASE=sys.argv[1:3];CX,CZ=40,16;DT=.04;NT=450;NF=2048;f=np.fft.rfftfreq(NF,DT);om=2j*np.pi*f
+t0=time.time();GD,CASE,TAG=sys.argv[1:4];FC=float(sys.argv[4]);CX,CZ=40,16;DT=.04;NT=450;NF=2048;f=np.fft.rfftfreq(NF,DT);om=2j*np.pi*f
 sta=[l.split() for l in open('stations.txt')][1:];NAME=[s[0] for s in sta];XS=np.array([float(s[3])/1e3 for s in sta])
-bb,aa=butter(4,1.,fs=1/DT);H2=abs(np.polyval(bb[::-1],np.exp(-om*DT))/np.polyval(aa[::-1],np.exp(-om*DT)))**2
+bb,aa=butter(4,FC,fs=1/DT);H2=abs(np.polyval(bb[::-1],np.exp(-om*DT))/np.polyval(aa[::-1],np.exp(-om*DT)))**2
 Tp=.5;tt=np.arange(0,2000)*1e-3*Tp/2;pul=2/Tp*np.sin(np.pi*np.minimum(tt,Tp)/Tp)**2*(tt<=Tp);PS=np.array([(pul*np.exp(-2j*np.pi*q*tt)).sum()*(tt[1]-tt[0]) for q in f])
 keepf=f<2.4;area=1.*15.5/16;xc=-30+np.arange(CX)+.5;zc=(np.arange(CZ)+.5)*15.5/16;dist=np.hypot(xc[None]-0,zc[:,None]-8.1)
 HW=.4;NW=10;VM=3.6;tri=np.sinc(f*HW)**2 # unit slip triangle, half width HW
@@ -17,7 +17,7 @@ def table(txt):
         if len(v)>=7:r.append(v[:7])
     return np.array(r)
 def filt(t,v):
-    fs=(len(t)-1)/(t[-1]-t[0]);b,a=butter(4,1.,fs=fs);return filtfilt(b,a,v,axis=0)
+    fs=(len(t)-1)/(t[-1]-t[0]);b,a=butter(4,FC,fs=fs);return filtfilt(b,a,v,axis=0)
 TS=.25;G0=np.arange(1,17.001,TS);SH=np.arange(-1,1.001,.05)
 URL='https://strike.scec.org/cvws/download/';obs={}
 for tag,fn in(('Ma','tpv35_parkfield_data_ma_et_al.zip'),('NGA','tpv35_parkfield_data_nga_west_2.zip')):
@@ -88,7 +88,7 @@ def lap():
         T+=np.outer(r,r)
     return np.kron(np.eye(2),np.kron(np.eye(NW),S)+np.kron(T,np.eye(NP)))+.05*np.eye(K)
 LL=lap();SC=None
-def nnls(M,b,x,it=600):
+def nnls(M,b,x,it=350):
     L=np.linalg.norm(M,2) if K<10 else float(np.linalg.eigvalsh(M[:1,:1])[0]) if 0 else power(M);y=x.copy();t=1.
     for _ in range(it):
         xn=np.maximum(0,y-(M@y-b)/L);tn=(1+(1+4*t*t)**.5)/2
@@ -121,13 +121,13 @@ def score(tag,S,x):
     return r
 def summ(r): a=np.array(list(r.values()));return dict(n=len(a),median=[round(float(q),4) for q in np.median(a,0)],vr=round(float(1-(a[:,0]**2).mean()),4),share_below_dynamic=None)
 SCALE=float(np.mean([np.trace(gram(s))/(obs['Ma'][s][len(SH)//2]**2).sum() for s in NAME if s in obs['Ma']])/K)
-LAMS=[.03,.1,.3,1,3,10,30];OUT={}
+LAMS=[.1,.3,1,3] if TAG=='TPV35' else [3,10,30,100,300];OUT={}
 order=[NAME[i] for i in np.argsort(XS)];thick=[np.loadtxt(q+'.txt') for q in('near','far')]
 def mu(z): return np.mean([next(r[3]*r[2]**2 for r in m if z<r[0]) for m in thick])*1e6
 MUP=np.array([np.mean([mu(zc[2*z]),mu(zc[2*z+1])]) for z in range(PZ)]).repeat(PX)
 def props(x):
     m=x.reshape(2,NW,NP).sum(1);ss=(m[0]+m[1])/2**.5;ds=(m[0]-m[1])/2**.5;sl=np.hypot(ss,ds);M0=float((MUP*sl*4*area*1e6).sum());return dict(M0=M0,Mw=float(2/3*(np.log10(M0)-9.1)),peak=float(sl.max()),slip=np.round(sl.reshape(PZ,PX),3).tolist())
-for tag in(['TPV35','Ma','NGA']):
+for tag in [TAG]:
     S=[s for s in order if s in obs[tag]];FO=[[s for i,s in enumerate(S) if i%4==k] for k in range(4)];held={};lam_=[]
     for k in range(4):
         TR=[s for s in S if s not in FO[k]];sc=[]
@@ -142,7 +142,7 @@ for tag in(['TPV35','Ma','NGA']):
     if tag=='NGA': pass
     for u in('Ma','NGA'):
         if u!=tag: print('  same model on',u,summ(score(u,[s for s in NAME if s in obs[u]],x)))
-    np.save(f'model_{tag}.npy',x)
+    np.save(f'model_{tag}_{FC}.npy',x)
     # reference: dynamic run on the same stations
     if tag!='TPV35':
         e=[];m=len(SH)//2
@@ -150,4 +150,4 @@ for tag in(['TPV35','Ma','NGA']):
             if s in obs['TPV35']: d=obs[tag][s];y=obs['TPV35'][s][m];e.append(min(np.linalg.norm(d-y,axis=(1,2))/np.linalg.norm(d,axis=(1,2))))
         print('  dynamic 167 m run on',tag,'median residual',round(float(np.median(e)),4),'vr',round(1-float(np.mean(np.square(e))),4),'n',len(e))
 sl=SL[0]*1e3;print('true slip of the dynamic run on patches',np.round(sl.reshape(PZ,2,PX,2).mean((1,3)),3).tolist())
-json.dump(OUT,open('parkfield.json','w'))
+json.dump(OUT,open(f'parkfield_{TAG}_{FC}.json','w'))
