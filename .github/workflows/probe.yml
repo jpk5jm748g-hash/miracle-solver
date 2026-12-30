@@ -6,10 +6,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
       - run: |
-          pip install -q h5py numpy pyproj
-          curl -sL -o README.txt "https://www.sciencebase.gov/catalog/file/get/6170217fd34ea36449a5eca1?f=__disk__81%2F20%2F73%2F812073f2b70356d6618fa375fcabe69100997806"
-          time curl -sL -o reg.h5 "https://www.sciencebase.gov/catalog/file/get/6170217fd34ea36449a5eca1?f=__disk__1d%2Fc2%2Ff4%2F1dc2f4ddfcbadb331a9a82048dac46e561c1ad9f"; ls -la reg.h5
-          python probe.py
-          for u in https://g-3a9041.a78b8.36fe.data.globus.org/ucvm/models/CCA/i06/vs.dat https://g-3a9041.a78b8.36fe.data.globus.org/ucvm/models/cca/i06/vs.dat https://g-3a9041.a78b8.36fe.data.globus.org/ucvm/models/CCA/CCA06.ascii; do echo $u; curl -sIL -m 40 $u | grep -i "HTTP\|length" | tail -2; done
+          B=https://g-3a9041.a78b8.36fe.data.globus.org/ucvm/models
+          for u in $B/CCA/CCA06.ascii $B/cca/i06/vp.dat $B/CCA/i06/vp.dat $B/CCA/CCA_ASCII/i06.ascii $B/CCA/CCA06/i06.ascii; do echo "== $u"; curl -s -r 0-300 -m 40 -D - $u | head -c 700; echo " exit $?"; done
+          git clone -q --depth 1 https://github.com/SCECcode/cca; tail -60 cca/data/make_data_files.py | head -5; sed -n 90,120p cca/data/make_data_files.py; cat cca/data/Makefile.am
+          for q in "ucvm" "cca" "sceccode"; do curl -s "https://hub.docker.com/v2/search/repositories/?query=$q&page_size=50" | python3 -c "import json,sys;[print(r['repo_name'],r['pull_count']) for r in json.load(sys.stdin).get('results',[]) if 'cec' in r['repo_name'] or 'ucvm' in r['repo_name']]"; done
+          curl -s "https://zenodo.org/api/records?q=%22CCA06%22%20velocity%20model&size=10" | python3 -c "import json,sys;[print(h['id'],h['metadata']['title'],[(f['key'],f['size']) for f in h.get('files',[])][:6]) for h in json.load(sys.stdin)['hits']['hits']]"
+          curl -s "https://zenodo.org/api/records?q=Parkfield%20velocity%20model%203D&size=20" | python3 -c "import json,sys;[print(h['id'],h['metadata']['title'],[(f['key'],f['size']) for f in h.get('files',[])][:6]) for h in json.load(sys.stdin)['hits']['hits']]"
