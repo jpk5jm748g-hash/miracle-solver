@@ -1,0 +1,21 @@
+name: parkfield-green
+# Green functions, 43 stations x 3 components = 129 runs in 43 shards of 3 (16 shards of 8 took 9-22 minutes). After a rerun set GREEN_RUN in parkfield.yml.
+on:
+  push:
+    branches: [solver/parkfield-source-20261230]
+    paths: ['parkfield/fd.cpp','parkfield/near.txt','parkfield/far.txt','parkfield/stations.txt']
+permissions: {contents: read}
+jobs:
+  green:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {s: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42]}}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd parkfield && g++ -O3 -march=native -ffast-math -fopenmp fd.cpp -o fd && mkdir g
+          for n in $(seq ${{ matrix.s }} 43 128); do i=$((n/3)); c=$((n%3)); set -- $(sed -n "$((i+2))p" stations.txt)
+            sx=$(python3 -c "print(float('$4')/1e3)"); sy=$(python3 -c "print(float('$3')/1e3)")
+            time ./fd .15 -34 26 -14 11 21 25 18 $c $sx $sy g/g_${i}_$c.bin; done
+      - uses: actions/upload-artifact@v4
+        with: {name: "g-${{ matrix.s }}", path: parkfield/g, retention-days: 90}

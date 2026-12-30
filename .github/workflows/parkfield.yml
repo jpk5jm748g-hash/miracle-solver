@@ -1,31 +1,63 @@
 name: parkfield-source
-on: {push: {branches: [solver/parkfield-source-20261230]}}
+# Green functions come from run 52754725941 (16 shards, all finished); parkfield-green.yml recomputes them if fd.cpp changes.
+# Every job is limited to 20 minutes: one basis job, 12 independent folds (3 record sets x 4), 3 final fits, one merge.
+on:
+  push:
+    branches: [solver/parkfield-source-20261230]
+    paths: ['parkfield/prep.py','parkfield/fit.py','.github/workflows/parkfield.yml']
 permissions: {contents: read, actions: read}
+env: {GREEN_RUN: '52754725941', CASE_RUN: '51423747536'}
 jobs:
-  green:
+  prep:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
-    strategy: {fail-fast: false, matrix: {s: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]}}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: "g-*", path: parkfield/g, merge-multiple: true, run-id: "${{ env.GREEN_RUN }}", github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {name: tpv35-n3, path: art, run-id: "${{ env.CASE_RUN }}", github-token: "${{ github.token }}"}
       - run: |
-          cd parkfield && g++ -O3 -march=native -ffast-math -fopenmp fd.cpp -o fd && mkdir g
-          for n in $(seq ${{ matrix.s }} 16 128); do i=$((n/3)); c=$((n%3)); set -- $(sed -n "$((i+2))p" stations.txt)
-            sx=$(python3 -c "print(float('$4')/1e3)"); sy=$(python3 -c "print(float('$3')/1e3)")
-            time ./fd .15 -34 26 -14 11 21 25 18 $c $sx $sy g/g_${i}_$c.bin; done
+          pip install -q numpy scipy; cd parkfield; test "$(ls g | wc -l)" = 129
+          python -W ignore prep.py g ../art/case3
       - uses: actions/upload-artifact@v4
-        with: {name: "g-${{ matrix.s }}", path: parkfield/g, retention-days: 90}
-  invert:
-    needs: green
+        with: {name: parkfield-prep, path: parkfield/prep.npz, retention-days: 90, compression-level: 1}
+  fold:
+    needs: prep
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {tag: [TPV35, Ma, NGA], k: [0, 1, 2, 3]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: {pattern: "g-*", path: parkfield/g, merge-multiple: true}
-      - uses: actions/download-artifact@v4
-        with: {name: tpv35-n3, path: art, run-id: 51423747536, github-token: "${{ github.token }}"}
-      - run: pip install -q numpy scipy && cd parkfield && ls g | wc -l && find ../art -maxdepth 2 && python -W ignore invert.py g ../art/case3
+        with: {name: parkfield-prep, path: parkfield}
+      - run: pip install -q numpy && cd parkfield && python -W ignore fit.py fold ${{ matrix.tag }} ${{ matrix.k }}
       - uses: actions/upload-artifact@v4
-        if: always()
+        with: {name: "fold-${{ matrix.tag }}-${{ matrix.k }}", path: "parkfield/fold_*.json", retention-days: 90}
+  final:
+    needs: fold
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {tag: [TPV35, Ma, NGA]}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: parkfield-prep, path: parkfield}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "fold-${{ matrix.tag }}-*", path: parkfield, merge-multiple: true}
+      - run: pip install -q numpy && cd parkfield && python -W ignore fit.py final ${{ matrix.tag }}
+      - uses: actions/upload-artifact@v4
+        with: {name: "final-${{ matrix.tag }}", path: "parkfield/final_*.json\nparkfield/model_*.npy", retention-days: 90}
+  merge:
+    needs: final
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: parkfield-prep, path: parkfield}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "final-*", path: parkfield, merge-multiple: true}
+      - run: pip install -q numpy && cd parkfield && python -W ignore fit.py merge
+      - uses: actions/upload-artifact@v4
         with: {name: parkfield-model, path: "parkfield/*.npy\nparkfield/parkfield.json", retention-days: 90}
