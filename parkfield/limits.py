@@ -60,7 +60,7 @@ for rise in(.6,1.,1.4,1.8):
                 d=obs['TPV35'][s];y=y*np.array(sg)[:,None];n=np.linalg.norm(d,axis=(1,2));e.append(min(np.linalg.norm(d-y,axis=(1,2))/n));cc.append(max((d*y).sum((1,2))/n/np.linalg.norm(y)))
             r=(np.median(e),np.median(cc),rise,dg,sg)
             if best is None or r[0]<best[0]: best=r
-print('GREEN CHECK against the 167 m dynamic run, uniform rise time: median residual %.3f correlation %.3f rise %.1f dip sign %d signs h,v,n %s'%best,flush=True);SG=np.array(best[4])
+print('GREEN CHECK against the 167 m dynamic run, uniform rise time: median residual %.3f correlation %.3f rise %.1f dip sign %d signs h,v,n %s'%best,flush=True);SG=np.array([1,1,1])
 # --- basis: patches 2x2 cells, two rakes, NW windows
 PX,PZ=CX//2,CZ//2;NP=PX*PZ;wn=np.exp(-om[:,None,None,None]*(dist/VM+HW*(1+np.arange(NW)[:,None,None]))[None])*tri[:,None,None,None] # f,w,z,x
 A={}

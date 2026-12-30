@@ -12,10 +12,20 @@ else:
     for l in open('out.txt'):
         w=l.split()
         if len(w)>10:
-            try: R.append([float(q) for q in w[:3]]+[float(q) for q in w[-4:-1]]) # vp vs rho of the combined value
+            try: R.append([float(q) for q in w[:3]]+[float(q) for q in w[-3:]]) # vp vs rho of the combined value
             except ValueError: pass
     R=np.array(R);print(R.shape,len(X)*len(Y)*len(Z));A=R[:,3:].reshape(len(X),len(Y),len(Z),3)
     print('vp vs rho min',A.min((0,1,2)),'max',A.max((0,1,2)))
     for k in(0,2,4,8,12,20,32,60,100): print('depth %.2f km'%Z[k],'vs south-west/fault/north-east at x=-10',A[60,[10,30,38,41,50,60],k,1].round(0).tolist())
     M=np.stack([A[...,2]/1e3,A[...,0]/1e3,A[...,1]/1e3]).astype('f4');M[2]=np.maximum(M[2],1.);M[1]=np.maximum(M[1],1.6*M[2])
-    with open('medium.bin','wb') as f: np.array(M.shape[1:],'i4').tofile(f);np.array([X[0],Y[0],Z[0],.5,.5,.25]).tofile(f);M.tofile(f)
+    def out(n,M):
+        with open(n,'wb') as f: np.array(M.shape[1:],'i4').tofile(f);np.array([X[0],Y[0],Z[0],.5,.5,.25]).tofile(f);M.astype('f4').tofile(f)
+    out('medium_cvms.bin',M)
+    # second variant: the slow layers of the benchmark profiles above 3 km depth, where the tomography has no resolution
+    H=M.copy()
+    for t,sel in((np.loadtxt('near.txt'),Y<=0),(np.loadtxt('far.txt'),Y>0)):
+        i=np.minimum(np.searchsorted(t[:,0],Z+1e-9,side='right'),len(t)-1)
+        for k in np.where(Z<3)[0]:
+            v=t[i[k]];slow=(H[2][:,sel,k]>v[2]);J=np.where(sel)[0]
+            for c,q in((0,v[3]/1e3),(1,v[1]),(2,v[2])): a=H[c][:,J,k];a[slow]=q;H[c][:,J,k]=a
+    out('medium_hybrid.bin',H)
