@@ -5,14 +5,11 @@ jobs:
   invert:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy: {fail-fast: false, matrix: {tag: [Ma, NGA, TPV35], fc: [0.3, 0.5]}}
+    strategy: {fail-fast: false, matrix: {tag: [Ma, NGA], fc: [0.3, 0.5, 1.0]}}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {pattern: "g-*", path: parkfield/g, merge-multiple: true, run-id: 52754725941, github-token: "${{ github.token }}"}
       - uses: actions/download-artifact@v4
         with: {name: tpv35-n3, path: art, run-id: 51423747536, github-token: "${{ github.token }}"}
-      - run: pip install -q numpy scipy && cd parkfield && python -W ignore invert.py g ../art/case3 ${{ matrix.tag }} ${{ matrix.fc }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: "model-${{ matrix.tag }}-${{ matrix.fc }}", path: "parkfield/*_*.*"}
+      - run: pip install -q numpy scipy && cd parkfield && python -W ignore limits.py g ../art/case3 ${{ matrix.tag }} ${{ matrix.fc }}
