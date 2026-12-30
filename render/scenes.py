@@ -1,0 +1,206 @@
+import numpy as np
+from rt import *
+import tex as T
+V=lambda *a:np.array(a,float)
+def bb(c,h):c=np.array(c,float);h=np.array(h,float);return (c-h,c+h)
+def table(S,h=0.0,mat='table'):S.add(lambda p:sd_plane(p,h),mat)
+def boxo(S,c,h,mat,r=0.003):S.add(lambda p,c=V(*c),h=h:sd_box(p,c,h,r),mat,bb=bb(c,h))
+def cyl(S,a,b,r,mat):
+    a=V(*a);b=V(*b);lo=np.minimum(a,b)-r;hi=np.maximum(a,b)+r
+    S.add(lambda p:sd_cyl(p,a,b,r),mat,bb=(lo,hi))
+def cap(S,a,b,r,mat):
+    a=V(*a);b=V(*b);lo=np.minimum(a,b)-r;hi=np.maximum(a,b)+r
+    S.add(lambda p:sd_capsule(p,a,b,r),mat,bb=(lo,hi))
+def tor(S,c,R,r,mat,axis='z'):
+    c=V(*c);e=V(R+r,R+r,R+r);e[{'z':2,'y':1,'x':0}[axis]]=r
+    S.add(lambda p:sd_torus(p,c,R,r,axis),mat,bb=(c-e,c+e))
+def texmat(img,ext,base='si',ztop=-9):
+    m=dict(M[base]);m['img']=img;m['ext']=ext;m['ztop']=ztop;return m
+def sma(S,x,y,z,dirv,L=0.06):
+    d=V(*dirv);p0=V(x,y,z)
+    cyl(S,p0,p0+d*L*0.35,0.012,'gold');cyl(S,p0+d*L*0.35,p0+d*L*0.55,0.016,'steel');cyl(S,p0+d*L*0.55,p0+d*L,0.009,'gold')
+def bonds(S,pts):
+    for a,b in pts:
+        a=V(*a);b=V(*b);m=(a+b)/2+V(0,0,0.006)
+        cap(S,a,m,0.0007,'alu');cap(S,m,b,0.0007,'alu')
+# ---------------- archetypes ----------------
+def A_sc(kind='pair'):
+    S=Scene();table(S)
+    boxo(S,(0,0,0.025),(0.24,0.18,0.025),'gold',0.004)       # sample box base
+    boxo(S,(0,0,0.052),(0.16,0.12,0.002),'pcb')
+    img=T.sc_chip(kind)
+    S.add(lambda p:sd_box(p,V(0,0,0.058),(0.07,0.07,0.004),0.0005),texmat(img,((-0.07,-0.07),(0.07,0.07)),'si',0.0615),bb=bb((0,0,0.058),(0.07,0.07,0.004)))
+    for k in range(6):
+        x=-0.06+0.024*k
+        boxo(S,(x,0.1,0.0545),(0.007,0.012,0.0006),'gold',0.0005);boxo(S,(x,-0.1,0.0545),(0.007,0.012,0.0006),'gold',0.0005)
+        bonds(S,[((x,0.066,0.062),(x,0.092,0.0552)),((x,-0.066,0.062),(x,-0.092,0.0552))])
+    for k in range(3):
+        y=-0.1+0.1*k;sma(S,0.24,y,0.025,(1,0,0));sma(S,-0.24,y,0.025,(-1,0,0))
+    for (x,y) in [(-0.2,-0.14),(0.2,-0.14),(-0.2,0.14),(0.2,0.14)]:cyl(S,(x,y,0.05),(x,y,0.054),0.008,'steel')
+    cam=dict(eye=(0.27,-0.38,0.33),tgt=(0,0,0.05),fov=34)
+    lab={'chip':(0.02,0.0,0.062),'wire bonds':(-0.012,-0.078,0.062),'gold-plated sample box':(0.18,-0.15,0.04),'coaxial port':(0.27,-0.1,0.025),'circuit board':(0.12,0.09,0.055)}
+    return S,cam,lab
+def A_ph(kind='rings2'):
+    S=Scene();table(S)
+    boxo(S,(0,0,0.04),(0.12,0.1,0.04),'darkalu',0.004)
+    img=T.ph_chip(kind)
+    S.add(lambda p:sd_box(p,V(0,0,0.085),(0.06,0.06,0.005),0.0005),texmat(img,((-0.06,-0.06),(0.06,0.06)),'si',0.0895),bb=bb((0,0,0.085),(0.06,0.06,0.005)))
+    for s in (-1,1):
+        boxo(S,(s*0.09,0,0.087),(0.025,0.02,0.006),'glass',0.001)
+        boxo(S,(s*0.135,0,0.06),(0.02,0.03,0.06),'alu',0.003)
+        for k in range(4):
+            y=-0.009+0.006*k;cap(S,(s*0.115,y,0.09),(s*0.28,y*3,0.13),0.0016,'yellowfib' if k%2==0 else 'bluefib')
+    cyl(S,(0,0.1,0.16),(0,0.02,0.095),0.003,'steel')
+    cyl(S,(0,0.13,0.17),(0,0.1,0.16),0.012,'black')
+    cam=dict(eye=(0.30,-0.40,0.36),tgt=(0,0,0.075),fov=32)
+    lab={'photonic chip':(0.03,-0.03,0.09),'fibre array':(-0.09,0.0,0.093),'fibres':(0.2,0.0,0.115),'electrical probe':(0,0.06,0.13),'stage':(0.1,-0.08,0.05)}
+    S.glows.append((V(-0.066,0.0,0.089),(0.9,0.25,0.15),0.0025))
+    return S,cam,lab
+def A_gate(kind='dots'):
+    S=Scene();table(S,0,'pcbb')
+    boxo(S,(0,0,0.002),(0.25,0.2,0.002),'pcb')
+    boxo(S,(0,0,0.006),(0.06,0.06,0.002),'gold',0.001)
+    img=T.gate_chip(kind)
+    S.add(lambda p:sd_box(p,V(0,0,0.011),(0.045,0.045,0.003),0.0004),texmat(img,((-0.045,-0.045),(0.045,0.045)),'si',0.0138),bb=bb((0,0,0.011),(0.045,0.045,0.003)))
+    for k in range(10):
+        x=-0.04+0.0089*k
+        for s in (-1,1):
+            boxo(S,(x,s*0.085,0.0045),(0.003,0.012,0.0006),'gold',0.0004)
+            bonds(S,[((x,s*0.0405,0.014),(x,s*0.078,0.005))])
+    for k in range(5):
+        x=-0.2+0.1*k;cyl(S,(x,-0.19,0.004),(x,-0.19,0.03),0.01,'gold')
+    cam=dict(eye=(0.16,-0.22,0.2),tgt=(0,0,0.01),fov=30)
+    lab={'gate electrodes':(0.0,0.0,0.014),'device chip':(0.035,-0.035,0.014),'wire bonds':(0.03,-0.06,0.008),'carrier board':(0.15,0.1,0.004)}
+    return S,cam,lab
+def A_uhv(kind='atoms',beams=True):
+    S=Scene();table(S)
+    R=0.16;H=0.07;c=V(0,0,0.2)
+    def octa(p):
+        q=p-c;d=-1e9
+        for t in np.arange(8)*np.pi/4:d=np.maximum(d,q[:,0]*np.cos(t)+q[:,1]*np.sin(t)-R)
+        d=np.maximum(d,np.abs(q[:,2])-H);return d
+    S.add(octa,'steel',bb=(c-V(R+.01,R+.01,H+.01),c+V(R+.01,R+.01,H+.01)))
+    for t in np.arange(8)*np.pi/4:
+        n=V(np.cos(t),np.sin(t),0);a=c+n*(R*0.98);b=c+n*(R+0.025)
+        cyl(S,a,b,0.05,'steel');cyl(S,b,b+n*0.004,0.035,'glass')
+    cyl(S,c+V(0,0,H),c+V(0,0,H+0.02),0.12,'steel');cyl(S,c+V(0,0,H+0.02),c+V(0,0,H+0.024),0.08,'glass')
+    tor(S,c+V(0,0,H+0.05),0.13,0.018,'cuwire');tor(S,c-V(0,0,H+0.03),0.13,0.018,'cuwire')
+    cyl(S,c+V(0,0,H+0.12),c+V(0,0,H+0.26),0.045,'black')
+    cyl(S,(0,0,0),(0,0,c[2]-H),0.05,'steel')
+    for x,y in [(0.35,-0.25),(-0.35,-0.25),(0.4,0.3)]:
+        cyl(S,(x,y,0),(x,y,0.2),0.012,'steel');boxo(S,(x,y,0.215),(0.015,0.03,0.03),'black',0.004)
+        cyl(S,(x*0.955,y*0.955,0.215),(x*0.94,y*0.94,0.215),0.024,'film')
+    if beams:
+        S.beam([V(0.335,-0.24,0.215),c],(0.9,0.15,0.1),0.002);S.beam([V(-0.335,-0.24,0.215),c],(0.9,0.15,0.1),0.002);S.beam([V(0.38,0.285,0.215),c],(0.25,0.3,1.0),0.002)
+    S.glows.append((c,(0.5,0.6,1.2),0.006))
+    cam=dict(eye=(0.75,-0.95,0.75),tgt=(0,0,0.2),fov=33)
+    lab={'vacuum chamber':(0.16,-0.06,0.17),'viewport':(0.13,-0.13,0.2),'bias coil':(-0.1,-0.08,0.29),'objective':(0,0,0.38),'laser beams':(0.25,-0.18,0.2),'atoms':(0,0,0.2)}
+    return S,cam,lab
+def A_coils(kind='helm'):
+    S=Scene();table(S)
+    boxo(S,(0,0,0.01),(0.3,0.3,0.01),'alu')
+    c=V(0,0,0.22)
+    if kind=='helm':
+        for s in (-1,1):
+            tor(S,c+V(s*0.09,0,0),0.15,0.03,'cuwire','x');boxo(S,(s*0.09,0,0.06),(0.02,0.08,0.05),'darkalu')
+    elif kind=='three':
+        tor(S,c,0.17,0.016,'red','z');tor(S,c,0.17,0.016,'cuwire','y');tor(S,c,0.17,0.016,'blue','x')
+        for x,y in [(-0.12,-0.12),(0.12,0.12),(0.12,-0.12),(-0.12,0.12)]:cyl(S,(x,y,0.02),(x*0.6,y*0.6,0.09),0.008,'teflon')
+    elif kind=='axes':
+        for ax,col,sz in [('x','cuwire',0.21),('y','copper',0.19),('z','cuwire',0.17)]:
+            for s in (-1,1):
+                o=V(0,0,0);o['xyz'.index(ax)]=s*sz
+                h=[sz,sz,sz];h['xyz'.index(ax)]=0.008
+                S.add(lambda p,o=o+c,h=h:np.maximum(sd_box(p,o,h,0.004),-sd_box(p,o,[x-0.022 if x>0.01 else 0.02 for x in h],0.004)),col,bb=bb(o+c,np.array(h)+0.01))
+    elif kind=='torus':
+        tor(S,c,0.12,0.045,'glass','z');tor(S,c,0.12,0.047,'cuwire','z') if False else None
+        for s in (-1,1):tor(S,c+V(0,0,s*0.12),0.2,0.022,'cuwire','z')
+    cyl(S,(0,0,0.02),c-V(0,0,0.02),0.012,'teflon');boxo(S,c,(0.025,0.025,0.012),'ceramic',0.002)
+    cam=dict(eye=(0.85,-0.95,0.62),tgt=(0,0,0.2),fov=33)
+    lab={'coil':(0.09,0.0,0.37) if kind=='helm' else (0.0,-0.17,0.22),'sample holder':(0.02,-0.02,0.23),'non-magnetic support':(0,0,0.12),'base plate':(0.25,-0.25,0.02)}
+    return S,cam,lab
+def A_cryo(kind='crystal'):
+    S=Scene();table(S,0,'darkalu')
+    zs=[0.55,0.40,0.27]
+    for z in zs:cyl(S,(0,0,z),(0,0,z+0.012),0.2,'gold')
+    for z0,z1 in zip(zs[1:],zs[:-1]):
+        for t in np.arange(4)*np.pi/2+0.4:cyl(S,(0.16*np.cos(t),0.16*np.sin(t),z0+0.012),(0.16*np.cos(t),0.16*np.sin(t),z1),0.008,'steel')
+    for k in range(5):
+        t=-0.9+0.3*k;x=0.12*np.cos(t);y=0.12*np.sin(t)
+        cap(S,(x,y,0.6),(x,y,0.15),0.0035,'steel');cyl(S,(x,y,0.47),(x,y,0.49),0.008,'gold')
+    cyl(S,(0,0,0.27),(0,0,0.16),0.03,'gold');boxo(S,(0,0,0.13),(0.06,0.06,0.03),'copper',0.003)
+    boxo(S,(0,0,0.13),(0.02,0.013,0.008),'sapph',0.002)
+    for s in (-1,1):tor(S,(s*0.035,0,0.13),0.025,0.008,'cuwire','x')
+    S.beam([V(-0.5,-0.3,0.13),V(0,0,0.13)],(0.9,0.2,0.15),0.0018)
+    cam=dict(eye=(0.75,-1.05,0.55),tgt=(0,0,0.3),fov=36)
+    lab={'cold plate':(0.18,-0.06,0.276),'coaxial lines':(0.11,-0.1,0.35),'cold mount':(0.06,-0.04,0.12),'crystal':(0.0,-0.013,0.135),'coil':(0.045,0.0,0.155)}
+    return S,cam,lab
+def A_optics(kind='bench'):
+    S=Scene();table(S)
+    boxo(S,(-0.45,-0.1,0.05),(0.12,0.06,0.05),'black',0.006)
+    def mount(x,y,ang,kindm='mirror'):
+        cyl(S,(x,y,0),(x,y,0.09),0.008,'steel');boxo(S,(x,y,0.11),(0.012,0.025,0.025),'black',0.003)
+        n=V(np.cos(ang),np.sin(ang),0);cyl(S,V(x,y,0.11)+n*0.012,V(x,y,0.11)+n*0.016,0.018,'film' if kindm=='mirror' else 'glass')
+    pts=[V(-0.33,-0.1,0.11),V(-0.05,-0.1,0.11),V(-0.05,0.15,0.11),V(0.25,0.15,0.11),V(0.25,-0.1,0.11)]
+    mount(-0.05,-0.1,np.pi*0.75);mount(-0.05,0.15,-np.pi*0.25);mount(0.25,0.15,-np.pi*0.75)
+    cyl(S,(0.1,0.15,0.0),(0.1,0.15,0.09),0.008,'steel');cyl(S,(0.095,0.15,0.11),(0.105,0.15,0.11),0.03,'glass')
+    boxo(S,(0.25,-0.1,0.09),(0.04,0.04,0.04),'alu',0.004);boxo(S,(0.25,-0.1,0.135),(0.015,0.015,0.006),'sapph',0.002)
+    boxo(S,(0.25,-0.3,0.1),(0.05,0.06,0.05),'darkalu',0.005);cyl(S,(0.25,-0.24,0.11),(0.25,-0.2,0.11),0.025,'black')
+    S.beam(pts,(1.0,0.2,0.1),0.0022);S.beam([V(0.25,-0.1,0.13),V(0.25,-0.22,0.11)],(0.2,0.9,0.3),0.0015)
+    cam=dict(eye=(0.55,-0.9,0.6),tgt=(-0.02,0,0.08),fov=36)
+    lab={'laser':(-0.45,-0.16,0.08),'mirror':(-0.05,0.15,0.13),'lens':(0.1,0.15,0.14),'sample stage':(0.29,-0.1,0.1),'detector':(0.3,-0.3,0.12)}
+    return S,cam,lab
+def A_dac():
+    S=Scene();table(S)
+    cyl(S,(0,0,0.0),(0,0,0.06),0.12,'steel');cyl(S,(0,0,0.075),(0,0,0.14),0.12,'steel')
+    for t in np.arange(4)*np.pi/2+0.78:cyl(S,(0.09*np.cos(t),0.09*np.sin(t),0.02),(0.09*np.cos(t),0.09*np.sin(t),0.16),0.009,'alu')
+    cyl(S,(0,0,0.06),(0,0,0.075),0.03,'alu')
+    S.add(lambda p:np.maximum(sd_cyl(p,V(0,0,0.04),V(0,0,0.067),0.02),(_len(p[:,:2]))-(0.02-(0.067-p[:,2])*0.0)+(p[:,2]-0.06)*1.2),'diamond',bb=bb((0,0,0.055),(0.022,0.022,0.02)))
+    cyl(S,(0,0,0.13),(0,0,0.18),0.04,'glass')
+    S.glows.append((V(0,0,0.068),(1.0,0.4,0.2),0.004))
+    cam=dict(eye=(0.35,-0.45,0.35),tgt=(0,0,0.08),fov=32)
+    lab={'piston':(0,-0.12,0.11),'cylinder':(0.0,-0.12,0.03),'guide pins':(0.064,-0.064,0.16),'optical window':(0,-0.04,0.17),'sample chamber':(0,0,0.068)}
+    return S,cam,lab
+def A_billiard():
+    S=Scene();table(S)
+    S.add(lambda p:np.maximum(sd_box(p,V(0,0,0.03),(0.3,0.2,0.03),0.004),-sd_box(p,V(0,0,0.05),(0.27,0.17,0.025),0.002)),'alu',bb=bb((0,0,0.03),(0.31,0.21,0.04)))
+    for x,y in [(-0.1,0.03),(0.12,-0.05)]:cyl(S,(x,y,0.025),(x,y,0.06),0.035,'alu')
+    boxo(S,(0.05,0.32,0.012),(0.3,0.2,0.012),'alu',0.004)
+    for x in (-0.2,0.2):sma(S,x,0,0.07,(0,0,1),0.06)
+    cam=dict(eye=(0.45,-0.65,0.6),tgt=(0,0.05,0.03),fov=36)
+    lab={'cavity floor':(0.2,-0.1,0.026),'post':(0.12,-0.05,0.06),'antenna port':(0.2,0,0.12),'lid (removed)':(0.15,0.4,0.025)}
+    return S,cam,lab
+def A_lattice(kind='chain'):
+    S=Scene();table(S)
+    for s in (-1,1):boxo(S,(s*0.3,0,0.06),(0.05,0.08,0.06),'copper',0.004)
+    if kind=='chain':
+        xs=np.linspace(-0.22,0.22,9)
+        for x in xs:boxo(S,(x,0,0.06),(0.018,0.03,0.03),'steel',0.004);cyl(S,(x,0,0.0),(x,0,0.03),0.004,'black')
+        for a,b in zip([-0.25]+list(xs),list(xs)+[0.25]):cap(S,(a+0.018,0,0.06),(b-0.018,0,0.06),0.004,'gold')
+    else:
+        tor(S,(0,0,0.08),0.14,0.022,'alu','z')
+        for s in (-1,1):cap(S,(s*0.16,0,0.08),(s*0.25,0,0.08),0.006,'gold')
+        for t in np.arange(3)*2*np.pi/3+0.5:cyl(S,(0.14*np.cos(t),0.14*np.sin(t),0),(0.14*np.cos(t),0.14*np.sin(t),0.058),0.003,'teflon')
+    cam=dict(eye=(0.4,-0.7,0.45),tgt=(0,0,0.06),fov=34)
+    lab={'hot bath':(-0.3,-0.08,0.1),'cold bath':(0.3,-0.08,0.1),'elastic links':(0.03,0,0.065),'masses' if kind=='chain' else 'ring':(-0.11,-0.03,0.07) if kind=='chain' else (0,-0.14,0.1)}
+    return S,cam,lab
+def A_cable():
+    S=Scene();table(S)
+    layers=[(0.02,'copper'),(0.032,'black'),(0.036,'steel'),(0.046,'film'),(0.05,'gold'),(0.06,'teflon'),(0.068,'black')]
+    for k,(r,m) in enumerate(layers):
+        L=0.62-0.06*k
+        cyl(S,(-0.3,0,0.07),(-0.3+L,0,0.07),r,m)
+    cam=dict(eye=(0.55,-0.42,0.25),tgt=(0.1,0,0.07),fov=34)
+    lab={'former':(0.33,0,0.09),'REBCO tapes':(0.22,-0.04,0.08),'insulation':(0.05,-0.06,0.09),'cryostat wall':(-0.1,-0.068,0.09)}
+    return S,cam,lab
+def A_ridge():
+    S=Scene();table(S)
+    boxo(S,(0,0,0.03),(0.2,0.12,0.03),'gold',0.003)
+    boxo(S,(0,0,0.075),(0.12,0.08,0.015),'si',0.001)
+    boxo(S,(0,0,0.098),(0.12,0.012,0.008),'sin',0.001);boxo(S,(0,0,0.107),(0.115,0.007,0.0015),'gold',0.0005)
+    boxo(S,(0,0.09,0.062),(0.08,0.02,0.002),'ceramic');boxo(S,(0,0.09,0.0645),(0.07,0.012,0.0006),'gold')
+    for k in range(4):x=-0.08+0.05*k;bonds(S,[((x,0.005,0.109),(x,0.085,0.065))])
+    S.beam([V(0.12,0,0.098),V(0.4,0,0.1)],(1.0,0.3,0.1),0.004)
+    cam=dict(eye=(0.35,-0.42,0.33),tgt=(0,0,0.08),fov=30)
+    lab={'laser ridge':(-0.06,-0.01,0.105),'top contact':(0.04,0,0.109),'wire bonds':(0.02,0.05,0.09),'emission facet':(0.12,0,0.098),'heat sink':(0.15,-0.1,0.05)}
+    return S,cam,lab
