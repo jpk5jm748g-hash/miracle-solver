@@ -49,10 +49,11 @@ def socp(l):
                 elif isinstance(a, float): C.append(z <= np.sqrt(a) * cp.sqrt(b)) if a > 0 else C.append(z == 0)
                 elif isinstance(b, float): C.append(z <= np.sqrt(b) * cp.sqrt(a)) if b > 0 else C.append(z == 0)
                 else: C.append(z <= cp.geo_mean(cp.hstack([a, b])))
-            C.append(sum(zs) >= mB * np.cos(l[i - 1]) + s * (1 if isinstance(mB, float) else mB))
+            C.append(sum(zs) >= mB * np.cos(l[i - 1]) + s)
     pr = cp.Problem(cp.Maximize(s), C + [s <= 1])
     try: pr.solve(solver=cp.CLARABEL)
-    except Exception: return -1, None
+    except Exception as e:
+        print('solver exception', repr(e)[:200], flush=True); return -1, None
     if pr.status not in ('optimal', 'optimal_inaccurate'): return -1, None
     return s.value, [None] + [np.maximum(P[k].value, 0) for k in range(1, m)] + [None]
 def lam_star(d):
