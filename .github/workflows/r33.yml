@@ -1,0 +1,23 @@
+name: UQST R33 14.9 certified upper bounds (feasible allocations)
+on:
+  push:
+    branches: [uqst-r32-compute]
+    paths: ['.github/workflows/r33.yml']
+permissions:
+  contents: read
+jobs:
+  upper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mw: ["4 0", "4 1", "4 2", "4 3", "5 0", "5 1", "5 2", "5 3", "5 4", "5 5", "5 6", "5 7"]
+        seed: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q numpy scipy
+      - working-directory: r30
+        run: timeout 1080 python3 battery_upper.py ${{ matrix.mw }} 400 ${{ matrix.seed }}
