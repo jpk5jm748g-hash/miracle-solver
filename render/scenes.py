@@ -279,8 +279,8 @@ def A_microcryo(kind='ringpillar'):
     return S,cam,lab
 def A_penning():
     S=Scene();table(S)
-    cyl(S,(-0.4,0,0.2),(0.4,0,0.2),0.17,'white')
-    S.add(lambda p:-sd_cyl(p,V(-0.41,0,0.2),V(0.41,0,0.2),0.09),'white',bb=bb((0,0,0.2),(0.42,0.18,0.18)))
+    S.add(lambda p:np.maximum(sd_cyl(p,V(-0.4,0,0.2),V(0.4,0,0.2),0.17),-sd_cyl(p,V(-0.45,0,0.2),V(0.45,0,0.2),0.09)),'steel',bb=bb((0,0,0.2),(0.41,0.18,0.18)))
+    for x in (-0.25,0.0,0.25):tor(S,(x,0,0.2),0.17,0.012,'blue','x')
     for k in range(13):
         x=-0.33+0.055*k;cyl(S,(x,0,0.2),(x+0.045,0,0.2),0.035,'gold' if k%2 else 'copper')
     cyl(S,(-0.6,0,0.2),(-0.4,0,0.2),0.05,'steel');cyl(S,(0.4,0,0.2),(0.62,0,0.2),0.05,'steel')
