@@ -508,3 +508,40 @@ def A_billiard2():
         for j in range(3):cyl(S,(-0.18+0.12*i,-0.1+0.1*j,0.025),(-0.18+0.12*i,-0.1+0.1*j,0.045),0.015,'gold')
     boxo(S,(0,0,0.07),(0.25,0.15,0.003),'sapph',0.001)
     return S,cam,{'recessed posts':(-0.06,0,0.05),'cold receiver plate':(0.2,-0.12,0.075),'cavity floor':(0.2,-0.1,0.026)}
+def A_qgm(kind='disorder'):
+    S=Scene();table(S)
+    boxo(S,(0,0,0.2),(0.07,0.07,0.035),'glass',0.004)
+    cyl(S,(0,0,0.05),(0,0,0.15),0.045,'black');cyl(S,(0,0,0.15),(0,0,0.163),0.032,'glass')
+    rng=np.random.default_rng(7)
+    for i in range(9):
+        for j in range(9):
+            if rng.random()<0.72:
+                jx,jy=rng.normal(0,0.0006,2);S.glows.append((V((i-4)*0.0045+jx,(j-4)*0.0045+jy,0.2),(0.4,0.7,1.3),0.0016))
+    for a in (0,np.pi/2):
+        d=V(np.cos(a),np.sin(a),0)
+        S.beam([V(0,0,0.2)-d*0.42,V(0,0,0.2)+d*0.42],(1.0,0.2,0.1),0.0012)
+        boxo(S,tuple(V(0,0,0.2)-d*0.45),(0.03,0.03,0.025),'darkalu',0.003)
+    boxo(S,(0,0,0.5),(0.06,0.05,0.03),'black',0.004);boxo(S,(0,0,0.468),(0.035,0.025,0.002),'film',0.0005)
+    S.beam([V(0,0,0.465),V(0,0,0.2)],(0.3,1.0,0.3),0.0025)
+    cyl(S,(-0.25,0.2,0.0),(-0.25,0.2,0.5),0.012,'steel');boxo(S,(-0.125,0.2,0.5),(0.125,0.012,0.012),'steel',0.002)
+    lab={'glass cell':(0.07,-0.07,0.23),'disordered 2D spin array':(0,0,0.2),'optical lattice beams':(-0.3,0,0.2),'DMD addressing projector':(0,0,0.53),'high-NA objective':(0,0.045,0.1)}
+    cam=dict(eye=(0.75,-0.95,0.75),tgt=(0,0,0.25),fov=36);return S,cam,lab
+def A_stir():
+    S=Scene();table(S)
+    S.add(lambda p:np.abs(sd_cyl(p,V(0,0,0.12),V(0,0,0.3),0.09))-0.003,'glass',bb=bb((0,0,0.21),(0.095,0.095,0.095)))
+    cyl(S,(0,0,0.0),(0,0,0.12),0.05,'steel')
+    for z in (0.1,0.32):tor(S,(0,0,z),0.13,0.016,'cuwire')
+    S.glows.append((V(0,0,0.21),(0.5,0.7,1.2),0.022))
+    for k in range(7):
+        a=2*np.pi*k/6
+        r=0 if k==6 else 0.011
+        S.glows.append((V(r*np.cos(a),r*np.sin(a),0.21),(0.02,0.02,0.05),0.0025))
+    for k in range(24):
+        a=2*np.pi*k/24;S.glows.append((V(0.032*np.cos(a),0.032*np.sin(a),0.21),(0.9,0.5,1.3),0.0022))
+    boxo(S,(0,0,0.56),(0.05,0.04,0.03),'darkalu',0.004)
+    for s in (-1,1):S.beam([V(0,0,0.53),V(s*0.02,0.012,0.21)],(1.0,0.3,0.1),0.0015)
+    lab={'glass cell':(0.09,-0.02,0.28),'ring trap':(0.032,0,0.21),'vortex lattice':(0,0,0.21),'rotating stirring beams':(0.01,0.006,0.38),'AOD stirrer':(0,0,0.59),'bias coils':(0.13,0,0.32)}
+    cam=dict(eye=(0.55,-0.7,0.6),tgt=(0,0,0.25),fov=36);return S,cam,lab
+def A_fountain2():
+    S,cam,lab=A_fountain()
+    cam=dict(eye=(0.72,-0.9,0.62),tgt=(0,0,0.46),fov=42);return S,cam,lab

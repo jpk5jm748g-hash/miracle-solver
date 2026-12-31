@@ -1,31 +1,30 @@
-name: UQST blueprint plates
+name: UQST render4 (distinct scenes)
 on:
   push:
-    branches: [uqst-bp2]
+    branches: [uqst-render4]
 permissions:
   contents: write
 jobs:
-  bp:
+  r:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 20
       matrix:
-        key: ["5.8"]
+        key: ["3.12", "5.3", "11.2"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q numpy pillow scipy
       - working-directory: render
-        run: mkdir -p bpout && python3 bp.py "${{ matrix.key }}" planbp.json 720 && ls -la bpout
+        run: mkdir -p out bpout o && python3 job.py "${{ matrix.key }}" 1200 800 plan4.json && python3 bp.py "${{ matrix.key }}" planbp.json 720 && cp out/${{ matrix.key }}.* bpout/${{ matrix.key }}* o/
       - uses: actions/upload-artifact@v4
         with:
-          name: bp-${{ matrix.key }}
-          path: render/bpout/
+          name: r4-${{ matrix.key }}
+          path: render/o/
   collect:
-    needs: bp
+    needs: r
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -33,7 +32,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {path: collected, merge-multiple: true}
       - run: |
-          mkdir -p render/bpout && cp collected/* render/bpout/ && ls render/bpout | wc -l
+          mkdir -p render/o4 && cp collected/* render/o4/ && ls render/o4
           git config user.name "render-bot"; git config user.email "render-bot@users.noreply.github.com"
-          git checkout -b uqst-bp2-out
-          git add render/bpout && git commit -qm "Blueprint views" && git push -f origin uqst-bp2-out
+          git checkout -b uqst-render4-out
+          git add render/o4 && git commit -qm "render4" && git push -f origin uqst-render4-out
