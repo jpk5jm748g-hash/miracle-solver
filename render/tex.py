@@ -213,3 +213,45 @@ def pillar_chip(kind,n=2048):
         for k in range(9):
             t=k*2*np.pi/9;x=c+300*np.cos(t);y=c+300*np.sin(t);d.ellipse([x-80,y-80,x+80,y+80],fill=C((0.2,0.55,0.25)))
     return fin(im,1.0)
+# ---- spec-driven chips (R31b) ----
+def spec_chip(spec,base='sc',n=2048):
+    if base=='sc':
+        im,d=canvas(n);bg=C(FILM);fg=C(SUB);d.rectangle([0,0,n,n],fill=bg)
+    elif base=='ph':
+        im,d=canvas(n,(0.30,0.18,0.40));bg=None;fg=C((0.80,0.70,0.95))
+    else:
+        im,d=canvas(n,(0.20,0.22,0.24));bg=None;fg=C((0.78,0.80,0.83))
+    gold=C((0.88,0.73,0.38));P=lambda x,y:(x*n,y*n)
+    for it in spec:
+        t=it[0]
+        if t=='ring':
+            _,x,y,r=it[:4];w=it[4] if len(it)>4 else 9;X,Y=P(x,y);R=r*n
+            if base=='sc':d.ellipse([X-R-w,Y-R-w,X+R+w,Y+R+w],outline=fg,width=3*w);d.ellipse([X-R,Y-R,X+R,Y+R],outline=bg,width=w)
+            else:d.ellipse([X-R,Y-R,X+R,Y+R],outline=fg,width=w)
+        elif t=='line':
+            pts=[P(a,b) for a,b in it[1]];w=it[2] if len(it)>2 else 9
+            if base=='sc':d.line(pts,fill=fg,width=3*w);d.line(pts,fill=bg,width=w)
+            else:d.line(pts,fill=fg,width=w)
+        elif t=='tm':
+            _,x,y,s=it;X,Y=P(x,y);S=s*n;transmon(d,X,Y,S*1.25,fg);transmon(d,X,Y,S,bg if bg else gold)
+        elif t=='loop':
+            _,x,y,r=it;X,Y=P(x,y);R=r*n;d.ellipse([X-R*1.3,Y-R*1.3,X+R*1.3,Y+R*1.3],fill=fg);d.ellipse([X-R,Y-R,X+R,Y+R],fill=bg if bg else C((0.2,0.22,0.24)));d.rectangle([X-6,Y-R*1.3,X+6,Y-R],fill=bg if bg else gold)
+        elif t=='rect':
+            _,x0,y0,x1,y1,col=it;c={'gold':gold,'fg':fg,'bg':bg or C((0.2,0.22,0.24)),'wg':C((0.80,0.70,0.95)),'red':C((0.75,0.3,0.25)),'grey':C((0.45,0.47,0.52)),'blue':C((0.3,0.45,0.8))}[col]
+            d.rectangle([*P(x0,y0),*P(x1,y1)],fill=c)
+        elif t=='dot':
+            _,x,y,r,col=it;X,Y=P(x,y);R=r*n;d.ellipse([X-R,Y-R,X+R,Y+R],fill={'gold':gold,'fg':fg,'red':C((0.8,0.3,0.25)),'green':C((0.3,0.7,0.4))}[col])
+        elif t=='meander':
+            _,x,y,L,turns=it;pts=[P(x,y)];cx,cy=x,y
+            for j in range(turns):cy2=cy+(0.03 if j%2==0 else -0.03);pts+=[P(cx,cy2)];cx+=L/turns;pts+=[P(cx,cy2)];cy=cy2
+            if base=='sc':d.line(pts,fill=fg,width=27);d.line(pts,fill=bg,width=9)
+            else:d.line(pts,fill=fg,width=9)
+    if base=='sc':
+        for k in range(8):
+            x=200+k*(n-400)/7
+            for y in (60,n-160):d.rectangle([x-50,y,x+50,y+100],fill=fg);d.rectangle([x-35,y+15,x+35,y+85],fill=bg)
+    elif base=='ph':
+        for k in range(6):x=150+k*(n-300)/5;d.rectangle([x-60,n-170,x+60,n-60],fill=gold)
+    else:
+        for k in range(10):x=120+k*(n-240)/9;d.rectangle([x-55,40,x+55,150],fill=gold);d.rectangle([x-55,n-150,x+55,n-40],fill=gold)
+    return fin(im,0.6 if base!='gate' else 0.8)

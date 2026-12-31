@@ -279,8 +279,8 @@ def A_microcryo(kind='ringpillar'):
     return S,cam,lab
 def A_penning():
     S=Scene();table(S)
-    S.add(lambda p:np.maximum(sd_cyl(p,V(-0.4,0,0.2),V(0.4,0,0.2),0.17),-sd_cyl(p,V(-0.45,0,0.2),V(0.45,0,0.2),0.09)),'steel',bb=bb((0,0,0.2),(0.41,0.18,0.18)))
-    for x in (-0.25,0.0,0.25):tor(S,(x,0,0.2),0.17,0.012,'blue','x')
+    cyl(S,(-0.4,0,0.2),(0.4,0,0.2),0.17,'white')
+    S.add(lambda p:-sd_cyl(p,V(-0.41,0,0.2),V(0.41,0,0.2),0.09),'white',bb=bb((0,0,0.2),(0.42,0.18,0.18)))
     for k in range(13):
         x=-0.33+0.055*k;cyl(S,(x,0,0.2),(x+0.045,0,0.2),0.035,'gold' if k%2 else 'copper')
     cyl(S,(-0.6,0,0.2),(-0.4,0,0.2),0.05,'steel');cyl(S,(0.4,0,0.2),(0.62,0,0.2),0.05,'steel')
@@ -329,3 +329,181 @@ def A_shaper():
     cam=dict(eye=(0.6,-0.9,0.6),tgt=(0.1,0.08,0.08),fov=36)
     lab={'femtosecond laser':(-0.5,-0.06,0.08),'grating':(-0.3,0,0.14),'lens':(-0.15,0.12,0.15),'pulse-shaping SLM':(0.0,0.24,0.14),'gas cell (CH3I)':(0.62,0,0.15)}
     return S,cam,lab
+# ================= R31b: unique scenes =================
+import json as _json
+SPECS=_json.load(open('specs.json')) if __import__('os').path.exists('specs.json') else {}
+def A_scS(key):
+    S,cam,lab=A_sc('one');img=T.spec_chip(SPECS[key],'sc')
+    S.objs[3]=Obj(lambda p:sd_box(p,V(0,0,0.058),(0.07,0.07,0.004),0.0005),texmat(img,((-0.07,-0.07),(0.07,0.07)),'si',0.0615),bb=bb((0,0,0.058),(0.07,0.07,0.004)));return S,cam,lab
+def A_phS(key):
+    S,cam,lab=A_ph('ring1');img=T.spec_chip(SPECS[key],'ph')
+    S.objs[2]=Obj(lambda p:sd_box(p,V(0,0,0.085),(0.06,0.06,0.005),0.0005),texmat(img,((-0.06,-0.06),(0.06,0.06)),'si',0.0895),bb=bb((0,0,0.085),(0.06,0.06,0.005)));return S,cam,lab
+def A_gateS(key):
+    S,cam,lab=A_gate('dots');img=T.spec_chip(SPECS[key],'gate')
+    S.objs[3]=Obj(lambda p:sd_box(p,V(0,0,0.011),(0.045,0.045,0.003),0.0004),texmat(img,((-0.045,-0.045),(0.045,0.045)),'si',0.0138),bb=bb((0,0,0.011),(0.045,0.045,0.003)));return S,cam,lab
+def A_tweezer2(kind):
+    S=Scene();table(S)
+    boxo(S,(0,0,0.16),(0.06,0.06,0.06),'glass',0.004);cyl(S,(0,0,0.0),(0,0,0.1),0.03,'steel')
+    cyl(S,(0,0,0.23),(0,0,0.32),0.05,'black');cyl(S,(0,0,0.222),(0,0,0.23),0.035,'glass')
+    if kind=='ladder':
+        pts=[((i-3)*0.007,s*0.004) for i in range(7) for s in (-1,1)]
+        for x,y in pts:S.glows.append((V(x,y,0.16),(1.2,0.5,0.9),0.0025))
+        S.beam([V(-0.021,-0.004,0.16),V(0.021,0.004,0.16)],(0.9,0.3,0.9),0.0008)
+        for s in (-1,1):boxo(S,(s*0.11,0,0.16),(0.006,0.05,0.05),'gold',0.001)
+        lab={'glass cell':(0.06,-0.06,0.2),'Rydberg ladder':(0,0,0.16),'field plates':(0.11,0,0.2),'objective':(0,0.05,0.28)}
+    else:
+        for i in range(10):
+            for j in range(10):S.glows.append((V((i-4.5)*0.005,(j-4.5)*0.005,0.16),(0.4,0.6,1.3),0.0018))
+        S.beam([V(-0.35,-0.2,0.16),V(0,0,0.16)],(0.5,0.2,1.2),0.002);S.beam([V(0.35,-0.2,0.16),V(0,0,0.16)],(1.0,0.4,0.1),0.002)
+        for x,y in [(-0.35,-0.2),(0.35,-0.2)]:boxo(S,(x,y,0.16),(0.04,0.04,0.03),'black',0.004)
+        lab={'glass cell':(0.06,-0.06,0.2),'tweezer array':(0,0,0.16),'Rydberg lasers':(-0.25,-0.14,0.16),'AOD beam steering':(0.35,-0.2,0.19),'objective':(0,0.05,0.28)}
+    cam=dict(eye=(0.6,-0.75,0.55),tgt=(0,0,0.15),fov=34);return S,cam,lab
+def A_cell2(kind):
+    S,cam,lab=A_cell('box')
+    if kind=='impurity':
+        S.glows.append((V(0.006,0.004,0.2),(1.3,0.5,0.2),0.004));S.beam([V(0,0.35,0.2),V(0,0,0.2)],(1.0,0.6,0.1),0.0015)
+        lab={'glass cell':(0.05,-0.05,0.26),'box-trapped condensate':(0,0,0.2),'impurity atoms':(0.006,0.004,0.2),'RF antenna':(0.11,0,0.26)}
+        cyl(S,(0.08,0.08,0.12),(0.08,0.08,0.3),0.006,'copper')
+    return S,cam,lab
+def A_cavity():
+    S=Scene();table(S)
+    boxo(S,(0,0,0.2),(0.1,0.06,0.005),'steel',0.002)
+    for x in (-0.09,0.09):
+        for y in (-0.05,0.05):cyl(S,(x,y,0.2),(x,y,0.3),0.005,'steel')
+    boxo(S,(0,0,0.3),(0.1,0.06,0.005),'steel',0.002)
+    for s,r in ((-1,0.02),(1,0.012)):cyl(S,(s*0.03,0,0.22),(s*0.05,0,0.22),r,'film');cyl(S,(s*0.05,0,0.22),(s*0.065,0,0.22),r*1.3,'ceramic')
+    cyl(S,(0,0,0.05),(0,0,0.2),0.03,'steel');cyl(S,(-0.4,0,0.22),(-0.17,0,0.22),0.03,'glass')
+    S.beam([V(-0.45,0,0.22),V(0.03,0,0.22)],(1.0,0.2,0.15),0.0018);S.glows.append((V(0,0,0.22),(1.2,0.4,0.3),0.004))
+    cam=dict(eye=(0.5,-0.7,0.45),tgt=(0,0,0.22),fov=32)
+    return S,cam,{'asymmetric mirrors':(0.04,0,0.24),'trapped atom':(0,0,0.22),'piezo mounts':(0.06,0,0.2),'input fibre':(-0.3,0,0.24)}
+def A_iontrap2(kind):
+    S,cam,lab=A_iontrap()
+    if kind=='raman5':
+        S.beams=[];S.beam([V(-0.3,-0.25,0.075),V(0,0,0.075)],(0.3,0.3,1.0),0.0015);S.beam([V(0.3,-0.25,0.075),V(0,0,0.075)],(0.5,0.2,1.0),0.0015)
+        lab['cooling beam']=(0.15,-0.12,0.075);lab={**lab,'Raman beam pair':lab.pop('cooling beam')}
+    elif kind=='fibre':
+        cyl(S,(0,0.0,0.13),(0,0,0.2),0.03,'black');cap(S,(0,0.0,0.2),(0.25,0.2,0.26),0.003,'yellowfib')
+        boxo(S,(0.3,0.22,0.03),(0.05,0.05,0.03),'darkalu',0.004);boxo(S,(0.3,0.22,0.063),(0.03,0.03,0.003),'sin',0.001)
+        lab={'ion':(0,0,0.075),'collection lens':(0,0.03,0.17),'fibre':(0.15,0.12,0.23),'photonic middle station':(0.3,0.22,0.07)}
+    elif kind=='rods':
+        S.objs=[o for o in S.objs[:2]]
+        for sx in (-1,1):
+            for sy in (-1,1):cyl(S,(-0.08,sy*0.012,0.075+sx*0.012),(0.08,sy*0.012,0.075+sx*0.012),0.005,'steel')
+        cyl(S,(0.1,0,0.075),(0.25,0,0.075),0.01,'glass')
+        lab={'four-rod trap':(0.04,0.012,0.09),'ion cloud':(0,0,0.075),'gas inlet':(0.2,0,0.09),'imaging objective':(0,0.03,0.17)}
+    return S,cam,lab
+def A_fountain():
+    S=Scene();table(S)
+    cyl(S,(0,0,0.0),(0,0,0.9),0.045,'glass');cyl(S,(0,0,0.0),(0,0,0.05),0.09,'steel')
+    for z in (0.15,0.45,0.75):tor(S,(0,0,z),0.07,0.015,'cuwire')
+    S.add(lambda p:np.abs(sd_cyl(p,V(0,0,0.05),V(0,0,0.88),0.11))-0.004,'darkalu',bb=bb((0,0,0.47),(0.12,0.12,0.43)))
+    for z in (0.3,0.6):S.glows.append((V(0,0,z),(0.6,0.8,1.3),0.007))
+    S.beam([V(0,0,0.95),V(0,0,0.05)],(1.0,0.25,0.1),0.002)
+    cam=dict(eye=(1.3,-1.6,0.9),tgt=(0,0,0.45),fov=34)
+    return S,cam,{'magnetic shield':(0.11,0,0.6),'vacuum tube':(0.04,0,0.82),'two atom clouds':(0,0,0.45),'Raman beam':(0,0,0.9),'source chamber':(0.09,0,0.03)}
+def A_opt2(kind):
+    S=Scene();table(S)
+    if kind=='collide':
+        for s in (-1,1):
+            boxo(S,(s*0.5,0,0.06),(0.08,0.06,0.06),'black',0.006)
+            S.add(lambda p,s=s:np.maximum(sd_sphere(p,V(s*0.14,0,0.12),0.06),-sd_sphere(p,V(s*0.1,0,0.12),0.055)),'film',bb=bb((s*0.14,0,0.12),(0.07,0.07,0.07)))
+            S.beam([V(s*0.42,0,0.12),V(s*0.14,0,0.12),V(0,0,0.12)],(1.0,0.25,0.1) if s<0 else (0.3,0.4,1.0),0.003)
+        S.glows.append((V(0,0,0.12),(1.4,1.2,1.0),0.008))
+        lab={'high-power laser A':(-0.5,-0.06,0.1),'high-power laser B':(0.5,-0.06,0.1),'parabolic mirrors':(0.14,-0.04,0.16),'interaction point':(0,0,0.12)}
+    elif kind=='cell':
+        cyl(S,(-0.08,0,0.12),(0.08,0,0.12),0.03,'glass');S.glows.append((V(0,0,0.12),(1.2,0.7,0.2),0.012))
+        for s in (-1,1):boxo(S,(0,0,0.12+s*0.05),(0.1,0.05,0.004),'gold',0.001);tor(S,(s*0.12,0,0.12),0.08,0.01,'cuwire','x')
+        boxo(S,(-0.45,0,0.08),(0.08,0.05,0.05),'black',0.006);S.beam([V(-0.37,0,0.12),V(0.35,0,0.12)],(0.3,0.3,1.0),0.002)
+        boxo(S,(0.42,0,0.1),(0.05,0.05,0.05),'darkalu',0.005)
+        lab={'cesium vapour cell':(0,-0.03,0.13),'E-field plates':(0,0,0.17),'B-field coils':(0.12,0.08,0.12),'probe laser':(-0.45,0,0.12),'polarimeter':(0.42,0,0.15)}
+    cam=dict(eye=(0.6,-0.9,0.55),tgt=(0,0,0.1),fov=36);return S,cam,lab
+def A_torsion():
+    S=Scene();table(S)
+    tor(S,(0,0,0.06),0.12,0.035,'glass','z')
+    cyl(S,(0,0,0.55),(0,0,0.14),0.0008,'steel');boxo(S,(0,0,0.13),(0.09,0.006,0.004),'gold',0.001);cyl(S,(0,0,0.136),(0,0,0.15),0.012,'film')
+    for x,y in [(-0.2,-0.2),(0.2,-0.2),(0,0.25)]:cyl(S,(x,y,0),(x,y,0.6),0.01,'steel')
+    boxo(S,(0,0,0.61),(0.25,0.25,0.01),'alu',0.003)
+    S.beam([V(0.4,-0.3,0.15),V(0,0,0.143),V(0.4,0.2,0.16)],(1.0,0.2,0.1),0.0012)
+    cam=dict(eye=(0.7,-0.9,0.55),tgt=(0,0,0.2),fov=34)
+    return S,cam,{'twisted dielectric torus':(0.12,0,0.08),'torsion fibre':(0,0,0.35),'test mass':(0.06,0,0.135),'optical lever':(0.3,-0.2,0.15)}
+def A_ecol(kind):
+    S=Scene();table(S)
+    if kind=='tem':
+        zs=[0.1,0.2,0.3,0.4,0.5,0.6]
+        cyl(S,(0,0,0),(0,0,0.08),0.14,'darkalu')
+        for z in zs:cyl(S,(0,0,z-0.04),(0,0,z+0.03),0.08,'white');cyl(S,(0,0,z+0.03),(0,0,z+0.05),0.06,'steel')
+        cyl(S,(0,0,0.65),(0,0,0.8),0.05,'steel');cyl(S,(0.08,0,0.32),(0.25,0,0.32),0.02,'steel')
+        lab={'electron gun':(0,0,0.75),'condenser lenses':(0.08,0,0.55),'specimen holder':(0.2,0,0.33),'multi-pass mirror stack':(0.08,0,0.2),'camera':(0.14,0,0.05)}
+        cam=dict(eye=(1.0,-1.3,0.8),tgt=(0,0,0.38),fov=34)
+    else:
+        cyl(S,(-0.45,0,0.12),(-0.2,0,0.12),0.04,'steel');cyl(S,(-0.2,0,0.12),(0.15,0,0.12),0.02,'glass')
+        boxo(S,(0,0,0.12),(0.004,0.03,0.03),'gold',0.001)
+        for s in (-1,1):tor(S,(-0.08,0,0.12),0.04,0.006,'cuwire','x')
+        S.add(lambda p:sd_sphere(p,V(0.25,0,0.12),0.08),'steel',bb=bb((0.25,0,0.12),(0.09,0.09,0.09)))
+        S.beam([V(-0.2,0,0.12),V(0.25,0,0.12)],(0.3,0.9,1.0),0.0012)
+        lab={'electron source':(-0.4,0,0.17),'barrier':(0,0,0.16),'precession coils':(-0.08,0,0.17),'Mott spin analyser':(0.25,0,0.2)}
+        cam=dict(eye=(0.5,-0.9,0.55),tgt=(-0.05,0,0.12),fov=36)
+    return S,cam,lab
+def A_lab(kind):
+    S=Scene();table(S)
+    if kind=='buffer':
+        boxo(S,(-0.35,0,0.15),(0.1,0.1,0.15),'gold',0.006);cyl(S,(-0.25,0,0.15),(0.3,0,0.15),0.035,'steel')
+        for x in (0.0,0.15):cyl(S,(x,0,0.15),(x+0.06,0,0.15),0.06,'steel')
+        S.add(lambda p:sd_sphere(p,V(0.38,0,0.15),0.09),'steel',bb=bb((0.38,0,0.15),(0.1,0.1,0.1)))
+        S.beam([V(-0.25,0,0.15),V(0.38,0,0.15)],(1.0,0.8,0.3),0.003);S.beam([V(0.38,-0.3,0.15),V(0.38,0.3,0.15)],(1.0,0.2,0.1),0.002)
+        lab={'cryogenic buffer-gas cell':(-0.35,0,0.3),'molecular beam':(0.05,0,0.2),'laser-cooling region':(0.07,0,0.21),'molecule trap':(0.38,0,0.24)}
+        cam=dict(eye=(0.7,-1.1,0.6),tgt=(0,0,0.15),fov=36)
+    elif kind=='echem':
+        for s in (-1,1):S.add(lambda p,s=s:np.maximum(np.abs(sd_cyl(p,V(s*0.12,0,0.0),V(s*0.12,0,0.22),0.08))-0.004,-p[:,2]+0.0),'glass',bb=bb((s*0.12,0,0.11),(0.09,0.09,0.12)))
+        cyl(S,(-0.04,0,0.1),(0.04,0,0.1),0.03,'glass');boxo(S,(-0.12,0,0.1),(0.03,0.003,0.04),'gold',0.001);cyl(S,(0.12,0,0.05),(0.12,0,0.25),0.004,'steel')
+        boxo(S,(-0.5,0,0.1),(0.07,0.05,0.05),'black',0.005);S.beam([V(-0.43,0,0.1),V(-0.12,0,0.1)],(0.9,0.6,0.2),0.004)
+        lab={'gold-disk photoanode':(-0.12,0,0.14),'membrane bridge':(0,0,0.13),'counter electrode':(0.12,0,0.26),'illumination':(-0.45,0,0.15)}
+        cam=dict(eye=(0.45,-0.75,0.5),tgt=(-0.05,0,0.1),fov=36)
+    else:
+        S.add(lambda p:np.maximum(sd_box(p,V(0,0,0.2),(0.25,0.2,0.2),0.005),-sd_box(p,V(0,-0.05,0.2),(0.24,0.2,0.19),0.005)),'black',bb=bb((0,0,0.2),(0.26,0.21,0.21)))
+        cyl(S,(0,0,0.0),(0,0,0.03),0.06,'glass');cyl(S,(0,0,0.36),(0,0,0.25),0.05,'darkalu');boxo(S,(0,0,0.36),(0.08,0.08,0.03),'darkalu',0.004)
+        for k in range(5):boxo(S,(-0.06+0.03*k,0,0.39),(0.008,0.07,0.01),'alu',0.002)
+        S.glows.append((V(0,0,0.02),(0.4,1.0,0.5),0.004))
+        lab={'light-tight enclosure':(0.2,-0.18,0.35),'cooled sCMOS camera':(0,0,0.38),'sample dish':(0,0,0.03),'collection objective':(0,0.05,0.26)}
+        cam=dict(eye=(0.6,-0.9,0.6),tgt=(0,0,0.18),fov=36)
+    return S,cam,lab
+def A_coils2(kind):
+    S=Scene();table(S);boxo(S,(0,0,0.01),(0.3,0.3,0.01),'alu');c=V(0,0,0.22)
+    if kind=='ringtrap':
+        for s in (-1,1):tor(S,c+V(0,0,s*0.08),0.16,0.02,'cuwire','z')
+        for s in (-1,1):boxo(S,(s*0.2,0,0.22),(0.01,0.12,0.12),'copper',0.003)
+        boxo(S,c,(0.05,0.05,0.05),'glass',0.003);tor(S,c,0.02,0.002,'film','z');S.glows.append((c,(0.5,0.8,1.3),0.005))
+        lab={'bias coils':(0.16,0,0.3),'gradient plates':(0.2,0,0.3),'exchange-ring trap':(0,0,0.22),'glass cell':(0.05,-0.05,0.26)}
+    elif kind=='nv':
+        for ax in range(3):
+            for s in (-1,1):
+                o=V(0,0,0);o[ax]=s*0.13;cyl(S,c+o*0.9,c+o*1.15,0.07,'copper')
+        boxo(S,c,(0.025,0.025,0.004),'diamond',0.001);S.glows.append((c+V(0,0,0.005),(1.3,0.3,0.2),0.004))
+        cyl(S,c+V(0,0,0.08),c+V(0,0,0.25),0.03,'black');S.beam([c+V(0,0,0.25),c],(0.2,1.0,0.3),0.0015)
+        lab={'gradient coil set':(0.13,0,0.25),'NV diamond with specimen':(0,0,0.23),'objective':(0,0,0.4)}
+    else:
+        for s in (-1,1):boxo(S,(s*0.07,0,0.22),(0.04,0.08,0.08),'steel',0.006);boxo(S,(s*0.035,0,0.22),(0.006,0.05,0.05),'red' if s<0 else 'blue',0.002)
+        S.glows.append((c,(1.2,0.3,0.4),0.003));S.beam([V(-0.4,-0.3,0.22),c],(0.2,1.0,0.3),0.0015)
+        cyl(S,(0,0,0.02),(0,0,0.12),0.02,'teflon')
+        lab={'gradient magnet poles':(0.07,0,0.3),'levitated nanodiamond':(0,0,0.22),'microwave and green readout':(-0.25,-0.18,0.22)}
+    cam=dict(eye=(0.85,-0.95,0.62),tgt=(0,0,0.2),fov=33);return S,cam,lab
+def A_cryo2(kind):
+    S,cam,lab=A_cryo('crystal')
+    if kind=='eu':
+        S.beam([V(0.5,-0.3,0.13),V(0,0,0.13)],(1.0,0.6,0.1),0.0018);lab['crystal']=(0,-0.013,0.135)
+    elif kind=='ring':
+        tor(S,(0,0.03,0.13),0.025,0.003,'glass','z');S.beam([V(0.5,0.3,0.13),V(0,0.03,0.13)],(0.3,0.9,0.4),0.0018);lab['ring waveguide']=(0,0.055,0.13)
+    elif kind=='shell':
+        S.add(lambda p:np.abs(sd_sphere(p,V(0,0,0.13),0.045))-0.003,'steel',bb=bb((0,0,0.13),(0.05,0.05,0.05)));S.glows.append((V(0,0,0.13),(1.2,0.3,0.4),0.004))
+        lab={'cold plate':lab['cold plate'],'magnetized shell':(0.045,0,0.13),'levitated diamond':(0,0,0.13),'coaxial lines':lab['coaxial lines']}
+    elif kind=='multipass':
+        for t in np.linspace(0,2*np.pi,7)[:-1]:cyl(S,(0.08*np.cos(t),0.08*np.sin(t),0.13),(0.09*np.cos(t),0.09*np.sin(t),0.13),0.012,'film')
+        for t in np.linspace(0,2*np.pi,7)[:-1]:S.beam([V(0.08*np.cos(t),0.08*np.sin(t),0.13),V(0.08*np.cos(t+2.1),0.08*np.sin(t+2.1),0.13)],(1.0,0.3,0.1),0.0012)
+        lab['multipass mirrors']=(0.09,0,0.15)
+    return S,cam,lab
+def A_billiard2():
+    S,cam,lab=A_billiard()
+    for i in range(4):
+        for j in range(3):cyl(S,(-0.18+0.12*i,-0.1+0.1*j,0.025),(-0.18+0.12*i,-0.1+0.1*j,0.045),0.015,'gold')
+    boxo(S,(0,0,0.07),(0.25,0.15,0.003),'sapph',0.001)
+    return S,cam,{'recessed posts':(-0.06,0,0.05),'cold receiver plate':(0.2,-0.12,0.075),'cavity floor':(0.2,-0.1,0.026)}

@@ -2,7 +2,7 @@ import sys,json,numpy as np,zlib
 from PIL import Image
 import scenes as SC
 from rt import render,project
-plan=json.load(open('plan2.json'));k=sys.argv[1];p=plan[k]
+plan=json.load(open(sys.argv[4] if len(sys.argv)>4 else 'plan2.json'));k=sys.argv[1];p=plan[k]
 args=[p['arg']] if p['arg'] else []
 S,cam,lab=getattr(SC,p['arch'])(*args)
 h=(zlib.crc32(k.encode())%1000)/1000;ang=np.radians(-14+28*h)
