@@ -1,5 +1,6 @@
 import numpy as np
 from rt import *
+from rt import _len
 import tex as T
 V=lambda *a:np.array(a,float)
 def bb(c,h):c=np.array(c,float);h=np.array(h,float);return (c-h,c+h)
