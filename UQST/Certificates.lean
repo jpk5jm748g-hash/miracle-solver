@@ -9,9 +9,10 @@ in the book uses. The section and theorem are named in the docstring.
 
 namespace UQST
 
-/-- §3.11, Theorem 58: `1 - (142/5) x^2 ≥ 0.999077284` at `x = (57/5)/2000`. -/
+/-- §3.11, Theorem 58: `1 - (142/5) x^2 = 0.999077284` exactly at `x = (57/5)/2000`,
+so the printed bound `F ≥ 0.999077284` holds with equality in its last step. -/
 theorem thm58_fidelity :
-    (1 : ℚ) - 142/5 * ((57/5)/2000)^2 > 999077284/1000000000 := by norm_num
+    (1 : ℚ) - 142/5 * ((57/5)/2000)^2 = 999077284/1000000000 := by norm_num
 
 /-- §3.11, Theorem 52: every edge coupling at `γ = 20` exceeds `18.55 g`. -/
 theorem thm52_edge : (20 : ℚ) * 100^6 / 10254^3 > 1855/100 := by norm_num
@@ -46,14 +47,14 @@ theorem sqrt18_lt : Real.sqrt 18 < 424266/100000 := by
 theorem thm24_full :
     6 * (2 + Real.sqrt 18 * Real.pi)^2 / 386^2 < 95/10000 := by
   have h1 := sqrt18_lt
-  have h2 := Real.pi_lt_31416
+  have h2 := Real.pi_lt_d4
   have h3 : 0 ≤ Real.sqrt 18 := Real.sqrt_nonneg _
   have h4 : 0 < Real.pi := Real.pi_pos
   have h5 : Real.sqrt 18 * Real.pi < 424266/100000 * 3.1416 := by
     have := mul_lt_mul'' h1 h2 h3 h4.le; linarith
   have h6 : 0 ≤ 2 + Real.sqrt 18 * Real.pi := by positivity
   have h7 : (2 + Real.sqrt 18 * Real.pi)^2 < (2 + 424266/100000 * 3.1416)^2 := by
-    apply pow_lt_pow_left (by linarith) h6 (by norm_num)
+    apply pow_lt_pow_left₀ (by linarith) h6 (by norm_num)
   have : (6:ℝ) * (2 + 424266/100000 * 3.1416)^2 / 386^2 < 95/10000 := by norm_num
   calc 6 * (2 + Real.sqrt 18 * Real.pi)^2 / 386^2
       < 6 * (2 + 424266/100000 * 3.1416)^2 / 386^2 := by

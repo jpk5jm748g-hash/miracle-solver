@@ -74,13 +74,13 @@ Abstract form: `1 ≤ 15 - 210 t₀/T` with `T > 0` implies `T ≥ 15 t₀`. -/
 theorem thm58_exposure (t0 T : ℝ) (hT : 0 < T) (h : 1 ≤ 15 - 210 * t0 / T) :
     15 * t0 ≤ T := by
   have : 210 * t0 / T ≤ 14 := by linarith
-  rw [div_le_iff hT] at this; linarith
+  rw [div_le_iff₀ hT] at this; linarith
 
 /-- §16.6, Theorem 16.6.5, Step 2: the contraction comparison
 `e ≤ q e + w ν` with `q < 1` gives `e ≤ w ν/(1-q)`. -/
 theorem contraction_bound (e q wν : ℝ) (hq : q < 1) (h : e ≤ q * e + wν) :
     e ≤ wν / (1 - q) := by
-  rw [le_div_iff (by linarith)]; linarith
+  rw [le_div_iff₀ (by linarith)]; linarith
 
 /-- §16.6, Theorem 16.6.2, Step 4: the fidelity bound `1 - ε^2` from a
 distance bound, in scalar form. -/
