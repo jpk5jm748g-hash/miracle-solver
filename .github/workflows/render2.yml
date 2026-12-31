@@ -1,0 +1,38 @@
+name: UQST R31 device plates
+on:
+  push:
+    branches: [uqst-render2]
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        key: ["2.6", "3.2", "3.3", "3.12", "4.2", "4.4", "4.8", "5.2", "5.3", "5.4", "5.6", "6.1", "6.6", "6.8", "7.1", "7.5", "11.9", "12.3", "15.6", "15.7"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q numpy pillow
+      - working-directory: render
+        run: mkdir -p out && python3 job.py "${{ matrix.key }}" 1200 800 && ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plate-${{ matrix.key }}
+          path: render/out/
+  collect:
+    needs: render
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: collected, merge-multiple: true}
+      - run: |
+          mkdir -p render/out && cp collected/* render/out/ && ls render/out | wc -l
+          git config user.name "render-bot"; git config user.email "render-bot@users.noreply.github.com"
+          git checkout -b uqst-render2-out
+          git add render/out && git commit -qm "R31 device plates" && git push -f origin uqst-render2-out
