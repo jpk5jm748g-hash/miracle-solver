@@ -543,5 +543,11 @@ def A_stir():
     lab={'glass cell':(0.09,-0.02,0.28),'ring trap':(0.032,0,0.21),'vortex lattice':(0,0,0.21),'rotating stirring beams':(0.01,0.006,0.38),'AOD stirrer':(0,0,0.59),'bias coils':(0.13,0,0.32)}
     cam=dict(eye=(0.55,-0.7,0.6),tgt=(0,0,0.25),fov=36);return S,cam,lab
 def A_fountain2():
-    S,cam,lab=A_fountain()
-    cam=dict(eye=(0.72,-0.9,0.62),tgt=(0,0,0.46),fov=42);return S,cam,lab
+    S=Scene();table(S)
+    cyl(S,(0,0,0.0),(0,0,0.9),0.045,'glass');cyl(S,(0,0,0.0),(0,0,0.05),0.09,'steel')
+    for z in (0.15,0.45,0.75):tor(S,(0,0,z),0.07,0.015,'cuwire')
+    S.add(lambda p:np.maximum(np.abs(sd_cyl(p,V(0,0,0.05),V(0,0,0.88),0.11))-0.004,-p[:,1]-0.0),'darkalu',bb=bb((0,0.06,0.47),(0.12,0.07,0.43)))
+    for z in (0.3,0.6):S.glows.append((V(0,0,z),(0.6,0.8,1.3),0.009))
+    S.beam([V(0,0,0.95),V(0,0,0.05)],(1.0,0.25,0.1),0.002)
+    cam=dict(eye=(0.95,-1.25,0.8),tgt=(0,0,0.45),fov=36)
+    return S,cam,{'magnetic shield (cut away)':(0.1,0.04,0.7),'vacuum tube':(0.04,0,0.82),'two atom clouds':(0,0,0.45),'Raman beam':(0,0,0.9),'source chamber':(0.09,0,0.03),'bias coils':(0.08,0,0.15)}
