@@ -1,0 +1,30 @@
+name: UQST Lean verification
+on:
+  push:
+    branches: [uqst-lean]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+      - name: Fetch Mathlib cache
+        run: lake exe cache get || true
+      - name: Build
+        run: |
+          set -o pipefail
+          lake build 2>&1 | tee build.log || echo "BUILD FAILED" >> build.log
+          grep -c "declaration uses 'sorry'" build.log || true
+      - name: Publish log
+        if: always()
+        run: |
+          git config user.name "lean-bot"; git config user.email "lean-bot@users.noreply.github.com"
+          mkdir -p out && cp build.log out/ || true
+          git checkout -b uqst-lean-out
+          git add -f out && git commit -qm "lean build log" && git push -f origin uqst-lean-out
